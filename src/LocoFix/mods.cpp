@@ -704,6 +704,8 @@ void merge(bool maps_only = false) {
 }
 
 bool in_use() { return (g_enabled || g_maps_only) && !g_merged.empty(); }
+// The game's last open of objects.res went to the merged one (CreateFileA_mods): what a match's handshake compares.
+bool g_opened_merged = false;
 
 // The launcher's box Mods not ticked, as the game opens objects.res: merged again with only the mods the maps bring
 // along (a map needs them to be whole), numbered as before (numbers.tsv); nothing when no map brings one.
@@ -1352,6 +1354,7 @@ HANDLE WINAPI CreateFileA_mods(LPCSTR name, DWORD access, DWORD share, LPSECURIT
             write_icons();
         }
         const bool used = in_use() && write_merged();
+        g_opened_merged = used;
         static bool told = false;
         if (!told) {
             told = true;
@@ -2004,6 +2007,7 @@ const std::vector<int>& mods_colour_followers(int nvid) {
 }
 
 // Whether a number is a mod's object type now (the palette draws its icon itself).
+bool mods_opened_merged() { return g_opened_merged; }
 bool mods_object(int nvid) { return in_use() && g_names.count(nvid) != 0; }
 
 bool mods_in_step(int nvid) { return !g_in_step.empty() && in_use() && g_in_step.count(nvid) != 0; }

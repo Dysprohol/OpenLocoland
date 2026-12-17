@@ -15,7 +15,12 @@ keep so that this stays true are in `docs/dev/determinism-rules.md`.
 
 ## 1. Starting a match
 
-The main menu's MULTIPLAYER page has two pages of its own.
+The main menu's MULTIPLAYER page asks first for the way, LOCAL NETWORK or INTERNET, then has two pages of its own
+for it. Both start the same match: the two games agree on a match key in the menu (section 2), start again, and
+prove that key to each other on the match's own connection (section 3). The ways differ in what the key comes from
+and where the games meet: on a local network from a password, the joiner connecting to the host's port; through the
+internet from a code, both connecting out to a meeting server (a magic-wormhole Mailbox server), then to a relay (a
+Transit Relay).
 
 **HOST GAME.** The host chooses:
 - a password, 10 to 32 printable characters;
@@ -31,15 +36,23 @@ and CANCEL. A joiner who fails is noted on the page (for example "A player tried
 the host goes on waiting.
 
 **JOIN GAME.** The joiner types the host's address - an IP or a name, with `:port` when the port is not 7790 - and
-the password. When the joining fails, the page says why: a wrong password; nobody answers; something answers that
-is not a hosted game; another version of the game; the joiner does not have the map or has another copy of it;
-the host did not prove it knows the password.
+the password. When the joining fails, the page says why: a wrong password; the host's computer refused the
+connection, or nothing came back (a firewall, an address not reachable - a VPN's address to be used); something
+answers that is not a hosted game; another version of the game (both versions named); the joiner does not have the
+map; the files a match plays with differ - which, whose copy, what to do (section 13); the host did not prove it
+knows the password.
+
+**Through the internet.** Both players choose the same game server from the list - the game's own three
+(`wormhole.cpp`, `DEFAULT_SERVERS`) or `OpenLocoland.json`'s `wormholeServers`. HOST GAME asks for the map, speed and
+money, then shows a one-use JOIN CODE: the server's nameplate and twelve random signs, for example
+`7/K3XM/9TQ4/H7WB`. The joiner types that code into JOIN GAME. A failed meeting spends the code; after three failed
+meetings the hosting ends and the host starts again. Neither game listens on a port.
 
 When both sides agree, both games start again into the match (`restart_args`) with the map, the army, the seed,
-the speed, the money and the match key on the command line (section 3). When the match ends, both start again at
-the MULTIPLAYER page, which shows how it ended (`--mp-back`).
+the speed and the money on the command line and the match key in the new game's environment (section 3). When the
+match ends, both start again at the MULTIPLAYER page, which shows how it ended (`--mp-back`).
 
-## 2. The menu's handshake (protocol OL-LAN 3)
+## 2. The menu's handshake (protocol OL-LAN 6)
 
 A TCP connection to the host's port. Up to WELCOME it carries lines of printable ASCII ending in `\n`, at most 512
 bytes each, binary values in lowercase hex; after WELCOME, records encrypted with the keys the handshake agreed
@@ -53,52 +66,77 @@ handshake without the right password comes from an address that connected more o
 newcomer's: the oldest of that address's is closed for it. A player connects once, a stranger who holds places must
 connect again and again (2 s each), so the player gets in and the stranger only waits for a free place. A handshake
 that gave the right password is never closed for anyone, nor one in the 8 s after its right HELLO, while its joiner
-derives the key from the password (a player who pressed JOIN twice has a count of 2 and was closed for strangers of
-1 while it was still counting). The first joiner to finish its handshake is the match; the others' connections are
+answers the host's PAKE with its proof (a player who pressed JOIN twice has a count of 2 and would be closed for
+strangers of 1). The first joiner to finish its handshake is the match; the others' connections are
 closed then. So one who connects again and again, sends slowly, or holds every place from a few addresses keeps no
 other player out. A known limit of the experimental version: a stranger who connects from many addresses (some 80 or
 more), each no more often than a player (once in 40 s), can still hold every place, and the player then waits for
-one to come free. The joiner waits up to 30 s for CHALLENGE, then 15 s
-for each line or record. Each side makes an X25519 key pair (RFC 7748, `x25519.h`) for this connection
-alone, its private key from `BCryptGenRandom`.
+one to come free. The joiner waits up to 30 s for PAKE, then 15 s
+for each line or record.
+
+The two agree on a key from the password with CPace - the same agreement, and the same code (`cpace.h`), as a
+match through the internet makes from its code (`wormhole.cpp`): draft-irtf-cfrg-cpace-21, the cipher suite
+CPACE-X25519-SHA512 in its symmetric setting (the ordered transcript; no associated data). The session's id (the
+draft's sid) is a nonce of each side, 16 random bytes, the joiner's first: the joiner's goes with HELLO, the host's
+with its message, so the handshake has no more lines than it had. Each side's message is 32 bytes (an X25519 public
+key on the generator the password and the sid give), its 32 random bytes from `BCryptGenRandom`. A meeting through
+the internet passes its nonces in a phase of its own (`sid`) before the messages (`pake`), the larger nonce first.
 
 ```
-J -> H   HELLO OL-LAN 3 <version>
-H -> J   CHALLENGE <salt, 16 bytes> <nonce_H, 16 bytes> <pub_H, 32 bytes>
-           (or ERROR protocol / ERROR version, then close)
-J -> H   PROOF <nonce_J, 16 bytes> <pub_J, 32 bytes> <proof_J, 32 bytes>
+J -> H   HELLO OL-LAN 6 <version> <nonce_J, 16 bytes> <version's name>
+H -> J   PAKE <nonce_H, 16 bytes> <pake_H, 32 bytes>
+           (or ERROR protocol / ERROR version <the host's version's name>, then close)
+J -> H   PROOF <pake_J, 32 bytes> <proof_J, 32 bytes>
 H -> J   WELCOME <proof_H, 32 bytes>
            (or, after a 1 s pause, ERROR password, then close)
          -- from here on encrypted --
 H -> J   SETTINGS <seed> <speed in tenths> <money> <map hash> <map path>
+J -> H   FILES <edition> <language> <scripts> <map> <objects> <mods>     (section 13)
+           (or ERROR map - the joiner has no such map -, then close)
+H -> J   FILES <the host's, the same>
+           where a sum differs: J -> H  LIST <n>, n records of its lists; H -> J  the same; both close
 J -> H   READY
-           (or ERROR map, then close)
 H -> J   GO
            (or ERROR taken - another joiner was told GO first -, then close)
 ```
 
-The keys and proofs (`lan_auth.h`; `|` is concatenation, labels are their ASCII bytes without a terminator):
+A version's name is OpenLocoland's (`v0.2.15-beta.2`: letters, digits, `.`, `-`, `+`, at most 32), checked
+before it is shown; the joiner's page says both ("The host has OpenLocoland v0.2.15, this game v0.2.14"), or,
+when the names are the same and the hashes are not, that one of the two copies was changed.
+
+The keys and proofs (`lan_auth.h`; labels are their ASCII bytes without a terminator):
 
 ```
-K         = PBKDF2-HMAC-SHA256(password, salt, 600000 rounds, 32 bytes)
-T         = salt | nonce_H | nonce_J | pub_H | pub_J
-proof_J   = HMAC-SHA256(K, "OL-LAN-2 join" | T)
-proof_H   = HMAC-SHA256(K, "OL-LAN-2 host" | T)
-secret    = X25519(own private key, other's pub)            all zeros (a point of small order): no game
-key_H     = HMAC-SHA256(K, "OL-LAN-2 key host" | secret | T)     AES-256 key of the host's records
-key_J     = HMAC-SHA256(K, "OL-LAN-2 key join" | secret | T)     of the joiner's
-match key = HMAC-SHA256(K, "OL-LAN-2 match" | secret | T)
+K         = CPace(password, CI "OL-LAN-5", sid nonce_J | nonce_H, pake_J, pake_H)[0..32)     the first half of its ISK
+proof_J   = HMAC-SHA256(K, "OL-LAN-5 join")
+proof_H   = HMAC-SHA256(K, "OL-LAN-5 host")
+key_H     = HMAC-SHA256(K, "OL-LAN-5 key host")     AES-256 key of the host's records
+key_J     = HMAC-SHA256(K, "OL-LAN-5 key join")     of the joiner's
+match key = HMAC-SHA256(K, "OL-LAN-5 match")
 ```
 
-- The host draws the salt once per hosted game (`BCryptGenRandom`) and derives K once; every joiner gets the same
-  salt, a fresh nonce_H and a fresh key pair. The joiner derives K from the salt; the password never goes over the
-  network.
+- The password never goes over the network, and nothing that goes can be used to test a guess of it: one who
+  listens learns nothing, and one who takes a side's place (a false host, a false joiner) gets one guess a
+  connection - its key is right or it is not - with nothing to try more guesses on afterwards. Protocols 2 and 3
+  (PBKDF2 of the password with the host's salt, and proofs over nonces) left that open: the joiner's proof,
+  recorded or given to a false host, could be tried against a dictionary at home.
+- A message that is not one (not 32 bytes, a point of low order - the shared point comes out all zeros -, the
+  side's own message sent back) ends the connection without a word.
+- Why CPace (protocol 5) and no longer SPAKE2 (protocol 4): against today's computers the two are alike. SPAKE2
+  adds the password to its message as a multiple of a fixed point; one who kept a handshake and can one day
+  compute discrete logarithms (a quantum computer) needs two of them - the fixed point's, once for every match
+  ever, and one message's - and then tries passwords at home at the cost of a hash each. In CPace the password
+  makes the generator, and every password tried costs a discrete logarithm of its own - of this session alone,
+  the generator being of its sid too: what was computed against one handshake is of no use against another made
+  with the same password. It is not a post-quantum
+  agreement: a short or guessable password still falls to one who can afford a logarithm a guess.
 - The host compares proof_J in constant time; a wrong one gets `ERROR password` after 1 s and the connection is
-  closed. proof_H is sent only after a right proof_J, and the joiner checks it before it reads anything more. Both
-  proofs cover both public keys, so no one without K can put a key of their own in.
-- Only the version, the salt, the nonces, the public keys and the proofs go in the clear; the game's settings go
-  encrypted. The match key comes from the X25519 secret as well, so a recording of the handshake gives it to no one,
-  not even to one who learns the password later.
+  closed. The third wrong password of a hosting ends it (`MAX_WRONG_PASSWORDS`; the page says so and the player
+  hosts again), as a hosting through the internet ends after three meetings that failed: one who guesses has three
+  tries a hosting, not two a second for as long as the game is hosted. proof_H is sent only after a right proof_J, and the joiner checks it before it reads anything more.
+- Only the version and the two CPace messages and proofs go in the clear; the game's settings go encrypted. K is
+  of one connection (both sides' random scalars are in it), so a recording of the handshake gives the match key to
+  no one, not even to one who learns the password later.
 - `<version>` is `lf-<hash of LocoFix.dll>:exe-<hash of Locoland.exe>`. The joiner compares the map hash with its
   own copy of the map (the `.map` and its `.lgc`).
 - The host handles up to 32 joiners at once, 2 from one address; the first to send READY is the match and is told
@@ -107,23 +145,55 @@ match key = HMAC-SHA256(K, "OL-LAN-2 match" | secret | T)
   then refused). `GO` is the last word: if the host cancels, or the joiner's connection breaks, in the moment after
   `GO` went, one side starts the match and the other does not, and the one that did ends it after the match's 120 s
   of waiting for the other (section 3) with its message - a known limit of the experimental version (a word back
-  after `GO` would close it, at the cost of a protocol 4).
-- The protocol version fixes the lines, the round count and the labels (the labels keep the name `OL-LAN-2` in
-  protocol 3: its keys and proofs are those of protocol 2).
+  after `GO` would close it, at the cost of another protocol number).
+- The protocol version fixes the lines and the labels. Protocol 4 was protocol 3 with the key from SPAKE2,
+  protocol 5 is protocol 4 with the key from CPace, protocol 6 is protocol 5 with the version's name in HELLO and
+  in `ERROR version`, and the files' summary and lists before READY (the labels are protocol 5's: `OL-LAN-5`); a
+  game of protocol 2 to 5 that joins gets `ERROR protocol`, and one that hosts answers `ERROR protocol` to a HELLO
+  of 6 - the line an older game has always read. Both pages then say the other has another version of the game.
+
+### Through the internet
+
+The games meet through a Mailbox server and then send the match through a Transit Relay (`wormhole.cpp`). The
+Mailbox server passes phase messages between the players; the relay passes the encrypted match records. Each game
+connects out, and neither server needs a game password or the JOIN CODE. The initial phases are:
+
+```
+sid       each side sends a random 16-byte nonce
+pake      each side sends its 32-byte CPace message
+version   the games prove the key and compare their versions
+0         the host sends SETTINGS; the joiner answers READY - or its FILES summary where a sum differs
+1         the host sends its FILES summary (beside SETTINGS); the joiner, after its FILES, its lists
+2         the host's lists, after the joiner's
+```
+
+The phases 1 and 2 hold a line of at most 6200 bytes (`Meeting::MAX_LIST`); a meeting keeps only these phases'
+messages, the first of each.
+
+The CPace session id is the two nonces in a deterministic order, so a recorded exchange cannot be reused for a
+different meeting. CPace's messages and the nonces are visible to the Mailbox server, but the code is not sent and
+the transcript gives the server no offline check for code guesses. The match key is then derived from CPace and
+the two games prove it before accepting the relay connection. The relay sees the players' addresses, the token,
+and message sizes and timing; it cannot read or change match records without detection. With a plain `tcp://`
+relay, someone on the route can steal a token and prevent a match from starting, but cannot read the match.
 
 ## 3. The match connection
 
-The restarted games get `--mp-host <port>` (the host) or `--mp-join <host:port>` (the joiner), `--mp-army`,
-`--mp-seed`, `--mp-speed` and `--mp-money`; the match key (64 hex) goes in the environment the new game inherits,
+On a local network the restarted games get `--mp-host <port>` (the host) or `--mp-join <host:port>` (the joiner).
+Through the internet they get `--mp-relay-host <relay>` or `--mp-relay-join <relay>`; both connect out to the
+Transit Relay. Both ways also pass `--mp-army`, `--mp-seed`, `--mp-speed` and `--mp-money`; the match key (64 hex)
+goes in the environment the new game inherits,
 `LOCOFIX_MP_KEY`, which it reads and clears at once (the menu's game clears its own copy once the new game has
 started). Not on the command line, which the system keeps in its records of started processes and the Task Manager
 shows; programs of the same user can read a process's environment as they can its command line, only the key is
 there for a moment now (`--mp-key <64 hex>` still gives it by hand or from a tool). The password and K stay in the menu's
 process.
 
-The host's game listens on the same port; the joiner's game connects, retrying for up to 120 s while the host's
-game loads. Before anything else the two prove the match key to each other and agree on the keys of the connection
-(binary). Each side makes an X25519 key pair (RFC 7748, `x25519.h`) for this connection alone, its private key from
+On a local network the host listens on the chosen port and the joiner connects, retrying for up to 120 s while the
+host's game loads. Through the internet both games connect to the relay using a token derived from the match key;
+the relay pairs the two connections and passes bytes between them. Before anything else the two prove the match
+key to each other and agree on the keys of the connection (binary). Each side makes an X25519 key pair (RFC 7748,
+`x25519.h`) for this connection alone, its private key from
 `BCryptGenRandom`:
 
 ```
@@ -164,17 +234,31 @@ ends the match), the record and its tag, and uses nothing of it before the tag i
 another order on the way fails its tag: its number is in the nonce, and the keys are this connection's. Without
 `--mp-key` (the tests' `--mp-host` / `--mp-join`) the records go as they are, length and message.
 
-The messages (`Hello` 168 bytes, `PacketHead` 20, `Command` 60 with its `Arg`s of 8: a tag, three zero bytes, a
+The messages (`Hello` 172 bytes and `HelloMore` 24, `PacketHead` 20, `Command` 60 with its `Arg`s of 8: a tag, three zero bytes, a
 u32) go as they lie in memory: little-endian, floats IEEE 754, every gap a field of its own; `static_assert`s in
 `mp.cpp` pin the sizes and offsets, so another compiler cannot change the bytes on the wire.
 
-Then both send `Hello` (protocol 7; the host's echoes come before it, section 5): the army, the hashes of
-LocoFix.dll, Locoland.exe, `objects.res`, the merged mods (`mods\.merged\`), the map file, its script, all
-`maps\script\*.lgc`, the logic of the script as the game compiled it (below), the language code (only told, not
-compared), the seed, the speed, whether it hosts, and the money. Any difference ends the game with a message naming
-what differs; the armies must differ. The host's speed and money are the match's, and the host's Hello carries the
+Then both send `Hello` (protocol 10; the host's echoes come before it, section 5): the army, the hashes of
+LocoFix.dll, Locoland.exe, `objects.res`, the merged mods (`mods\.merged\`'s files the game reads - only when the
+game opened its `objects.res` in place of its own, 0 otherwise: the folder stays on the disk when mods are off -,
+and apart the mods' scripts joined for the level), the map file, its script, the scripts the level includes
+(section 13), the logic of the script as the game compiled it (below), the pictures (the image file of every
+type of the world but the interface's - the ground's, the objects', a mod's -, name and bytes as the game opens
+them: a picture carries heights the simulation reads), the language code and the edition (only told, not
+compared), the seed, the speed, whether it hosts, and the money. Any difference ends the game; a difference of
+files first sends each side the other's lists of the groups that differ (section 13), and the MULTIPLAYER page the
+game comes back to names the files; the armies must differ, and one Hello must be the host's and the other the
+joiner's - a joiner whose Hello says it hosts (it would set the match's speed and turn delay) ends the match as any
+other difference does. The host's speed and money are the match's, and the host's Hello carries the
 match's turn delay. Protocol 6 put the script's logic where protocol 5 had the hash of the language pack's script
-files, and stopped comparing the language: games of different protocols refuse each other.
+files, and stopped comparing the language; protocol 9 put both 8s together: the resumed connection and the pictures
+(a `Hello` of 172 bytes); protocol 10 compares the scripts the level includes in place of every `maps\script\*.lgc`,
+the mods without the developer list's pages and their scripts apart, tells the edition and sends the lists - the
+`Hello` keeps protocol 9's 172 bytes, and the mods' scripts and the edition follow in a message of their own
+(`HelloMore`, 24 bytes: "HMOR", the mods' scripts, the edition), so that a game of 9 reads a Hello of 10 as one and
+says "The two games are not the same: protocol 00000009 vs 0000000a", not "no handshake": games of different
+protocols refuse each other (a game of 10: "The other player has another version of
+OpenLocoland.").
 
 **Languages.** Two games in different languages play together. The language packs' copies of the scripts
 (`lang\<code>\maps\script\`, in en and pl; cs, de, hu and ru use the game's own) differ from each other and from the
@@ -189,8 +273,8 @@ does - one number - refuses the match. Code that cannot be read into instruction
 agrees only with the same bytes. The step's hash takes the code the same way (section 9).
 
 What the strings' absence leaves open (checked 2026-12-10). The files' own hashes are still compared as bytes,
-strings and all: every `maps\script\*.lgc` of the game's own (the language-blind ones and the four files' own
-versions), the map's script and the mods' scripts. Only the packs' copies are compared through the logic alone, and
+strings and all: the game's own scripts the level includes (the language-blind ones and the four files' own
+versions; every `maps\script\*.lgc` until protocol 10), the map's script and the mods' scripts. Only the packs' copies are compared through the logic alone, and
 there are four: `constants.lgc`, `debug_functions.lgc`, `menuend.lgc` and `trainstactfunctions.lgc`, in `lang\en`
 and `lang\pl`. In them a string's text steers nothing before a match's end:
 - `constants.lgc` has none in its code (an `#include` path is compiled in, not kept as a string);
@@ -206,16 +290,40 @@ So an edited text in one of these copies that would steer logic passes the hands
 has such texts. A new pack copy of another script would be compared only through its logic too; one with a text that
 steers the match would pass unseen.
 
-**What the protection gives and does not give.** The password is never sent, and a recorded handshake cannot be
-replayed. Both sides know the other knows the password before any setting is taken, the joiner proving first, and
-the match connection accepts only the two games of that handshake. Everything after the proofs - the menu's
-settings, the match's orders, hashes and chat - is encrypted and authenticated, and has forward secrecy: the keys
-and the match key come from X25519 secrets, so a recording cannot be read later even by one who learns the password;
-only one who knows the password while the games connect (an active man in the middle) could put keys of their own
-in. Not protected: someone who records a successful menu handshake (or a fake host that gets a proof_J) can guess
-passwords offline against the proofs, so a long password is the defence - it is what keeps such a man in the middle
-out; the game's version goes in the clear; the match key is on the processes' command lines and in
-`logs\LocoFix.log`.
+**What the protection gives and does not give** (both ways; where they differ, each is named).
+
+Gives:
+- The LAN password and the internet JOIN CODE are never sent. CPace gives no offline test for guesses from a
+  recorded handshake. A listener, including either internet server, learns nothing to try later.
+- A false LAN joiner gets at most three wrong-password attempts per hosting; the third stops hosting. An internet
+  code is used for one meeting, and three failed meetings stop hosting. The host proves the key before accepting
+  settings, and the match connection accepts only the two games that prove the same key.
+- Settings, orders, state hashes and chat are encrypted and authenticated between the two games. The Mailbox
+  server and relay are trusted for availability, not for confidentiality or integrity.
+- Forward secrecy: the menu agreement uses fresh random values, and every match connection uses fresh X25519
+  keys. Later knowledge of the password or code does not decrypt a recording with today's cryptography.
+- The match key is passed to the restarted game in `LOCOFIX_MP_KEY`, read and cleared at startup; it is not on the
+  command line or in `logs\LocoFix.log`. Another program running as the same user could read the environment while
+  the key is present.
+
+Does not give:
+- A weak LAN password can still be guessed in three tries. The internet code is random and has 31^12
+  possibilities.
+- This is not post-quantum protection: a future attacker able to compute discrete logarithms could test a guess
+  against a recorded CPace exchange. The twelve-sign code makes that impractical today; a LAN password should
+  still be hard to guess.
+- Who plays with whom is not hidden. On a LAN, the handshake messages and game version are visible to listeners;
+  through the internet, servers see the players' addresses, the nameplate and the sizes and timing of messages.
+- A server or network attacker can delay, refuse or end a match. A match can be denied, not read or steered without
+  detection. The other player's game is also taken at its word: Hello hashes detect different installations, not a
+  deliberately modified game that lies about its hashes.
+
+**While the first connection is made** (`first_connection`: `connect_peer` and the handshake) the game stands in
+its level's first step - waiting for the other player at the relay or on the port takes up to 120 s. That work runs
+on a thread of its own, and the game's thread takes its window's messages meanwhile, so Windows does not see a game
+that stopped answering, and shows the small window of section 12 with "Connecting to the other player..."
+(`MpConnecting`) and the way out ("Leave the match": back to the MULTIPLAYER page with "You left the match."). A
+failure on the thread ends the match on the game's thread as before.
 
 ## 4. The deterministic mode
 
@@ -257,8 +365,10 @@ destroyed. Commands and the hash name objects by these numbers.
   is never waited for; a slower one makes the turns wait. The other machine is at most DELAY turns ahead, so a
   packet for a turn before the one waited for or more than DELAY + 1 turns ahead ends the match. Until protocol 7
   a turn waited for the other machine's packet of the same turn, whatever DELAY: every turn took the network's
-  one-way time on top of its 64 ms. A turn whose packet has not come 60 s after it began to wait ends the match:
-  chat lines in between, or a record sent a byte at a time, do not make the wait longer (`turn_deadline`).
+  one-way time on top of its 64 ms. A turn whose packet has not come 5 s after it began to wait takes the connection
+  as lost and makes it again (section 12); where it cannot be made again - the match is decided, or ten recoveries
+  are used up - the wait is 60 s and ends the match. Chat lines in between, or a record sent a byte at a time, do
+  not make the wait longer (`turn_deadline`).
 - **The simulation's pace is apart from the picture** (`run_steps` in place of `GameWorld_Run`): a wall-clock
   accumulator decides how many 16 ms steps are due in a frame, 1 to 4; only the first pass of the frame draws.
   Before a pass that starts a turn, the other machine's packet is checked without waiting; when it is not there
@@ -306,8 +416,9 @@ else as it is.
 **Every command is checked before it runs** (`owned()`), the same way on both machines; one that fails is skipped on
 both (`REJECT` in `logs\mp.txt`, `SKIP` when its object has gone):
 - the command's army is the machine it came from (set when the turn is merged, never read from the packet);
-- its object is numbered (never a raw address), belongs to that army (except the salute, which input gives to the
-  clicked unit of any side) and has the class the function needs - a train (`spriteClass` 0x15, vtable 0x47536c)
+- its object is numbered (never a raw address), takes that army's orders (`mp_commander`: a train's car is its
+  locomotive's army's, whatever its own - section 7; a train without a locomotive and a factory their own army's;
+  except the salute, which input gives to the clicked unit of any side) and has the class the function needs - a train (`spriteClass` 0x15, vtable 0x47536c)
   for train commands, a factory (VID 102, vtable 0x47533c) for factory commands;
 - the arguments follow the command's schema: object numbers, rail point indexes in range, queue indexes below the
   queue's length (up from 1, down below length - 1), a vehicle from the factory's build list, coordinates finite and
@@ -318,6 +429,23 @@ both (`REJECT` in `logs\mp.txt`, `SKIP` when its object has gone):
   whose smaller heap block the act's code would read at a Unit's offsets; the target is, as the input gives it
   (`Player_HandleMouse` 0x431a1c), a Unit of the other army or a neutral train;
 - selection only of one's own train or factory.
+
+**Orders the engine takes but the input never gives** are left out as well. The input's own rules are in
+`Player_HandleMouse`, `Player_HandleInput` and the factory panel, not in the functions the commands call, so
+`owned()` repeats them - from the world alone, never from a player's panel or cursor, which only that player's
+machine has:
+
+| Order | The input's rule | Without it |
+|---|---|---|
+| couple (ACT 150) | another train that has a car of one's own army (`Train_HasArmy`) and no other army's car with power (`couple_own`, a match's own rule, changes.md 329), or no working locomotive (`Train_IsUnpowered`, called at 0x43187d only) | `Engine_CanCoupleWith` (0x40ab30) couples whatever has the link command: the other player's train, locomotive and all, could be coupled and towed to a repair point |
+| ram (ACT 151) | another train, not one that takes one's own orders (0x431503, by the locomotive's army), by a train that can drive (`TrainStats` power not below mass) or the airship's cart (VID 35) | one's own trains rammed |
+| attack (ACT 32), attack of a point (ACT 37) | given to the selected train | a fort's guns, a mine or a robot ordered where to fire |
+| attack's target | a sprite type over 2, not hidden from the other armies by its type (flag 0x20000 `P_InvisibleForEnemy`: a mine), not what the cursor captures instead (`Object_HasTowerNearby` 0x432240: a fort or mining plant with no tower) | the other player's mines shot without being seen |
+| salute (ACT 9) | one's own or army 3's unit, a neutral that is no train, of the other player only the golem (VID 409; 0x43211d); in a match also never a unit in its death animation | `Object_Action` sets the salute's animation at once, on the other player's units too |
+| build (ACT 35), queue replace | the unit limits `Player_CanBuild` greys the panel by (the army's units of the type and those queued in its factories against `maxUnitArmy`, all armies' against `maxUnit`); for a replace the money for the price's difference (`Player_CanAfford`) | `Depo_AddToQueue` knows no limit, and `Depo_ReplaceInQueue` (0x404fd0) takes the new price without a look at the money: a cheap entry replaced by a dear one left the money below 0 |
+
+`Player_CanBuild` itself is not called: it reads the panel's picked entry (`Player_CanAfford`) and counts army 0's
+queues for every army.
 
 **A packet** is accepted only for a turn the other machine can be at (the current one up to current + 4) and only
 once, with at most 64 commands; anything else ends the match. Local input beyond 64 commands in a turn waits for
@@ -334,11 +462,31 @@ match uses the local army in the interface and the object's own army in the rule
   `Unit_DrawInfo` (enemy mines), `World_ShowsUnitInfo`.
 - **Targets:** nobody targets neutral trains on its own (`factions.cpp`'s `may_target` ignores
   `SetEnemyCanAttackNeutralTrains`, and the engine's test at 0x449fd1 always jumps); an order to attack a neutral
-  train still works. A shooter of army 0 or 1 spares a train with a car of its own army in it (`mp_own_cars` in
-  place of 0x44a120 ... 0x44a13d); in the engine only army 0 did. The four enemy tests go through
+  train still works. A shooter of army 0 or 1 spares a car of a train that takes its own army's orders (the cars
+  its side's locomotive tows) and a car of the train it stands on, nothing else (`mp_own_cars` / `mp_spare` in
+  place of 0x44a120 ... 0x44a13d). The engine's rule for army 0 - every train with a car of one's own in it - made
+  a train that towed one car of the other player safe from all that player's fire that is not ordered, the forts'
+  too (changes.md 333). The four enemy tests go through
   `g_factions_enemy_bits` (`factions.cpp`).
 - **Coupling another army's car:** orders against the coupled cars are cancelled for the cars whose army differs
   from the coupling train's (`mp_coupling_army` in place of 0x40acfc); in the engine only cars not of army 0.
+- **Orders to couple to a train another army coupled:** right after a coupling that leaves the train with a
+  locomotive, every train of another army than the coupling train's on its way to couple to it (`COM_ENGINE_LINK`,
+  the goal in the new train) is stopped (`mp_cancel_links`, called by `mp_coupled` in place of the call at
+  0x40acd0): the order was allowed for cars standing alone, and the engine asks nothing more at the contact, so
+  two players ordered to the same cars made one train of both (changes.md 329). An order given afterwards is
+  left out by the rule of section 6 (`couple_own`: no other army's car with power in the train).
+- **Whose train it is:** a train takes the orders of its locomotive's army (`mp_commander`,
+  `Engine_FindLocomotive` 0x407fa0), not of each car's own: `Player_CanSelect`, the input's own train to ram and
+  every train command's check go by it. The player whose locomotive tows another army's cars selects them, orders
+  through them and may destroy them; the player they came from cannot select them, and commands on them are left
+  out (the car's own army let that player drive the train off or end it with Ctrl+D, changes.md 332). A selected
+  train that went to the other army is no longer selected, from that step, on both machines (`drop_lost_flagmen`).
+  A train without a locomotive is each car's own army's, as before; it can hold both players' cars, and there
+  Ctrl+D ends only the cars of the army that gave it and a player uncouples only a car of their own
+  (changes.md 334).
+- **Orders to ram a train one's own army coupled:** the same moment as the orders to couple above, the coupling
+  army's other trains on their way to ram a car of the coupled train (`COM_ENGINE_CLASH`) are stopped.
 - **Repair:** R sends a train to its own army's repair point nearest by the route (then a neutral one, then a
   ruin), the same rule as outside a match (engine.md "The repair point a train goes to"): a command of its army,
   queued in the input phase and run at the turn's step (`C_REPAIR`, `repair_choice_go`).
@@ -369,6 +517,12 @@ includes `pvp.lgc` after `constants.lgc` (a language pack replaces `constants.lg
   Tab moves past RESTART MISSION, which is off.
 - **Messages are relative to the side**: event messages (`ai_default_event*.lgc`) use `PvpSide(army)` (0 one's own,
   1 the other's), and "mine placed" goes only to the one who placed it.
+- **A destroyed factory comes back with its build list for both armies**: a factory's ruin (VID 103) turns back
+  into the factory after its 120 s (the ruin's `lifeTime`), a new object with no build list. `dDepoDestroy` keeps
+  the destroyed factory's list and orders (`GetCommands`) and `dDepoBirth` gives them to the one that comes back
+  (`SetCommands`) - for army 0 and the neutrals in `depo_com`, as the single game does, and under `PVP` for army 1
+  too, in `depo_com1` (`ai_default_event_inherit.lgc`). Army 1's list is the one `share_build_lists` gave it at
+  step 0, which nothing else would give again.
 - **No cheat keys** (`dokeys.lgc`).
 - The script variables of this machine's own - the music, the Esc menu, the end screen, the registry's player
   (`LOCOFIX_DET_SVSKIP` in `mp.cpp`) - are outside the hash; the bytecode is hashed too, because `iff` turns into a
@@ -393,8 +547,8 @@ In a match of the menu (`--mp-key`) a desync ends the match on both machines: ea
 the next step is in `mp_det.txt` each writes a report to the desktop, `OpenLocoland-desync-host-<date>.zip` or
 `OpenLocoland-desync-join-<date>.zip` (`report.cpp`: the files of the launcher's problem report - summary, LocoFix.log,
 error logs, edition, mods - with `mp.txt` and `mp_det.txt`; the user's folder written `<user>`, the IPv4 addresses
-of the network lines and a host given by its name `<address>`, the match key `<key>`, and the players' chat lines of
-`mp.txt` only as `CHAT mine <n characters>`). Then the game does what the launcher's "Report a problem" does: a
+of the network lines and a host given by its name `<address>`, the match key `<key>`; the players' chat is not in
+`mp.txt` at all, section 10). Then the game does what the launcher's "Report a problem" does: a
 message box says the match ended because the two games stopped agreeing (`MpDesync`), names the zip and asks
 whether to open GitHub's page for a new issue (`report_question`); the page's text is filled in with "Multiplayer
 desync", the side (host or join), the map, the turn and step of the first desync, the two hashes, the problem
@@ -412,14 +566,202 @@ game. A line has at most 100 printable ASCII characters and travels in its own p
 read and dropped). System lines (the game's own, such as the hint at the start) are drawn in another colour. The
 chat does not touch the simulation.
 
+"Nothing reaches the game" takes two messages per key: the game's loop translates its messages (`TranslateMessage`),
+so a key press has a `WM_CHAR` behind it, and the game reads most of its hotkeys from that one (`Player_HandleHotkey`
+0x430c70: space stops the train, A, R, the digits; `GetKey` of the scripts). The chat takes the `WM_KEYDOWN` and the
+characters of a key it took, the key that closes the line included. Until 2026-12-12 it took only the `WM_KEYDOWN`:
+what a player wrote gave the selected train orders, and on the end screen the Enter that sent a line (or a space in
+it) pressed CONTINUE (`menuend.lgc`: space, Enter and Esc go on), which ended the match's connection for both.
+
+No log has what the players wrote: `logs\mp.txt` gets `CHAT mine` or `CHAT theirs` for a line - that a side wrote
+one, not its text and not its length (the logs are sent around: a report's zip, a tester's). The game's own lines
+(`CHAT system ...`) stay as text.
+
+The chat works on the end screen too: the match's turns go on behind it (section 11) and carry the lines until one
+player leaves; Tab opens the line there, since the end screen has its own state (`MENU_STATE_END`), not the Esc
+menu's. The end screen itself goes on only by a click on CONTINUE in a network match: its keys (space, Enter, Esc)
+are left out (`mp_wndproc`, their `WM_CHAR` once the match is over), because going on ends the connection for both
+and an Enter pressed without the line open - by a player about to write - did that. `LOCOFIX_MP_KEYLOG=1` (tests) writes every key press and character that reaches the game to `logs\mp.txt`
+(`KEY down <vk>`, `KEY char <code>`).
+
 The keys' card (`controls_card.cpp`) shows at the top centre for 12 s once the other machine is connected, the same
 moment as the hint, and for 8 s on F1 (hidden again by F1; not while a factory's build list is open, where F1 builds);
 an F1 while the line is open is left to the line, as the chat takes the keys first. It is a view only, as the chat is.
 
 ## 11. The end of a match
 
-A match ends with a result (section 8), when the other player leaves, when a turn waits 60 s, when a packet breaks
-the rules (section 6) or when the handshake disagrees. A match started from the menu then starts the game again at
+A match ends with a result (section 8), when the other player leaves (it says so: `BYE`, section 12), when a lost
+connection does not come back (section 12), when a packet breaks the rules (section 6) or when the handshake
+disagrees. A match started from the menu then starts the game again at
 the MULTIPLAYER page with how it ended: "You won the match.", "You lost the match.", "The match ended in a draw.",
-"You left the match.", "The other player left the match." (translated by the language pack, `Lan*` keys in
-`[Editor]`), or the reason in English. A match started by hand ends with a message box.
+"You left the match.", "The other player left the match.", "The connection to the other player was lost.",
+"The other player has another version of OpenLocoland." (translated by the language pack, `Lan*` keys in
+`[Editor]`), the words of the files that differ (section 13), or the reason in English. A match started by hand ends with a message box.
+
+## 12. A connection lost in the middle of a match
+
+A connection that breaks does not end the match while both games still run. Each stands at a turn's edge, waiting
+for the other's packet (section 5): the two simulations hold the same match, at most DELAY turns apart, and nothing
+of the state has to travel. So both make the connection again and the match goes on from the turn it stood at. A game
+that was closed or crashed cannot come back - the engine cannot save its state (section 9).
+
+**Lost, or left.** The connection is lost when a send or a receive fails (closed, reset) or when a turn's packet is
+5 s overdue (`LOST_MS`: a packet goes every 64 ms, so that long means a cable, a network that changed, a machine
+asleep). A game that leaves on purpose - the Esc menu's way out, its window closed, the end screen left, any end
+`fail()` gives - first sends `BYE` (a `PacketHead` with `BYE_MAGIC`), and the other ends at once with "The other
+player left the match." A game that was killed sends none: the other tries to connect again until its tries are
+used up. A wrong guess (the other machine only stood for 5 s) costs a connection made again, not the match. Not
+made again: a connection lost once the match is decided (`pvp_result`: each game shows its own end), and one after
+ten recoveries of one match (`MAX_RECOVERIES`) - those end the match as before.
+
+**The next connection's key.** At every connection's proof - the first and each one made again - both sides compute
+
+```
+next key = HMAC-SHA256(this connection's key, "OL-LAN-2 match recovery" | X25519 secret | T)
+```
+
+and it takes that connection's key's place in memory (the match key itself is gone with the first connection, as
+before). A connection made again goes the same way as the first, with the key the connection before left: its
+token at the relay (`HMAC(key, "OL-LAN-2 relay token")`), the two proofs, and the records' keys from a new X25519
+pair (records count from 0 again under new keys). So every connection has a token of its own: nobody who saw one
+on its way to the relay (in the clear, with a `tcp://` relay) knows the next before it is used, and an old one
+brings nobody to the relay in the other game's place.
+
+The two sides do not take the next key at the same moment: the host when it sends its proof, the joiner when it has
+checked it. A connection that breaks between the two leaves the joiner with the key before. The host therefore
+keeps that one until the joiner's first record of the connection shows it has the new one, and until then takes a
+proof made with either. At the relay, where the token is the key's, such a host waits 20 s under one key's token
+and then under the other's, by turns, until the joiner is there (the joiner waits under its one token until the
+recovery's end); these changes of token are not counted as tries (`mp.txt`: "the other key's token next, not
+counted"). The Transit Relay takes a token again - it only keeps who waits now (its `server_state.py`;
+tried 2026-12-12 on transit.magic-wormhole.io and relay.mw.leastauthority.com: a token works after a lonely wait
+that was dropped, and after a pair that ended). A game's `side` at the relay is one for the process, so the relay
+never glues a game to its own connection that broke unseen and still waits there; the other game may be glued to
+such a one - its proof then fails within 5 s, both come again, and the dead connection is used up.
+
+**The tries.** The first try comes at once, the next after 2, 4, 8, 16, 32 and 64 s (`RETRY_WAITS_S`: a public relay
+limits how often one may come); the try after the 64 s is the last. Only a try that reached the other end and failed
+there counts and makes the wait longer: the relay or the host refused, closed, or glued the game to a stranger whose
+proof failed. A try that did not get out - the name not found, nothing answered the connection: no network on this
+side - is not counted, and the next comes after the last wait again (2 s when no try has counted yet). So that
+this loop stays quick, one try's connection gets 3 s (`AGAIN_CONNECT_MS`; the system's own wait is about 20 s), and
+a relay's name is looked up on a thread of its own with the same 3 s (`getaddrinfo` takes no time limit and stands
+about 20 s without a network): `tcp_connect` keeps the address of a connection that worked and connects to it at
+once, with the lookup beside it. The lookup also says whether a refusal is the relay's: a NAT that lost its network
+answers a connection with a reset of its own (seen with VMware's NAT), which alone would count as a try that got
+out; a refusal with the name not found is a try that did not get out. A try that reached the relay, or the
+host's listening, waits there for the other game; all of it ends 180 s after the recovery began (`RECOVER_MS`).
+In a LAN match the host listens on its port again and the joiner connects to the same address.
+
+**Where the match stands.** The first record each way of a connection made again is `RESUME`: `need`, the first
+turn of the other's packets this game has not got, and `next`, the turn after the last it sent. Each then sends the
+other's missing packets again, as they went (the last 64 turns' are kept, `g_sent`; the other can be 2 * DELAY + 2
+turns back at most), and the turn that waited goes on. A `need` or `next` that cannot be (beyond what was sent or
+kept) ends the match. Chat lines on their way when the connection broke are not sent again.
+
+**On the screen.** The game's thread stands in the step that needs the packet, as it does for a late one, and the
+picture with it; the connection is made on a thread of its own. A small window over the game's says "The connection
+to the other player was lost.", the try under way or the seconds to the next (`MpLost`, `MpLostTry`, `MpLostWait`),
+and has a button to leave the match (`MpLostLeave`); the game's keys and clicks are dropped meanwhile. In exclusive
+full screen the window may not show; the match waits all the same.
+
+**The log.** `logs\mp.txt`: `LOST step <n>: <why>`, a `RECOVER try <n> at <ms>: <why> - the next in <s> s` for each
+failed try ("did not get out, not counted" when so), `RESUME mine need .. next .., theirs ..: <n> packets sent again`
+and `RESUMED step <n> after <ms>`. Tests: `LOCOFIX_MP_DROPTEST=<step>` closes the connection on this side at that
+step (`<step>+<step>` at each of them); `<step>,1` sends a `BYE` there instead; `LOCOFIX_MP_DROPPROOF=1` makes the
+joiner break its next connection made again once, after its proof and before the host's.
+
+## 13. Which files differ
+
+Two games refused each other only with hashes ("maps\script 452ac69d vs 3d849af2, the script's logic ...", the
+Discord report "Unable to connect", 2026-12-16), after both had started into the match and come back - twice - and
+nobody could tell from it which file, whose, or why: it was two clean copies, one built from the Russian Steam depot
+(changes.md 354). Since changes.md 355 the games compare the files a match reads before the match where they can,
+name the files that differ, say whose copy changed them and what to do, and keep it for a problem report.
+
+**What is compared.** One table for what a match reads and what it does not (`mp_files.cpp`'s groups; "menu":
+`lan.cpp`'s FILES before READY; "Hello": `mp.cpp make_hello`):
+
+| What | Before (OL-LAN 5, Hello 9) | Now (OL-LAN 6, Hello 10) | Can it part the simulation |
+|---|---|---|---|
+| LocoFix.dll, Locoland.exe | menu (HELLO's version), Hello | the same; the versions' names told | yes: the code |
+| `objects.res` | Hello | menu and Hello (`objects`) | yes: the types |
+| the merged mods' files (`mods\.merged\`: `objects.res`, `numbers.tsv`, the icon atlases) | Hello, with every file of the folder | menu and Hello (`mods`), without `shiftb_mods<n>.txt` | yes: the types and their numbers |
+| `shiftb_mods<n>.txt` (the developer list's pages of the mods) | Hello (in the mods' sum) | not compared | no: a text page, written in the player's language when first opened (`mods.cpp`) - two games of the same mods parted by it |
+| the mods' scripts joined for the level (`mods\.merged\scripts\`) | Hello (in the mods' sum) | Hello alone (`mods_scripts`): written at the level's load | yes |
+| the mods in use, one by one | - | named only (`modlist`: each mod's folder and the hash of its files) | through the merged files |
+| mods not in use (off, the launcher's box) | - | - | no: not read |
+| the map, its script | menu (SETTINGS' map hash), Hello | the same, and their lists (`map`) | yes |
+| the map's ground picture (`<map>.vid`) | Hello (the pictures) | menu (`map`) and Hello | yes: heights |
+| the map's `.band`, `.lakes` | - | - | no: the editor's alone, the game reads neither (formats.md "Map files") |
+| the mission's texts (`brief.txt`, `objectives.txt`, `win.txt` ...) | - | - | no: shown only |
+| the scripts the level includes | Hello: every `maps\script\*.lgc`, nothing outside `maps\script` | menu and Hello (`scripts`): the map's script's includes, followed through (`script_closure`) | yes |
+| a script of `maps\script` no level includes | Hello | not compared | no: the compiler never reads it |
+| a script outside `maps\script` the map's script includes | - (the logic only) | compared | yes |
+| the language pack's copies of the scripts | the logic only | the logic only; listed when the logic differs, to tell whose pack is changed | yes, through the logic |
+| the script's logic | Hello | Hello alone: known when the level is compiled | yes |
+| the pictures of the world's types | Hello | Hello alone: the level's types | yes |
+| music, sounds, fonts, `strings.ini`, menus' texts | - | - | no: view |
+| the launcher's Cheats, All missions | - | - | no: a match's scripts get the "off" files whatever they say (`options.cpp`) |
+| the registry's `Mods` | through the mods' sum | the same | yes, compared |
+| the registry's `Cores`, `MergedShadows`, `MinimapSize`, `InterfaceScale`, the screen | - | - | no: the editor's and the drawing's threads, the view |
+| `OpenLocoland.json` | - | - | no: only the internet's servers (`wormholeServers`) |
+| the seed, the money, the speed | Hello | the same (the host's) | yes |
+
+The set of scripts is made from the files themselves, so the menu makes the same one before the level as the match's
+Hello: the map's `.lgc`, then every `#include "<path>"` in it and in the files it names - the game folder's file
+and the language pack's copy -, and beside a name the files LocoFix may open in its place (`<name>_on.lgc`: `pvp`
+in a match, a whole's kind, the Cheats and All missions ones too; `<name>_beside.lgc`: the citadel beside the
+authors' own, `wholes.cpp`). Comments and `#ifdef` blocks are not told apart:
+the set is never smaller than what the compiler reads, only larger - more compared, never less. A path out of the
+game folder is compared by its name alone. Nothing that reaches the simulation is compared less than before: the
+script's logic still covers all the compiled code. Doubtful, and kept strict: the scripts' bytes (comments and
+texts the logic leaves out), every `#ifdef` branch, the mods' icon atlases (the interface's pictures).
+
+**Each file's state.** `build.py` (and so Setup) writes `logs\installed.tsv`: every file it put in that a match
+compares - `objects.res`, the scripts (the language packs' copies too), the maps and the pictures - with its size
+and the first 16 hex digits of its SHA-256. A file's state is "as installed" (`i`), "changed since" (`c`), "not one
+of the install's" (`x`), or `?` without the list (a game built before it). A mod is always `x`: the player's.
+
+**Before the match** (`lan.cpp`, section 2): after SETTINGS the joiner sends its FILES summary - its edition and
+language (told, for the log), then the summed hashes of the scripts, the map, `objects.res` and the mods -, the
+host its own. Where a sum differs, each sends the lists of those groups (the mods one by one beside the mods'
+files): on a local network `LIST <n>` and n records of at most 496 bytes (at most 160), through the internet one
+message of at most 6000 bytes in the meeting's phase 1 (the joiner's) and 2 (the host's). Both name the files: the
+joiner's page says it and the joining ends, the host's page notes it and the hosting goes on (through the internet
+the code is spent: a new one). The match's Hello stays the last check: the pictures and the script's logic can only
+be known there.
+
+**At the match** (`mp.cpp files_differ`): Hellos of the same game whose files differ make both send the lists of
+the groups that differ - a record `MPFL` with the count of parts (at most 64), then each part, `MPFP` and at most
+3500 bytes of text, 40000 in all (both send before they read: the connection holds that much) - and both read the
+other's. The pictures' list is the world's types' image files; the script's logic lists the language pack's
+copies. The game then starts again at the MULTIPLAYER page with "The two games are not the same." on its command
+line and the page's words in `logs\mp-last-refusal.txt` (the command line takes ASCII only; the words are in the
+pack's language). Two games of different protocols, or of another LocoFix.dll or Locoland.exe, say "The other
+player has another version of OpenLocoland." without lists. A list that does not come in time ends the match on
+the handshake's wait, as before.
+
+**The lists on the wire** (`mp_files.h`): printable ASCII, tokens apart by a space; `G:<group>:<n>:<total>` and n
+entries `<name>:<size>:<hash>:<state>` - the name lower case, `%XX` for `%`, `:`, the space and every byte outside
+0x21-0x7e, at most 120 bytes (a longer one is sent cut: both sides cut alike); the size in decimal, the FNV-1a 32 in
+8 hex digits, the state one of `i c x ?`. A sender out of room sends a part, the header says how much: the other
+side then names no file "only here" that may be among the ones not sent. The other side's text is untrusted
+(`parse`): nothing of it is taken unless all of it is one - a known group once, at most 1024 entries a group and 2048
+in all, 200000 bytes, every field of its kind and length, no name twice in a group, no control byte in a name. Its
+names are only compared, shown and logged, never opened, never a path of this machine.
+
+**The words** (`mp_files.h words_for`, the pack's `Mp*` keys in `[Editor]`): what differs, whose and the first
+three names ("The other player's game has changed scripts: maps\script\train.lgc and 2 more."), the likely cause,
+what to do. Whose: a side's file changed since the install or not one of it makes that side's copy changed; a file
+of the install one side has and the other lacks, the other's (it lost it); both as installed and still different -
+two clean copies of one version that differ, the game's fault - says so and asks for a problem report, never
+blaming the player. The mods: only here, only there, in another version, by their folders. On the page (five lines
+of 44 characters, `LanText` 10-12 and 21-22) the first sentence always, then what to do and the cause while they fit
+(`fit`); the log and `logs\mp-refusals.txt` get every file with both sides' sizes, hashes and states, and the
+editions and languages of both. After a refusal the page has a row MAKE A PROBLEM REPORT (`LanReport`, 192;
+setup.md "Problem reports"), until a match starts - the joiner's pages and the host's waiting page alike (there
+below CANCEL, or in place of the waiting line when three addresses fill the page): the fault may be the host's copy.
+
+Not checked in the game yet (2026-12-16): the menu's exchange on a local network and through the internet, the
+match's, the words on the page in each language, the report's zip; the rig's jobs are in changes.md 355.

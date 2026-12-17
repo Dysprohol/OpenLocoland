@@ -57,6 +57,7 @@ extern "C" int g_det_phase = 0;   // the phase of GameWorld_Run for the callers 
 extern "C" void __cdecl det_mark(int id);   // a border between two phases of the frame (LOCOFIX_DET_WATCH)
 extern "C" IMAGE_DOS_HEADER __ImageBase;
 void mp_step(uint8_t* world);   // mp.cpp: the network mode's turn (commands, the other machine)
+void player_orders_commands(bool begin);   // player_orders.cpp: a match's commands watched for a player's order
 void mp_level_start();          // mp.cpp
 extern "C" int g_mp_nodraw;     // mp.cpp: this frame of the network mode is not drawn
 
@@ -1144,7 +1145,9 @@ int __fastcall GameStep_det(void* world_, void* edx) {
         __asm fldcw cw
     }
     if (!(at<uint32_t>(world, WORLD_FLAGS) & 0x20)) {
+        player_orders_commands(true);   // the match's commands of the turn: a player's order seen (player_orders.cpp, only looks)
         mp_step(static_cast<uint8_t*>(world_));
+        player_orders_commands(false);
         fuzz_step(static_cast<uint8_t*>(world_));
     }
     const int result = g_game_step(world_, edx);

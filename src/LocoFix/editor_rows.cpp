@@ -26,6 +26,7 @@ void PanelRows::begin(POINT mouse) {
     tips_.clear();
     holds_.clear();
     drawn_ = GetTickCount();
+    band = ROW;
     edit_font_size(FONT, cw, ch);
 }
 
@@ -62,9 +63,9 @@ float PanelRows::hold_text(float x, float y, const std::string& text, std::funct
                            std::function<void(int)> pick) {
     const std::string shown = ui_clickable(text);   // a choice: in brackets
     const float w = shown.size() * cw, t = y - ch / 2;
-    const bool over = hover(x - 2, y - ROW / 2, x + w + 2, y + ROW / 2) || (pressed_ && hold_.l == x - 2 && hold_.t == y - ROW / 2);
+    const bool over = hover(x - 2, y - band / 2, x + w + 2, y + band / 2) || (pressed_ && hold_.l == x - 2 && hold_.t == y - band / 2);
     if (!quiet) edit_draw_text(over ? LIT : FONT, x, t, shown.c_str(), STEP);
-    hold_area(x - 2, y - ROW / 2, x + w + 2, y + ROW / 2, std::move(click), std::move(choices), std::move(pick), text.c_str());
+    hold_area(x - 2, y - band / 2, x + w + 2, y + band / 2, std::move(click), std::move(choices), std::move(pick), text.c_str());
     return x + w + cw;
 }
 
@@ -130,12 +131,12 @@ float PanelRows::put(float x, float y, const std::string& text, bool current, st
     // a choice in brackets (ui_clickable), its underline under its words; the test log keeps its words
     const std::string shown = act ? ui_clickable(text) : text;
     const float w = shown.size() * cw, t = y - ch / 2, inner = shown.size() > text.size() ? cw : 0;
-    const bool over = act && hover(x - 2, y - ROW / 2, x + w + 2, y + ROW / 2);
+    const bool over = act && hover(x - 2, y - band / 2, x + w + 2, y + band / 2);
     if (quiet) return x + w + cw;
     edit_draw_text(current || over ? LIT : FONT, x, t, shown.c_str(), STEP);
     if (current && act) edit_fill(x + inner, t + ch, x + w - inner, t + ch + 2, 0xe0f0e080);
     if (record) shown_.push_back({x, t, x + w, t + ch, text, act != nullptr, kind});
-    if (act) items_.push_back({x - 2, y - ROW / 2, x + w + 2, y + ROW / 2, std::move(act)});
+    if (act) items_.push_back({x - 2, y - band / 2, x + w + 2, y + band / 2, std::move(act)});
     return x + w + cw;
 }
 

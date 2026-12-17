@@ -86,6 +86,7 @@ bool menu_background_shown();
 void fog_buffer_cover(int w, int h);          // fog_buffer.cpp
 bool status_bar_rebuild(uint8_t* player);     // status_bar.cpp
 void status_bar_room(uint8_t* player);
+bool mp_on();   // mp.cpp: the network mode (the local army is then World.army, +0x21c)
 void interface_messages_rescale();            // interface_texts.cpp
 bool editor_level_held();                     // editor.cpp
 bool level_current_format(const char* map);   // editor.cpp: a mission or a custom map, not a menu's scene
@@ -1059,7 +1060,7 @@ void zoom_view_size(double z, int& w, int& h) {
 bool zoom_view_apply(double z, double surface_z) {
     if (!g_installed || !world() || !graphics()) return false;
     const bool was_view = g_view;
-    uint8_t* player = at<uint8_t*>(world(), 0x220);   // World.players[0], the human
+    uint8_t* player = at<uint8_t*>(world(), 0x220 + 4 * (mp_on() ? at<int>(world(), 0x21c) & 3 : 0));   // the local player
     const bool own = std::fabs(z - zoom_view_base()) < 1e-6;
     if (own && !g_own_view) {
         if (!screen_set_view(1, 1, 0, 0, nullptr)) return false;
@@ -1182,7 +1183,7 @@ void zoom_view_restored() {
     g_menu = false;
     g_z = zoom_view_base();
     move_interface(false);
-    status_bar_rebuild(at<uint8_t*>(world(), 0x220));
+    status_bar_rebuild(at<uint8_t*>(world(), 0x220 + 4 * (mp_on() ? at<int>(world(), 0x21c) & 3 : 0)));
     interface_messages_rescale();
 }
 

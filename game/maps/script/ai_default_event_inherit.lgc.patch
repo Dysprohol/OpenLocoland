@@ -32,15 +32,28 @@
   if (!Action(depo,act_getarmy,0,0)) Message("DepoAttacked",GetX(depo),GetY(depo));
 +#endif
  }
-@@ -121,3 +137,7 @@
+@@ -114,2 +130,5 @@
+ static string depo_com;//сохраненные команды и содержимое строительства для депо игрока при его уничтожеии
++#ifdef PVP   // a match: army 1 is a player too - its factory comes back with its build list and orders, as army 0's does
++static string depo_com1;
++#endif
+ 
+@@ -121,3 +140,10 @@
    }
++#ifdef PVP
++  if(Action(depo,act_getarmy,0,0)==1) depo_com1=GetCommands(depo);
++#endif
 +#ifdef PVP   // the side of this machine's player (PvpSide, pvp_on.lgc): 0 its own army, 1 the other player's
 +  Message("DepoDestroy"+itoa(PvpSide(Action(depo,act_getarmy))),GetX(depo),GetY(depo));
 +#else
    Message("DepoDestroy"+itoa(Action(depo,act_getarmy)),GetX(depo),GetY(depo));
 +#endif
  }
-@@ -138,3 +158,7 @@
+@@ -137,4 +163,11 @@
+     enemy_depo=depo;
++#ifdef PVP
++    if( Action(depo,act_getarmy,0,0)==1 && depo_com1!="" ) SetCommands(depo,depo_com1);
++#endif
    }
 +#ifdef PVP   // the side of this machine's player (PvpSide, pvp_on.lgc): 0 its own army, 1 the other player's
 +  Message("DepoBirth"+itoa(PvpSide(Action(depo,ACT_GET_ARMY))),GetX(depo),GetY(depo));
@@ -48,7 +61,7 @@
    Message("DepoBirth"+itoa(Action(depo,ACT_GET_ARMY)),GetX(depo),GetY(depo));
 +#endif
  }
-@@ -142,2 +166,22 @@
+@@ -142,2 +175,22 @@
  
 +// OpenLocoland: on our maps (CUSTOM_MAP) the capture flash of a fort or a mining plant tints the whole screen in
 +// the colour the taking army shows (the player's side swaps army 0's colour with PLAYER_SIDE's; LocoFix's
@@ -71,7 +84,7 @@
 +}
 +#endif
  dBuildingCapture(int building)
-@@ -146,3 +190,7 @@
+@@ -146,3 +199,7 @@
    {
 +#ifdef PVP   // the side of this machine's player (PvpSide, pvp_on.lgc): 0 its own army, 1 the other player's
 +    if(PvpSide(Action(building,act_getarmy,0,0))==0) Message("DepoCaptured",GetX(building),GetY(building));
@@ -79,7 +92,7 @@
      if(!Action(building,act_getarmy,0,0)) Message("DepoCaptured",GetX(building),GetY(building));
 +#endif
    }
-@@ -150,3 +198,7 @@
+@@ -150,3 +207,7 @@
    {
 +#ifdef PVP   // the side of this machine's player (PvpSide, pvp_on.lgc): 0 its own army, 1 the other player's
 +    if(PvpSide(Action(building,act_getarmy,0,0))==0) Message("MasterCaptured",GetX(building),GetY(building));
@@ -87,7 +100,7 @@
      if(!Action(building,act_getarmy,0,0)) Message("MasterCaptured",GetX(building),GetY(building));
 +#endif
    }
-@@ -157,3 +209,7 @@
+@@ -157,3 +218,7 @@
      {
 +#ifdef CUSTOM_MAP
 +      Effect(eff_nuke,SideFlash(0));
@@ -95,7 +108,7 @@
        Effect(eff_nuke,0x00ff00);
 +#endif
      }
-@@ -169,6 +225,14 @@
+@@ -169,6 +234,14 @@
            ai_trains_target[ii]=0;
 +#ifdef CUSTOM_MAP
 +      Effect(eff_nuke,SideFlash(Action(building,act_getarmy,0,0)));
@@ -110,7 +123,7 @@
        Message("FortCaptured"+itoa(Action(building,ACT_GET_ARMY)),GetX(building),GetY(building));
 +#endif
      else
-@@ -176,3 +240,7 @@
+@@ -176,3 +249,7 @@
        Action(building,ACT_BUILD_UNIT,725);//начать строительство пустого объекта для дыма
 +#ifdef PVP   // the side of this machine's player (PvpSide, pvp_on.lgc): 0 its own army, 1 the other player's
 +      Message("FactoryCaptured"+itoa(PvpSide(Action(building,ACT_GET_ARMY))),GetX(building),GetY(building));

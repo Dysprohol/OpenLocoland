@@ -63,7 +63,10 @@
 // flagman a gold and a light grey glow of ours (glow, below) and the enemy the game's red. Any other object under
 // the cursor the engine lights with CNST 22, the game's pale yellow: since 2026-11-29 the player's own (army 0)
 // a lighter shade of the player's colour instead, on every side (other_highlight), the neutrals' and the
-// pirates' still CNST 22. A map with the game's colours gets the engine's flagman and enemy glows exactly. The
+// pirates' still CNST 22. A map with the game's colours gets the engine's flagman and enemy glows exactly. In
+// a network match the local army is World.army's (mp.cpp sets it per connection): ours, the enemy's and the
+// own hover follow it, so a red player's selected trains and buildings glow red and the enemy's green, as the
+// colours are in a local game. The
 // four loads become calls of ours (the registers they clear after them, as before).
 #include "editor_vid_colour.h"
 #include "mods.h"
@@ -72,6 +75,10 @@
 #include <cstdint>
 #include <cstring>
 #include <unordered_map>
+
+bool mp_on();   // mp.cpp: the network mode (the local army is then World.army, +0x21c)
+uint8_t* interface_vid(int nvid, int scale);   // interface_scale.cpp: the picture's copy at a bigger scale
+int interface_nvid(int nvid, int scale);       // ...and the number that copy has (nvid when it has none)
 #include <unordered_set>
 
 namespace {
@@ -304,8 +311,19 @@ uint32_t glow(int colour) {
     default: return option(OPT_OURS_HIGHLIGHT);
     }
 }
-uint32_t __cdecl ours_highlight() { return glow(army_shows(0)); }
-uint32_t __cdecl enemy_highlight() { return glow(army_shows(1)); }
+// The local player's army: in a network match World.army (+0x21c, mp.cpp sets it per connection), else 0.
+int local_army() {
+    uint8_t* w = *reinterpret_cast<uint8_t**>(G_WORLD);
+    if (!mp_on() || !w) return 0;
+    static bool logged = false;
+    const int army = at<int>(w, 0x21c) & 3;
+    if (!logged) {
+        logged = true;
+        patch::log("army colours: the local army is %d in this match", army);
+    }
+    return army;
+}
+uint32_t __cdecl ours_highlight() { return glow(army_shows(local_army())); }
 
 // The glow of the player's own object under the cursor (the maintainer's decision, 2026-11-29): the engine
 // gives every object under the cursor that is not the enemy's CNST 22, the game's pale yellow - the player's
@@ -320,7 +338,17 @@ uint32_t __cdecl enemy_highlight() { return glow(army_shows(1)); }
 constexpr uint32_t OWN_HOVER[4] = {0xE7C7E7, 0x9FFADC, 0xAAD205, 0xE3E5C8};
 uint32_t __cdecl other_highlight(const uint8_t* object) {
     const int army = object ? static_cast<int>((at<uint32_t>(const_cast<uint8_t*>(object), 0x28) >> 10) & 3) : -1;
-    return army == 0 ? OWN_HOVER[army_shows(0) & 3] : option(OPT_OTHER_HIGHLIGHT);
+    const int local = local_army();
+    if (army == local) return OWN_HOVER[army_shows(local) & 3];
+    // the other match army reaches this load in a match (army 0 for a red local: the engine's enemy test is
+    // army 1's): its full glow, in its shown colour, not the pale yellow of the neutrals
+    if (army == 0 || army == 1) return glow(army_shows(army));
+    return option(OPT_OTHER_HIGHLIGHT);
+}
+uint32_t __cdecl enemy_highlight() {
+    // the engine fires this load for objects of army 1 only (the cmp at 0x423910): in a match of the red
+    // local player those are his own, so they take the own hover shade, not the enemy's full glow
+    return local_army() == 1 ? OWN_HOVER[army_shows(1) & 3] : glow(army_shows(1));
 }
 // In place of the load of CNST 22: the object (eax) in, the glow out in eax; ecx and edx are cleared after it.
 __declspec(naked) void other_highlight_stub() {
@@ -362,14 +390,24 @@ void install_highlights() {
 // and its own afterwards (the constructor counted it in its VID's army, the destructor uncounts it by its flags).
 // The engine paints the palettes, so the picture shows what an object of that army shows on this map (a map whose
 // player took another side's colour too), and a VID with no per-army palettes looks the same in every army.
+//
+// A colour shift of the stand-in's own (draw_vid_shift; the Track tool's RAIL pictures in the colour their kind has on
+// the map): Object_SetGamma (0x448a20) gives it one in its ObjectExtra - made there, freed by the stand-in's destructor
+// (Object_Destruct deletes a non-null extra) - and SpriteVid_Draw then paints the picture's original palette with that
+// shift: with the map's light added, or for a picture drawn in its own colours (VID flag 0x800, the editor's atlases)
+// the shift alone (0x451238 ... 0x45127b: ApplyGamma, slot 12, with the extra's gamma). Nothing is kept in the VID.
 constexpr uintptr_t DRAW_VID_DRAW_OBJECT = 0x411bbf;
+constexpr uintptr_t OBJECT_SET_GAMMA = 0x448a20;
 constexpr int O_FLAGS = 0x28;
 constexpr uint32_t ARMY_BITS = 0xc00;
 int g_draw_army = -1;   // -1: the VID's own (the engine's)
+Gamma g_draw_shift = {0, 0};   // none: the army's palette
 
 using DrawObject_t = void(__fastcall*)(uint8_t* vid, void* edx, uint8_t* object);
+using ObjectSetGamma_t = void(__fastcall*)(uint8_t* object, void* edx, const Gamma* gamma);
 void __fastcall draw_object(uint8_t* vid, uint8_t* object) {
     const auto draw = reinterpret_cast<DrawObject_t>(at<void**>(vid, 0)[3]);   // Vid vtable slot 3, DrawObject
+    if (g_draw_shift.darken || g_draw_shift.brighten) reinterpret_cast<ObjectSetGamma_t>(OBJECT_SET_GAMMA)(object, nullptr, &g_draw_shift);
     if (g_draw_army < 0) {
         draw(vid, nullptr, object);
         return;
@@ -403,12 +441,93 @@ void install_draw_army() {
 
 }  // namespace
 
+// ---- the state bar's picture (VID 455) ----
+//
+// One image whose four armies are the game's four looks, not four sides (setarmygamma.lgc's menu_gamma):
+// 0 the bar's own, 1 the factory queue's yellow, 2 a unit that cannot be built, 3 the build choice. The
+// looks that mean "the player's side" take that side's colour and the queue and the untinted stay the
+// game's - a local game of another side gets exactly that from armyside.lgc's SetPlayerSide (455's armies
+// 0 and 3 = bar_gamma[side]). In a network match the turn is World.army's (local_army below), so the same
+// rows are painted for it here; as everywhere else in this file the colour is the one the local army
+// shows, so a match of any side and a local game of any side go through the same entries. A picture that
+// wears a side later is one number in STATE_BAR_PICTURES, a look that takes the side one in
+// STATE_BAR_SIDE_ARMIES.
+const int STATE_BAR_PICTURES[] = {455};
+const unsigned STATE_BAR_SIDE_ARMIES[] = {0, 3};
+// armyside.lgc's bar_gamma: the normal look of each side (green, red, yellow, black).
+const uint32_t BAR_GAMMA[4] = {0x1FF351, 0xEF4848, 0xE7E750, 0x1E450F};
+
+static Gamma local_bar_gamma() {
+    Gamma gamma = {0, 0};
+    army_gamma_from_script(BAR_GAMMA[army_shows(local_army()) & 3], gamma.darken, gamma.brighten);
+    return gamma;
+}
+
+// One picture's armies that show the local side, in the colour it shows. The type's own slot 7 as the
+// script's SetVid goes (editor_edit.cpp set_vid_gamma) paints a palette, and the shift is kept in
+// armyGamma too: a picture without per-army palettes (VID 455, imageFlags 0x21) gets nothing from
+// SpriteVid_SetGamma's palette branch (re/c/0044c000.c:2711 needs imageFlags 8), yet SpriteVid_Draw adds
+// obj->vid->armyGamma[the drawing object's army] to its pixels (re/c/0044c000.c:3262).
+void paint_state_bar_picture(uint8_t* picture) {
+    if (!picture) return;
+    const Gamma gamma = local_bar_gamma();
+    using VidSetGamma_t = void(__fastcall*)(uint8_t* vid, void* edx, const Gamma* gamma, unsigned army);
+    for (unsigned army : STATE_BAR_SIDE_ARMIES) {
+        const int offset = V_ARMY_GAMMA + 8 * static_cast<int>(army);
+        if (same(at<Gamma>(picture, offset), gamma)) continue;
+        reinterpret_cast<VidSetGamma_t>(at<void**>(picture, 0)[7])(picture, nullptr, &gamma, army);
+        at<Gamma>(picture, offset) = gamma;
+    }
+}
+
+// Is this picture one the state bar draws (VID 455 or the interface scale's copy of it)?
+bool is_state_bar_picture(int nvid) {
+    for (int picture : STATE_BAR_PICTURES) {
+        if (nvid == picture) return true;
+        for (int s = 2; s <= 3; ++s)
+            if (nvid == interface_nvid(picture, s)) return true;
+    }
+    return false;
+}
+
+// The shared picture and its bigger copies, before the bar's copies are made (status_bar.cpp show_bar:
+// interface_copy_colours copies these armies to them).
+void match_bar_colours() {
+    if (!mp_on()) return;
+    uint8_t* icons = vid_by_number(STATE_BAR_PICTURES[0]);
+    if (!icons) return;
+    for (int s = 1; s <= 3; ++s) {
+        uint8_t* v = s == 1 ? icons : interface_vid(STATE_BAR_PICTURES[0], s);
+        if (!v || (v == icons && s > 1)) continue;
+        paint_state_bar_picture(v);
+    }
+}
+
+// The pictures the state bar's slots draw: a level's own 455 need not be the shared one match_bar_colours
+// painted, and a panel change builds the list's objects with the interface scale's copies.
+void match_bar_icons(uint8_t* const* items, int count) {
+    if (!mp_on() || !items) return;
+    for (int i = 0; i < count; ++i) {
+        uint8_t* icon = items[i];
+        if (!icon) continue;
+        uint8_t* pic = at<uint8_t*>(icon, 0x1c);
+        if (pic && is_state_bar_picture(at<int>(pic, 4))) paint_state_bar_picture(pic);
+    }
+}
+
 // The army (0-3) whose colours Graphics_DrawVid draws the next pictures in, -1 each VID's own default (the engine's);
 // returns the one set before.
 int draw_vid_army(int army) {
     const int before = g_draw_army;
     g_draw_army = army >= 0 ? (army & 3) : -1;
     return before;
+}
+
+// The colour shift (darken, brighten as the engine's Gamma) Graphics_DrawVid's next pictures take as their own (both 0:
+// none, the engine's way) - see "a picture drawn in an army's colours" above.
+void draw_vid_shift(uint32_t darken, uint32_t brighten) {
+    g_draw_shift.darken = darken;
+    g_draw_shift.brighten = brighten;
 }
 
 void install_army_colours() {

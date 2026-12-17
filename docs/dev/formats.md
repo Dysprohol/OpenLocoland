@@ -731,7 +731,20 @@ strategic map's second page with its editor row (`ol_buttons` in `menu.lgc`).
 **Map files** (`src/LocoFix/custom_maps.cpp`). A custom map is a folder of `maps\` that holds
 `<folder>.map` - with its script `<folder>.lgc`, its texts, `brief.lst` and, with a picture of its
 own, `<folder>.vid` (and the editor's `<folder>.lakes`, the ground under its lakes - editor-ground.md "The ground
-under the lakes"; the game does not read it); nothing else makes it one. The page lists every such folder, however it came
+under the lakes" -, and `<folder>.band`, below; the game reads neither); nothing else makes it one.
+
+`<map>.band` (since 2026-12-16; `src/LocoFix/ground_rows.h`, editor-ground.md "The map's frame"): the editor's rows of
+ground past the GRID's last row, the strip the picture shows between the last row's ground and the frame. Little endian:
+the magic `OLBAND1\0` (8 bytes), the GRID's width in cells (u32), the rows (u32, 1 to 51), the hash of the map's GRID it
+was written with (u64: starting from 1469598103934665603, for the GRID's width, its height and each cell as a whole
+value v in turn, hash = (hash xor v) x 1099511628211 - the one `<map>.lakes` holds), then rows x width heights (i16, 0-400), a row at a
+time from the one next to the last GRID row. Written after a save only when the rows differ from the ones a map without
+the file gets from its picture (each cell's middle that a column of the picture shows, read from the frame up - a pixel
+of depth 1026 + 8z in screen row r shows the point at y = r + z -, takes the level shown there; a cell none shows takes
+the level of the nearest one shown above it in its column, the last GRID row's when none is), deleted when they do not; a file of another
+width or GRID, cut short, too long, of another magic or with a height out of 0-400 is not read (LocoFix.log says which).
+Map size writes the resized map's own. An older LocoFix and the game leave it alone; it goes with the map in the
+exchange's package and the mods' zips. The page lists every such folder, however it came
 (saved in the editor, imported, copied in by hand, renamed in Explorer), but the campaign's `lNN`,
 `script`, `outro`, the template and the editor's scratch (`_new*`, `_run` and `_run2` ..., a folder marked with
 `editor_new.txt`): the menu's script calls LocoFix's `ListCustomMaps()` (extern 204, free in

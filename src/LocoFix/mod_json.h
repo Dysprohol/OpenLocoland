@@ -37,7 +37,8 @@ inline std::string words(const std::string& msg) {
         {"Invalid control character at", "a line break or a tab inside a text (write \\n or \\t)"},
         {"Invalid \\uXXXX escape", "\\u needs four hex digits"},
         {"Invalid \\escape", "a backslash JSON does not know: write a path with / (vid/my.vid), or \\\\"},
-        {"Extra data", "more after the end of the file's { }"}};
+        {"Extra data", "more after the end of the file's { }"},
+        {"Too deeply nested", "more { and [ inside one another than a file of the game has"}};
     for (const auto& w : table)
         if (msg.compare(0, std::char_traits<char>::length(w[0]), w[0]) == 0) return w[1];
     return msg;
@@ -144,6 +145,11 @@ struct Scanner {
     const std::string& s;
     std::string msg;
     size_t at = 0;
+    // The reader calls itself for every { and [ inside another: a text of nothing but brackets would run a thread
+    // out of its stack (1 MB holds a few thousand). Some of what is read comes from the network (wormhole.cpp), from
+    // one who has proved nothing yet. No file of the game's or a mod's is near this deep.
+    static constexpr int MAX_DEPTH = 200;
+    int depth = 0;
     explicit Scanner(const std::string& text) : s(text) {}
     bool fail(const char* m, size_t pos) {
         msg = m;
@@ -280,8 +286,13 @@ struct Scanner {
             v.kind = Value::String;
             return string(idx + 1, v.text, next);
         }
-        if (c == '{') return object(idx + 1, v, next);
-        if (c == '[') return array(idx + 1, v, next);
+        if (c == '{' || c == '[') {
+            if (depth >= MAX_DEPTH) return fail("Too deeply nested", idx);
+            ++depth;
+            const bool ok = c == '{' ? object(idx + 1, v, next) : array(idx + 1, v, next);
+            --depth;
+            return ok;
+        }
         const auto word = [&](const char* w, Value::Kind k) {
             const size_t len = std::char_traits<char>::length(w);
             if (idx + len - 1 < n && s.compare(idx, len, w) == 0) {

@@ -2891,6 +2891,365 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       lines 45 lines apart: one of them was left unplaced there since 2026-12-09 (`editions.py check`: ru-steam
       24 exact, 1 not placed; now 24 exact, 1 shifted). The other depots place every change at its own line as
       before.
+  312. a match through the internet with a code, no port opened (`wormhole.cpp`, `wormhole_key.h`, `spake2.h`,
+      `secretbox.h`, `sha1.h`, `hashcash.h`, `wormhole_words.h`, `lan.cpp`, `mp.cpp`, `game/maps/menu.lgc.patch`).
+      The MULTIPLAYER page asks first for the way, LOCAL NETWORK or INTERNET, and
+      then has HOST GAME and JOIN GAME of it. INTERNET's HOST GAME: the map, the speed and the money, no password
+      and no port. The game takes a code from a magic-wormhole Mailbox server ("7-crossover-clockwork":
+      the server's number, two words of the game's) and shows it; the other player types it into INTERNET's JOIN GAME, a
+      field for the code alone. The two games agree on a key from the code (SPAKE2, as the `wormhole` tool does: its client protocol on
+      the wire, our own AppID), the host hands over the settings, and both start again with `--mp-relay-host` /
+      `--mp-relay-join <relay>`: each connects out to a Transit Relay, which glues the two connections of one token
+      (an HMAC of the match key), and the match's own proof and AES-GCM records run through it unchanged. A wrong
+      code, another version or another map spends the code and the host gets a new one. The servers are Least
+      Authority's (`wss://mailbox.winden.app/v1`, `relay.winden.app:4001`) unless `OpenLocoland.json` names others
+      (`"wormholeMailbox"`, `"wormholeRelay"`). The Mailbox connection is Windows' WinHTTP WebSocket; a host's
+      connection that ends while it waits is made again. Hashcash stamps for a server that asks for them are
+      implemented but met no server yet. Checked under Wine 10.0, two games on one machine: matches from the code to
+      the handshake through local servers and through the Winden ones (turn delay 2), by `LOCOFIX_LAN_TEST` and
+      by hand in the menu; a wrong code; a host waiting past the server's ping at 60 s; the cryptography against
+      python-spake2, PyNaCl and RFC 5869 (`tools/test_wormhole_crypto.cpp`, `.py`, `tools/test_hashcash.cpp`), the
+      meeting against the Python `wormhole` library (`tools/wormhole_peer.py`). Not run on Windows itself yet.
+  313. the match through the internet hardened after a review (`mod_json.h`, `wormhole.cpp`, `lan.cpp`, `hashcash.h`,
+      `mp.cpp`). The JSON reader called itself for every `{` and `[` with no limit, and the other side's first
+      message (`pake`) is read before it has proved anything: one who knew a host's nameplate alone (a small number)
+      could send some 8000 brackets and run the waiting game's thread out of its 1 MB stack. The reader now refuses
+      more than 200 levels, and the first message more than 256 characters. A host stops after three meetings in a
+      row that did not become the match (a wrong code, another version or map, silence) and says so, instead of
+      taking new codes for ever - each was one more guess in 65536 for whoever kept coming. The joiner no longer
+      connects to the relay the host's SETTINGS name: it must be the joiner's own (the default, or its
+      `"wormholeRelay"`), else the meeting ends with `ERROR relay` and a message on both pages - a host could name a
+      machine of its own to learn the joiner's address, or one on the joiner's network. Of the other side's
+      messages only the phases `pake`, `version` and `0` are kept, and the queue of the server's messages holds 64.
+      A Hashcash stamp is made for 24 bits at most (was 28: a minute at every connection). A `ws://` meeting server
+      is named in the log as one without TLS. The relay's token goes as plain TCP by the relay's protocol: one who
+      reads it can keep a match from starting and nothing more (noted at `RELAY_TOKEN`).
+  314. a LAN match agrees its key as a match through the internet does (`lan.cpp`, `lan_auth.h`, `sha256.h`,
+      `mp.cpp`; protocol OL-LAN 4, docs/dev/lockstep-design.md section 2). The menu's connection had its own
+      agreement: PBKDF2 of the password with the host's salt, an X25519 key pair each and proofs over the nonces.
+      The joiner's proof - heard on the network, or given to anything that answered as a host - could be tried
+      against a dictionary of passwords at leisure. Now both sides send one SPAKE2 message (`spake2.h`, the
+      wormhole's own: HELLO carries the joiner's, the new PAKE line the host's) and prove the key that comes of it;
+      a listener learns nothing of the password and a false host or joiner gets one guess a connection. The
+      records' keys and the match key come from that key alone (it is of one connection). PBKDF2, the salt, the
+      nonces and the key pairs of the menu's connection are gone, and `tools/test_sha256.cpp`'s PBKDF2 vectors with
+      them; the match's own connection (mp.cpp, the same for LAN and internet) is as it was. A game of the old
+      protocol is told `ERROR protocol` either way. Checked under Wine 10.0, two games on one machine: a LAN
+      match with the right password, a wrong password (both pages say so), and by hand-made connections an
+      OL-LAN-2 HELLO, a HELLO without a SPAKE2 message, the identity, a non-point, and a valid element with a
+      wrong proof; a match through the internet again after it. (Made on protocol 2 with one joiner at a time; put
+      onto protocol 3's host of several joiners at once on 2026-12-11 as protocol 4, each joiner's thread making its
+      own SPAKE2 with the hosting's password.)
+  315. the code of a match through the internet is `<nameplate>/<4 signs>/<4 signs>`, as `7/K3XM/9TQ4`
+      (`wormhole_key.h`, `lan.cpp` `code_signs`; the maintainer of the multiplayer branch, 2026-12-11: no word list,
+      four cryptographically random signs twice, none that reads as another). The two words of the `wormhole`
+      tool's list (16 bits: one guess in 65536) and `wormhole_words.h` are gone. Each of the eight signs is drawn
+      from `BCryptGenRandom` out of 31 - the digits and capitals without 0, O, 1, I and L - a byte of 248 or more
+      drawn again, so every sign is as likely as any other: 31^8 codes, 39.6 bits, still one guess a code. The
+      joiner may type small letters, and a dash or spaces for the strokes. Checked: `tools/test_wormhole_crypto.cpp`
+      (the alphabet, the even draw, typed forms, 20 texts that are not codes), and under Wine 10.0 a match by such a
+      code through local servers.
+  316. a match through the internet goes through a game server the player chooses: a Mailbox server and a
+      Transit Relay under one name (`wormhole.h` `Server`, `server_list`; the maintainer of the multiplayer branch,
+      2026-12-11: a list in the configuration, the two addresses chosen together and never apart). The list is
+      `OpenLocoland.json`'s `"wormholeServers"` (`name` of up to 32 printable ASCII characters, `mailbox`
+      `ws://` or `wss://`, `relay` `tcp://host:port`, `ws://` or `wss://`; 16 entries, a wrong one left out with a
+      log line), which replaces the keys `"wormholeMailbox"` and `"wormholeRelay"` of 312, or the game's own:
+      Magic Wormhole (by Brian Warner) `wss://relay.magic-wormhole.io/v1` + `tcp://transit.magic-wormhole.io:4001`,
+      Destiny (by Least Authority) `wss://mailbox.mw.leastauthority.com/v1` + `tcp://relay.mw.leastauthority.com:4001`,
+      Winden (by Least Authority) `wss://mailbox.winden.app/v1` + `wss://relay.winden.app`. Checked on 2026-12-11:
+      the first two are the defaults of the `wormhole` tool (its `public_relay.py`: "a relay I run on a personal
+      server"; `ws://relay.magic-wormhole.io:4000/v1` is the same server without TLS), the Destiny pair is what the
+      Destiny app is built with (`lib/main_la.dart`) - the addresses on its page, `wss://wormhole.app:4001/v1` and
+      `wss://wormhole.app:4003`, answered nothing - and the Winden pair is the Winden web app's. The four Least
+      Authority names are one machine with one certificate, but the joiner's relay must still be the host's
+      (313), so Destiny and Winden are two servers to the game. MULTIPLAYER -> INTERNET opens the page of the
+      servers (`menu.lgc` `MP_SERVER`): the warning that the other player must choose the same one, then three
+      servers at a time, each its name, the origins (scheme, host, port) of its mailbox and of its relay
+      (`wormhole::origin`; one over 42 characters is cut) and the relay's ping; up and down move the list when it
+      has more. `LanHostNet` and `LanJoinNet` take the server's place in the list, `LanText(100 + 10 * place + 0..3)`
+      gives the page's four lines. The ping is the time a TCP connection to the relay's host and port takes to open
+      (`wormhole::ping_ms`, the shorter of two, each relay in a thread of its own, again when the page asks 10 s
+      later): a Transit Relay says nothing to a connection before the other side has come, so there is no answer
+      to time, and the connection's own handshake is one trip there and back. A relay at `ws://` or `wss://` is
+      reached through WinHTTP's WebSocket (`wormhole::relay_socket`): two threads pass the bytes between it and one
+      end of a socket pair on 127.0.0.1 (the accepted end's peer port checked against ours), each chunk a binary
+      message, so `mp.cpp` reads and writes the relay as before; `--mp-relay-host` and `--mp-relay-join` take the
+      relay's address in that form. The code's field takes the stroke and the space too (315 let the joiner type
+      them, the field did not). Checked under Wine 10.0: the page with the game's list and with a list of six in
+      the file (one wrong, one over-long, the list moving), and matches through local servers, through Winden
+      (the `wss://` relay) and through Magic Wormhole; a joiner on Destiny against a host on Winden is refused
+      with the message on both pages; a wrong code ends the meeting as before. Not checked: under Windows, and
+      the build under MSVC.
+  317. the pages of a match through the internet after the maintainer's look at them (2026-12-12): the page of
+      the servers shows a server's name and under it only `PING:` (the two addresses were too much text; they stay
+      in `OpenLocoland.json` and in `LocoFix.log`'s line of a hosted game), an empty line between servers;
+      `LanText(100 + 10 * place + 1)` and `+ 2` and `wormhole::origin` are gone. An empty line stands between the
+      chosen server's name and HOST GAME / JOIN GAME, and before HOST on the host's page. The waiting page names
+      the game server above the code, and the code is `JOIN CODE:` there and on the joiner's field
+      (`MenuMultiCode`, `MenuMultiCodeField` in every pack). Checked under Wine 10.0 by the pages' pictures.
+  318. the game connects to no game server the player has not chosen (the maintainer of the multiplayer branch,
+      2026-12-12: a ping shows the server the player's address, which needs the player's choice). The page of the
+      servers shows names only, five at a time, and asks for no ping; the page after it shows the chosen server's
+      name and `PING:` above HOST GAME / JOIN GAME. `ping_text` measures the one relay it is asked for (316
+      measured every relay of the list at the first question). Checked under Wine 10.0 with a list of three whose
+      relays are local listening sockets: none gets a connection while the list is shown, and only the chosen
+      one's does after the click.
+  319. A match's secrets are set to zero once they are no longer needed (a review of the multiplayer, 2026-12-12):
+      they stayed in the process's memory, for a crash dump or another program of the same user to read. Wiped now
+      (`sha256::wipe`, through a volatile pointer so the compiler keeps the writes): in `spake2.h` the password's
+      point `pw*S` (a guess of the password could be tested against it), the shared point and the points that led
+      to them; in `sha256.h` a `Hash`'s state when it goes (an `Hmac`'s holds the key), the HMAC's pads and inner
+      hash, HKDF's `prk` and blocks; in `secretbox.h` the copies of a message and the tag's key; in `lan.cpp` the
+      password and the code in the hosting's or joining's `Game` as soon as its thread has taken them and in the
+      threads' own copies, the host's code of a meeting that ended, the menu's password and code fields when the
+      match starts (the fields no longer move in memory as they grow, so no earlier copy is left behind), the
+      match key's copies; in `mp.cpp` the match key once the connection's proofs are done and the records have
+      their keys. Not reached: the script engine's own copies of what the menu's fields show. Checked:
+      `test_sha256`, `test_x25519`, `test_hashcash` and `test_wormhole_crypto` (against the Python library) pass,
+      also under ASan/UBSan; under Wine a LAN match and a match through the internet connect and play as before.
+  320. The password and the code leave the process's memory with the page they were on (after 319, which left "the
+      script engine's own copies" out). A search of the whole memory of the game at the menu for a password typed
+      on JOIN GAME found, after the page was left: the field itself (`g_field[1]`, cleared only when a match
+      started - the menu never called `LanFocus(-n)`), and six copies of the text `MultiShown` builds every frame
+      ("3|0|0|4|1|10|1000|<password>|7790|..."), in blocks the game's C runtime had released without clearing.
+      Now: (1) `menu.lgc`'s `MultiForget` clears the password and the code fields (`LanFocus(-1)`, `(-4)`) when
+      MULTIPLAYER shows another page than HOST GAME / JOIN GAME and when the menu leaves MULTIPLAYER, before the
+      page's rows are deleted, and asks `MultiShown` once more - a script function's own variables keep their last
+      value until it is called again, and its `s` held the password (found by the same search: one copy left when
+      the page was left for another button of the menu). A password typed is typed again after coming back.
+      (2) `lan.cpp` clears every block the game releases (`HeapFree` through the exe's import, 0x4750dc, as
+      `mp.cpp` hooks it in a match) while the script is being handed a secret - `LanField(1)`, `(4)`, the host's
+      code in `LanText(5)`, a field forgotten - in that picture and the 7 after it (counted at the end of
+      `GameWorld_Run`, `RUN_LAN_SECRETS` of game_loop.h; pictures and not time, so a game standing still uses
+      none up); not otherwise, since the game has reads of released blocks that work by luck
+      (`GameWorld_CreateObject`, mp.cpp). (3) `push_string` hands the
+      engine the field itself, not a copy of ours; `cancel` clears the host's code at once, not when the meeting's
+      thread has ended. Checked under Wine with a test build that searches every readable page of the process for
+      a text (and for its tail alone: a released block's first bytes are reused by the heap): the password typed
+      on JOIN GAME and left on the page for 10 s: still there (6 copies, the page shows it); then BACK, or another
+      button of the menu, or a JOIN that fails and BACK: 0 copies; typed on HOST GAME
+      and hosting: 1 (the one the joiners' handshakes are made with), 0 after CANCEL; a code typed on the
+      internet's JOIN GAME: 0 after BACK or another button; the code an internet host is shown (read off the
+      screen): 8 while shown, 0 right after CANCEL. A LAN match and one through the internet play as before. Not
+      looked for: the password while the page shows it (6 copies, all in use), the window's messages of the keys.
+  321. a connection lost in the middle of a network match is made again (`mp.cpp`, lockstep-design.md section 12;
+      protocol 8). Until now any break - a cable, Wi-Fi changed for another network, a relay that dropped the pair -
+      ended the match for both ("The other player left the match."), though both games still held the same match,
+      each standing at a turn's edge. Now: a failed send or receive, or a turn's packet 5 s overdue, starts a
+      recovery on both sides; each connects again the way the match first did - the host listens again, the joiner
+      connects, or both go to the relay - with a recovery key made at the first connection's proof (HMAC of the
+      match key over that connection's X25519 secret and transcript), which gives the relay's token, the proofs
+      and new record keys; then each says which turn's packet it needs (`RESUME`) and gets the missing ones again
+      (the last 64 turns' are kept), and the match goes on. The tries: at once, then after 2, 4, 8, 16, 32 and
+      64 s (a public relay limits how often one may come), all within 180 s; a try that did not get out at all
+      (no network on this side: the name not found, nothing answered) is not counted and the next comes after the
+      same wait; one try's connection and the lookup of the relay's name get 3 s each (the lookup on its own
+      thread, beside a connection to the address kept from the match's start), so that this loop does not stand
+      20 s in the system's own wait, and a refusal counts only when the name was found (a NAT without its network
+      refuses by itself). A game that leaves on purpose says so first (`BYE`), so the other ends at once as before; a game
+      that was killed sends none, and the other gives up after its tries ("The connection to the other player was
+      lost.", `LanConnectionLost`). While it lasts a small window says what happens and has a button to leave
+      (`MpLost`, `MpLostTry`, `MpLostWait`, `MpLostLeave`; cs, de, hu and pl). Not made again: a connection lost
+      after the match is decided, and one after ten recoveries of a match. `wormhole::relay_socket` tells whether
+      the relay was reached. Tests: `LOCOFIX_MP_DROPTEST=<step>[,1]`.
+  322. what was written in a network match's chat no longer reaches the game (`mp.cpp` `mp_wndproc`,
+      lockstep-design.md section 10; reported 2026-12-12 with v0.2.15 beta 2: digits written in the chat changed the
+      selected train, and with the chat open at the end of a match the game went on to the next screen). The chat
+      took the `WM_KEYDOWN` of its keys, but the game's loop translates messages and the game reads its hotkeys from
+      the `WM_CHAR` that follows (`Player_HandleHotkey` 0x430c70; the scripts' `GetKey`): a space stopped the train,
+      A and R gave it orders, and on the end screen Enter, space or Esc pressed CONTINUE. Now the characters of a
+      key the chat took are the chat's too. Checked with `LOCOFIX_MP_KEYLOG=1` (tests: the keys that reach the
+      game, in `logs\mp.txt`): before, every character of a line and the Enter after it reached the game; after,
+      none. The chat on the end screen stays: the turns go on there and carry the lines. The end screen of a
+      network match goes on only by a click on CONTINUE - space, Enter and Esc no longer do it there (a player
+      about to write who pressed Enter without the line open left the match for both).
+  323. the chat is in no log (`mp.cpp` `chat_add`, lockstep-design.md section 10): `logs\mp.txt` had every line's
+      text, and a report's copy its length; now it has `CHAT mine` / `CHAT theirs` alone (`report.cpp` cuts the text
+      from an `mp.txt` an older build left). And the match's first connection no longer hangs the game
+      (`first_connection`, section 3): the game restarted into the match and stood, taking no messages, until the
+      other player was there - up to 120 s as "not responding". The connection and the handshake run on a thread;
+      the game's thread keeps the window answering and shows "Connecting to the other player..." with "Leave the
+      match" (`MpConnecting`; cs, de, hu and pl). Checked under Wine: the window while a host waits, its button,
+      a handshake that disagrees (different maps) ending both games with the reason, a match with chat.
+  324. The train's horn (SFX 153, wav\horn2.wav) seldom (the maintainer's word, 2026-12-13): every sound - the
+      scripts' PlaySFX and the engine's own, the horn on a command among them - goes through PlaySFX (0x4447e0);
+      a hook there (horn_chance.cpp) lets SFX 153 through with a 20% chance from a generator of its own, seeded
+      at install, so four of five commands stay quiet and no other sound changes. A skipped sound changes
+      nothing in the world and the simulation's random numbers are untouched (draw_random.cpp; BUGS.md F61).
+  325 Network match: orders the engine takes but the input never gives are left out (`mp.cpp` `owned()`,
+      lockstep-design.md section 6; a review of the commands, 2026-12-11, read from the code and not played): the
+      input's rules sit in `Player_HandleMouse`, `Player_HandleInput` and the factory panel, so a changed game
+      could send, with no desync, a coupling to the other player's train with its locomotive (`Train_IsUnpowered`
+      is asked at 0x43187d only, `Engine_CanCoupleWith` couples whatever has the link command), a ram of its own
+      train, an attack given to a fort's gun or a mine, an attack on a mine its type hides, a salute of the other
+      player's units (the animation is set at once) or of a dying one, a unit over its limit (`Player_CanBuild`
+      only greys the panel) and a queue entry replaced by a dearer one without the money (`Depo_ReplaceInQueue`
+      takes the price unasked: the money went below 0). Each is now checked as the input checks it, from the
+      world alone. Built, not yet run in a match.
+  326 Network match: army 1's destroyed factory came back unable to build (a player's report, 2026-12-11: "the
+      factory comes back, looks working, but its build list is empty"). The ruin (VID 103) turns back into a
+      factory (VID 102) after 120 s of game time - a new object with no build list; the script gives the destroyed
+      one's list and orders back (`dDepoDestroy` / `dDepoBirth`, `depo_com`) only to army 0 and the neutrals, and
+      army 1's list is not the map's but `mp.cpp`'s `share_build_lists`, given once at step 0. Under `PVP` the
+      script now keeps and gives back army 1's too (`depo_com1`, `ai_default_event_inherit.lgc.patch`). Checked in
+      a loopback match on the sandbox (a test hook destroys one factory at step 300, speed 2.0, 4700 steps): army
+      1's factory came back with a list of 0 units before and of its 14 after, army 0's with its 14 as before.
+  327 Network match: the mods are compared only when the game uses them (a review of the handshake, 2026-12-12).
+      `Hello` hashed `mods\.merged\` as it lies on the disk, and the folder stays there when the launcher's Mods
+      box is switched off: two games with the same merged mods, one with the box ticked and one without, agreed on
+      every hash and then played with different object types (the merged `objects.res` against the game's own) -
+      refused only when the mods also brought scripts (the script's logic). Now `mods.cpp` says whether the game's
+      open of `objects.res` went to the merged one (`mods_opened_merged`), and `Hello`'s mods are the folder's hash
+      only then, 0 otherwise ("mods (in use on one side only, or not the same)"). Checked under Wine, two games on
+      one machine with `examples/mods/gear-car`: both with mods the match starts; the joiner's box off, its
+      `mods\.merged\` still there: refused at the handshake on both sides.
+  328 Network match: the pictures are compared (the same review). `Hello` hashed the map and its script, but no
+      `.vid`: not the map's ground (`maps\l17\l17.vid` for PERMAFROST - the heights of the map are in it), not the
+      objects' pictures (`vid\*.vid`, whose own heights go into the world's grid where an object stands,
+      `SpriteVid_MarkGroundHeight`, read by `GetGroundZ` and `AskPlace`), not a mod's. Two games with a different
+      ground or picture passed the handshake. `Hello` (protocol 8, 172 bytes) now carries `pictures`: the image
+      file of every type of the world but the interface's (VID +0x29c; `det_is_ui_vid` leaves those out, a language
+      pack may have its own), each name and its bytes as the game opens them - through the exe's import of
+      `CreateFileA`, so a language pack's or a mod's copy counts in place of the game's file (`pictures_hash`).
+      Checked under Wine, two games on one machine, PERMAFROST: 471 files in about 0.2 s, the same on both; one
+      bit changed in the joiner's `maps\l17\l17.vid`: refused on both sides ("the pictures (.vid)"); with
+      `gear-car` on both sides 473 files, the same. Not hashed still: `Locoland.cfg`, a mod's `syncWithParent`.
+  329 Network match: a coupling calls off the other army's orders to couple to that train (`mp.cpp`
+      `mp_cancel_links`, `mp_coupled` in place of the call at 0x40acd0; lockstep-design.md, section 7; a player's
+      report, 2026-12-13: red's locomotive, green's locomotive and a red car a few metres apart - green orders its
+      locomotive to couple the car, red orders its own to the same car before green's has arrived, and the three
+      become one train with both players' locomotives that takes both players' orders). The order is checked when
+      it is given (`may_couple`: a train with no working locomotive, or with a car of one's own), but
+      `Engine_CanCoupleWith` asks at the contact only for the link command and its goal, and after a coupling of
+      two armies' trains `Train_HandleContact` calls off the attacks on the cars (`Object_CancelAttacksOn`), not the
+      orders to couple. The single player's enemy gives no such orders. Now, right after every coupling that leaves
+      the train with a locomotive, each train of another army than the coupling train's that has
+      `COM_ENGINE_LINK` with its goal in the new train is stopped (`Engine_SetTrainCommand` 0; `L` line in
+      `logs\mp.txt`). The same when red's locomotive comes first: green's order, given to a car standing alone,
+      would have coupled red's whole train. Checked under Wine, two games on one machine, sandbox, a test build
+      that gives the orders as each side's commands (red's 25,10,25 loses its last car and drives 400 px off,
+      green's 5,20 is ordered to the car, red's locomotive is ordered to it when green's is 139 px from it): before,
+      green coupled the car at step 1083 and red's train joined at about 1400 - one train `a0 20, a0 5, a1 25, a1 10,
+      a1 25`; now `L 1083 a1: the order to couple is called off (army 0 coupled the train)`, red's train stands
+      where it was to the end (1500 steps). Red ordered first from beside its car: it couples at step 294, `L 294
+      a0: the order to couple is called off`, green's train stops at 133,1375 (before: still driving to the car
+      with its order). The same lines in both games, no desync; a fuzzed pair (4000 steps): no desync, the rule not met. An order given
+      after the coupling is left out too (`couple_own` in `may_couple`, and in place of `Train_HasArmy` at 0x431839
+      so the cursor offers the same): a car of one's own in the train allows the coupling only while no other
+      army's car with power is in it - the original let the player couple to the enemy's train that held a car of
+      his, which in a match made the same train of two players' locomotives by a second click. Checked the same
+      way, red's order given the step after green coupled: `REJECT 1088 a1 action`, red's train stands, the same in
+      both games. The cursor's side of it was not clicked through.
+  330 PERMAFROST without kamikazes and the two heaviest weapons (`game/maps.new/permafrost`: `permafrost.lgc`,
+      `objects.tsv`, `brief.txt`; GUIDE.md / PRZEWODNIK.md "One of two maps"; the maintainer, 2026-12-13). The
+      start no longer makes a kamikaze (VID 97) on each player's loop - a start is the big locomotive with the
+      flamethrower car alone - and both factories' build lists are `10 25 80 85 45 82 90`: the kamikaze, the
+      Nuclear Mortar (VID 75, range 850) and the Nuclear Missile (VID 62, range 1200) taken out. The green
+      factory has a row in `objects.tsv` now too: a match gives each factory what the other's list has (changes.md
+      "the factories' build lists shared"), so a list cut on one side alone would come back. Checked under Wine, two
+      games on one machine, the map made by `map_tool.apply_map` from the slot's `l17.map` (the old `objects.tsv`
+      gives the installed `permafrost.map` byte for byte, the new one a map 12 bytes shorter): `BUILD LISTS 2
+      factories, 7 units, 0 added` (before: 10), the only trains at step 40 are the two `10, 90` of the start, 700
+      steps without a desync. The factory's panel was not looked at.
+  331 The key R sends a train to the repair point of its locomotive's army (`repair_choice.cpp`, engine.md "The
+      repair point a train goes to"; the maintainer, 2026-12-13: "find the locomotive, check its colour and then
+      look for the repair point by that colour"). The pick took the army of the train's first car, so a train
+      towing another army's cars in front of its locomotive - cars it coupled from the other side - went to the
+      other side's repair point, which takes nothing over and repairs none of the train's own cars. Now the army is
+      that of `Engine_FindLocomotive` (0x407fa0, the first car that pulls), the first car's only for a train
+      without one; for the player's key, a match's `C_REPAIR` and the enemy's AI (`RepairPointFor`) alike. A train
+      of one army's cars is picked for as before. Checked under Wine, two games on one machine, sandbox, a test
+      build that gives the orders as each side's commands: green's 5,20 couples a car red left (the train `a1 25,
+      a0 5, a0 20`) and presses R at step 1084 - with the first car's army `train of army 1 ... -> own point at
+      745,500 (army 1)`, now `train of army 0 ... -> own point at 674,1100 (army 0)`; the same line in both
+      games, 1500 steps without a desync. Not played by hand, and not tried in a single-player mission.
+  332 Network match: a train takes the orders of its locomotive's army (`mp.cpp` `mp_commander`,
+      lockstep-design.md sections 6 and 7; the maintainer, 2026-12-13, who saw both in a game: "the player whose
+      locomotive is coupled has the power ... the original player should lose control of the car and of the whole
+      train while the enemy's locomotive is coupled", "deselect the train when he has it selected and has just lost
+      it"). Selecting (`Player_CanSelect`) and the commands' check (`owned()`) went by the army of the car itself,
+      and a train's orders are the whole train's: the player whose car the other one towed could select that car,
+      drive the other's train off and end all of it with Ctrl+D. Now a car of a train is its locomotive's army's
+      (`Engine_FindLocomotive` 0x407fa0; a train without one, and a factory, as before): in `Player_CanSelect`
+      (0x432364), in the input's "the train to ram is ours" (0x431503) and in `owned()` for every train command, the
+      selection, the bar slot and the train to ram. So the towing player selects the towed car, orders through it
+      and may destroy it (D), and the other player's commands on it are left out. A player whose selected train
+      went to the other army has nothing selected from that step (`drop_lost_flagmen`, each step after the turn's
+      commands; `U` line in `logs\mp.txt`). And a coupling now calls off the orders to ram a car of the coupled
+      train given to the coupling army's other trains (`mp_cancel_links`, `COM_ENGINE_CLASH` 27): the cars were
+      another army's when the order was given, and the engine asks nothing more, so the train rammed its own
+      army's train. Checked under Wine, two games on one machine, sandbox, a test build that gives the orders as
+      each side's commands. Green's 5,20 couples the car red left, which red has selected: before, red's
+      `CanSelect` of it 1, `X 1088 a1 move` (green's train drove from 1290 to 1434), `X 1340 a1 train-death`
+      (green's train gone); now `CanSelect` 0, `U 1084 a1: the selected train is army 0's now, no longer
+      selected`, `REJECT 1088 a1 move`, `REJECT 1340 a1 train-death`, green's `CanSelect` of the car 1 and `X 1360
+      a0 kill` takes the car alone. The ram: green leaves a car, red's 25,10,25 is ordered to couple it and red's
+      20,5,20 to ram it: `L 3192 a1: the order to ram is called off (army 1 coupled the train)`, the second train
+      stands with command 0; with the rule off it kept command 27 behind the first. The same lines in both games,
+      no desync. Not clicked by hand: the cursor over such cars, and the attack order's target, which still goes
+      by the car's own army (a towed car of the other army is offered as a target and the order is left out).
+  333 Network match: towing a car of the other player no longer keeps that player's fire off the train
+      (`mp.cpp` `mp_spare`, lockstep-design.md section 7; the maintainer, who saw it in a game, 2026-12-13:
+      "coupling another's car gives a complete shield against the automatic attacks; other trains should attack
+      the other army's cars - all of them destroyed, the train goes back to its first colour and its first owner
+      has it again"). `Object_FindTarget` leaves out, for a shooter of army 0, every train with a car of army 0 in
+      it - the player's car the enemy coupled, to be got back - and a match gave both players that rule
+      (`mp_own_cars`): a train towing one car of the other player was never fired at by that player's units
+      unless ordered, and the forts' guns take no orders. Now a shooter of army 0 or 1 leaves alone only a car of
+      a train that takes its own army's orders (`mp_commander`: the cars its side's locomotive tows) and a car of
+      the train it stands on (a towed car's gun, found by the top of its links, does not fire at its own train);
+      every other car of the other army is a target. Played by the maintainer in a match of two games on one
+      machine (Wine, sandbox, speed 2.0, 2026-12-13): "the fix works". Not measured in the rig.
+  334 Network match: in a train without a locomotive a player ends and uncouples only their own cars (`mp.cpp`
+      `execute` `C_TRAIN_DEATH`, `owned()` `C_DETACH`; the maintainer, 2026-12-13). Such a train is nobody's as a
+      whole (`mp_commander`: each car its own army's), and it can hold both players' cars - what is left when the
+      locomotive that towed the other player's cars is destroyed. Ctrl+D given through one's own car ended every
+      car of it, the other player's too, and either player could uncouple any car. Now Ctrl+D there ends the cars
+      of the army that gave it, and a car to uncouple must be that army's; a train with a locomotive is as
+      before, all of it its locomotive's army's. Checked under Wine, two games on one machine, sandbox, a test
+      build that gives the orders as each side's commands: red's 25,10,25 couples a car green left and loses its
+      locomotive (D), which leaves the train `a1 25, a0 20`; red's order to uncouple green's car is `REJECT 3348
+      a1 detach`, green's Ctrl+D (`X 3368 a0 train-death`) takes the green car and the red one stands alone. The
+      same lines in both games, no desync. Not clicked by hand: the train's panel still offers the other
+      player's car to uncouple, and the command is left out.
+  335 A repair car stands while it takes a mine (`ai_default_event.lgc.patch`, `F086_0`; BUGS.md F59; the
+      maintainer, 2026-12-13, from a player's game: "the repair car should not be able to fly through a mine").
+      The script stopped the car once (`ACT_STOP` 1 when it starts the mine's timer at 10000) and took the mine
+      3 s later with any repair car within 30 px, moving or not: an order in between - in a match also one given
+      just before the stop and carried out after it - drove the car over the mine, which went all the same; and
+      the timer, running on after the car had left, let a car that came within its 10 s pass unstopped and take
+      the mine in passing. Now a car in reach with a command again (`ACT_GET_COMMAND`, 0 after the stop) is
+      stopped again while the timer is 7000 or more, and the timer is set to 0 when no car is within 30 px. Not
+      under `#ifdef PVP`: the missions too. Played by the maintainer in a match of two games on one machine
+      (Wine, sandbox, 2026-12-13): the bug before the change, "works" after it. Not measured in the rig.
+  336 A factory destroyed gives back what its queue cost (`factory_log.cpp`, a hook on `Depo_Move`; BUGS.md
+      F60; a player's report of a match, 2026-12-13, the maintainer: "add the refund - in single and in
+      multiplayer"). The original takes a unit's price when it is queued and gives it back only when the panel
+      removes or replaces the entry; a destroyed factory is deleted with its queue, so the money of the units not
+      yet built was gone - in a mission as in a match. Now a factory in its death animation pays every entry's
+      full price back to its army (the one being built too, as the panel's remove does) and empties its queue;
+      a computer's factory too. Checked on this machine under Wine with a test line in a copy of the sandbox's
+      script (both factories: money set to 1000, units queued by `ACT_BUILD_UNIT` at 6 s, `ACT_DAMAGE` 100000 at
+      10 s, `GetMoney` logged each second): one game, the DLL before the change - 915 / 945 before the hit and
+      after it; with the change - 915 / 945 before, 1000 / 1000 after, `factory: army 0 at 319,1035 destroyed -
+      3 queued units paid back, 85 money`. Played by the maintainer in a match of two games on one
+      machine (Wine, sandbox): green's factory with ten VID 20 queued (money 750) destroyed at 128 s - the same
+      line in both games, `destroyed - 10 queued units paid back, 250 money`, the hashes the same up to step 8192;
+      "everything worked". Not run on Windows, not in the rig; the DLL was built with clang-cl here, not by the
+      project's build.
+  337 The match's chat on a black translucent ground (`mp.cpp` `mp_draw_chat`, the controls card's box as
+      `ui_dark_box`, `controls_card.cpp`; the maintainer, 2026-12-13: the maps have every colour, and no colour
+      of text shows on all of them). A line shown for its 15 s has the box (black at 150 of 255) under itself, as
+      wide as its text; with the chat open (TAB) one box lies under the whole chat - every line kept and the line
+      being written - always across the picture (the left margin on the right too), whatever the lines' lengths.
+      The rows go by the font's cell (`GetTextMetrics`, taller than its 14 px) with 3 px above and below and 8 px
+      at the sides: the first try's rows of 17 px cut the box under the descenders (the maintainer: "the margins
+      are too thin, the text is cut at the bottom"). The text and its shadow as before. Only this machine's
+      picture. Seen under Wine in a match of two games on one machine (sandbox): the first try in both states,
+      by the maintainer too; the wider margins on a shown line. The open chat's full width was not seen (the keys
+      could not be sent to the window here). Not run on Windows; the DLL was built with clang-cl here.
+  338. Network match: the sides' highlights follow the local army (`army_colours.cpp`, `depot_rows.cpp`; BUGS.md F62; the maintainer's screenshots, 2026-12-13). Ours/enemy/own-hover glows were hard-coded to armies 0/1, so the army-1 player's selected trains and buildings glowed green and the enemy's red, and the factory panel's buildable states and limit counters were counted for army 0; in a match they now follow World.army (the local army) and the local player object. Outside a match unchanged.
   The parts of the state bar are FRAME objects (texts too): `Frame_Construct` (0x40c4d0)
   takes a screen position, adds the camera to it and puts the object on `World.menu`, whose
   objects `SetPosition` moves with the camera, so they stay on the screen. Objects that
@@ -2907,6 +3266,276 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
   The stretch of LocoFix's screen scaling (mission 1, the menus in a window bigger than
   1024x768) is nearest-pixel since - a filtered stretch of its own (Direct3D) would bring
   the smoothing back.
+  339. Network match: the state bar's and the factory list's icons in the local army's colour (`army_colours.cpp`,
+      `depot_rows.cpp`, `status_bar.cpp`; the maintainer's screenshots, 2026-12-14). VID 455's four armies are the
+      game's four looks, not the four sides (`setarmygamma.lgc`'s menu_gamma: the bar's normal look, the factory
+      queue's yellow, a unit that cannot be built, the build choice), and a local game of another side lights the
+      two that mean the player - armies 0 and 3 - in that side's colour (`armyside.lgc`'s SetPlayerSide, bar_gamma).
+      A red player in a match is army 1, so the picture kept the game's green: `match_bar_colours` paints 455's
+      armies 0 and 3 in the colour the local army shows (`army_shows(local_army())`, so a match of any side and a
+      local game of any side go through the same tables, STATE_BAR_PICTURES and STATE_BAR_SIDE_ARMIES) before the
+      bar's bigger copies are made, and `depot_rows.cpp` paints the picture each slot draws whenever it is up, since
+      a level's own 455 need not be the shared one and a panel change builds the list's objects with the scale's
+      copies. 455 has no per-army palettes (imageFlags 0x21), so the sprite class's SetGamma stores nothing
+      (re/c/0044c000.c:2711 needs imageFlags 8); the shift is kept in armyGamma, which the drawing adds to the
+      picture's pixels (re/c/0044c000.c:3262). The queue stays yellow and a unit that cannot be built untinted on
+      every side, as in a local game. The game's scripts are not changed: in a local game armyside.lgc still does
+      it, and in a match there is no such line. Seen by the maintainer in play (red player, this machine): red icons
+      in the bar and in the build list.
+  340. Network match: a click on the waiting page's join code copies it (`lan.cpp` `EX_COPY`, `game/maps/menu.lgc.patch`
+      `LanCopyCode`, the note `LanJoinCopied` in every pack), with the mouse over it as over the page's buttons.
+      The number was 239, which the game's `export.lgc` declares as the engine's `BreakTrain`: any map's script
+      calling `BreakTrain` would have got the copy instead, silently. `tools\test_script_externs.py` found it in CI
+      (the hook's constant was not named `EXTERN_...`, so the test saw only the script's declaration); it is 78 now,
+      which `export.lgc` does not declare. The 239-254 range is the engine's own; the comment in `lan.cpp` says so.
+      Checked by the maintainer in play (the click copies the code) and by `test_script_externs.py`.
+  341. Network match: LAN passwords and internet join codes agree on CPace with fresh session nonces; internet codes
+      have twelve signs. Three wrong LAN passwords stop hosting, internet hosting stops after three failed meetings,
+      and each recovered match connection gets its own key. The match Hello also verifies which side sent it. The
+      protocol stays at 9, which combines this with the integration's protocol-8 resume and world-picture checks.
+      Checked locally in the Windows Sandbox rig: en/pl LAN match, random orders, forced disconnect at step 1500,
+      and a failed first reconnect proof; both sides resumed and all 8,956 compared steps matched. CI build and
+      tests passed.
+  342. Network match: the copied join code comes with the game server's name, a line each, and the code's field takes
+      the code out of a pasted page (Yeriyahu's advice in #30: paste the code alone, the host's two lines as they
+      are, or a full phrase - "Destiny by Least Authority : 7/K3XM/9TQ4/H7WB"). `LanCopyCode` puts
+      `server name\r\ncode` on the clipboard; Ctrl+V in the code field (focus 4, `field_wndproc`, `code_in_line`)
+      scans the pasted lines for the first part `wormhole_key::code_of` reads as a code and fills the field with
+      it, else with the first line as before. No server is chosen and no joining starts: the player still picks the
+      server and presses JOIN GAME. The other fields keep the first line. The note to the player (`LanJoinCopied`)
+      stays the same text in every pack. Checked by reading; not seen in play yet.
+  343. In the held editor level everything standing past the map's frame is drawn whole again, the liquids' tiles too
+      (editor-ground.md "The map's frame"; the maintainer, 2026-12-16): since 262 the parts of those tiles past the
+      frame were painted black after the whole scene (`draw_map_frame`), so over the rails, embankments, towers and
+      reeds there as well - a black strip over the top line with the objects visible again above it, and an embankment
+      ending at the bottom line. On ChokePoint the water tiles at y 64, level 25, reach 25 px over the top line and
+      those at y 1600 about 103 px under the bottom one. The black fill is gone; only the editor drew it.
+      Checked in the test rig on ChokePoint at 1920 x 1080, before and after: the top and the bottom edge, zoomed out
+      to 80 %, and Run the level, which looks the same.
+  344. Editor, Train arrivals: THEN has the same list for every army - STAYS (not the enemy), DRIVES TO A POINT,
+      PATROLS, GUARDS A POINT (ours, the neutrals' and the pirates': an area of - n PX + round the point), ATTACKS
+      (FROM THE ENTRY or FROM A POINT picked, driven to first) and TARGET (an object picked on the map), with TAKES THE
+      CARGO as before (editor-mission.md "Attacks, guards and targets of the arrivals"; the maintainer, 2026-12-16).
+      The enemy's attack from the entry, guard and patrol stay its AI's tasks; the rest is the runner's
+      (`ArrivalFight`), takes no AI slot and waits for none. A neutral arrival that attacks fights every side, that
+      train alone. A train that attacks never goes back to its entry: from the entry it waits at the rail point
+      nearest the middle of the map the track leads to. A player's own order to such a train drops its arrival order
+      for good (`PlayerOrder`, LocoFix's script function 180, `player_orders.cpp`: seen around the player's input and
+      a network match's commands only); a captured train loses it as placed trains do. A guard takes a hostile train
+      only while it is itself within 2 radii of its point. A map without these choices is written as before, byte for
+      byte (its runner compared with the one before). An arrival's screen with more rows than the panel holds puts
+      EVERY beside WITHOUT END and, if need be, its rows of text closer, so nothing runs into the bar; those that fit
+      look as before. Seen in the test rig: the scripts compile; ours attacking from the entry (target after target, the
+      second wave came in) and from a point; a neutral attacking the enemy's train and, in another run, ours, the
+      neutrals' rule unchanged; the enemy attacking from a point; both TARGETs firing at their building; the enemy's
+      AI tasks in the AI's slots as before; a player's order dropping the arrival's order, the next wave attacking.
+      The
+      crowded screen seen in English and German; the 20 missions and a network match of 3 minutes with random orders (on
+      a map without these arrivals) passed. Not seen: these arrivals in a match, a captured fighting train, a full
+      pool, a target destroyed.
+  345. Editor, Ground height: a drag no longer leaves a wall's depth over or under level ground (editor-ground.md "The
+      relief and the heights of objects"; `ground_relief`). Each frame of a drag draws what changed since the frame
+      before against the stroke's start picture, whose walk covered that frame's rows alone: ground an earlier frame had
+      moved was paired with a row it never showed and took that row's depth, and later strokes carried it on. The walk
+      now covers every row a drawn point can have shown and every old ground in front of it. Maps saved with such depth
+      are not repaired at a load (REPAIR does it where drawn). `tools/ground_fuzz.py --relief` adds pits filled by a drag
+      and checks every pixel's depth on maps without liquids. Seen in the test rig (a pit filled by a drag: 428 px up to
+      68 levels off before, 0 after; a canyon flattened over: 5455 px up to 70 levels off before, 0 after, and 0 after
+      undo). The strip under the last row, which this entry also redrew over more columns (its streaks gone in the rig,
+      6 ms a frame against 1.9, then 3 ms), is ground of its own instead since 347.
+  346. Editor: the held level is always shown in the light of its time of day, chosen by four buttons at the top
+      right, and the Track tool sets its rails' colour (editor-ground.md "The time of day" and "The colour of a kind";
+      the maintainer, 2026-12-16). DAY, EVENING, NIGHT and MORNING stand on a plate of their own over the music
+      player, in its look, and are Mission settings' TIME OF DAY (START_DAYNIGHT): one value, a click there is the WORLD
+      page's change - one step of the history, the map not saved -, and the level is shown in that time's light with
+      the script's own GAMMA1-4 after a load, a new map, a change in either place, undo, redo and the way back from Run
+      the level. On a campaign's mission or a map with the author's own script the buttons only show the light and the
+      map keeps its time; the tip says so. The object's panel loses SEEN AT, which showed it only while open. The map's
+      own light (its GRPH) is put back around every write, so a map nobody changed is saved byte for byte as before;
+      the light reaches nothing else that is saved (the ground's tiles take it as their tint when drawn, the
+      interface's pictures, VID flag 0x800, none). The Track tool's row has COLOUR after RAIL: the panel's KIND'S
+      COLOUR rows for the kind chosen there - the same setting -, the colours as framed swatches named in their tip,
+      OWN... opening the channels; the RAIL pictures show their kinds' colours. A script without GAMMA1-4 now gets
+      daynight.lgc's values, not the template's. Help pages 1 and 47 and the six packs' texts follow. Compiled, the
+      packs checked (`check_lang.py`). Seen in the test rig: evening and night, undo and redo, Run the level, a rail
+      kind coloured and taken back, the rows in English, German, Hungarian and Russian; the sandbox saved in place by
+      the build before and by this one, and after NIGHT and DAY, has the same script, picture, OBJ and GRPH; the 20
+      missions passed.
+  347. Editor: the ground between the map's last row and its frame is real ground, rows of cells of their own (editor-ground.md
+      "The map's frame"; the maintainer, 2026-12-16: "let us build the map out properly so that it finally stops breaking
+      there"). The editor keeps 51 rows past the GRID's last (the ground is 0-400, so no row further on is ever seen), and
+      every ground tool reads and writes them as any cell: raise and lower, FLATTEN and Alt+click, SMOOTH, RAMP, ROUGH,
+      REPAIR, the Water tool, the cursor's cell and level, the brush's cells, the contours, a building's footprint, undo
+      and redo; the relief and its walk draw and check them as any ground. One rule gives a map those rows: its
+      `<map>.band` (formats.md "Map files"); without it, what its picture shows there; a cell the picture shows nothing
+      of, and a map whose picture cannot be read, the nearest cell shown above it in its column, else the last GRID row.
+      The file is written only when the rows differ from what the picture gives, so a map whose rows never changed gets
+      none and is saved as before, and a new map is flat; a file of another GRID, cut short or damaged is said in
+      LocoFix.log and left out. Run the level keeps the rows, the exchange and the mods' zips take the file, and Map size
+      carries them (grown, they become the map's rows; cropped, the rows past the new edge are its old ground), drawing
+      the new picture by the relief's walk, lit by the slope, and carrying `<map>.lakes` with the lakes' ground there.
+      The Water tool's eraser gives back each pixel as it was before the water, after a save and a load too
+      (`<map>.lakes` holds the pixels water lies on); the depth's repair at a load weighs the GRID's own rows only, so
+      a map only opened is repaired as its GRID says. The engine's GRID, play, the scripts and matches are as before:
+      nothing in play reads the rows (the played picture is drawn with them), and objects past the last row keep the
+      height the editor saved while they stand. Until then that ground was made up from the last row and every tool
+      there worked on the last row. A test build logs Check the track's count with no square left out, for
+      tools/ground_fuzz.py (`--relief`: ground shaped at the edges, a lake laid and taken away on it - saved and loaded
+      between half the time -, Map size grown and cropped; its rig run takes the steps through a script file).
+      Checked: models in Python of the relief (30 strokes of five tools along and across the old edge at levels 70 and
+      200: 0 px off a full redraw), the eraser (a lake on shaped ground in the middle, at the edges and corners, in the
+      session and saved, loaded, grown: GRID, depth and colours exactly back), Map size (grown and cropped both ways:
+      0 px off a full redraw) and the load's repair on ChokePoint's and thecliff's files; the file's reader and writer
+      (`tools/test_ground_rows.py`); built. Seen in the test rig: water laid over the old edge, saved, loaded, erased, the map grown and cropped (0 px off), the random series. With it: a Ground height stroke leaves a liquid's
+      effect marks at their liquid's level (FLATTEN over a lava lake lifted four of them 27 levels, over no lava), and
+      tools/ground_fuzz.py clicks the brush's SIZE, STRENGTH and EDGE by their words (test_game.ps1's T step, which a
+      test build answers for the tool's rows too) and sets Paint's brush at each seed's start - its fixed places missed
+      Ground height's SIZE and took Paint's STRENGTH + for -, so its paint checks judged strength-1 strokes as full ones.
+      Map size cropped keeps a liquid's tiles drawn over the rows past its new last one (`edit_outside`, the rule
+      `frame_tile_rows` lays tiles by): it took every tile whose square lay past the new height, and the lake's bed in
+      those rows - kept as the map's old ground - showed dry, up to 33 levels under it (the test rig's --relief series,
+      seeds 41, 43, 44).
+  348. Editor: one model of every water of the map (editor-ground.md "The waters' model"; the first stage of the waters
+      as layers, the maintainer's plan of 2026-12-16). The tiles of a kind and level that touch or overlap are a layer, a
+      750 region is one, a tile marked {174, id, 0, "Watr"} is its id's (read only); each with its generators, its splash
+      regions - those that splash it in play and its own in the editor, two rules kept apart - and fogs, and an index of
+      the screen for the questions where the water is. It is read from the objects when
+      a level is held and after every step that changes a water's object, done, undone or redone, and changes nothing a
+      tool does, nothing saved, nothing in play. The kinds' table is one (`water_layers.h` KINDS: the Water tool, the
+      Region tool, the rising water and Mission settings read it). In test mode the step `W<tag>` writes the model, its
+      invariants and the time of a rebuild to LocoFix.log, and the editor's old water helpers ask the model too and
+      write where it answers otherwise. `tools/water_layers.py` reads the same model from a .map file. Checked:
+      `tools/test_water_layers.py` (on a 4096 x 3072 map full with 50 layers a rebuild 21 ms, a million point questions
+      38 ms) and the twin on the 20 missions and 25 players' maps; built. Seen in the test rig on 12 missions (l01, l05-l09,
+      l11-l13, l15-l17) and 6 players' maps (ChokePoint, Detour, MPMap, permafrost, Road to home, Vulcanic Uprising): the
+      invariants held, the model kept was a fresh read's, no shadow difference at the load, a rebuild 0.01-0.31 ms, a
+      million point questions 19-35 ms, the dump the twin's; the parts the engine links to a generator (each bubbles
+      206's ripples 337, never saved with the map) are no map objects and left out, as the twin counts them.
+  349. Editor, Ground height: REPAIR is a button, REPAIR MAP, apart from the modes (the maintainer, 2026-12-16: "REPAIR
+      should rather be a button that repairs the whole map, not smearing with a brush"; editor-ground.md "REPAIR MAP").
+      One click puts the picture's depth of the whole map, the rows past its last one too, to the ground each pixel
+      shows; no height, colour or object changes; one step of the history, the map changed only when a pixel was; the
+      status line says how many were put right and how many were left and why. It is the load's repair in another scope,
+      one rule for a pixel off its ground; the load stays as careful as it was. A liquid's bed and shore stay (its tiles'
+      squares - since the test rig's random series of 2026-12-16 only those, Check the track's own rule: the Water tool's
+      pixels and cells under a lake it also left lay in a dry square once the eraser took its tile, 128 px up to 10
+      levels over the ground left by the button), and so does a mission's own relief: the
+      map's picture is compared with the missions' own pictures where the player has them (read only), and a map begun on
+      one keeps every pixel that still shows the mission's relief at its ground point; a picture the editor made itself
+      has none; when the source cannot be told, every off pixel is left and said. The sixth mode, its texts and `M`'s
+      step to it went; the help page 50, the six packs, GUIDE.md and tools/ground_fuzz.py ("damage": damage put in by
+      the test build's new O<kind> step, then the button) follow. Checked in a model in Python: damage of four kinds on
+      eight new maps put right to 0 px outside liquids, a second click finding nothing; l05, l12, l15, l18 untouched -
+      0 px changed; ChokePoint 0 and thecliff 264 px put right. Built. Seen in the test rig: the four kinds of damage put right to 0 px, the second click nothing, undo and redo; mission 15 in 0.5 s. With it: Paint (and the
+      gravel bed's eraser) gives each ground point a pixel shows at a grazing angle its own colour in the land, not the
+      pixel's - FLATTEN over a lake's bed painted over left vertical streaks of one colour (an old fault, seen in the test
+      rig on the build before the rows past the map too).
+  350. Waters as layers, stage 3 begun (editor-ground.md "The waters' model"): a water's mark {174, id, 0, "Watr"} is
+      taken out of its object's stack when a level is loaded to be played, before the first update (`water_play.cpp`,
+      as the mirror's, the targets' and the baked shadows' marks are), its id kept in a table rebuilt at every load in the
+      order of the world's lists; in the held editor the marks stay. A water's own region holds no walker
+      (`water_regions.cpp`): World_FindRegionAt leaves the marked water regions out for every civilian and creature, and
+      on a level without one it is the engine's own, unchanged. The editor can carry a plan of `water_layers.h` out on the
+      held level (move, level, erase, copy, a strayed region taken back), and the test step `W:<operation>` runs one with
+      no interface; its step of the history comes with the editor's part, still to be written. No map has marks yet:
+      nothing changes in play. Checked: `tools/test_water_layers.py`; built. Seen in the test rig: mission 16's lakes moved, levelled, copied, erased, saved, opened and played; missions 11 and 17 step for step as before.
+  351. Editor, three old faults the test rig's random series found (2026-12-16, seeds 21, 23, 24): the Water tool's eraser
+      weighed a square's water every 8 px and took the tile of a square whose last rows were still under the level - they
+      showed as a dry hole, 11 px up to 24 levels deep - now pixel by pixel, as laying a tile does (`square_wet`); a step
+      that holds an object twice keeps its first state before it - a Water tool stroke that laid no tile (every square held
+      by another water) made its splash region and took it again, and undo brought the region back for good (one region
+      left after Undo-all); the Region tool's sheet taken away takes its region over the whole map along when the kind's
+      tiles left are a lake's of the Water tool under its own region - it stayed while any tile of the kind was on the map
+      (a rain region left). Built. Seen in the test rig's random series.
+  352. Editor: the height tag (editor-ui.md "The height tag"; the maintainer's wish of 2026-12-16: the height of what is
+      raised shown in a sensible place, not in the message at the top left, which is hard to read). While an object,
+      several, a region or the Region tool's sheet of water is raised or lowered - PgUp / PgDn / Home, Shift+wheel, the
+      object's panel's LOWER / RAISE / ON THE GROUND, LEVEL - + in the rows, the placing's HEIGHT, and undo or redo of
+      such a step - a small plate in the rows' look stands beside it with its level and the change since this raising
+      began ("HEIGHT 86  +16"; several: their lowest..highest level), and how far that is above or below the ground
+      there (water: "4 BELOW: HIDDEN HERE"); a thin line runs from it down or up to the ground, with a foot mark. It
+      goes 2 s after the last change; the message at the top left stays as it was. Only the view: nothing in the map,
+      the history or the play. One call for every such place (`height_tag::show`, `editor_height_tag.h`), which the
+      waters' own panels can use later. With it: PgUp / PgDn / Home while placing an object whose height the track
+      decides (a fort, a factory, a semaphore...) say so and leave HEIGHT as it is - they said "the object to place: 48
+      above the ground" and the preview stayed where it was; and an object below the ground is said "VID 162: 16 below
+      the ground" (it said "-16 above the ground"). The plate's words and place tested
+      (`tools/test_height_tag.py`); built. Seen in the test rig at interface scales 1 and 2.
+  353. Editor, the Water tool: the cells and the picture never part (`ground_depth_follow_stroke`, at the end of every
+      stroke, both buttons, a part of its step). The picture follows the cells - they are what objects and units stand on,
+      and it holds for maps saved before as for new ones: every pixel the stroke changed, or whose ground lies on a cell it
+      changed, more than 2 levels off that ground goes to it, unless that would show or hide its water under a tile (the
+      water painted stays where it is); on a campaign terrain's picture one the stroke did not change keeps its own relief
+      in a square agreeing under 90 % with its ground; a bed's colour raised out of every tile gets the ground's colour.
+      Before, the eraser gave the land back to the picture where it did not raise the cells (a FLATTEN pit under a sheet,
+      saved and loaded: 21,119 px 137 levels over), and the left button lowered pixels where it laid no tile (a held
+      square, the rows between two levels' squares) and cells past its pixels at the squares' edges (old faults; the test
+      rig's random series, plain seeds 22, 23, --relief 42, 43, 44). In a model on those exports the pixels off their
+      ground outside the tiles go to 0 (198, 32, 1,064, 24,065 before), no pixel of water shown changes. The square of a
+      tile the stroke takes away follows too: an eraser stroke left the picture off under a tile it kept (its water
+      shown), and the stroke that took the tile later had changed nothing there itself (the test rig, --relief seed 44 on
+      the candidate: 8,764 px up to 110 levels over, one square; the model had taken the whole map as one stroke). Left:
+      under a tile, the band between the shore the brush painted and the one the cells give (7,500-20,800 px a case) -
+      closing it needs the cells to follow the painted water. Built. Seen in the test rig's random series (that square 0 px off).
+  354. One set of scripts for every edition (setup.md "One set of scripts for every edition"; the Discord report
+      "Unable to connect", 2026-12-16: two players of v0.2.15-beta.2 who changed nothing, refused at every match with
+      "maps\script 452ac69d vs 3d849af2, the script's logic 43ac7309 vs c0642ce8"). The Russian Steam depot ships six
+      scripts of an older build of the game (its `constants.lgc` and `logo.lgc` are byte for byte the English
+      beta/demo disc's); the English, German, Hungarian, Polish and Portuguese depots and the Czech and Polish CDs all
+      have the later ones. Built from the depots as v0.2.15-beta.2 builds them, `maps\script` hashes to 3d849af2 from
+      the English depot and 452ac69d from the Russian one - the two values of the report. `build.py` (and Setup) now
+      makes each of the six the later file before anything of ours (`game/editions/ru-steam/`, checked by SHA-256),
+      and `tools/test_edition_files.py` fails when two editions built with our changes differ in a file a match
+      compares; built from both depots, the two games agree in every such file, `lang\` too. What changes for a
+      player whose Steam copy is Russian, in every mode: the end screen's score no longer counts Charybdis's
+      mortars (VID 258, weight 7) and its second part (VID 260, weight 5) among the units destroyed - the score is
+      shown, kept as the mission's best in the player's record, summed into the rank and the high score tables,
+      and decides nothing in play; mission 5 has no day and night background sounds (sounds 138 and 137 - the
+      later build turned them off); mission 7 sends 30 flies on every difficulty (40, 50, 60 before) and says
+      "Flies killed: N" at each one; the menu's player line lays out the score and rank as in the other languages
+      (`%-20s` / `%25s`), a new player's name takes up to 12 characters (13) with no upper bound on the
+      character's code (`ch<='z'` before) and a backspace on an empty name does nothing; the intro's movie names (`.avi`) are not played either way (the intro has
+      no movies, changes above). Built and compared; A match between a copy of the English and one of the Russian edition played in the test rig; missions 5 and 7 of the Russian edition not looked at.
+  355. Network match: which files differ, said in words (lockstep-design.md section 13; the maintainer's wish of
+      2026-12-16: "handier and faster than guessing"). Two games whose files differ were told so only with hashes,
+      after both had started into the match and come back. Now: (1) before the match, the menu's handshake
+      (OL-LAN 6, and through the internet the meeting's phases 1 and 2) compares what the match will - the scripts the
+      map's level includes, the map's files, `objects.res`, the mods in use - and where a sum differs the two games
+      send each other the lists (each file's size, hash and state against `logs\installed.tsv`, the build's own new
+      list) and the page says, in the pack's language on up to five lines, which files (the first three, "and N
+      more"), whose copy has them changed and what to do - Setup again (it puts the game's files back; the player's
+      maps, high scores and progress stay: checked in `build.py`/`installer.py`), the same copy of the map, the same
+      mods (named: only here, only there, another version); two copies as Setup installed them that still differ are
+      called the game's fault, never the player's. (2) The match's own check (Hello 10) stays the last word and sends
+      the lists too, for what only the level knows (the pictures, the script's logic: then whose language pack is
+      changed); the page the game comes back to says it the same way. (3) What is compared: the scripts the level
+      includes in place of every `maps\script\*.lgc` (a leftover or a mod's script no level includes no longer refuses
+      a match; a file outside `maps\script` that the map's script includes is now compared; the logic still covers all
+      the compiled code), the mods without their developer list's pages (written in the player's language when first
+      opened: two games of the same mods parted by them) and their scripts apart; the table of everything a match reads
+      and what can part it in lockstep-design.md section 13. (4) The other failures in words: the host's computer
+      refused the connection, or nothing came back (a firewall, a VPN's address to be used); both versions named; the
+      other player of another protocol. (5) The problem report holds the last three matches' logs (`mp-1.txt`,
+      `mp-2.txt` kept), every refusal with both sides' lists and editions (`logs\mp-refusals.txt`), and
+      `multiplayer.txt` (the build's list against the files, `maps\script`, the mods, the PvP maps' hashes); Setup's
+      log says what it was installed over; after a refusal the MULTIPLAYER page offers MAKE A PROBLEM REPORT, the
+      host's waiting page too. (6) The Hello keeps protocol 9's 172 bytes, the new fields follow in a message of
+      their own: a game of 9 says the protocols differ, not "no handshake". (7) The Russian pack gets the
+      multiplayer page's and messages' texts it lacked (80 lines; it showed them in English). No
+      password, code, key, address or name in any of it. The lists from the other side are untrusted: bounded and
+      checked whole (`mp_files.h parse`). Tested: `tools/test_mp_files.py` (266 checks: the parser with hostile and
+      random input, the comparison, whose, the words, the page's fit, the includes); built, no new warning. Seen in the test rig over a local network: a changed script, picture and mod on one side, an unused script, the desync report; not tried through the internet.
+  357. Editor: one rule for height (editor-ui.md "One rule for height"; the maintainer's decision of 2026-12-17).
+      Shift+wheel and PgUp / PgDn change the height of what the tool works on, whatever the Menu's WHEEL: ZOOM / TOOL
+      says, and Home puts it back: the selected object (a region its level), HEIGHT of the object to place and of the
+      Decals brush, the Bridges tool's height on top, the Track tool's ramp, the Region tool's sheet of water or lava
+      (its LEVEL, as LEVEL - +). An object moves 4 a notch or a key (Shift with a key 16), a sheet 1 (Shift with a key
+      4). The Water tool's lake takes its level from the water there or the ground: the keys say so, and in a stroke
+      (Shift is the eraser) do nothing. Paint, the gravel bed and Ground height have no height of their own: Shift+wheel
+      sizes their brush as before; Ctrl+wheel stays the tool's own everywhere. Before, Shift+wheel turned the object to
+      place and sized the Water and Decals brushes. The height tag now also shows for the Decals brush, the bridges'
+      height (also their row's - +) and the Track tool's ramp (also its row and Ctrl+wheel). The status lines, hints, a
+      tip, three new messages, help pages 4, 23, 30 and 32 in the six packs and the guide name the keys. The rule tested (`tools/test_height_rule.py`); built. Seen in the test rig with both settings of the wheel.
   Every fix checks the expected bytes; when something doesn't match, it skips the fix and
   writes the reason to `logs\LocoFix.log` of the game folder. The library works only with the exe
   from 2003-10-07 (date in the PE header).

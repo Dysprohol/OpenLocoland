@@ -32,6 +32,8 @@
 namespace {
 
 constexpr int EXTERN_ENTRY_TRAIN = 150;
+constexpr int EXTERN_PLAYER_ORDER = 180;   // PlayerOrder(int unit, int reset): not implemented by the engine (export.lgc
+                                           // has 180 only as a commented-out PrintText)
 constexpr int ENTRY_NO_TRACK = 8;   // px on the screen from the entry's point to the nearest rail point   // EntryTrain(int x, int y, int reach): not implemented by the engine
 constexpr uintptr_t G_RAIL_MAP = 0x5ced30;   // RailMap: dots at +0x10 (PtrArray: count +4, items +0xc)
 constexpr size_t RAIL_MAP_COUNT = 0x14, RAIL_MAP_ITEMS = 0x1c;
@@ -99,8 +101,23 @@ int entry_train(int x, int y, int reach) {
 
 }  // namespace
 
-// The hook of Script_CallExtern (restart.cpp). True when it was EntryTrain.
+int player_order(const void* car, bool reset);   // player_orders.cpp
+
+// The hook of Script_CallExtern (restart.cpp). True when it was EntryTrain or PlayerOrder - the arrivals' runner's
+// (PlayerOrder(int unit, int reset) 180, player_orders.cpp: a player's own order to a train the runner leads).
 bool arrival_entry_extern(uint8_t* world, int function) {
+    if (function == EXTERN_PLAYER_ORDER) {
+        const int reset = pop_int(world);   // the arguments: the last on top
+        int32_t& count = *reinterpret_cast<int32_t*>(world + WORLD_SCRIPT_COUNT);
+        auto* values = *reinterpret_cast<sv::Value**>(world + WORLD_SCRIPT_VALUES);
+        const void* car = nullptr;   // an object value (flags 0x10); a unit gone reads as the int 0
+        if (count > 0) {
+            const sv::Value& top = values[--count];
+            if (top.flags & 0x10) car = reinterpret_cast<const void*>(static_cast<uintptr_t>(static_cast<uint32_t>(top.value)));
+        }
+        reinterpret_cast<PushInt_t>(SCRIPT_PUSH_INT)(world + WORLD_SCRIPT, nullptr, player_order(car, reset != 0));
+        return true;
+    }
     if (function != EXTERN_ENTRY_TRAIN) return false;
     const int reach = pop_int(world);   // the arguments: the last on top
     const int y = pop_int(world);

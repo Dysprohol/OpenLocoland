@@ -37,6 +37,7 @@ void install_shadow_leak();
 void install_shadow_stencil();
 void install_unit_limit();
 void install_factions();
+void install_player_orders();
 void install_red_lights();
 void install_fast_ftol();
 void install_layer10_lock();
@@ -63,6 +64,7 @@ void install_frame_limit();
 void install_test_map();
 void frame_limit_exit();
 void install_script_random();
+void install_horn_chance();
 void install_factory_progress();
 void install_vid_record();
 void install_sprite_runs();
@@ -78,6 +80,7 @@ void install_level_save();
 void install_editor();
 void install_delivery_mark();
 void install_target_mark();   // target_mark.cpp
+void install_water_regions();   // water_regions.cpp
 void restart_wait();
 void install_options();
 void install_mods();
@@ -251,6 +254,7 @@ BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID) {
         install_shadow_leak();
         install_unit_limit();
         install_factions();
+        install_player_orders();   // a player's own order to an arrival's train the runner leads (player_orders.cpp), before mp's wrapper
         install_red_lights();
         install_fast_ftol();
         install_layer10_lock();
@@ -267,6 +271,7 @@ BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID) {
         install_fpu_word();   // the game's logic on the x87 control word Direct3D 7 gave it (fpu_word.cpp)
         install_draw_random();   // the drawing's and the sound's own random numbers, not the simulation's (draw_random.cpp)
         install_script_random();
+        install_horn_chance();   // the horn (SFX 153) seldom (horn_chance.cpp)
         install_factory_progress();
         install_vid_record();   // an object type's record of nDir below 1 or a weapon below 0 read safely (vid_record.cpp)
         install_sprite_runs();   // a sprite's run of 0 pixels draws nothing (sprite_runs.cpp)
@@ -293,6 +298,7 @@ BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID) {
         install_editor();   // after screen scaling: its window procedure goes in front
         install_delivery_mark();   // after the editor: the scene's wrapper of its own out of editor mode (delivery_mark.cpp)
         install_target_mark();     // the WIN CONDITIONS' targets shown in play (target_mark.cpp)
+        install_water_regions();   // a water's region holds no walker (water_regions.cpp)
         install_level_save();
         install_test_map();
         install_frame_limit();

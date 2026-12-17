@@ -48,6 +48,7 @@ void interface_copy_colours(int scale);
 void interface_set_hidden(int nvid, int hidden);
 void install_interface_scale();
 void interface_cursor_scale(int scale);    // interface_texts.cpp: the cursors at the bar's scale while it is up
+void match_bar_colours();                  // army_colours.cpp: in a match the bar's icons in the local army's colour
 
 namespace {
 
@@ -254,6 +255,7 @@ void show_bar(uint8_t* player) {
         interface_set_hidden(nvid, 0);
     }
     const bool created = at<int>(player, 0x18) == 0;   // the bar is built now
+    match_bar_colours();   // a match's bar in the local army's colour, before its bigger copies take it
     if (created) {
         const int s = interface_choose_scale();
         interface_copy_colours(s);

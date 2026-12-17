@@ -564,7 +564,9 @@ script that calls the engine's function, whatever the script declared. `Briefing
 nearest train of the player at once (no enemy repair point on the map: ammunition below 10 or health below 40 is
 `ATA_CLASH`) or to a repair point (health below 70 is `ATA_REPAIR`). `tools\test_script_externs.py` (CI) checks the
 numbers against the 122 cases of `re/symbols.csv`. The numbers `export.lgc` does not declare: 78, 91-95, 129, 149-151,
-186-191, 198-209, 213-229, 232-238 (the opcodes end at 254); ours so far 91-95, 129, 150, 186-187, 189-191 (the MULTIPLAYER page and the match, `lan.cpp`, `restart.cpp`), 188 (`RepairPointFor`, the enemy's repair point, `repair_choice.cpp`, "The repair point a train goes to"), 198-209, 213-229 and 232-238 (150 `EntryTrain`, the arrivals' runner: a car on an entry's own track, `arrival_entry.cpp`; 219 `LanMap`; 218 `RemoveCar`, the arrivals' runner: a car taken away with the script's events off; 229 `ModScriptsStarted`, declared only in the mods' scripts' level file, mods.md "A mod's script"), and 210 and 211
+186-191, 198-209, 213-229, 232-238 (the opcodes end at 254) - all of them ours now, so 180, which it has only as a
+commented-out `PrintText` and the engine does not implement, is `PlayerOrder` (the arrivals' runner: a player's own
+order to a train it leads, `player_orders.cpp`, editor-mission.md "The player's order wins"); ours so far 78, 91-95, 129, 150, 186-187, 189-191 (the MULTIPLAYER page and the match, `lan.cpp`, `restart.cpp`; 78 `LanCopyCode`, the join code on the clipboard), 188 (`RepairPointFor`, the enemy's repair point, `repair_choice.cpp`, "The repair point a train goes to"), 198-209, 213-229 and 232-238 (150 `EntryTrain`, the arrivals' runner: a car on an entry's own track, `arrival_entry.cpp`; 219 `LanMap`; 218 `RemoveCar`, the arrivals' runner: a car taken away with the script's events off; 229 `ModScriptsStarted`, declared only in the mods' scripts' level file, mods.md "A mod's script"), and 210 and 211
 (`EditorBriefing`, `CustomMapTitle`), which `export.lgc` declares as `GetStatistics` and `CalcStatistics` but the
 engine does not implement; 95 `SetGoalsShown(int mode)` and 129 `SetGoal(int slot, int state, string text)` are the
 goals' block (`goals_block.cpp`: a map's goals drawn at the top right in the objectives' font, white open, green met,
@@ -1066,7 +1068,9 @@ army-1 repair point of the unit list, chosen once in its `iff(1)` at the level's
 point of its own drove to that one (the maintainer's map "Road to home", 2026-12-10), and a destroyed point stayed
 the goal while another stood. LocoFix now hooks 0x4088e0 always and picks by classes, in order: the train's own
 army's repair points, then the neutral ones (army 2), then the ruins of both; the first class with any gives the
-point. Within it the nearest by the route the train would drive: `RailPos_GetRouteLength` (0x4352e0) from the first
+point. The train's army is its locomotive's (`Engine_FindLocomotive` 0x407fa0, the first car that pulls), the first
+car's only without one: a train towing another army's cars in front of its locomotive would otherwise go to the
+other side's point, which neither repairs it nor takes the towed cars over (changes.md 318). Within it the nearest by the route the train would drive: `RailPos_GetRouteLength` (0x4352e0) from the first
 car's front to the rail point nearest to the building (`RailMap_FindNearestDot3D`, as `Engine_MoveToPoint` takes
 it), with `COM_ENGINE_MOVE` - the engine's own search of `Train_StartRoute`, so one-way lines, dead ends, the room to
 reverse and the links other moving trains cross count as they do when the train sets off. The search writes the
@@ -1270,7 +1274,10 @@ list's offsets from the first slot's icon are then multiplied), and the slot und
 with 41 times the scale). `MenuNVidUnderCursor` answers the original's number for a bigger VID, so the
 bar's clicks, the scripts' `MenuVid()` and the mouse tips work unchanged; the icon atlas' army colours
 (the scripts' `SetVid(455, VID_GAMMA + army, ...)`) are copied to its bigger copies whenever the bar is
-built. The choice is `InterfaceScale` "1"-"3" of the Players key (a row of ours on the settings page,
+built. A network match has no such script line (the local side is the match's, not a mission's): there
+`army_colours.cpp` paints 455's armies 0 and 3 - the bar's look and the build choice - in the colour the
+local army shows before those copies are made, and paints the picture each slot draws while the list is
+up (`depot_rows.cpp`; changes.md 339). The choice is `InterfaceScale` "1"-"3" of the Players key (a row of ours on the settings page,
 which offers only what the window takes: script function 207 `InterfaceSizeMax()`), read when the bar
 is built and used only as far as the game's screen takes it: twice from 960 px of height and 1328 of
 width, three times from 1440 and 1992 (the bar at most about a tenth of the screen's height, and the

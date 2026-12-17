@@ -17,7 +17,12 @@
    if(!Action(unit,ACT_GET_ARMY))
 +#endif
        Message("MineSet",GetX(unit),GetY(unit));
-@@ -458,3 +466,7 @@
+@@ -445,2 +453,4 @@
+             }
++            else if( timer >= 7000 && Action(enemy,ACT_GET_COMMAND,0,0) )
++                Action(enemy,ACT_STOP,1,0);   // a new order while the car takes the mine: it stays (stopped once, it drove on over the mine and took it in passing)
+             if( timer < 7000 )
+@@ -458,3 +468,7 @@
  //                Action(unit,ANI_DEATH,0,0);
 +#ifdef PVP   // the side of this machine's player (PvpSide, pvp_on.lgc): 0 its own army, 1 the other player's
 +                Message("MineRemoved"+itoa(PvpSide(Action(unit,ACT_GET_ARMY))),GetX(unit),GetY(unit));
@@ -25,7 +30,7 @@
                  Message("MineRemoved"+itoa(Action(unit,ACT_GET_ARMY)),GetX(unit),GetY(unit));
 +#endif
                  MineRemove(unit);
-@@ -469,3 +481,7 @@
+@@ -469,3 +483,7 @@
      {
 +#ifdef PVP   // the side of this machine's player (PvpSide, pvp_on.lgc): 0 its own army, 1 the other player's
 +       Message("MineExplode"+itoa(PvpSide(Action(enemy,ACT_GET_ARMY))),GetX(unit),GetY(unit));
@@ -33,7 +38,12 @@
         Message("MineExplode"+itoa(Action(enemy,ACT_GET_ARMY)),GetX(unit),GetY(unit));
 +#endif
         Action(unit,ANI_DEATH2);//если на мину наехал не ремонтник, то она взрывается сразу
-@@ -483,3 +499,7 @@
+@@ -473,2 +491,4 @@
+   }
++  if( !enemy && Action(unit,ACT_GET_TIMER,0,0) )
++    Action(unit,ACT_SET_TIMER,0,0);   // the repair car is gone before it took the mine: the next one starts anew (the timer ran on, and a car arriving within its 10 s was not stopped)
+   if( !enemy || Action(unit,ACT_GET_ARMY)!=Action(enemy,ACT_GET_ARMY) )
+@@ -483,3 +503,7 @@
  { 
 +#ifdef PVP   // the side of this machine's player (PvpSide, pvp_on.lgc): 0 its own army, 1 the other player's
 +  Message("MineBlast"+itoa(PvpSide(Action(unit,ACT_GET_ARMY))),GetX(unit),GetY(unit));
@@ -41,7 +51,7 @@
    Message("MineBlast"+itoa(Action(unit,ACT_GET_ARMY)),GetX(unit),GetY(unit));
 +#endif
    MineBlast(unit); 
-@@ -503,3 +523,7 @@
+@@ -503,3 +527,7 @@
    if( time_game_total!=-1 )//для депо рожденных не при загрузке карты
 +#ifdef PVP   // the side of this machine's player (PvpSide, pvp_on.lgc): 0 its own army, 1 the other player's
 +     Message("MasterBirth"+itoa(PvpSide(Action(unit,ACT_GET_ARMY))),GetX(unit),GetY(unit));

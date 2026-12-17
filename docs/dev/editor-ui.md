@@ -79,7 +79,8 @@ new map got the template's texts in the pack's language.
 author can click in the editor's panels and rows is shown in brackets, `[TEXT]`, so it is told at once from the
 labels, values and notes beside it, which stay as they were (ARMY: `[OURS] [ENEMY]`, `[-] 120 PX [+]`). One function
 makes them, used by every place that draws one: an object's and a push line's panel (`draw_context`), the rows
-of the tools above the bar (`option_text`), the factory and Arrivals panels (`PanelRows::put` and `hold_text`
+of the tools above the bar (`option_text`), the time of day's plate at the top right (`daytime_draw`, since
+2026-12-16), the factory and Arrivals panels (`PanelRows::put` and `hold_text`
 bracket every text with an act, and a list's entry - two rows that are one choice - has its head row in brackets),
 the palette's groups and armies and the help's categories. Not bracketed: a row with a lamp before its text (the
 Menu panel's commands, its hints line, the help's pages and CONTENTS) - the lamp is the game's own menus' mark of a
@@ -357,6 +358,66 @@ normal size and at twice, the side's colours, and a click moving the view ("edit
 at ..."). Not checked: under a zoom of the wheel (the editor's interface pass; `Minimap_Draw` then takes the engine's
 own way, as play's minimap there), three times on 2560 x 1440.
 
+**The height tag** (`src/LocoFix/editor_height_tag.h`, `editor_height_tag.cpp`, `editor_edit.cpp` "the height tag"; the
+maintainer's wish of 2026-12-16: the height of what is raised in a sensible place - the message at the top left is hard to
+read). While something's height changes, a small plate stands beside it: the rows' dark plate with its thin brass edge,
+the windows' menu font (its lit copy for the first line), so it is as big as the rows at every interface size. First line:
+the level now and the change since this raising began - `HEIGHT 86  +16`; water `LEVEL 44  +4` (the rows' own word for a
+water's height); several objects their lowest..highest level and the change, one number when all moved alike (each keeps
+to its own limits, so one may stop at 400 or -512). Second line: an object's height above the ground at its point
+(`16 ABOVE THE GROUND`, `16 BELOW THE GROUND`, `ON THE GROUND` - what Home puts back, `lift_of`); a region's or a water's
+level against the ground seen at its place (`16 ABOVE THE GROUND`, `4 BELOW: HIDDEN HERE`, `AT THE GROUND: HIDDEN HERE` -
+the engine draws water only where the ground seen there is lower); several objects: how many. On the map a thin light line
+in a dark border runs from the thing's point down (or up) to the ground there, with a small foot mark, so the height is
+seen and not only read; several objects each have theirs. The plate stands right of the thing (its box and its line),
+level with its middle, else left of it, else above or below it; pushed into the view at its edges and above the rows and
+the bar; never over the thing, the cursor, an object's panel, the plates at the top right, the FPS counter, the minimap,
+the status lines or the hint under the cursor (`hint_layout`, the place it will be drawn at this frame; the test rig,
+2026-12-16: at twice the size the hint covered the plate's first line by an object at the top) - the place:
+`height_tag::place`. When none of those places is free, the free place nearest the thing anywhere in the view (a 4 px
+search: below the hint, left of it under the status lines ...), and when nothing in the view is free the place that
+covers least - while the thing is in the view the plate is always shown (the test rig, 2026-12-16: at twice the size, an
+object at the top, every place beside it met the status lines, the hint or the top plates and no plate was shown). While
+one raising goes on the plate keeps its place as long as that stays free and within 48 px of the thing
+(`height_tag::place_kept`): it does not jump about as the thing rises. When the thing is off the view, or a window is
+open, only the line shows. Where: an object at its point (its z over its x, y), a region at its handle, the Region tool's sheet (LEVEL - +,
+clicked on the rows) at the view's point nearest the cursor where its water shows - else the view's middle -, kept while
+the raising goes on; what is about to be placed at its preview, where it was last drawn when the cursor is on the rows.
+An object to place whose height the track decides (a fort, a factory, a semaphore, a crate: `own_height` false) takes no
+HEIGHT, so it gets no tag; PgUp / PgDn / Home say so and leave HEIGHT as it is (they set it and said "48 above the
+ground" while the preview stayed, the test rig's fort).
+It shows while the height changes - PgUp / PgDn / Home and Shift+wheel (One rule for height, below), the object's panel's LOWER /
+RAISE / ON THE GROUND (a region's HEIGHT too), LEVEL - + in the Region tool's rows, the placing's HEIGHT however it is set
+(its value is looked at once a frame), undo and redo of such a step (`OpLift`, `OpSheetLevel`, a region's `OpRegion` that
+changed its level) - and 2 s (`LIFE_MS`) after the last change; the same things again within that time go on from the
+same start. A plain move shows nothing; the message at the top left stays as it was. One call for all of them,
+`height_tag::show(ids, kind, reader)`, made before the change: the reader gives the things as they are each frame (they
+may move, go or come back), so a waters' panel to come (`water_layers.h`) gives the same tag with its own reader. Only
+the view: nothing of it is in the map, the history or the play; with no tag shown the frame costs one comparison of the
+placing's HEIGHT and two calls that return at once. A level that goes takes the tag with it (`edit_reset`). Not covered:
+Mission settings' rising water. Since 2026-12-17 the Decals tool's HEIGHT (at the cursor's point, `place_lift_follow`),
+the Bridges' height on top (`tag_bridge`: by the piece a press would lay, or the drag's first) and the Track tool's ramp
+(`tag_track`: by the line's end, or the start a click takes, at the level the next rail reaches) have it too, shown
+from `set_bridge_lift` and `set_ramp`, so their rows' buttons and Ctrl+wheel show it as well. No handle is dragged for a height today. Tested without the game:
+`tools/test_height_tag.py` (the words for one, several, water, below the ground; the place at the view's edges, by the
+cursor, beside a panel, and 20,000 things at random: never on the thing, the cursor or what stands there).
+
+**One rule for height** (`editor_edit.cpp` `height_change`, `src/LocoFix/editor_height_rule.h`; the maintainer's decision
+of 2026-12-17). Shift+wheel and PgUp / PgDn change the height of what the tool works on, whatever the Menu's WHEEL: ZOOM /
+TOOL says, and Home puts it back; Ctrl+wheel (or the plain wheel the other way round) stays the tool's own. What changes
+(`height_rule::target`): the Bridges tool's `g_bridge_lift`; the Track tool's ramp (`set_ramp`: the wheel a step at a time,
+a key toggles its way as before; Home nothing); the Region tool's sheet (MAKES water or lava): its LEVEL as LEVEL - +
+(`sheet_level`; Home says a sheet has no ground of its own); HEIGHT of the object to place and of the Decals brush (an
+object whose height the track or the ground decides says so, `own_height`); else the selection (`lift`; a region its
+level). The Water tool says that a lake takes its level from the water there or the ground (`MsgWaterLevelNot`) and, in
+a stroke, nothing (Shift is its eraser); the Region tool making regions with nothing selected says to pick a sheet or a
+region (`MsgRegionLevelNot`). Paint, the gravel bed and Ground height have no height of their own: Shift+wheel sizes
+their brush as before (and a key lifts the selection as before); the Push line tool's keys stay its own. The steps
+(`height_rule::step`): an object 4 a notch or a key, 16 with Shift and a key; a sheet 1, 4 with Shift and a key. Until
+then Shift+wheel turned the object to place, sized the Water and Decals brushes, and lifted only the selection; PgUp /
+PgDn had four branches of their own. Tested without the game: `tools/test_height_rule.py` (what each tool changes, the
+steps).
+
 **Ctrl+R** runs the level or holds it again (Options > Run the level): the bar and its buttons are
 not there while the level runs. With the launcher's FPS counter on, the counter shows the mission's time beside the
 frames while the level runs - "60 FPS   2:35", m:ss, h:mm:ss past an hour (`draw_fps_counter` in
@@ -465,7 +526,7 @@ ends and its glide, whatever they are - except that out it goes on to the whole 
 map's frame round it, where play stops at the map filling the window), the map point under the cursor kept, as in a mission; **Ctrl+0** goes
 back to 100 % (help page 3). What the wheel did for the tools until then moved to **Ctrl+wheel**: a brush's
 size, the Track tool's ramp, turning what is placed or selected, the scatter's radius, a post's side (the keys
-stay: R / E, + / -, PgUp / PgDn); Shift+wheel is as before (the selected object's height); an open panel takes
+stay: R / E, + / -, PgUp / PgDn); Shift+wheel is the height (One rule for height); an open panel takes
 the wheel first (Help's pages, the palette's pages); over the bar, its rows, an object's panel and the music
 player the plain wheel does nothing (as in play over the bar); the wheel's click is unchanged. An author can swap
 the two meanings in the Menu panel ("The wheel the other way round" below; `wheel_zoom_keys`, `wheel_tool_keys`). The
@@ -542,7 +603,7 @@ TOOL** (`PanelWheelTool`: the plain wheel is the tools' - a held object's turn, 
 ramp, the scatter's radius, a post's side, a selection's turn - and Ctrl+wheel zooms). A click swaps them; its lamp is
 lit while it is TOOL; its tip (`TipWheel`) says both. `EditorWheelSwap` (DWORD, next to `EditorHints`, off when
 missing) keeps it between runs, so the editor comes back as it was left. It is a pure swap of the two gestures,
-nothing else: Shift+wheel stays the selected object's height; Alt+wheel is the plain wheel (the wheel's message has
+nothing else: Shift+wheel stays the height (One rule for height); Alt+wheel is the plain wheel (the wheel's message has
 no Alt; before too); over the bar, its rows, an object's panel and the music player the zoom's gesture does nothing
 and the tools' gesture works, as before (so with TOOL the plain wheel there turns or sizes, and Ctrl+wheel there does
 nothing); in a tool with no value for the wheel (Delete, Region, Bridges, Select with nothing selected but the copy

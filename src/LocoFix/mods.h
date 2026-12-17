@@ -25,6 +25,9 @@ bool mods_extern(unsigned char* world, int function);
 
 // Whether a number is a mod's object type now (its number comes from the merge: mods_merge.h, numbers.tsv).
 bool mods_object(int nvid);
+// Whether the game opened the merged objects.res (mods\.merged\) in place of its own: mods are in use and the merge
+// was written. mp.cpp's handshake compares the mods only then - the folder stays on the disk when mods are switched off.
+bool mods_opened_merged();
 
 // Whether a type is one a mod in use gave syncWithParent: a part of it takes the phase of the type it is linked on
 // (linked_phase.cpp; docs/dev/mods.md "A part in step with its parent").

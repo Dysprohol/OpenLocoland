@@ -3,11 +3,15 @@
 // go over the network.
 //
 //   Locoland.exe --no-launcher --test-map <map> --mp-army <0|1>
-//                [--mp-host <port> | --mp-join <host[:port]>] [--mp-key <64 hex>]
+//                [--mp-host <port> | --mp-join <host[:port]> | --mp-relay-host <relay:port> | --mp-relay-join <relay:port>]
+//                [--mp-key <64 hex>]
 //                [--mp-seed <n>] [--mp-speed <0.5-2.0>] [--mp-money <n>] [--mp-log <file>]
 //
 // --mp-army alone is the loopback mode: one machine, its own commands through the same queue and delay.
 // --mp-host / --mp-join: TCP to the other machine; the host plays army 0 by convention, the joiner army 1.
+// --mp-relay-host / --mp-relay-join: the same two, but each connects out to a magic-wormhole Transit Relay, which
+// glues the two connections that give it the same token: nobody listens.
+// The token comes from the match key, so these need --mp-key.
 // --mp-key: the match key of the menu's HOST GAME / JOIN GAME (lan.cpp, docs/dev/lockstep-design.md): before anything
 // else on the connection both sides prove they have it (lan_auth.h); the host takes no other connection, the joiner
 // talks to no other host. Such a match goes back to the menu's MULTIPLAYER page when it ends. Without --mp-key (by
@@ -54,11 +58,15 @@
 #include <ws2tcpip.h>
 #include "editor_text.h"
 #include "lan_auth.h"
+#include "mods.h"
+#include "mp_files.h"
 
 #include "patch.h"
 #include "game_loop.h"
+#include "wormhole.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
@@ -85,54 +93,65 @@ extern "C" int g_det_phase;           // determinism.cpp: the phase of the frame
 extern "C" int g_mp_army = 0;         // the local army, for the naked stubs below
 extern "C" uint32_t g_factions_enemy_bits;   // factions.cpp: the army bits of the player's enemy (its enemy tests)
 
-// Player_CanSelect (0x432364: mov edx,[eax+0x28] / test dh,0xc - "the unit is army 0"): the unit is the player's
-// (ecx) own army. ZF for the je that follows, edx as before.
+// Whose orders a unit takes (mp_commander, below): a train's cars their locomotive's army, anything else its own.
+extern "C" int __cdecl mp_can_command(void* unit, uint32_t army);
+// Player_CanSelect (0x432364: mov edx,[eax+0x28] / test dh,0xc - "the unit is army 0"): the unit takes the orders
+// of the player's (ecx) army. ZF for the je that follows, eax, ecx and edx as before.
 extern "C" __declspec(naked) void mp_can_select_army() {
     __asm {
         mov edx, [eax + 0x28]
         push eax
-        mov eax, edx
-        shr eax, 10
-        and eax, 3
-        cmp eax, [ecx + 0x0c]
+        push ecx
+        push edx
+        push dword ptr [ecx + 0x0c]
+        push eax
+        call mp_can_command
+        add esp, 8
+        cmp eax, 1
+        pop edx
+        pop ecx
         pop eax
         ret
     }
 }
-// Player_HandleMouse (0x431503: mov eax,[edi+0x28] / test ah,0xc - "the target is ours, army 0"): the local army.
+// Player_HandleMouse (0x431503: mov eax,[edi+0x28] / test ah,0xc - "the target is ours, army 0"): the target takes
+// the local army's orders (a train to ram: never one's own, which is its locomotive's army's).
 extern "C" __declspec(naked) void mp_target_own_army() {
     __asm {
+        push ecx
+        push edx
+        push g_mp_army
+        push edi
+        call mp_can_command
+        add esp, 8
+        cmp eax, 1
+        pop edx
+        pop ecx
         mov eax, [edi + 0x28]
-        push eax
-        shr eax, 10
-        and eax, 3
-        cmp eax, g_mp_army
-        pop eax
         ret
     }
 }
 // Object_FindTarget (0x44a120 ... 0x44a13d): a shooter of army 0 does not take a train with a car of army 0 in it (the
 // player's car the enemy coupled to its train - it is to be got back, to a repair point, not shot at); army 1 has no
-// such test. In the network mode both players' units spare a train with a car of their own army: the shooter's army,
-// 0 or 1, to Engine_HasArmy (0x407fe0: a car of that army in the train). The neutrals and the pirates keep the
-// engine's rule, which never applied to them. edi the shooter, esi the candidate; eax, ecx and edx are free.
-extern "C" uintptr_t g_mp_own_cars_take = 0x44a13e, g_mp_own_cars_skip = 0x44a163, g_mp_has_army = 0x407fe0;
+// such test. In a match that rule, given to both players, made any train that towed one car of the other player safe
+// from all of that player's fire that is not ordered - the forts' guns too, which take no orders (the maintainer saw
+// it in a game, 2026-12-13: "coupling another's car gives a complete shield"). So in a match a shooter of army 0 or 1
+// spares (mp_spare, below) only a car of a train that takes its own army's orders - the cars its side's locomotive
+// tows, to be taken over at a repair point - and a car of the train it stands on itself (a towed car's gun does not
+// fire at its own train). Every other car of the other army is a target, whatever train it is in: the cars of a
+// player's train that tows the other's car are shot at one by one, and with all of them gone the car is its first
+// army's train again. The neutrals and the pirates keep the engine's rule, which never applied to them. edi the
+// shooter, esi the candidate; eax, ecx and edx are free.
+extern "C" int __cdecl mp_spare(void* shooter, void* candidate);
+extern "C" uintptr_t g_mp_own_cars_take = 0x44a13e, g_mp_own_cars_skip = 0x44a163;
 extern "C" __declspec(naked) void mp_own_cars() {
     __asm {
-        mov eax, [edi + 0x28]
-        shr eax, 10
-        and eax, 3
-        cmp eax, 1
-        ja take
-        mov ecx, [esi + 0x1c]
-        cmp dword ptr [ecx + 0x10], 0x15
-        jne take
-        push eax
-        mov ecx, esi
-        call dword ptr [g_mp_has_army]
+        push esi
+        push edi
+        call mp_spare
+        add esp, 8
         test eax, eax
         jnz skip
-    take:
         jmp dword ptr [g_mp_own_cars_take]
     skip:
         jmp dword ptr [g_mp_own_cars_skip]
@@ -247,6 +266,21 @@ extern "C" __declspec(naked) void mp_coupling_army() {
         ret
     }
 }
+// Engine_HandleContact (0x40acd0: call Engine_SetTrainCommand(0, 0, 0, 0), ecx = esi, the train that drove in - right
+// after every coupling, of one army's trains or of two's): the other armies' orders to couple to the new train are
+// called off first (mp_cancel_links), then the original call, its four arguments and return address as they are.
+extern "C" void __cdecl mp_cancel_links(void* coupler);
+extern "C" uintptr_t g_mp_set_command = 0x4078f0;
+extern "C" __declspec(naked) void mp_coupled() {
+    __asm {
+        push ecx
+        push ecx
+        call mp_cancel_links
+        add esp, 4
+        pop ecx
+        jmp dword ptr [g_mp_set_command]
+    }
+}
 void install_determinism();           // determinism.cpp
 void install_heap_guard();            // heap_guard.cpp (tests: LOCOFIX_MP_HEAPGUARD)
 bool heap_guard_check();
@@ -268,6 +302,22 @@ extern "C" IMAGE_DOS_HEADER __ImageBase;
 
 void repair_choice_go(void* car);   // repair_choice.cpp
 bool repair_choice_hooked();        // repair_choice.cpp: the key R's hook is in (installed before install_mp)
+// mp_files.cpp: the files the match compares, by name (docs/dev/lockstep-design.md "Which files differ")
+uint32_t mp_group_hash(const mp_files::Group& g);
+void mp_group_states(mp_files::Group& g);
+mp_files::Group mp_script_group(const std::string& map);
+mp_files::Group mp_map_group(const std::string& map);
+mp_files::Group mp_objects_group();
+mp_files::Group mp_mods_group();
+mp_files::Group mp_modlist_group();
+mp_files::Group mp_langscripts_group();
+std::string mp_edition_code();
+char mp_file_state(const std::string& rel);
+void mp_record_refusal(const std::string& where, const std::string& detail, const std::string& page);
+std::string mp_detail(const std::string& group, const std::vector<mp_files::Item>& items, mp_files::Whose w);
+void mp_mods_scripts_add(mp_files::Group& g);
+void mp_refusal_words(const std::vector<mp_files::Group>& mine, const std::vector<mp_files::Group>& theirs, size_t width, size_t lines,
+                      std::string& page, std::string& detail);
 
 namespace {
 
@@ -557,7 +607,7 @@ void kill_unit(void* t) {
 // Every command is checked before it runs, alike on both machines (a command left out is left out on both: REJECT in
 // the log), against what the local input can give (docs/dev/lockstep-design.md, section 6):
 // - its army is the machine it came from (stamped in mp_step, not taken from the packet); its own object - the train,
-//   the car, the factory - is of that army, its player is that army's, a selected unit is that army's or none: a
+//   the car, the factory - takes that army's orders (mp_commander: a train its locomotive's army's), its player is that army's, a selected unit is that army's or none: a
 //   changed game cannot give orders to the other side's units;
 // - its own object is a numbered object or a player, never a raw address, and of the class its function is written
 //   for (an engine's method on a factory would read the factory as an engine);
@@ -566,6 +616,10 @@ void kill_unit(void* t) {
 //   list, a coordinate on the map, a bar slot 0-9), the number of arguments exact; Action only with the acts the
 //   input gives (9, 32, 35, 37, 150, 151), an attack's target and a salute's unit a Unit (is_unit: never a shell, an
 //   effect or a rail, whose smaller block the act would read as a Unit's), the target the other army's or a neutral train;
+// - an order the engine would take but the input never gives is left out too (the rules before owned()): coupling
+//   to a train that has its locomotive and no car of one's own, ramming one's own train, an attack or an attack of a
+//   point by anything but a train, an attack on a hidden mine or on what is only captured, a salute of the other
+//   player's units (but the golem) or of a dying unit, a unit over its limit, a queue entry replaced on credit;
 // - C_SPEED is no longer given (the match's speed is the host's): left out, before anything of it is read.
 // A packet from the other machine is data: nothing in it may become an address, an index outside its array or a
 // call of a function on an object of another class.
@@ -619,6 +673,159 @@ bool same_train(void* engine, void* car) {
     return false;
 }
 
+// What the input never gives although the engine would take it (docs/dev/lockstep-design.md, section 6): the rules
+// below are Player_HandleMouse's, HandleInput's and the factory panel's own, read from the world alone - never from a
+// player's panel or cursor, which only that player's machine has.
+constexpr uintptr_t ENGINE_FIND_LOCOMOTIVE = 0x407fa0;   // Engine method -> the train's first car that pulls, or 0
+constexpr uintptr_t TRAIN_HAS_ARMY = 0x407fe0, TRAIN_IS_UNPOWERED = 0x408970, TRAINSTATS_COMPUTE = 0x40bee0,
+                    OBJECT_HAS_TOWER_NEARBY = 0x432240, VID_BUILD_TIME_SEC = 0x44e440, G_DEFAULT_VID = 0x5d3a60;
+constexpr size_t O_ANIMATION = 0x48, VID_SPRITE_TYPE = 0x0c, VID_FLAGS = 0x14;
+constexpr uint32_t VID_INVISIBLE_FOR_ENEMY = 0x20000;   // Object_Construct hides such an object from the other armies
+constexpr int ANI_DEATH = 15, VID_GOLEM = 409, VID_AIRSHIP_CART = 35, CLASS_DEPO = 0x18, QUEUE_ENTRIES = 100;
+// Coupling (Player_HandleMouse 0x431804): to a train with a car of one's own army in it (Train_HasArmy), or to one
+// without a working locomotive (Train_IsUnpowered, called by the input alone: Engine_CanCoupleWith 0x40ab30 couples
+// whatever has the link command, so a train of the other player with its locomotive could be coupled and towed off).
+// In a match a car of one's own is not enough when another army's car with power is in the train (the original let
+// the player couple to the enemy's train that had taken a car of his): the other player coupled the car, and one's
+// own locomotive coupled to it would make one train of both players' locomotives, driven by both (changes.md 329).
+// couple_own stands in for Train_HasArmy in the input (0x431839), so the cursor offers what the rule lets through.
+int __fastcall couple_own(void* other, void*, uint32_t army) {
+    if (!reinterpret_cast<F1>(TRAIN_HAS_ARMY)(other, nullptr, army)) return 0;
+    void* p = other;
+    for (int k = 0; k < 256 && at<void*>(p, 0xa4); ++k) p = at<void*>(p, 0xa4);
+    for (int k = 0; p && k < 256; ++k, p = at<void*>(p, 0xa8)) {
+        void* vid = at<void*>(p, O_VID);
+        void* weapon = vid ? at<void*>(vid, 0x404) : nullptr;
+        if (weapon && at<float>(weapon, 0x10) != 0.0f && army_of(p) != army) return 0;   // power, as Train_IsUnpowered reads it
+    }
+    return 1;
+}
+bool may_couple(void* other, uint32_t army) {
+    return couple_own(other, nullptr, army) || reinterpret_cast<F0>(TRAIN_IS_UNPOWERED)(other, nullptr);
+}
+// Whose orders a unit takes. A train is its locomotive's army's (Engine_FindLocomotive 0x407fa0: the first car
+// that pulls), whatever army its other cars have: the cars a player's locomotive tows are that player's to select,
+// to order and to destroy, and the player they came from has no say in the train while the locomotive is coupled
+// (the car's own army gave both players the train: the one whose car was towed could drive it off or end all of it
+// with Ctrl+D, changes.md 332). A train without a locomotive, and anything that is no train, is its own army's.
+uint32_t mp_commander(void* unit) {
+    if (!is_train(unit)) return army_of(unit);
+    void* locomotive = reinterpret_cast<void*>(reinterpret_cast<F0>(ENGINE_FIND_LOCOMOTIVE)(unit, nullptr));
+    return army_of(locomotive ? locomotive : unit);
+}
+}   // namespace
+extern "C" int __cdecl mp_can_command(void* unit, uint32_t army) { return unit && mp_commander(unit) == army; }
+// Object_FindTarget's candidate a shooter leaves alone (mp_own_cars, above): a car of a train that takes the
+// shooter's army's orders, or of the train the shooter is on (a gun is linked to its car: the top of its links).
+extern "C" int __cdecl mp_spare(void* shooter, void* candidate) {
+    if (!shooter || !candidate || army_of(shooter) > 1 || !is_train(candidate)) return 0;
+    if (mp_commander(candidate) == army_of(shooter)) return 1;
+    void* top = shooter;
+    for (int k = 0; k < 8 && at<void*>(top, 0x44); ++k) top = at<void*>(top, 0x44);
+    return is_train(top) && same_train(top, candidate);
+}
+namespace {
+// A player whose selected unit no longer takes their orders (the other player's locomotive coupled the train) has
+// nothing selected: at the step it happens, on both machines (the flagman is the world's).
+void drop_lost_flagmen(uint8_t* w, unsigned step) {
+    for (uint32_t army = 0; army < 2; ++army) {
+        void* player = at<void*>(w, WORLD_PLAYERS + 4 * army);
+        void* flagman = player ? at<void*>(player, 0x10) : nullptr;
+        if (!flagman || !is_train(flagman) || mp_commander(flagman) == army) continue;
+        if (g_log) std::fprintf(g_log, "U %u a%u: the selected train is army %u's now, no longer selected\n", step, army, mp_commander(flagman));
+        const bool before = g_executing;
+        g_executing = true;
+        if (static_cast<int>(army) == g_army) o_flagman(player, nullptr, 0);
+        else reinterpret_cast<F1>(PLAYERBASE_SET_FLAGMAN)(player, nullptr, 0);
+        g_executing = before;
+    }
+}
+}   // namespace
+// A coupling made a train with `coupler` (a car of the train that drove in) in it, and the train has a locomotive. A
+// train of another army than the coupler's that is on its way to couple to a car of that train (COM_ENGINE_LINK, its
+// goal in the train) stops: the order was given to cars that stood alone (may_couple), and Engine_CanCoupleWith asks
+// at the contact only for the link command and its goal; Object_CancelAttacksOn (0x40b050) calls off only the
+// attacks. So while green's locomotive was coupling a red car, red's locomotive ordered to the same car a moment
+// later still drove up and coupled, and the train had both players' locomotives and took both players' orders; and
+// had red's come first, green's would have coupled red's whole train. The single player's enemy gives no such
+// orders. The command is the same on every car of a train: asked of the first one, given once
+// (Engine_SetTrainCommand stops the whole train). A train's army here is the one whose orders it takes
+// (mp_commander). And a train of the coupler's own army that is on its way to ram a car of that train
+// (COM_ENGINE_CLASH) stops as well: the cars were another army's when the order was given, and are part of one's own
+// train now.
+extern "C" void __cdecl mp_cancel_links(void* coupler) {
+    constexpr size_t O_GOAL = 0x3c, E_PREV = 0xa4;
+    constexpr uint32_t COMMAND_BITS = 0x7c, COM_ENGINE_LINK = 26, COM_ENGINE_CLASH = 27;
+    const uint8_t* map = *reinterpret_cast<const uint8_t* const*>(G_OBJECT_MAP);
+    if (!map || !coupler || !o_setcmd || reinterpret_cast<F0>(TRAIN_IS_UNPOWERED)(coupler, nullptr)) return;
+    const uint32_t army = mp_commander(coupler);
+    void* const* units = *reinterpret_cast<void* const* const*>(map + 0x40);
+    for (int i = 0; units && i < *reinterpret_cast<const int*>(map + 0x38); ++i) {
+        void* u = units[i];
+        if (!u || !is_train(u) || at<void*>(u, E_PREV)) continue;
+        const uint32_t command = (at<uint32_t>(u, O_FLAGS) & COMMAND_BITS) >> 2;
+        const bool own = mp_commander(u) == army;
+        if (!(command == COM_ENGINE_LINK && !own) && !(command == COM_ENGINE_CLASH && own)) continue;
+        void* goal = at<void*>(u, O_GOAL);
+        if (!goal || same_train(u, goal) || !same_train(coupler, goal)) continue;
+        if (g_log)
+            std::fprintf(g_log, own ? "L %u a%u: the order to ram is called off (army %u coupled the train)\n"
+                                    : "L %u a%u: the order to couple is called off (army %u coupled the train)\n",
+                         det_step(), mp_commander(u), army);
+        o_setcmd(u, nullptr, 0, 0, 0, 0);
+    }
+}
+namespace {
+// Ramming (0x4314a0 - 0x43153f, 0x431b91): the train can drive - TrainStats' power / mass * 8 over 7, which is power
+// not below mass (compared, not divided: the same whatever the compiler) - or the car is the airship's cart.
+bool can_ram(void* car) {
+    if (nvid_of(car) == VID_AIRSHIP_CART) return true;
+    uint8_t stats[0x80] = {};   // TrainStats (fields up to +0x3c)
+    reinterpret_cast<F1>(TRAINSTATS_COMPUTE)(stats, nullptr, reinterpret_cast<uint32_t>(car));
+    const float power = at<float>(stats, 0x0c), mass = at<float>(stats, 0x10);
+    return mass > 0.0f && power >= mass;
+}
+// An attack's target as the cursor gives it (0x4318c9, 0x431a3f): a sprite type over 2, not an object its type hides
+// from the other armies (a mine: never under the other player's cursor), and not what the cursor captures instead -
+// Object_HasTowerNearby (0x432240, the object alone, its `this` unused): a fort or a mining plant no tower guards.
+bool attackable(void* target) {
+    void* vid = at<void*>(target, O_VID);
+    if (!vid || at<uint32_t>(vid, VID_SPRITE_TYPE) <= 2 || (at<uint32_t>(vid, VID_FLAGS) & VID_INVISIBLE_FOR_ENEMY)) return false;
+    return !reinterpret_cast<F1>(OBJECT_HAS_TOWER_NEARBY)(nullptr, nullptr, reinterpret_cast<uint32_t>(target));
+}
+// The type of a number as the factory's functions take it (Depo_AddToQueue 0x404df1): the world's, else the default one.
+void* vid_by_number(uint8_t* w, uint32_t nvid) {
+    void* v = static_cast<int>(nvid) < at<int>(w, 0x290) ? at<void*>(w, 0x294 + 4 * nvid) : nullptr;
+    return v ? v : *reinterpret_cast<void**>(G_DEFAULT_VID);
+}
+int price_of(void* vid) { return vid ? reinterpret_cast<F0>(VID_BUILD_TIME_SEC)(vid, nullptr) : 0; }
+// The unit limits (Player_CanBuild 0x432390, which only greys the panel's entry - Depo_AddToQueue and
+// Depo_ReplaceInQueue know none): the army's units of the type and those in its factories' queues against the type's
+// limit for the army (+0x348), all four armies' and the queued against the total one (+0x344); below 0 is no limit.
+// Not Player_CanBuild itself: it reads the player's panel (Player_CanAfford: the entry picked there), which the
+// other machine does not have, and counts army 0's queues for every army. `but` / `index`: the entry being replaced.
+bool within_limits(uint8_t* w, uint32_t army, uint32_t nvid, void* but = nullptr, uint32_t index = 0) {
+    void* vid = vid_by_number(w, nvid);
+    if (!vid) return false;
+    const int max_army = at<int>(vid, 0x348 + 4 * army), max_all = at<int>(vid, 0x344);
+    if (max_army < 0 && max_all < 0) return true;
+    int queued = 0;
+    if (const uint8_t* map = *reinterpret_cast<const uint8_t* const*>(G_OBJECT_MAP)) {
+        void* const* units = *reinterpret_cast<void* const* const*>(map + 0x40);
+        for (int i = 0; units && i < *reinterpret_cast<const int*>(map + 0x38); ++i) {
+            void* u = units[i];
+            if (!u || at<uintptr_t>(u, 0) != VT_DEPO || class_of(u) != CLASS_DEPO || army_of(u) != army) continue;
+            const int n = (std::min)(at<int>(u, 0x494), QUEUE_ENTRIES);
+            for (int k = 0; k < n; ++k)
+                if (at<uint16_t>(u, 0xa4 + 2 * k) == nvid && !(u == but && static_cast<uint32_t>(k) == index)) ++queued;
+        }
+    }
+    int all = queued;
+    for (int k = 0; k < 4; ++k) all += at<int>(vid, 0x358 + 4 * k);
+    if (max_army >= 0 && at<int>(vid, 0x358 + 4 * army) + queued >= max_army) return false;
+    return max_all < 0 || all < max_all;
+}
+
 bool owned(const Command& c, uint32_t self, const uint32_t* a) {
     if (c.army > 1) return false;
     uint8_t* w = world();
@@ -632,35 +839,49 @@ bool owned(const Command& c, uint32_t self, const uint32_t* a) {
             if (zero(c, 0)) return true;
             if (!obj_arg(c, 0)) return false;
             void* u = reinterpret_cast<void*>(a[0]);
-            return army_of(u) == c.army && (is_train(u) || is_factory(u));
+            return mp_commander(u) == c.army && (is_train(u) || is_factory(u));
         }
         if (!n(2) || !obj_arg(c, 0) || !num_below(c, 1, 10)) return false;   // (unit, slot 0-9)
         void* u = reinterpret_cast<void*>(a[0]);
-        return army_of(u) == c.army && is_train(u);
+        return mp_commander(u) == c.army && is_train(u);
     }
     if (c.self.tag != OBJ) return false;
     void* t = reinterpret_cast<void*>(self);
     // the salute (ACT 9, no arguments) goes to the unit clicked, of any side (HandleInput 0x43211d): only it may be another's
     const bool salute = c.type == C_ACTION && c.nargs == 4 && c.args[0].tag == RAW && c.args[0].v == 9;
-    if (army_of(t) != c.army && !salute) return false;
+    if (mp_commander(t) != c.army && !salute) return false;   // a train: its locomotive's army
     const bool train = is_train(t), factory = is_factory(t);
     const int queue = factory ? at<int>(t, 0x494) : 0;
     switch (c.type) {
     case C_ACTION: {
         if (!n(4) || c.args[0].tag != RAW || !zero(c, 3)) return false;
         switch (a[0]) {
-        case 9: return is_unit(t) && zero(c, 1) && zero(c, 2);                                // the salute of a selection
+        case 9: {   // the salute of the unit clicked (HandleInput 0x43211d): one's own or a pirate's (army 3) unit, a
+                    // neutral that is no train, of the other player only the golem - and never a unit in its death
+                    // (Object_Action sets the animation at once, which would take the unit out of its dying)
+            if (!is_unit(t) || !zero(c, 1) || !zero(c, 2) || at<int>(t, O_ANIMATION) == ANI_DEATH) return false;
+            const uint32_t side = army_of(t);
+            if (side == (c.army ^ 1u)) return nvid_of(t) == VID_GOLEM;
+            return side != 2 || class_of(t) != CLASS_TRAIN;
+        }
         case 32: {   // ACT_ATTACK (unit): as the input gives it (Player_HandleMouse 0x431a1c): a Unit of the other army, or a
-                     // neutral train (army 2)
-            if (!obj_arg(c, 1) || a[1] == self || !zero(c, 2) || !is_unit(t)) return false;
+                     // neutral train (army 2) that the cursor can give (attackable), and only to the selected train
+                     // (never to a fort's gun or a mine, which no one selects)
+            if (!train || !obj_arg(c, 1) || a[1] == self || !zero(c, 2)) return false;
             void* target = reinterpret_cast<void*>(a[1]);
             const uint32_t side = army_of(target);
-            return is_unit(target) && (side == (c.army ^ 1u) || (side == 2 && is_train(target)));
+            return is_unit(target) && (side == (c.army ^ 1u) || (side == 2 && is_train(target))) && attackable(target);
         }
-        case 35: return factory && num_below(c, 1, 0x10000) && in_build_list(t, a[1]) && zero(c, 2);   // ACT_BUILD_UNIT (nvid)
-        case 37: return num_below(c, 1, static_cast<uint32_t>(map_w + margin)) && num_below(c, 2, static_cast<uint32_t>(map_h + margin));   // ACT_COOR_ATTACK (x, y)
-        case 150: case 151:                                                                   // ACT_LINK_ENGINE / ACT_CLASH_ENGINE (engine)
-            return train && obj_arg(c, 1) && a[1] != self && is_train(reinterpret_cast<void*>(a[1])) && zero(c, 2);
+        case 35:   // ACT_BUILD_UNIT (nvid): from the factory's list, within the unit limits
+            return factory && num_below(c, 1, 0x10000) && in_build_list(t, a[1]) && zero(c, 2) && within_limits(w, c.army, a[1]);
+        case 37: return train && num_below(c, 1, static_cast<uint32_t>(map_w + margin)) && num_below(c, 2, static_cast<uint32_t>(map_h + margin));   // ACT_COOR_ATTACK (x, y)
+        case 150: case 151: {   // ACT_LINK_ENGINE / ACT_CLASH_ENGINE (engine): a car of another train
+            if (!train || !obj_arg(c, 1) || a[1] == self || !zero(c, 2)) return false;
+            void* other = reinterpret_cast<void*>(a[1]);
+            if (!is_train(other) || same_train(t, other)) return false;
+            if (a[0] == 150) return may_couple(other, c.army);
+            return mp_commander(other) != c.army && can_ram(t);   // never one's own train (0x431503)
+        }
         }
         return false;
     }
@@ -675,16 +896,30 @@ bool owned(const Command& c, uint32_t self, const uint32_t* a) {
         if (!train || !n(4) || c.args[0].tag != RAW || !zero(c, 1)) return false;
         if (a[0] == 0) return zero(c, 2) && zero(c, 3);
         return (a[0] == 0x18 || a[0] == 0x19) && dot_or_zero(c, 2) && dot_or_zero(c, 3);
-    case C_DETACH:   // Train_Detach (a car of this train)
-        return train && n(1) && obj_arg(c, 0) && is_train(reinterpret_cast<void*>(a[0])) &&
-               same_train(t, reinterpret_cast<void*>(a[0]));
+    case C_DETACH: {   // Train_Detach (a car of this train)
+        if (!(train && n(1) && obj_arg(c, 0))) return false;
+        void* car = reinterpret_cast<void*>(a[0]);
+        if (!is_train(car) || !same_train(t, car)) return false;
+        // a train without a locomotive is nobody's as a whole (mp_commander: each car its own army's): a player
+        // uncouples only a car of their own there, not the other player's cars standing in the same train
+        return reinterpret_cast<F0>(ENGINE_FIND_LOCOMOTIVE)(t, nullptr) || army_of(car) == c.army;
+    }
     case C_DEPO_REMOVE: case C_DEPO_PAUSE:   // (index in the queue)
         return factory && n(1) && num_below(c, 0, static_cast<uint32_t>(queue > 0 ? queue : 0));
     case C_DEPO_UP:      return factory && n(1) && num_below(c, 0, static_cast<uint32_t>(queue > 0 ? queue : 0)) && a[0] >= 1;
     case C_DEPO_DOWN:    return factory && n(1) && num_below(c, 0, static_cast<uint32_t>(queue > 1 ? queue - 1 : 0));
-    case C_DEPO_REPLACE:   // (index, nvid from the factory's list)
-        return factory && n(2) && num_below(c, 0, static_cast<uint32_t>(queue > 0 ? queue : 0)) && num_below(c, 1, 0x10000) &&
-               in_build_list(t, a[1]);
+    case C_DEPO_REPLACE: {   // (index, nvid from the factory's list)
+        if (!(factory && n(2) && num_below(c, 0, static_cast<uint32_t>(queue > 0 ? queue : 0)) && num_below(c, 1, 0x10000) &&
+              in_build_list(t, a[1])) || a[0] >= static_cast<uint32_t>(QUEUE_ENTRIES))
+            return false;
+        // Depo_ReplaceInQueue (0x404fd0) gives the old price back and takes the new one without a look at the money
+        // (the panel's Player_CanAfford does it): the difference must be there, and the new unit within its limits
+        const uint32_t old = at<uint16_t>(t, 0xa4 + 2 * a[0]);
+        if (old == a[1]) return true;
+        void* player = at<void*>(w, WORLD_PLAYERS + 4 * c.army);
+        if (!player || at<int>(player, 0x04) + price_of(vid_by_number(w, old)) < price_of(vid_by_number(w, a[1]))) return false;
+        return within_limits(w, c.army, a[1], t, a[0]);
+    }
     case C_FIRE: case C_REPAIR: case C_TRAIN_DEATH: return train && n(0);
     case C_CLEAR: case C_BEHAVE: case C_KILL: return (train || factory) && n(0);   // the selected unit, as the input
     default: return false;   // anything else
@@ -745,7 +980,11 @@ void execute(const Command& c, unsigned step) {
                 F4 fe = action_of(e);
                 e = fe ? reinterpret_cast<void*>(fe(e, nullptr, 156, 0, 0, 0)) : nullptr;
             }
-            for (void* e : engines) kill_unit(e);
+            // a train without a locomotive is nobody's as a whole (mp_commander): only the cars of the army that
+            // gave the order end, the other player's cars standing in the same train stay
+            const bool whole = reinterpret_cast<F0>(ENGINE_FIND_LOCOMOTIVE)(t, nullptr) != 0;
+            for (void* e : engines)
+                if (whole || army_of(e) == c.army) kill_unit(e);
         }
         break;
     case C_KILL: kill_unit(t); break;
@@ -757,6 +996,8 @@ void execute(const Command& c, unsigned step) {
 SOCKET g_sock = INVALID_SOCKET;
 bool g_net = false;
 std::string g_host;   // --mp-join host
+std::string g_relay;   // with g_relayed: the relay's address (wormhole.h relay_url)
+bool g_relayed = false;   // --mp-relay-host / --mp-relay-join: the connection goes out to a Transit Relay
 int g_port = 0;
 bool g_hosting = false;
 bool g_keyed = false;          // --mp-key given: a match of the menu (lan.cpp), back to its page when it ends
@@ -783,6 +1024,50 @@ static_assert(sizeof(PacketHead) == 20 && std::has_unique_object_representations
 int evil_test();   // LOCOFIX_MP_EVILTEST (tests, below)
 unsigned evil_step();
 constexpr uint32_t MAGIC = 0x4c4f434d;   // "MCOL"
+
+// ---- a connection lost in the middle of a match (docs/dev/lockstep-design.md section 12) ----
+// The two games still hold the same match: each stands at a turn's edge, waiting for the other's packet. So a
+// connection that breaks - closed, reset, or silent for LOST_MS - ends no match: both connect again (recover) and
+// each sends the turns' packets the other has not got (resume). Only a game that says it leaves (BYE) ends it at
+// once.
+constexpr uint32_t BYE_MAGIC = 0x4559424d;      // "MBYE": this game leaves the match, the other need not wait for it
+constexpr uint32_t RESUME_MAGIC = 0x5352424d;   // "MBRS": the first record each way of a connection made again
+constexpr DWORD LOST_MS = 5000;                 // a turn's packet that long overdue: the connection is taken as lost
+constexpr unsigned MAX_RECOVERIES = 10;         // in one match; after them a lost connection ends it, as before
+constexpr unsigned KEEP_TURNS = 64;             // this side's packets kept to send again (the other is 2 * DELAY + 2 back at most)
+// The tries of one recovery: the first at once, then after 2, 4, 8, 16, 32 and 64 s (a relay limits how often one may
+// come); the try after the 64 s is the last. A try that reached the relay or listens waits for the other game until
+// RECOVER_MS from the recovery's start.
+constexpr DWORD RETRY_WAITS_S[] = {2, 4, 8, 16, 32, 64};
+constexpr unsigned RETRIES = sizeof RETRY_WAITS_S / sizeof RETRY_WAITS_S[0];
+constexpr DWORD RECOVER_MS = 180000;
+// One try's connection (to the relay or to the host) gets this long: without a network nothing answers, and the
+// system's own wait (about 20 s) would make the loop of tries that do not get out that slow.
+constexpr DWORD AGAIN_CONNECT_MS = 3000;
+struct Retry { std::string why; };   // thrown by fail() on the recovery's thread: this try did not work
+// A try that did not get out: the relay or the host was not reached at all - no network on this side, its name not
+// found, nothing answered the connection. No relay counted such a try, so it is not one of the RETRIES and the next
+// comes after the same wait as this one; only a try that reached the other end and failed there makes the wait longer.
+bool g_unreached = false;
+struct Fatal { std::string why; };   // thrown there too: the match cannot go on (the other game resumes another match)
+DWORD g_recover_thread = 0;          // the thread of a recovery under way
+bool g_again = false;                // connect_peer makes the match's connection again
+DWORD g_again_by = 0;                // ... and may wait for the other game until then (GetTickCount)
+bool g_resumable = false;            // the handshake is done: from now a lost connection is made again
+unsigned g_recoveries = 0;
+const char* g_lost = nullptr;        // the connection is lost (why) and not yet made again
+bool g_bye_sent = false;
+unsigned g_recv_next = 0;            // the turn of the other machine's next packet (they come in order)
+std::map<unsigned, std::string> g_sent;   // turn -> this machine's packet of it as it was sent (the last KEEP_TURNS)
+// The host's: the key before g_key, while the joiner may still hold it - from the host's proof of a connection until
+// the joiner's first record on it (host_proof, recv_message). g_token_prev: the relay's token of the next try is that
+// key's; g_other_token: this try ended only to take the other token next (recover_thread does not count it).
+uint8_t g_prev_key[lan_auth::KEY];
+bool g_have_prev = false, g_token_prev = false, g_other_token = false;
+bool g_drop_proof = false;   // LOCOFIX_MP_DROPPROOF=1 (tests): the joiner breaks its next connection made again after its proof
+DWORD ms_until(DWORD by, DWORD now) { return static_cast<int32_t>(by - now) > 0 ? by - now : 1; }
+bool g_dragging = false;             // the window is being moved by its title bar (drag_message, below)
+bool recoverable() { return g_resumable && !g_match_over && g_recoveries < MAX_RECOVERIES; }
 
 // Every byte of the match goes through these three.
 int net_send(const char* p, int n) { return send(g_sock, p, n, 0); }
@@ -884,7 +1169,18 @@ std::string lan_back_args(const std::string& result);   // lan.cpp
 std::string match_result_text();   // below: how a decided match ended for this side ("" when it is not decided)
 namespace {
 
+// This game leaves the match and says so (once): the other one ends at once instead of waiting for a connection
+// to come back.
+void send_bye() {
+    if (g_sock == INVALID_SOCKET || !g_resumable || g_lost || g_bye_sent) return;
+    g_bye_sent = true;
+    const PacketHead bye = {BYE_MAGIC, 0, 0, 0, 0};
+    send_message(&bye, sizeof bye);
+}
+
 void fail(const char* why) {
+    if (g_recover_thread && GetCurrentThreadId() == g_recover_thread) throw Retry{why};   // a try of the recovery
+    send_bye();
     patch::log("mp: %s - the game ends", why);
     if (g_log) { std::fprintf(g_log, "END %s\n", why); std::fflush(g_log); }
     if (g_keyed) {   // a match of the menu: back to its MULTIPLAYER page, with the reason in words
@@ -911,6 +1207,18 @@ void fail(const char* why) {
 // nonces and both public keys. Host: one who connected without a right proof is dropped, the host waits for the
 // others and the next; joiner: the match ends.
 constexpr size_t PUB = x25519::SIZE;
+// The key of the next connection: HMAC(this connection's key, MATCH_RECOVERY | its X25519 secret | its transcript).
+// Every connection that proves itself - the first and each one made again - takes it for g_key (the match key
+// itself is gone with the first), so the next connection goes the same way with a key of its own - its token at
+// the relay, the proofs, the records' keys - and nobody who saw a token on the way knows the next one before it is
+// used, nor can come to the relay with an old one.
+// The two sides do not take it at the same moment: the host when it sends its proof, the joiner when it has checked
+// it. A connection that breaks between the two leaves the joiner with the key before. So the host keeps that one
+// (g_prev_key) until the joiner's first record of the connection shows it has the new one, and until then takes a
+// proof made with either; at the relay, where the token is the key's, it waits UNSURE_MS under one token and then
+// under the other, by turns (the joiner waits under its one token until the recovery's end).
+constexpr DWORD UNSURE_MS = 20000;
+constexpr const char* MATCH_RECOVERY = "OL-LAN-2 match recovery";
 std::string match_transcript(const uint8_t* nh, const uint8_t* nj, const uint8_t* ph, const uint8_t* pj) {
     using lan_auth::bytes;
     return bytes(nh, lan_auth::NONCE) + bytes(nj, lan_auth::NONCE) + bytes(ph, PUB) + bytes(pj, PUB);
@@ -941,14 +1249,38 @@ bool host_hello(Joiner& j) {   // "OLM2", the nonce, the public key of this conn
 bool host_proof(Joiner& j) {   // all of the joiner's answer is in: its proof right, ours sent, the records' keys agreed
     uint8_t expect[32], proof[32], secret[PUB];
     const std::string t = match_transcript(j.nh, j.in, j.pub, j.in + lan_auth::NONCE);
-    lan_auth::mac(g_key, lan_auth::MATCH_JOIN, t, "", expect);
+    const uint8_t* key = g_key;   // the key the joiner proved: ours, or the one before while it may still hold that
+    lan_auth::mac(key, lan_auth::MATCH_JOIN, t, "", expect);
     bool ok = lan_auth::same(j.in + lan_auth::NONCE + PUB, expect, 32);
+    if (!ok && g_have_prev) {
+        key = g_prev_key;
+        lan_auth::mac(key, lan_auth::MATCH_JOIN, t, "", expect);
+        ok = lan_auth::same(j.in + lan_auth::NONCE + PUB, expect, 32);
+    }
     if (ok) {
-        lan_auth::mac(g_key, lan_auth::MATCH_HOST, t, "", proof);
-        ok = send_to(j.s, proof, sizeof proof) && lan_auth::secret(j.mine, j.in + lan_auth::NONCE, secret) &&
-             g_ch.start(g_key, lan_auth::MATCH_KEY_HOST, lan_auth::MATCH_KEY_JOIN, secret, t, true);
+        uint8_t next[lan_auth::KEY];
+        lan_auth::mac(key, lan_auth::MATCH_HOST, t, "", proof);
+        ok = lan_auth::secret(j.mine, j.in + lan_auth::NONCE, secret) &&
+             g_ch.start(key, lan_auth::MATCH_KEY_HOST, lan_auth::MATCH_KEY_JOIN, lan_auth::bytes(secret, PUB) + t, true);
+        if (ok) {   // the next connection's key is ours from here; the joiner's once it has our proof (MATCH_RECOVERY)
+            lan_auth::mac(key, MATCH_RECOVERY, lan_auth::bytes(secret, PUB) + t, "", next);
+            if (key == g_key) std::memcpy(g_prev_key, g_key, sizeof g_prev_key);   // else the one before stays that
+            std::memcpy(g_key, next, sizeof g_key);
+            g_have_prev = true;
+            g_token_prev = false;
+            ok = send_to(j.s, proof, sizeof proof);
+        }
+        SecureZeroMemory(next, sizeof next);
     }
     SecureZeroMemory(secret, sizeof secret);
+    return ok;
+}
+bool relay_host_proof() {   // the host at the relay: the one connection there is, its hello and its proof in turn
+    Joiner j;
+    j.s = g_sock;
+    const lan_auth::Deadline first(lan_auth::FIRST_MS);   // the joiner's answer is all of its handshake: FIRST_MS for it
+    const bool ok = host_hello(j) && recv_all(j.in, sizeof j.in, &first) && host_proof(j);
+    SecureZeroMemory(j.mine, sizeof j.mine);
     return ok;
 }
 void join_proof() {
@@ -964,11 +1296,24 @@ void join_proof() {
     std::memcpy(out, nj, sizeof nj);
     std::memcpy(out + lan_auth::NONCE, pub, PUB);
     lan_auth::mac(g_key, lan_auth::MATCH_JOIN, t, "", out + lan_auth::NONCE + PUB);
-    if (!send_all(out, sizeof out) || !recv_all(proof, sizeof proof, &by)) fail("the host refused the connection (not the game you joined?)");
+    if (!send_all(out, sizeof out)) fail("the host refused the connection (not the game you joined?)");
+    if (g_again && g_drop_proof) {   // tests: the connection breaks between the two proofs, once
+        g_drop_proof = false;
+        closesocket(g_sock);
+        g_sock = INVALID_SOCKET;
+        fail("LOCOFIX_MP_DROPPROOF");
+    }
+    if (!recv_all(proof, sizeof proof, &by)) fail("the host refused the connection (not the game you joined?)");
     lan_auth::mac(g_key, lan_auth::MATCH_HOST, t, "", expect);
     if (!lan_auth::same(proof, expect, 32)) fail("the host did not prove it is the game you joined");
     const bool keys = lan_auth::secret(mine, their, secret) &&
-                      g_ch.start(g_key, lan_auth::MATCH_KEY_HOST, lan_auth::MATCH_KEY_JOIN, secret, t, false);
+                      g_ch.start(g_key, lan_auth::MATCH_KEY_HOST, lan_auth::MATCH_KEY_JOIN, lan_auth::bytes(secret, PUB) + t, false);
+    if (keys) {   // the host has proved it has this connection's keys: the next connection's key is ours now
+        uint8_t next[lan_auth::KEY];
+        lan_auth::mac(g_key, MATCH_RECOVERY, lan_auth::bytes(secret, PUB) + t, "", next);
+        std::memcpy(g_key, next, sizeof g_key);
+        SecureZeroMemory(next, sizeof next);
+    }
     SecureZeroMemory(mine, sizeof mine);
     SecureZeroMemory(secret, sizeof secret);
     if (!keys) fail("no keys for the match's connection (the host's key is not one, or the system has no AES-GCM)");
@@ -976,16 +1321,95 @@ void join_proof() {
 
 // One record of the other machine, as it was sent: the match ends when it is not one or (--mp-key) its tag is wrong.
 // by: all of it by then (a turn's wait, below, or the handshake's), or the match ends with late.
+// lost: when given, a connection that broke or was late sets it (and "" comes back) instead of ending the match.
 std::string recv_message(const char* what, const lan_auth::Deadline* by = nullptr,
-                         const char* late = "nothing from the other player for 60 s") {
+                         const char* late = "nothing from the other player for 60 s", bool* lost = nullptr) {
     uint8_t len[2];
-    if (!recv_all(len, 2, by)) fail(by && by->over() ? late : what);
+    if (!recv_all(len, 2, by)) {
+        if (lost) { *lost = true; return ""; }
+        fail(by && by->over() ? late : what);
+    }
     const unsigned n = len[0] | static_cast<unsigned>(len[1]) << 8;
     if (n == 0 || n > MAX_RECORD) fail("the other player sent a message that is not one");
     std::string m(g_ch.body(n), '\0');
-    if (!recv_all(&m[0], static_cast<int>(m.size()), by)) fail(by && by->over() ? late : what);
+    if (!recv_all(&m[0], static_cast<int>(m.size()), by)) {
+        if (lost) { *lost = true; return ""; }
+        fail(by && by->over() ? late : what);
+    }
     if (!g_ch.open(len, m)) fail("a message of the other player was changed on the way (its tag is wrong)");
+    if (g_have_prev) {   // the joiner has this connection's keys, so the next one's too: the key before is done with
+        SecureZeroMemory(g_prev_key, sizeof g_prev_key);
+        g_have_prev = g_token_prev = false;
+    }
     return m;
+}
+
+// --mp-relay-host / --mp-relay-join: both games connect out to the Transit
+// Relay and send it one line, `please relay <token> for side <side>`; the relay answers `ok` when the two
+// connections of one token are there, and from then on passes every byte from one to the other. The token is an
+// HMAC of the match key (it tells the relay, and one who reads the line on the way, nothing of the key); the side
+// 8 random bytes, so that the relay does not take the two for one. What follows `ok` is the match's own
+// connection, the proof of the match key first: one who took the other game's place at the relay fails it.
+//
+// A risk that stays, and comes with the Transit Relay protocol itself: the line goes to the relay as plain TCP, so
+// the relay and anyone on the way of either game read the token, and can come to the relay with it before the
+// other game does. Such a one cannot prove the match key, so it reads nothing and plays nothing - but the relay has
+// then glued the token's two connections and the real player finds nobody: the match does not start (both games
+// go back to the menu, and a new code makes a new token). Nothing worse than that: a match kept from starting.
+// A connection made again has a token of its own each time (MATCH_RECOVERY), so one who read a token cannot use it
+// against a later connection.
+constexpr const char* RELAY_TOKEN = "OL-LAN-2 relay token";
+void relay_connect(DWORD start) {
+    // the relay, and then the other game at it: it loads for a while; a connection made again: until the recovery's end
+    // the host that cannot tell which key the joiner holds (g_have_prev): UNSURE_MS under one's token, then the other's
+    const bool unsure = g_again && g_hosting && g_have_prev;
+    const DWORD WAIT_MS = g_again ? (unsure ? (std::min)(UNSURE_MS, ms_until(g_again_by, start)) : ms_until(g_again_by, start)) : 120000;
+    // the side: one for this game, also in a connection made again - the relay never glues two connections of one
+    // side, so a connection of this game it still holds as waiting (one that broke unseen) is not taken for the
+    // other game. (The other game may still be glued to such a one: its proof then fails, and both come again.)
+    static uint8_t side[8];
+    static bool have_side = false;
+    uint8_t token[32];
+    lan_auth::mac(unsure && g_token_prev ? g_prev_key : g_key, RELAY_TOKEN, "", "", token);
+    if (!have_side && !lan_auth::random(side, sizeof side)) fail("no random numbers from the system");
+    have_side = true;
+    const std::string line = "please relay " + lan_auth::hex(token, sizeof token) + " for side " + lan_auth::hex(side, sizeof side) + "\n";
+    // the relay's own protocol on a TCP connection, or the same inside a WebSocket (ws://, wss://): bytes either way
+    for (;;) {
+        std::string why;
+        bool reached = true;
+        g_sock = static_cast<SOCKET>(wormhole::relay_socket(g_relay, g_again ? AGAIN_CONNECT_MS : 10000, why, &reached));
+        if (g_sock != INVALID_SOCKET) break;
+        g_unreached = !reached;
+        patch::log("mp: the relay %s: %s", g_relay.c_str(), why.c_str());
+        if (g_again) fail("the relay did not answer");   // a recovery waits before it comes again (RETRY_WAITS_S)
+        if (GetTickCount() - start > 30000) fail("the relay did not answer within 30 s");
+        Sleep(500);
+    }
+    BOOL nodelay = TRUE;
+    setsockopt(g_sock, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&nodelay), sizeof nodelay);
+    patch::log("mp: at the relay, waiting for the other player");
+    if (!send_all(line.data(), static_cast<int>(line.size()))) fail("the relay closed the connection");
+    // the answer: "ok\n" once the other game is there; a line that is not it ("bad handshake", "impatient") ends the match
+    const DWORD spent = GetTickCount() - start;
+    const lan_auth::Deadline by(spent < WAIT_MS ? WAIT_MS - spent : 1);
+    std::string answer;
+    for (;;) {
+        char ch;
+        if (!by.readable(g_sock)) {
+            if (unsure) {   // not a try that failed: the joiner may wait under the other key's token
+                g_token_prev = !g_token_prev;
+                g_other_token = true;
+                fail("the other player is not at the relay under this key's token");
+            }
+            fail(g_again ? "the other player did not come back to the relay" : "the other player did not come to the relay within 120 s");
+        }
+        if (net_recv(&ch, 1) != 1) fail("the relay closed the connection");
+        if (ch == '\n') break;
+        if (answer.size() >= 64 || ch < 0x20 || ch > 0x7e) fail("the relay did not answer as one");
+        answer += ch;
+    }
+    if (answer != "ok") fail("the relay refused the connection");
 }
 
 void connect_peer() {
@@ -993,22 +1417,30 @@ void connect_peer() {
     WSAStartup(MAKEWORD(2, 2), &wsa);
     const DWORD start = GetTickCount();
     if (!g_key_error.empty()) fail(g_key_error.c_str());
-    if (g_hosting) {
+    if (g_relayed) {
+        relay_connect(start);
+    } else if (g_hosting) {
         // the port ours alone, as the menu's (SO_REUSEADDR let another program bind it too); the menu's game that had
         // it a moment ago may still be ending, so a port in use is tried again for 10 s (lan_auth::listen_exclusive)
         int tries = 0;
-        const SOCKET ls = lan_auth::listen_exclusive(static_cast<unsigned short>(g_port), 8, 10000, &tries);
+        const SOCKET ls = lan_auth::listen_exclusive(static_cast<unsigned short>(g_port), 8, g_again ? 1000 : 10000, &tries);
         if (ls == INVALID_SOCKET) fail("the port could not be opened");
+        // closed however this is left: a recovery's try that fails leaves by fail()'s throw, and the next one binds again
+        struct Listening { SOCKET s; ~Listening() { closesocket(s); } } listening{ls};
+        struct Proving {
+            std::list<Joiner> list;   // in place: a private key is never copied
+            ~Proving() { for (Joiner& j : list) forget(j); }   // the others who were still proving
+        } proving;
+        std::list<Joiner>& pending = proving.list;
         patch::log("mp: waiting for the other player on port %d (bound at try %d)", g_port, tries);
         // With --mp-key: until one who proves the key comes, all of it within COME_MS - up to MAX_JOINERS connections
         // in their proofs at once, MAX_FROM_ONE from one address (more are closed at once).
-        constexpr DWORD COME_MS = 120000;
+        const DWORD COME_MS = g_again ? ms_until(g_again_by, start) : 120000;   // made again: until the recovery's end
         constexpr size_t MAX_JOINERS = 8, MAX_FROM_ONE = 2;
-        std::list<Joiner> pending;   // in place: a private key is never copied
         DWORD refused_said = start - 10000;
         while (g_sock == INVALID_SOCKET) {
             DWORD now = GetTickCount();
-            if (now - start >= COME_MS) fail("no other player came within 120 s");
+            if (now - start >= COME_MS) fail(g_again ? "the other player did not come back" : "no other player came within 120 s");
             DWORD wait = COME_MS - (now - start);
             fd_set set;
             FD_ZERO(&set);
@@ -1084,21 +1516,53 @@ void connect_peer() {
             j.s = c, j.ip = ip, j.at = now;
             if (!host_hello(j)) { forget(j); pending.pop_back(); }
         }
-        for (Joiner& j : pending) forget(j);   // the others who were still proving
-        closesocket(ls);
     } else {
         addrinfo hints = {}, *res = nullptr;
         hints.ai_family = AF_INET;
         hints.ai_socktype = SOCK_STREAM;
-        if (getaddrinfo(g_host.c_str(), std::to_string(g_port).c_str(), &hints, &res) != 0 || !res) fail("the host's address is not known");
+        if (getaddrinfo(g_host.c_str(), std::to_string(g_port).c_str(), &hints, &res) != 0 || !res) {
+            g_unreached = true;
+            fail("the host's address is not known");
+        }
+        sockaddr_storage to = {};
+        const int to_size = static_cast<int>((std::min)(res->ai_addrlen, sizeof to));
+        std::memcpy(&to, res->ai_addr, static_cast<size_t>(to_size));
+        freeaddrinfo(res);
         for (;;) {
             g_sock = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-            if (connect(g_sock, res->ai_addr, static_cast<int>(res->ai_addrlen)) == 0) break;
+            int error = 0;
+            if (!g_again) {
+                if (connect(g_sock, reinterpret_cast<const sockaddr*>(&to), to_size) == 0) break;
+                error = WSAGetLastError();
+            } else {   // made again: within AGAIN_CONNECT_MS
+                u_long nonblocking = 1;
+                ioctlsocket(g_sock, FIONBIO, &nonblocking);
+                bool ok = connect(g_sock, reinterpret_cast<const sockaddr*>(&to), to_size) == 0;
+                error = ok ? 0 : WSAGetLastError();
+                if (!ok && error == WSAEWOULDBLOCK) {
+                    fd_set w, e;
+                    FD_ZERO(&w);
+                    FD_ZERO(&e);
+                    FD_SET(g_sock, &w);
+                    FD_SET(g_sock, &e);
+                    timeval tv = {static_cast<long>(AGAIN_CONNECT_MS / 1000), static_cast<long>(AGAIN_CONNECT_MS % 1000) * 1000};
+                    ok = select(0, nullptr, &w, &e, &tv) > 0 && FD_ISSET(g_sock, &w);
+                    int size = sizeof error;
+                    error = WSAETIMEDOUT;
+                    if (!ok) getsockopt(g_sock, SOL_SOCKET, SO_ERROR, reinterpret_cast<char*>(&error), &size);
+                    if (!ok && error == 0) error = WSAETIMEDOUT;
+                }
+                nonblocking = 0;
+                ioctlsocket(g_sock, FIONBIO, &nonblocking);
+                if (ok) break;
+            }
+            g_unreached = error != WSAECONNREFUSED;   // refused: the host's machine answered
             closesocket(g_sock);
+            g_sock = INVALID_SOCKET;
+            if (g_again) fail("the host did not answer");   // a recovery waits before it comes again (RETRY_WAITS_S)
             if (GetTickCount() - start > 120000) fail("the host did not answer within 120 s");
             Sleep(200);
         }
-        freeaddrinfo(res);
     }
     if (g_sock == INVALID_SOCKET) fail("no connection");
     BOOL nodelay = TRUE;
@@ -1107,9 +1571,13 @@ void connect_peer() {
     // most, then recv_all fails and the match ends (the select before a packet waits as long)
     DWORD wait_ms = 60000;
     setsockopt(g_sock, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&wait_ms), sizeof wait_ms);
+    if (g_relayed && g_hosting && !relay_host_proof()) fail("the one who came to the relay did not prove it is the game that joined");
     if (g_keyed && !g_hosting) join_proof();
-    patch::log("mp: connected (%s%s), %u ms", g_hosting ? "host" : "joined", g_keyed ? ", the match key proved, AES-GCM" : "",
-               GetTickCount() - start);
+    // this connection's key has done its work - the relay's token, the proofs, the keys of the records (g_ch holds
+    // those) - and the proofs have put the next connection's in its place (MATCH_RECOVERY), should this one break
+    if (!g_keyed) SecureZeroMemory(g_key, sizeof g_key);
+    patch::log("mp: connected (%s%s%s), %u ms", g_hosting ? "host" : "joined", g_relayed ? ", through the relay" : "",
+               g_keyed ? ", the match key proved, AES-GCM" : "", GetTickCount() - start);
 }
 
 // ---- the handshake: both machines must run the same game (docs/dev/lockstep-design.md, section 3) ----
@@ -1167,6 +1635,64 @@ uint32_t tree_hash(const std::string& folder, const std::string& under = "") {
     }
     return h;
 }
+// A file as the game opens it: through the exe's import of CreateFileA, where the language pack's and the mods'
+// copies take the place of the game's own (language.cpp, mods.cpp). 0: no such file.
+constexpr uintptr_t IAT_CREATE_FILE = 0x4750f8;
+uint32_t opened_hash(const std::string& path, uint32_t* size = nullptr) {
+    using CreateFileA_t = HANDLE(WINAPI*)(LPCSTR, DWORD, DWORD, LPSECURITY_ATTRIBUTES, DWORD, DWORD, HANDLE);
+    if (size) *size = 0;
+    const HANDLE f = (*reinterpret_cast<CreateFileA_t*>(IAT_CREATE_FILE))(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                                                                         OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return 0;
+    uint32_t h = 2166136261u;
+    static char buf[1 << 18];
+    for (DWORD n = 0; ReadFile(f, buf, sizeof buf, &n, nullptr) && n > 0;) {
+        h = fnv_bytes(buf, n, h);
+        if (size) *size += n;
+    }
+    CloseHandle(f);
+    return h ? h : 1;
+}
+// The pictures of the world's types: each type's image file (VID +0x29c - `vid\005.vid`, a map's ground
+// `maps\l17\l17.vid`, a mod's own), its name and its bytes as the game opens them, by name. A picture is not only
+// drawn: the ground's carries the heights of the map, and an object's own are written into the world's grid where it
+// stands (SpriteVid_MarkGroundHeight), which the scripts and the units read - two games with different pictures part.
+// The interface's types are left out (det_is_ui_vid: nothing of the simulation, and a language pack may have its own).
+constexpr size_t WORLD_VIDS = 0x294, VID_IMAGE_FILE = 0x29c;
+constexpr int WORLD_VID_SLOTS = 0x800;
+uint32_t pictures_hash(unsigned* count, mp_files::Group* list = nullptr) {
+    std::vector<std::string> names;
+    if (uint8_t* w = world())
+        for (int n = 0; n < WORLD_VID_SLOTS; ++n) {
+            void* vid = at<void*>(w, WORLD_VIDS + 4 * n);
+            if (!vid || det_is_ui_vid(vid)) continue;
+            const char* file = at<const char*>(vid, VID_IMAGE_FILE);
+            if (!file || !*file) continue;
+            std::string name(file, strnlen(file, MAX_PATH));
+            for (char& c : name) c = c == '/' ? '\\' : static_cast<char>(tolower(static_cast<unsigned char>(c)));
+            names.push_back(name);
+        }
+    std::sort(names.begin(), names.end());
+    names.erase(std::unique(names.begin(), names.end()), names.end());
+    uint32_t h = 2166136261u;
+    if (list) list->id = "pictures";
+    for (const std::string& name : names) {
+        h = fnv_bytes(name.data(), name.size(), h);
+        uint32_t size = 0;
+        const uint32_t fh = opened_hash(name, &size);
+        h = fnv_bytes(&fh, 4, h);
+        if (list && list->files.size() < mp_files::MAX_ENTRIES) {   // the list the other game gets when the pictures differ
+            mp_files::Entry e;
+            e.name = name;
+            e.size = size;
+            e.hash = fh;
+            list->files.push_back(e);
+        }
+    }
+    if (list) list->total = list->files.size();
+    if (count) *count = static_cast<unsigned>(names.size());
+    return h;
+}
 std::string module_path(HMODULE m) { char p[MAX_PATH] = {}; GetModuleFileNameA(m, p, MAX_PATH); return p; }
 std::string g_seed_text;
 
@@ -1179,17 +1705,40 @@ struct Hello {
     uint32_t hosting;    // 1: the host
     int32_t money;       // each army's money at the start (--mp-money, -1 the map's): both the same
     uint32_t delay;      // the host's: the match's turn delay (1..MAX_DELAY); the joiner's 0
+    uint32_t pictures;   // the image files of the world's types, as the game opens them (pictures_hash)
 };
-static_assert(sizeof(Hello) == 168 && offsetof(Hello, language) == 48 && offsetof(Hello, speed) == 152 &&
-              offsetof(Hello, money) == 160 && offsetof(Hello, delay) == 164, "a Hello's bytes");
+static_assert(sizeof(Hello) == 172 && offsetof(Hello, language) == 48 && offsetof(Hello, speed) == 152 &&
+              offsetof(Hello, money) == 160 && offsetof(Hello, delay) == 164 && offsetof(Hello, pictures) == 168, "a Hello's bytes");
+// Protocol 10's more, a message of its own after the Hello: the Hello keeps protocol 9's bytes, so a game of 9 reads
+// a Hello of 10 as its own and says the protocols differ ("protocol 00000009 vs 0000000a"), not "no handshake".
+struct HelloMore {
+    uint32_t magic;          // HELLO_MORE
+    uint32_t mods_scripts;   // the mods' scripts joined for the level (mods\.merged\scripts\), 0 without mods
+    char edition[16];        // only told: the edition the build recognised (logs\edition.txt, "en-steam"), for the log
+};
+static_assert(sizeof(HelloMore) == 24 && offsetof(HelloMore, edition) == 8, "a HelloMore's bytes");
 static_assert(sizeof(Hello) <= MAX_RECORD && sizeof(PacketHead) + (MAX_TURN_COMMANDS + 1) * sizeof(Command) <= MAX_RECORD,
               "a message longer than a record");
-constexpr uint32_t HELLO = 0x4f4c4c48, PROTOCOL = 7;   // 3: the chat (CHAT packets); 4: the money at the start; 5: records;
+constexpr uint32_t HELLO_MORE = 0x524f4d48;   // "HMOR"
+constexpr uint32_t HELLO = 0x4f4c4c48, PROTOCOL = 10;   // 3: the chat (CHAT packets); 4: the money at the start; 5: records;
                                                       // 6: the script's logic in place of the language's script files;
-                                                      // 7: the echoes before the Hellos, the host's turn delay in its Hello
+                                                      // 7: the echoes before the Hellos, the host's turn delay in its Hello;
+                                                      // 8: recovery messages and pictures of the world's types;
+                                                      // 9: both sides' 8 together, per-connection recovery keys,
+                                                      //    and a Hello that says which side sent it;
+                                                      // 10: the scripts the level includes in place of every file of
+                                                      //    maps\script, the mods without their help pages and their
+                                                      //    scripts apart, the edition told (both in HelloMore, after
+                                                      //    the Hello), the lists of the files that differ
+                                                      //    (FILES_LIST) after Hellos that disagree
+constexpr uint32_t FILES_LIST = 0x4c46504d, FILES_PART = 0x5046504d;   // "MPFL" the count of parts, "MPFP" a part
+constexpr size_t FILES_PART_BYTES = 3500;   // a part's text: a record holds 4096
+constexpr unsigned FILES_MAX_PARTS = 64;
 
-Hello make_hello() {
+Hello make_hello(HelloMore& more) {
     Hello h = {};
+    more = {};
+    more.magic = HELLO_MORE;
     h.magic = HELLO;
     h.protocol = PROTOCOL;
     h.army = static_cast<uint32_t>(g_army);
@@ -1197,13 +1746,25 @@ Hello make_hello() {
     h.locofix = file_hash(module_path(reinterpret_cast<HMODULE>(&__ImageBase)));
     h.exe = file_hash(module_path(nullptr));
     h.objects = file_hash(game + "objects.res");
-    h.mods = files_hash(game + "mods\\.merged\\", "*") ^ tree_hash(game + "mods\\.merged\\scripts\\");   // the mods' scripts too
+    // The merged mods only when the game opened their objects.res in place of its own (mods.cpp): the folder stays
+    // on the disk when the launcher's Mods box is off, and two games with the same folder, one using it and one not,
+    // would agree here and play with different types. 0: this game plays without mods. The files the game reads of
+    // it (mp_mods_group: not the developer list's pages, which are written in the player's language), and apart the
+    // mods' scripts joined for this level (the menu, before the level, can compare the first and not the second).
+    if (mods_opened_merged()) {
+        h.mods = mp_group_hash(mp_mods_group());
+        more.mods_scripts = tree_hash(game + "mods\\.merged\\scripts\\");
+        if (!h.mods) h.mods = 1;
+        if (!more.mods_scripts) more.mods_scripts = 1;
+    }
     const char* level = world() ? at<const char*>(world(), 0x14) : nullptr;
     std::string map = level ? level : "";
     std::snprintf(h.map_name, sizeof h.map_name, "%s", map.c_str());
     h.map = file_hash(game + map);
     if (map.size() > 4) h.script = file_hash(game + map.substr(0, map.size() - 4) + ".lgc");
-    h.scripts = files_hash(game + "maps\\script\\", "*.lgc");
+    // the scripts the level includes (mp_script_group), as the menu compared them: not every file of maps\script
+    h.scripts = mp_group_hash(mp_script_group(map));
+    std::snprintf(more.edition, sizeof more.edition, "%s", mp_edition_code().c_str());
     // The language is only told: two games in different languages play together. Their packs' copies of the scripts
     // differ only in texts (comments, debug lines, the end screen's score line), which the logic leaves out; any other
     // difference in the script as the game compiled it refuses the match (docs/dev/lockstep-design.md, "Languages").
@@ -1215,6 +1776,11 @@ Hello make_hello() {
     h.speed = g_match_speed;
     h.hosting = g_hosting ? 1 : 0;
     h.money = g_match_money;
+    unsigned pictures = 0;
+    const DWORD t = GetTickCount();
+    h.pictures = pictures_hash(&pictures);
+    if (g_log) std::fprintf(g_log, "MODS %s\nPICTURES %u files %08x, %lu ms\n", mods_opened_merged() ? "in use" : "not in use", pictures,
+                            h.pictures, GetTickCount() - t);
     return h;
 }
 
@@ -1242,6 +1808,11 @@ std::string game_version() {
 constexpr uint32_t PING = 0x474e4950, PONG = 0x474e4f50;   // "PING", "PONG"
 constexpr unsigned ECHOES = 5;
 unsigned g_echo_ms = 0, g_echo_spread_ms = 0;
+// The ends the MULTIPLAYER page says in the pack's words (lan.cpp result_text): another version of the game; the
+// files differ (the page's words are in logs\mp-last-refusal.txt, mp_record_refusal - the command line that brings
+// the game back takes ASCII only).
+constexpr const char* OTHER_VERSION = "The other player has another version of OpenLocoland.";
+constexpr const char* NOT_SAME = "The two games are not the same.";
 // A Hello where an echo was due: a game of protocol 6 or before, which sends its Hello first - said as the Hellos'
 // check says it, not as no handshake
 void older_game(const std::string& in) {
@@ -1252,7 +1823,8 @@ void older_game(const std::string& in) {
     char t[96];
     std::snprintf(t, sizeof t, "protocol %08x vs %08x", PROTOCOL, head[1]);
     if (g_log) std::fprintf(g_log, "HANDSHAKE FAILED: %s\n", t);
-    fail(("The two games are not the same: " + std::string(t)).c_str());
+    patch::log("mp: the handshake: %s", t);
+    fail(OTHER_VERSION);
 }
 // The handshake's records (the echoes, the Hellos) all within HANDSHAKE_WAIT_MS of its start: both games are in the
 // level by then, so they come at once; a record sent a byte at a time holds the game no longer.
@@ -1299,57 +1871,163 @@ void answer_echoes() {
     }
 }
 
+// Hellos of the same game (protocol, LocoFix.dll, Locoland.exe) whose files differ: each machine sends the other the
+// lists of the groups that differ - each file, its size, hash and state against the build's own list (mp_files.h) -,
+// reads the other's, and names the files: the page the game comes back to says which, whose copy and what to do,
+// logs\mp-refusals.txt keeps the detail for a problem report (mp_record_refusal). Both machines see the same groups
+// differ, so both send and both read. The text is a few KB (FILES_ROOM): the two machines send before they read, and
+// the connection holds that much on its way. A list that does not come or is not one (mp_files::parse) leaves the
+// words without the other's names; the match ends either way.
+constexpr size_t FILES_ROOM = 40000;
+void files_differ(const std::vector<std::string>& ids, const Hello& mine, const Hello& theirs, const char* my_edition,
+                  const char* their_edition, const std::string& diff) {
+    const std::string map = mine.map_name;
+    std::vector<mp_files::Group> lists;
+    for (const std::string& id : ids) {
+        if (id == "map") lists.push_back(mp_map_group(map));
+        else if (id == "objects") lists.push_back(mp_objects_group());
+        else if (id == "scripts") lists.push_back(mp_script_group(map));
+        else if (id == "langscripts") lists.push_back(mp_langscripts_group());
+        else if (id == "pictures") {
+            mp_files::Group g;
+            unsigned n = 0;
+            pictures_hash(&n, &g);
+            lists.push_back(g);
+        } else if (id == "mods") {
+            mp_files::Group g = mp_mods_group();
+            if (mods_opened_merged()) mp_mods_scripts_add(g);
+            lists.push_back(g);
+            lists.push_back(mp_modlist_group());
+        }
+    }
+    for (mp_files::Group& g : lists)
+        if (g.id != "modlist") mp_group_states(g);
+    const std::vector<std::string> parts = mp_files::pieces(mp_files::encode(lists, FILES_ROOM), FILES_PART_BYTES);
+    const uint32_t head[2] = {FILES_LIST, static_cast<uint32_t>(parts.size())};
+    bool sent = send_message(head, sizeof head);
+    for (const std::string& p : parts) {
+        const uint32_t magic = FILES_PART;
+        sent = sent && send_message(&magic, sizeof magic, p.data(), static_cast<int>(p.size()));
+    }
+    std::string text, why;
+    bool came = false;
+    if (sent) {   // the other's lists: untrusted - the count and every part checked, then all of it parsed
+        const std::string in = handshake_message();
+        uint32_t h[2] = {};
+        if (in.size() == sizeof h) std::memcpy(h, in.data(), sizeof h);
+        came = h[0] == FILES_LIST && h[1] <= FILES_MAX_PARTS;
+        for (uint32_t i = 0; came && i < h[1]; ++i) {
+            const std::string part = handshake_message();
+            uint32_t magic = 0;
+            if (part.size() >= sizeof magic) std::memcpy(&magic, part.data(), sizeof magic);
+            came = magic == FILES_PART && part.size() > sizeof magic && part.size() - sizeof magic <= FILES_PART_BYTES &&
+                   text.size() + part.size() <= mp_files::MAX_TEXT;
+            text += (text.empty() ? "" : " ") + part.substr(sizeof magic);
+        }
+    }
+    std::vector<mp_files::Group> other;
+    if (came && !mp_files::parse(text, other, &why)) {
+        patch::log("mp: the other player's lists of files are not ones (%s) - left out", why.c_str());
+        other.clear();
+    } else if (!came) {
+        patch::log("mp: the other player's lists of files did not come");
+    }
+    std::string page, detail;
+    mp_refusal_words(lists, other, mp_files::PAGE_WIDTH, mp_files::PAGE_LINES, page, detail);
+    char head_line[400];
+    std::snprintf(head_line, sizeof head_line,
+                  "the match's handshake: this game %s the match on %s\r\n  this game: edition %s, language %s; the other: edition %s, "
+                  "language %s\r\n  the hashes: %s\r\n",
+                  g_hosting ? "hosted" : "joined", map.c_str(), my_edition, mine.language, their_edition, theirs.language,
+                  diff.substr(0, 250).c_str());
+    mp_record_refusal("the match", head_line + detail, page);
+    if (g_log) std::fprintf(g_log, "FILES DIFFER\n%s", detail.c_str());
+    patch::log("mp: the files that differ:\n%s", detail.c_str());
+    fail(NOT_SAME);
+}
+
 void handshake() {
     g_handshake_by = lan_auth::Deadline(HANDSHAKE_WAIT_MS);
     unsigned picked = 0;
     if (g_hosting) picked = pick_delay();
     else answer_echoes();
-    Hello mine = make_hello();
+    HelloMore mine_more, theirs_more = {};
+    Hello mine = make_hello(mine_more);
     mine.delay = g_hosting ? (g_delay_forced ? DELAY : picked) : 0;
     if (evil_test() == 3) {   // LOCOFIX_MP_EVILTEST=3: texts without an end
         std::memset(mine.language, 'e', sizeof mine.language);
         std::memset(mine.map_name, 'm', sizeof mine.map_name);
+        std::memset(mine_more.edition, 'd', sizeof mine_more.edition);
     }
     Hello theirs = {};
-    if (!send_message(&mine, sizeof mine)) fail("no handshake from the other player");
+    if (!send_message(&mine, sizeof mine) || !send_message(&mine_more, sizeof mine_more)) fail("no handshake from the other player");
     const std::string in = handshake_message();
+    uint32_t head[2] = {};
+    if (in.size() >= sizeof head) std::memcpy(head, in.data(), sizeof head);
+    // a Hello of another protocol (one of another size, or 9's of the same, before its more): another version
+    if (head[0] == HELLO && head[1] != PROTOCOL) {
+        if (g_log) std::fprintf(g_log, "HANDSHAKE FAILED: protocol %08x vs %08x\n", PROTOCOL, head[1]);
+        patch::log("mp: the handshake: protocol %08x vs %08x", PROTOCOL, head[1]);
+        fail(OTHER_VERSION);
+    }
     if (in.size() != sizeof theirs) fail("no handshake from the other player");
     std::memcpy(&theirs, in.data(), sizeof theirs);
     if (theirs.magic != HELLO) fail("no handshake from the other player");
+    const std::string more = handshake_message();
+    if (more.size() != sizeof theirs_more) fail("no handshake from the other player");
+    std::memcpy(&theirs_more, more.data(), sizeof theirs_more);
+    if (theirs_more.magic != HELLO_MORE) fail("no handshake from the other player");
     theirs.language[sizeof theirs.language - 1] = 0;   // the other machine's texts end within their fields, whatever it sent
     theirs.map_name[sizeof theirs.map_name - 1] = 0;
+    theirs_more.edition[sizeof theirs_more.edition - 1] = 0;
+    for (char& c : theirs_more.edition)   // only told, and only into the log: a name of letters, digits and '-'
+        if (c && !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-')) c = '?';
     std::string diff;
-    auto check = [&](const char* what, uint32_t a, uint32_t b) {
-        if (a != b) { char t[96]; std::snprintf(t, sizeof t, "%s%s %08x vs %08x", diff.empty() ? "" : ", ", what, a, b); diff += t; }
+    std::vector<std::string> groups;   // the groups whose files differ, for their lists (files_differ)
+    auto check = [&](const char* what, uint32_t a, uint32_t b, const char* group = nullptr) {
+        if (a == b) return;
+        char t[96];
+        std::snprintf(t, sizeof t, "%s%s %08x vs %08x", diff.empty() ? "" : ", ", what, a, b);
+        diff += t;
+        if (group && std::find(groups.begin(), groups.end(), group) == groups.end()) groups.push_back(group);
     };
     check("protocol", mine.protocol, theirs.protocol);
     check("LocoFix.dll", mine.locofix, theirs.locofix);
     check("Locoland.exe", mine.exe, theirs.exe);
-    check("objects.res", mine.objects, theirs.objects);
-    check("mods", mine.mods, theirs.mods);
-    check("the map", mine.map, theirs.map);
-    check("the map's script", mine.script, theirs.script);
-    check("maps\\script", mine.scripts, theirs.scripts);
-    check("the script's logic", mine.logic, theirs.logic);
+    check("the map", mine.map, theirs.map, "map");
+    check("the map's script", mine.script, theirs.script, "map");
+    check("objects.res", mine.objects, theirs.objects, "objects");
+    check("the scripts the level includes", mine.scripts, theirs.scripts, "scripts");
+    check("mods (in use on one side only, or not the same)", mine.mods, theirs.mods, "mods");
+    check("the mods' scripts", mine_more.mods_scripts, theirs_more.mods_scripts, "mods");
+    check("the pictures (.vid)", mine.pictures, theirs.pictures, "pictures");
+    check("the script's logic", mine.logic, theirs.logic, "langscripts");
     check("--mp-seed", mine.seed, theirs.seed);
     check("--mp-money", static_cast<uint32_t>(mine.money), static_cast<uint32_t>(theirs.money));
     if (_stricmp(mine.map_name, theirs.map_name) != 0) diff += std::string(diff.empty() ? "" : ", ") + "map " + mine.map_name + " vs " + theirs.map_name;
     if (mine.army == theirs.army) diff += std::string(diff.empty() ? "" : ", ") + "both play the same army";
-    if (g_log) std::fprintf(g_log, "HELLO mine LocoFix %08x exe %08x objects %08x map %s %08x/%08x scripts %08x logic %08x lang %s (theirs %s) seed %u\n",
+    if (g_log) std::fprintf(g_log, "HELLO mine LocoFix %08x exe %08x objects %08x map %s %08x/%08x scripts %08x logic %08x lang %s (theirs %s) "
+                            "edition %s (theirs %s) seed %u\n",
                             mine.locofix, mine.exe, mine.objects, mine.map_name, mine.map, mine.script, mine.scripts,
-                            mine.logic, mine.language, theirs.language, mine.seed);
+                            mine.logic, mine.language, theirs.language, mine_more.edition, theirs_more.edition, mine.seed);
     if (!diff.empty()) {
         if (g_log) std::fprintf(g_log, "HANDSHAKE FAILED: %s\n", diff.c_str());
-        const std::string text = "The two games are not the same: " + diff;
-        fail(text.c_str());
+        patch::log("mp: the handshake: the two games are not the same: %s", diff.c_str());
+        if (theirs.protocol != PROTOCOL || theirs.locofix != mine.locofix || theirs.exe != mine.exe) fail(OTHER_VERSION);
+        // the same game, other files: both have the same groups to list (the same comparisons on both sides)
+        if (!groups.empty()) files_differ(groups, mine, theirs, mine_more.edition, theirs_more.edition, diff);
+        fail(("The two games are not the same: " + diff).c_str());
     }
-    if (theirs.hosting && theirs.speed >= 0.5f && theirs.speed <= 2.0f) g_match_speed = theirs.speed;   // the host sets the pace
+    // one hosts, the other joined: a joiner that says it hosts would set the match's speed and delay, a host that says
+    // it joined leaves them unset
+    if (theirs.hosting > 1 || (theirs.hosting == 1) == g_hosting) fail("the other player's handshake is not of its side (the host's or the joiner's)");
+    if (!g_hosting && theirs.speed >= 0.5f && theirs.speed <= 2.0f) g_match_speed = theirs.speed;   // the host sets the pace
     if (g_hosting) {
         DELAY = mine.delay;
         if (g_log) std::fprintf(g_log, "DELAY %u turns (%s; echo median %u ms, spread %u ms)\n", DELAY,
                                 g_delay_forced ? "LOCOFIX_MP_DELAY" : "picked", g_echo_ms, g_echo_spread_ms);
     } else {
-        if (!theirs.hosting || theirs.delay < 1 || theirs.delay > MAX_DELAY) fail("the other player sent a turn delay that is not one");
+        if (theirs.delay < 1 || theirs.delay > MAX_DELAY) fail("the other player sent a turn delay that is not one");
         DELAY = theirs.delay;
         if (g_log) std::fprintf(g_log, "DELAY %u turns (the host's)\n", DELAY);
     }
@@ -1366,6 +2044,7 @@ void accept_packet(const PacketHead& h, unsigned turn_now, std::vector<Command>&
     if (h.turn + DELAY < turn_now || h.turn > turn_now + DELAY + 1 || g_received.count(h.turn))
         fail("the other player sent a packet out of turn");
     g_received[h.turn] = {h.hash, std::move(cmds)};
+    if (h.turn >= g_recv_next) g_recv_next = h.turn + 1;
 }
 
 // ---- the chat (Tab in a network match) ----
@@ -1407,8 +2086,11 @@ void chat_add(const std::string& text, ChatKind kind) {
     }
     g_chat.push_back({text, kind, GetTickCount()});
     if (g_chat.size() > CHAT_LINES) g_chat.erase(g_chat.begin());
+    // The log says only that a side wrote a line - never what, nor how long it was: what the players tell each
+    // other is theirs, and the logs are sent around (a report, a test's zip). The game's own lines stay as text.
     if (g_log) {
-        std::fprintf(g_log, "CHAT %s %s\n", kind == CHAT_MINE ? "mine" : kind == CHAT_THEIRS ? "theirs" : "system", text.c_str());
+        if (kind == CHAT_SYSTEM) std::fprintf(g_log, "CHAT system %s\n", text.c_str());
+        else std::fprintf(g_log, "CHAT %s\n", kind == CHAT_MINE ? "mine" : "theirs");
         std::fflush(g_log);
     }
 }
@@ -1418,15 +2100,22 @@ void chat_add(const std::string& text, ChatKind kind) {
 constexpr DWORD TURN_WAIT_MS = 60000;
 unsigned g_waiting_turn = ~0u;
 DWORD g_waiting_since = 0;
+// While a lost connection can be made again (recoverable) the wait is LOST_MS: a packet goes every turn (64 ms), so
+// one that long overdue means a connection that broke unseen - a cable, a network that changed - and the recovery
+// starts. A wrong guess costs a connection made again, not the match.
 lan_auth::Deadline turn_deadline(unsigned turn) {
     if (turn != g_waiting_turn) { g_waiting_turn = turn; g_waiting_since = GetTickCount(); }
-    const DWORD spent = GetTickCount() - g_waiting_since;
-    return lan_auth::Deadline(spent >= TURN_WAIT_MS ? 0 : TURN_WAIT_MS - spent);
+    const DWORD spent = GetTickCount() - g_waiting_since, most = recoverable() ? LOST_MS : TURN_WAIT_MS;
+    return lan_auth::Deadline(spent >= most ? 0 : most - spent);
 }
 
-// One packet of the other machine: a turn's (accept_packet) or a chat line, all of it by the turn's deadline.
-void read_packet(unsigned turn_now, const lan_auth::Deadline& by) {
-    const std::string m = recv_message("the other player is gone (receive)", &by);
+// One packet of the other machine: a turn's (accept_packet) or a chat line, all of it by the turn's deadline. False:
+// the connection broke or was late, and it can be made again (g_lost says why); when it cannot, the match ends here.
+bool read_packet(unsigned turn_now, const lan_auth::Deadline& by) {
+    bool lost = false;
+    const std::string m = recv_message("the other player is gone (receive)", &by, "nothing from the other player for 60 s",
+                                       recoverable() ? &lost : nullptr);
+    if (lost) { g_lost = by.over() ? "nothing from the other player" : "the connection closed (receive)"; return false; }
     PacketHead h;
     if (m.size() < sizeof h) fail("the other player is gone (receive)");
     std::memcpy(&h, m.data(), sizeof h);
@@ -1435,23 +2124,296 @@ void read_packet(unsigned turn_now, const lan_auth::Deadline& by) {
         if (h.count == 0 || h.count > CHAT_MAX || rest != h.count) fail("the other player sent a chat line that is not one");
         const std::string t = chat_clean(m.data() + sizeof h, h.count);
         if (!t.empty()) chat_add(t, CHAT_THEIRS);
-        return;
+        return true;
+    }
+    if (h.magic == BYE_MAGIC && rest == 0) {   // it left: nothing to wait for (said to it as "left", so no BYE back)
+        g_bye_sent = true;
+        fail("the other player is gone (left the match)");
     }
     if (h.magic != MAGIC || h.count > MAX_TURN_COMMANDS || rest != h.count * sizeof(Command)) fail("the other player is gone (receive)");
     std::vector<Command> cmds(h.count);
     if (h.count) std::memcpy(cmds.data(), m.data() + sizeof h, rest);
     accept_packet(h, turn_now, std::move(cmds));
+    return true;
+}
+
+// ---- the recovery: the match's connection made again (docs/dev/lockstep-design.md section 12) ----
+// On a connection made again each game first says where it stands: the first turn of the other's it has not got
+// (need) and the turn after the last it sent (next). Then each sends the other's missing packets again, as they were
+// (g_sent), and the match goes on from the turn it stood at. Chat lines on their way when the connection broke are
+// not sent again.
+struct Resume { uint32_t magic, need, next; };
+static_assert(sizeof(Resume) == 12 && std::has_unique_object_representations_v<Resume>, "a Resume's bytes");
+void resume() {
+    const lan_auth::Deadline by(lan_auth::HANDSHAKE_MS);
+    const Resume mine = {RESUME_MAGIC, g_recv_next, g_sent.empty() ? 0 : g_sent.rbegin()->first + 1};
+    if (!send_message(&mine, sizeof mine)) fail("the connection broke again");
+    const std::string in = recv_message("the connection broke again", &by, "the other player did not say where its match stands");
+    Resume theirs = {};
+    if (in.size() != sizeof theirs) throw Fatal{"the other player did not resume the match as this game does"};
+    std::memcpy(&theirs, in.data(), sizeof theirs);
+    if (theirs.magic != RESUME_MAGIC) throw Fatal{"the other player did not resume the match as this game does"};
+    // each has every packet the other sent before the ones it asks for, and none it did not send
+    if (theirs.need > mine.next || mine.need > theirs.next || (theirs.need < mine.next && !g_sent.count(theirs.need)))
+        throw Fatal{"the two games cannot go on from where they stand"};
+    unsigned again = 0;
+    for (unsigned t = theirs.need; t < mine.next; ++t, ++again) {
+        const std::string& packet = g_sent[t];
+        if (!send_message(packet.data(), static_cast<int>(packet.size()))) fail("the connection broke again");
+    }
+    if (g_log) std::fprintf(g_log, "RESUME mine need %u next %u, theirs need %u next %u: %u packets sent again\n", mine.need,
+                            mine.next, theirs.need, theirs.next, again);
+}
+
+struct Recovery {
+    std::atomic<unsigned> attempt{1};   // the try under way, or the one waited for
+    std::atomic<DWORD> next_at{0};      // waiting before that try: its time (GetTickCount); 0 while one is under way
+    std::atomic<bool> done{false}, cancel{false};
+    bool ok = false, fatal = false;     // read once done
+    std::string why;
+};
+// The recovery's thread: the game's own keeps its window answering meanwhile (recover). A try is connect_peer - the
+// same way as the match's first connection, with the recovery key - and resume; one that fails leaves by fail()'s
+// throw, and the next comes after RETRY_WAITS_S.
+void recover_thread(Recovery* r) {
+    g_recover_thread = GetCurrentThreadId();
+    const DWORD start = GetTickCount();
+    g_again = true;
+    g_again_by = start + RECOVER_MS;
+    for (unsigned n = 0;;) {   // n: the tries that reached the other end and failed
+        r->attempt = n + 1;
+        r->next_at = 0;
+        g_unreached = g_other_token = false;
+        std::string why;
+        try {
+            connect_peer();
+            resume();
+            r->ok = true;
+            break;
+        } catch (const Retry& e) {
+            why = e.why;
+        } catch (const Fatal& e) {
+            r->why = e.why;
+            r->fatal = true;
+            break;
+        }
+        if (g_sock != INVALID_SOCKET) closesocket(g_sock);
+        g_sock = INVALID_SOCKET;
+        const DWORD now = GetTickCount();
+        const bool out = !g_unreached && !g_other_token;   // it got out and failed: one of the RETRIES
+        const char* const not_counted = out ? "" : g_other_token ? " (the other key's token next, not counted)" : " (did not get out, not counted)";
+        const bool last = (out && n >= RETRIES) || now - start >= RECOVER_MS;
+        // the wait after a try that got out is the next longer one; after one that did not, the last wait again
+        const DWORD wait_s = RETRY_WAITS_S[(std::min)(out || n == 0 ? n : n - 1, RETRIES - 1)];
+        patch::log("mp: connecting again, try %u%s: %s%s", n + 1, not_counted, why.c_str(),
+                   last ? " - no more tries" : "");
+        if (g_log) {
+            std::fprintf(g_log, "RECOVER try %u at %u ms%s: %s", n + 1, now - start, not_counted, why.c_str());
+            if (last) std::fprintf(g_log, "\n");
+            else std::fprintf(g_log, " - the next in %u s\n", wait_s);
+            std::fflush(g_log);
+        }
+        if (last) { r->why = why; break; }
+        if (out) ++n;
+        const DWORD at = now + wait_s * 1000;
+        r->attempt = n + 1;
+        r->next_at = at ? at : 1;
+        while (static_cast<int32_t>(at - GetTickCount()) > 0 && !r->cancel) Sleep(50);
+        if (r->cancel) break;
+    }
+    if (!r->ok && g_sock != INVALID_SOCKET) { closesocket(g_sock); g_sock = INVALID_SOCKET; }
+    g_again = false;
+    g_recover_thread = 0;
+    r->done = true;
+}
+
+// The word to the player while the connection is made again: a small window over the game's, with the way out of the
+// match. The game's own picture stands meanwhile (the step waits inside exchange, as it does for a late packet).
+struct WaitBox {
+    HWND box = nullptr, text = nullptr, button = nullptr;
+    bool leave = false;
+    std::wstring said;
+    static LRESULT CALLBACK proc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
+        if ((m == WM_COMMAND && LOWORD(wp) == 1) || m == WM_CLOSE) {
+            if (WaitBox* b = reinterpret_cast<WaitBox*>(GetWindowLongPtrW(w, GWLP_USERDATA))) b->leave = true;
+            return 0;
+        }
+        return DefWindowProcW(w, m, wp, lp);
+    }
+    void open(HWND owner) {
+        static bool registered = false;
+        if (!registered) {
+            WNDCLASSW c = {};
+            c.lpfnWndProc = &proc;
+            c.hInstance = GetModuleHandleW(nullptr);
+            c.hCursor = LoadCursorW(nullptr, reinterpret_cast<LPCWSTR>(IDC_ARROW));
+            c.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);
+            c.lpszClassName = L"LocoFixMpWait";
+            registered = RegisterClassW(&c) != 0;
+        }
+        const int w = 460, h = 150;
+        RECT r = {0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)};
+        if (owner) GetWindowRect(owner, &r);
+        box = CreateWindowExW(WS_EX_TOPMOST | WS_EX_DLGMODALFRAME, L"LocoFixMpWait", L"OpenLocoland", WS_POPUP | WS_CAPTION,
+                              (r.left + r.right - w) / 2, (r.top + r.bottom - h) / 2, w, h, owner, nullptr, GetModuleHandleW(nullptr), nullptr);
+        if (!box) return;
+        SetWindowLongPtrW(box, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
+        RECT c;
+        GetClientRect(box, &c);
+        text = CreateWindowExW(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE | SS_CENTER, 12, 14, c.right - 24, c.bottom - 64, box, nullptr,
+                               GetModuleHandleW(nullptr), nullptr);
+        button = CreateWindowExW(0, L"BUTTON", ui_wtext("MpLostLeave", "Leave the match").c_str(), WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+                                 (c.right - 170) / 2, c.bottom - 40, 170, 28, box, reinterpret_cast<HMENU>(1), GetModuleHandleW(nullptr), nullptr);
+        const HFONT font = static_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT));
+        SendMessageW(text, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
+        SendMessageW(button, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
+        ShowWindow(box, SW_SHOWNOACTIVATE);
+    }
+    void say(const std::wstring& t) {
+        if (!text || t == said) return;
+        said = t;
+        SetWindowTextW(text, t.c_str());
+    }
+    // The thread's messages while the game's loop stands: the box's own are handled; the game's keys and clicks are let
+    // go (an order given into a standing match would only pile up), the rest goes to its window. True: the player
+    // leaves the match (the box's button, or the game's window closed).
+    bool pump() {
+        MSG m;
+        while (PeekMessageA(&m, nullptr, 0, 0, PM_REMOVE)) {
+            if (m.message == WM_QUIT) { PostQuitMessage(static_cast<int>(m.wParam)); leave = true; break; }
+            const bool ours = box && (m.hwnd == box || IsChild(box, m.hwnd));
+            const bool input = (m.message >= WM_KEYFIRST && m.message <= WM_KEYLAST) || (m.message >= WM_MOUSEFIRST && m.message <= WM_MOUSELAST);
+            if (!ours && input && !g_dragging) continue;
+            DispatchMessageA(&m);
+        }
+        return leave;
+    }
+    void close() {
+        if (box) DestroyWindow(box);
+        box = text = button = nullptr;
+    }
+};
+std::wstring filled(std::wstring t, std::initializer_list<unsigned> numbers) {   // %1, %2 ... in a text of the language pack
+    unsigned i = 1;
+    for (unsigned n : numbers) {
+        const std::wstring mark = L"%" + std::to_wstring(i++);
+        const size_t at = t.find(mark);
+        if (at != std::wstring::npos) t.replace(at, mark.size(), std::to_wstring(n));
+    }
+    return t;
+}
+
+// The connection is lost (g_lost): made again here, on the game's thread, which stands in the step that needs the
+// other machine's packet. Back from here the connection stands and both games have each other's packets up to
+// where they were; when it could not be made, or the player leaves, the match ends.
+void recover() {
+    const DWORD start = GetTickCount();
+    ++g_recoveries;
+    patch::log("mp: the connection is lost (%s) - connecting again (%u of %u in a match)", g_lost, g_recoveries, MAX_RECOVERIES);
+    if (g_log) { std::fprintf(g_log, "LOST step %u: %s\n", det_step(), g_lost); std::fflush(g_log); }
+    if (g_sock != INVALID_SOCKET) closesocket(g_sock);
+    g_sock = INVALID_SOCKET;
+    {   // LOCOFIX_MP_LAG (tests): the records still held were the old connection's
+        std::lock_guard<std::mutex> l(g_lag_mu);
+        g_lag_q.clear();
+        g_lag_failed = false;
+    }
+    Recovery r;
+    std::thread thread(recover_thread, &r);
+    WaitBox box;
+    box.open(world() ? at<HWND>(world(), 0x214) : nullptr);   // World.hwnd
+    const std::wstring lost = ui_wtext("MpLost", "The connection to the other player was lost."),
+                       trying = ui_wtext("MpLostTry", "Connecting again (try %1 of %2)..."),
+                       waiting = ui_wtext("MpLostWait", "The next try (%1 of %2) in %3 s.");
+    while (!r.done) {
+        const DWORD next = r.next_at;
+        const unsigned left = next ? (ms_until(next, GetTickCount()) + 999) / 1000 : 0;
+        box.say(lost + L"\n\n" + (next ? filled(waiting, {r.attempt.load(), RETRIES + 1, left}) : filled(trying, {r.attempt.load(), RETRIES + 1})));
+        if (box.pump()) {   // the player leaves: the other game finds nobody and ends after its own tries
+            r.cancel = true;
+            thread.detach();
+            patch::log("mp: the match is left while connecting again");
+            if (g_log) { std::fprintf(g_log, "END You left the match.\n"); std::fflush(g_log); }
+            if (g_keyed) restart_args(lan_back_args("You left the match."));
+            ExitProcess(3);
+        }
+        MsgWaitForMultipleObjects(0, nullptr, FALSE, 50, QS_ALLINPUT);
+    }
+    thread.join();
+    box.close();
+    if (!r.ok) fail(r.fatal ? r.why.c_str() : "the connection to the other player was lost.");
+    patch::log("mp: connected again after %u ms", GetTickCount() - start);
+    if (g_log) { std::fprintf(g_log, "RESUMED step %u after %u ms\n", det_step(), GetTickCount() - start); std::fflush(g_log); }
+    g_lost = nullptr;
+    g_waiting_turn = ~0u;   // the turn's wait begins anew
+}
+
+// The match's first connection: connect_peer and the handshake on a thread of their own, while the game's thread -
+// which stands in the level's first step - keeps its window answering and shows a small window with the way out.
+// Waiting for the other player at the relay or on the port takes up to 120 s, and a game that does not take its
+// messages that long is "not responding" to Windows, which offers to close it. A failure on the thread leaves by
+// fail()'s Retry (as a try of the recovery does) and ends the match here, on the game's thread, as before.
+void first_connection() {
+    struct First {
+        std::atomic<bool> done{false};
+        bool ok = false;
+        std::string why;
+    } f;
+    std::thread thread([&f] {
+        g_recover_thread = GetCurrentThreadId();
+        try {
+            connect_peer();
+            handshake();
+            f.ok = true;
+        } catch (const Retry& e) {
+            f.why = e.why;
+        } catch (const Fatal& e) {
+            f.why = e.why;
+        }
+        g_recover_thread = 0;
+        f.done = true;
+    });
+    WaitBox box;
+    box.open(world() ? at<HWND>(world(), 0x214) : nullptr);   // World.hwnd
+    box.say(ui_wtext("MpConnecting", "Connecting to the other player..."));
+    while (!f.done) {
+        if (box.pump()) {   // the player leaves before the match began
+            thread.detach();
+            patch::log("mp: the match is left while connecting");
+            if (g_log) { std::fprintf(g_log, "END You left the match.\n"); std::fflush(g_log); }
+            if (g_keyed) restart_args(lan_back_args("You left the match."));
+            ExitProcess(3);
+        }
+        MsgWaitForMultipleObjects(0, nullptr, FALSE, 50, QS_ALLINPUT);
+    }
+    thread.join();
+    box.close();
+    if (!f.ok) fail(f.why.c_str());
+}
+
+bool g_key_log = false;   // LOCOFIX_MP_KEYLOG=1 (tests): the key presses and characters that reach the game, in mp.txt
+// LOCOFIX_MP_DROPTEST=<step>[+<step>...][,<mode>] (tests): the connection lost at each of those steps
+std::vector<unsigned> g_drop_steps;
+int g_drop_mode = 0;
+void drop_test(unsigned step) {
+    if (std::find(g_drop_steps.begin(), g_drop_steps.end(), step) == g_drop_steps.end() || g_sock == INVALID_SOCKET) return;
+    if (g_log) std::fprintf(g_log, "DROPTEST step %u mode %d\n", step, g_drop_mode);
+    if (g_drop_mode == 1) { send_bye(); return; }   // 1: this game says it leaves (and stays): the other ends at once
+    closesocket(g_sock);                             // 0: the connection closed under the match, on this side
+    g_sock = INVALID_SOCKET;
+    g_lost = "LOCOFIX_MP_DROPTEST";
 }
 
 void exchange(unsigned turn, unsigned step, uint32_t hash, std::vector<Command>& mine) {
-    if (g_sock == INVALID_SOCKET) {
-        connect_peer();
-        handshake();
+    if (g_sock == INVALID_SOCKET && !g_lost) {
+        first_connection();
+        g_resumable = true;   // from here a lost connection is made again
         // the match begins: how to write to the other player
         chat_add("Hint: You can communicate with your opponent by pressing TAB, writing the message and then pressing ENTER.",
                  CHAT_SYSTEM);
         controls_card_match_start();   // the keys, at the top centre for a while (controls_card.cpp)
     }
+    drop_test(step);
     if (evil_test() == 2 && turn == 50) {   // LOCOFIX_MP_EVILTEST=2: a packet for a turn far ahead
         const PacketHead bad = {MAGIC, turn + 1000, step, hash, 0};
         send_message(&bad, sizeof bad);
@@ -1481,23 +2443,38 @@ void exchange(unsigned turn, unsigned step, uint32_t hash, std::vector<Command>&
             Sleep(1000);
         }
     }
-    for (const std::string& line : g_chat_out) {   // the chat lines written since the last turn, before its packet
-        const PacketHead ch = {CHAT_MAGIC, 0, 0, 0, static_cast<uint32_t>(line.size())};
-        if (!send_message(&ch, sizeof ch, line.data(), static_cast<int>(line.size()))) fail("the other player is gone (send)");
-    }
-    g_chat_out.clear();
+    // the turn's packet is kept as it goes: a connection made again sends the other machine what it has not got
     const PacketHead head = {MAGIC, turn, step, hash, static_cast<uint32_t>(mine.size())};
-    if (!send_message(&head, sizeof head, mine.data(), static_cast<int>(mine.size() * sizeof(Command))))
-        fail("the other player is gone (send)");
+    std::string packet(reinterpret_cast<const char*>(&head), sizeof head);
+    if (!mine.empty()) packet.append(reinterpret_cast<const char*>(mine.data()), mine.size() * sizeof(Command));
+    g_sent[turn] = packet;
+    while (!g_sent.empty() && g_sent.begin()->first + KEEP_TURNS < turn) g_sent.erase(g_sent.begin());
+    if (!g_lost) {
+        while (!g_chat_out.empty()) {   // the chat lines written since the last turn, before its packet
+            const std::string& line = g_chat_out.front();
+            const PacketHead ch = {CHAT_MAGIC, 0, 0, 0, static_cast<uint32_t>(line.size())};
+            if (!send_message(&ch, sizeof ch, line.data(), static_cast<int>(line.size()))) { g_lost = "the connection closed (send)"; break; }
+            g_chat_out.erase(g_chat_out.begin());
+        }
+        if (!g_lost && !send_message(packet.data(), static_cast<int>(packet.size()))) g_lost = "the connection closed (send)";
+    }
+    if (g_lost && !recoverable()) fail("the other player is gone (send)");
     g_hash_of[turn] = hash;
-    if (turn < DELAY) return;   // the first turns run no commands of the other machine: nothing to wait for
     LARGE_INTEGER from, to;
     QueryPerformanceCounter(&from);
-    const lan_auth::Deadline by = turn_deadline(turn);
-    while (g_received.find(turn - DELAY) == g_received.end()) {   // the packet with the other machine's commands for this turn
+    // the packet with the other machine's commands for this turn (the first turns run none: nothing to wait for);
+    // a lost connection is made again first, whatever the turn - its packet is sent then
+    for (;;) {
+        if (g_lost) recover();
+        if (turn < DELAY || g_received.find(turn - DELAY) != g_received.end()) break;
+        const lan_auth::Deadline by = turn_deadline(turn);
         // by.over() first: past the time readable() still says yes while a record waits, and a game that keeps the
         // socket full of chat lines would hold this loop for ever (the window not answering); chat keeps no match alive
-        if (by.over() || !by.readable(g_sock)) fail("nothing from the other player for 60 s");
+        if (by.over() || !by.readable(g_sock)) {
+            if (!recoverable()) fail("nothing from the other player for 60 s");
+            g_lost = "nothing from the other player";
+            continue;
+        }
         read_packet(turn, by);
     }
     QueryPerformanceCounter(&to);
@@ -1942,6 +2919,7 @@ unsigned g_frames_drawn = 0, g_steps_run = 0;   // for the log: pictures and ste
 
 // Without waiting: the packet of the turn the next step starts is here (or the next step starts no turn).
 bool turn_ready() {
+    if (g_lost) return false;   // the turn's own step makes the connection again (exchange)
     if (!g_net || g_sock == INVALID_SOCKET) return true;
     const unsigned step = det_next_step();
     if (step % TURN_STEPS != 0) return true;
@@ -1950,7 +2928,7 @@ bool turn_ready() {
     const lan_auth::Deadline by = turn_deadline(turn);
     while (g_received.find(turn - DELAY) == g_received.end()) {
         if (by.over() || !net_wait(0)) return false;   // a flood of chat lines does not hold the picture either
-        read_packet(turn, by);
+        if (!read_packet(turn, by)) return false;       // lost: the turn's own step makes the connection again (exchange)
     }
     return true;
 }
@@ -2043,6 +3021,8 @@ void nodraw_test(unsigned step) {
 void set_player_types() {   // the local player reads this machine's mouse; the other one is a "computer" (no input)
     uint8_t* w = world();
     if (!w) return;
+    at<int>(w, WORLD_ARMY) = g_army;   // World.army: the local army the interface reads (mp_info_player, LocalArmy) - nothing set it before
+    patch::log("mp: World.army set to %d at the level start (the local army)", g_army);
     for (int a = 0; a < 2; ++a)
         if (void* p = at<void*>(w, WORLD_PLAYERS + 4 * a)) at<int>(p, 0x08) = a == g_army ? 1 : 2;
 }
@@ -2060,6 +3040,8 @@ void mp_level_start() {
     g_received.clear();
     g_mine_for.clear();
     g_hash_of.clear();
+    g_sent.clear();
+    g_recv_next = 0;
     g_speed = g_match_speed;
     g_match_over = false;
     g_over_turn = 0;
@@ -2211,6 +3193,7 @@ void mp_step(uint8_t* w) {
         for (const Command& c : now->second) execute(c, step);
         g_turns.erase(now);
     }
+    drop_lost_flagmen(w, step);
     at<float>(w, WORLD_SPEED) = g_speed;
     if (g_log && step % 256 == 0) std::fflush(g_log);
 }
@@ -2219,6 +3202,8 @@ bool mp_on() { return g_on; }
 bool mp_net() { return g_on && g_net; }
 bool mp_chat_typing() { return g_on && g_net && g_typing; }   // controls_card.cpp: K goes into the chat's line
 int mp_match_money() { return g_on ? g_match_money : -1; }
+
+void ui_dark_box(HDC dc, int x, int y, int w, int h);   // controls_card.cpp: black at 150 of 255 over the picture
 
 // frame_limit.cpp, on the picture just before it is presented: the chat's lines and the line being written, bottom
 // left above the bar. True when there is something to draw (the caller makes the device context then).
@@ -2244,23 +3229,52 @@ void mp_draw_chat(HDC dc, const RECT& picture, double scale) {
     SetBkMode(dc, TRANSPARENT);
     const int x = picture.left + static_cast<int>(12 * scale + 0.5);
     int y = picture.bottom - static_cast<int>(90 * scale + 0.5);   // above the state bar
-    const int step = height + static_cast<int>(3 * scale + 0.5);
-    auto line = [&](const std::string& text, COLORREF colour) {
-        std::wstring wt(text.begin(), text.end());
-        SetTextColor(dc, RGB(0, 0, 0));   // a shadow, readable on any ground
-        TextOutW(dc, x + 1, y + 1, wt.c_str(), static_cast<int>(wt.size()));
-        SetTextColor(dc, colour);
-        TextOutW(dc, x, y, wt.c_str(), static_cast<int>(wt.size()));
+    // a line's cell is taller than the font's 14 px (its descenders): the rows go by the cell and a margin above and below
+    TEXTMETRICW metrics = {};
+    GetTextMetricsW(dc, &metrics);
+    const int cell = metrics.tmHeight > height ? metrics.tmHeight : height;
+    const int margin = static_cast<int>(3 * scale + 0.5);
+    const int step = cell + 2 * margin;
+    // what is shown, from the bottom up: the line being written, then the chat's lines, the newest first
+    struct Shown { std::wstring text; COLORREF colour; int row; };
+    std::vector<Shown> shown;
+    auto add = [&](const std::string& text, COLORREF colour, int row) {
+        shown.push_back({std::wstring(text.begin(), text.end()), colour, row});
     };
-    if (g_typing) line("Say: " + g_chat_input + "_", RGB(255, 255, 255));
-    y -= step;
+    if (g_typing) add("Say: " + g_chat_input + "_", RGB(255, 255, 255), 0);
+    int row = 1;
     const DWORD now = GetTickCount();
     for (size_t i = g_chat.size(); i-- > 0;) {
         const ChatLine& c = g_chat[i];
         if (!g_typing && now - c.at >= CHAT_SHOW_MS) continue;
-        if (c.kind == CHAT_SYSTEM) line(c.text, RGB(128, 208, 255));
-        else line((c.kind == CHAT_MINE ? "You: " : "Opponent: ") + c.text, c.kind == CHAT_MINE ? RGB(96, 255, 64) : RGB(255, 176, 64));
-        y -= step;
+        if (c.kind == CHAT_SYSTEM) add(c.text, RGB(128, 208, 255), row);
+        else add((c.kind == CHAT_MINE ? "You: " : "Opponent: ") + c.text, c.kind == CHAT_MINE ? RGB(96, 255, 64) : RGB(255, 176, 64), row);
+        ++row;
+    }
+    // A black translucent ground under the text (the maps have every colour, no colour of text shows on all of them):
+    // while the chat is open (TAB) one box under the whole chat, always across the picture (the left margin on the
+    // right too); otherwise one under each line shown, as wide as it.
+    const int pad = static_cast<int>(8 * scale + 0.5);
+    std::vector<int> widths;
+    int widest = picture.right - 2 * x + picture.left;
+    for (const Shown& s : shown) {
+        SIZE size = {};
+        GetTextExtentPoint32W(dc, s.text.c_str(), static_cast<int>(s.text.size()), &size);
+        widths.push_back(size.cx);
+        if (size.cx > widest) widest = size.cx;
+    }
+    if (g_typing) {
+        ui_dark_box(dc, x - pad, y - (row - 1) * step - margin - pad, widest + 2 * pad, row * step + 2 * pad);
+    } else {
+        for (size_t i = 0; i < shown.size(); ++i)
+            ui_dark_box(dc, x - pad, y - shown[i].row * step - margin, widths[i] + 2 * pad, step);
+    }
+    for (const Shown& s : shown) {
+        const int ty = y - s.row * step;
+        SetTextColor(dc, RGB(0, 0, 0));   // a shadow
+        TextOutW(dc, x + 1, ty + 1, s.text.c_str(), static_cast<int>(s.text.size()));
+        SetTextColor(dc, s.colour);
+        TextOutW(dc, x, ty, s.text.c_str(), static_cast<int>(s.text.size()));
     }
     SelectObject(dc, old);
 }
@@ -2292,6 +3306,7 @@ bool mp_leaving_match(const char* map) {
     if (n < 8 || lstrcmpiA(map + n - 8, "menu.map") != 0) return false;
     std::string text = match_result_text();
     if (text.empty()) text = "You left the match.";
+    send_bye();   // the other game ends at once: no connection to wait for
     patch::log("mp: the match is over (%s) - back to the MULTIPLAYER page", text.c_str());
     if (g_log) { std::fprintf(g_log, "END %s\n", text.c_str()); std::fflush(g_log); }
     return restart_args(lan_back_args(text));
@@ -2310,7 +3325,6 @@ ATOM(WINAPI* g_mp_register_class)(const WNDCLASSA*) = nullptr;
 // paused the match for both (seen with a Windows player). Here the window is moved without that loop: the
 // button on the title bar takes the mouse (SetCapture) and every move places the window (SetWindowPos), while the game
 // runs on. The window's system menu (its icon, Alt+Space) has such a loop too, so it does not open in a match.
-bool g_dragging = false;
 POINT g_drag_grab = {};   // the cursor's place in the window when the drag began
 bool drag_message(HWND window, UINT m, WPARAM w, LPARAM) {
     if (m == WM_NCLBUTTONDOWN && w == HTCAPTION) {
@@ -2384,8 +3398,25 @@ bool chat_key(WPARAM w, LPARAM l) {
 
 LRESULT CALLBACK mp_wndproc(HWND window, UINT m, WPARAM w, LPARAM l) {
     if (m == WM_ACTIVATEAPP && !w) return 0;
+    if (m == WM_CLOSE && g_on && g_net) send_bye();   // the game's window closed: the other game need not wait
     if (g_on && drag_message(window, m, w, l)) return 0;
-    if (g_on && g_net && m == WM_KEYDOWN && chat_key(w, l)) return 0;   // the chat (Tab)
+    // The chat (Tab). The game's loop translates its messages (TranslateMessage, IAT 0x4751a0), so a key press the
+    // chat took has a WM_CHAR on its way too - and the game's hotkeys are mostly characters (Player_HandleHotkey
+    // 0x430c70 reads the last WM_CHAR: space stops the train, A, R, the digits ...): what was written in the chat
+    // gave the train orders (reported 2026-12-12). The characters of a key the chat took are the chat's as well,
+    // also those of the key that closed the line (Enter, Esc, Tab).
+    static bool chat_took = false;
+    if (g_on && g_net && m == WM_KEYDOWN) {
+        chat_took = chat_key(w, l);
+        if (chat_took) return 0;
+    }
+    if (g_on && g_net && (m == WM_CHAR || m == WM_DEADCHAR) && (chat_took || g_typing)) return 0;
+    // The end screen of a network match goes on only by a click on CONTINUE: its keys (menuend.lgc - space, Enter
+    // and Esc, read with GetKey from the WM_CHAR) are left out. Going on ends the match's connection for both, and
+    // a player who meant to write "gg" and pressed Enter without the chat's line open was gone.
+    if (g_on && g_net && g_match_over && m == WM_CHAR && (w == VK_RETURN || w == VK_SPACE || w == VK_ESCAPE)) return 0;
+    if (g_key_log && g_log && (m == WM_KEYDOWN || m == WM_CHAR) && !(l & 0x40000000))
+        std::fprintf(g_log, "KEY %s %u to the game\n", m == WM_CHAR ? "char" : "down", static_cast<unsigned>(w));
     // dokeys.lgc's D (the flagman dies) and Ctrl+D (its train's engines): DoKeys runs in the simulation on
     // both machines and reads this machine's keys, so in PvP it returns at once; here the key becomes a command of the
     // local army for its own flagman (players[local] + 0x10, the unit its player selected). The script's act_death (15,
@@ -2531,6 +3562,17 @@ void install_mp() {
         g_host = join.substr(0, colon);
         g_port = colon == std::string::npos ? lan_auth::PORT : std::atoi(join.c_str() + colon + 1);
     }
+    std::string relay;
+    const bool relay_host = patch::take_switch("--mp-relay-host", nullptr, &relay);
+    if (relay_host || patch::take_switch("--mp-relay-join", nullptr, &relay)) {
+        g_net = g_relayed = true;
+        g_hosting = relay_host;
+        g_relay = wormhole::relay_url(relay);   // tcp://host:port, ws:// or wss://; "host:port" is tcp
+        if (g_relay.empty()) {   // the game still starts in the network mode and ends at the connection with the reason
+            g_key_error = "the game was started for a match through a relay without a relay's address";
+            patch::log("mp: %s (%s)", g_key_error.c_str(), relay.c_str());
+        }
+    }
     // The menu's match key (lan.cpp), 64 hex: LOCOFIX_MP_KEY, inherited from the menu's game and cleared here at once
     // (so in no command line, nor in a game this one starts); --mp-key <key> by hand or from a tool.
     std::string key;
@@ -2551,9 +3593,15 @@ void install_mp() {
         // network match must never become a single game without a word
         g_keyed = true;
         if (!lan_auth::unhex(key, g_key, sizeof g_key)) g_key_error = "the game was started for a match without a valid key (--mp-key)";
+        if (!key.empty()) SecureZeroMemory(&key[0], key.size());
         if (!g_net) g_key_error = "the game was started with --mp-key but neither --mp-host nor --mp-join";
         if (!g_key_error.empty()) patch::log("mp: %s", g_key_error.c_str());
         g_net = true;
+    }
+    if (g_relayed && !g_keyed) {   // the relay's token is the key's: no key, no match (and never a single game instead)
+        g_keyed = true;
+        g_key_error = "the game was started for a match through a relay without its key (--mp-key)";
+        patch::log("mp: %s", g_key_error.c_str());
     }
     if (g_net && !g_keyed) {   // a match without the key takes whoever connects first, unencrypted: the tests' only
         char v[4] = {};
@@ -2607,6 +3655,17 @@ void install_mp() {
         g_delay_forced = true;
     }
     g_old_pace = GetEnvironmentVariableA("LOCOFIX_MP_OLDPACE", value, sizeof value) && value[0] == '1';
+    if (GetEnvironmentVariableA("LOCOFIX_MP_KEYLOG", value, sizeof value)) g_key_log = value[0] == '1';
+    if (GetEnvironmentVariableA("LOCOFIX_MP_DROPTEST", value, sizeof value)) {
+        for (const char* p = value; *p && *p != ',';) {
+            g_drop_steps.push_back(static_cast<unsigned>(std::atoi(p)));
+            while (*p >= '0' && *p <= '9') ++p;
+            if (*p == '+') ++p;
+            else break;
+        }
+        if (const char* c = std::strchr(value, ',')) g_drop_mode = std::atoi(c + 1);
+    }
+    g_drop_proof = GetEnvironmentVariableA("LOCOFIX_MP_DROPPROOF", value, sizeof value) && value[0] == '1';
     if (GetEnvironmentVariableA("LOCOFIX_MP_FUZZ", value, sizeof value) && value[0]) {
         g_fuzz = static_cast<unsigned>(std::strtoul(value, nullptr, 10)) * 2654435761u + static_cast<unsigned>(g_army) * 97u + 1u;
         if (const char* c = std::strchr(value, ',')) g_fuzz_period = static_cast<unsigned>(std::atoi(c + 1)) | 1u;
@@ -2645,6 +3704,12 @@ void install_mp() {
     SetEnvironmentVariableA("LOCOFIX_DET_ARMY", army_text);
     install_recorder();
     install_determinism();
+    // the matches before this one stay for a problem report (report.cpp): logs\mp-1.txt the last, mp-2.txt the one before
+    if (logname == "logs\\mp.txt") {
+        const std::string logs = patch::log_folder();
+        MoveFileExA((logs + "mp-1.txt").c_str(), (logs + "mp-2.txt").c_str(), MOVEFILE_REPLACE_EXISTING);
+        MoveFileExA((logs + "mp.txt").c_str(), (logs + "mp-1.txt").c_str(), MOVEFILE_REPLACE_EXISTING);
+    }
     g_log = std::fopen(logname.c_str(), "w");
 
     // the Esc menu of this machine is open (MENU_STATE of menutact.lgc, this machine's own): the local player's
@@ -2737,6 +3802,12 @@ void install_mp() {
     const uint8_t coupling[] = {0x8B, 0x43, 0x28, 0xF6, 0xC4, 0x0C, 0x74, 0x07};   // ... / je 0x40ad0b
     if (patch::check(0x40acfc, coupling, sizeof coupling)) { patch::write_call(0x40acfc, nullptr, 0, reinterpret_cast<void*>(&mp_coupling_army), 6); ++sim; }
     else mp_hook_missing("Engine_HandleContact's test of army 0's cars is not as expected");
+    const uint8_t coupled[] = {0xE8, 0x1B, 0xCC, 0xFF, 0xFF};   // call Engine_SetTrainCommand
+    if (patch::check(0x40acd0, coupled, sizeof coupled)) { patch::write_call(0x40acd0, nullptr, 0, reinterpret_cast<void*>(&mp_coupled), 5); ++sim; }
+    else mp_hook_missing("Engine_HandleContact's stop after a coupling is not as expected");
+    const uint8_t couple_own_call[] = {0xE8, 0xA2, 0x67, 0xFD, 0xFF};   // call Train_HasArmy
+    if (patch::check(0x431839, couple_own_call, sizeof couple_own_call)) { patch::write_call(0x431839, nullptr, 0, reinterpret_cast<void*>(&couple_own), 5); ++sim; }
+    else mp_hook_missing("Player_HandleMouse's test of one's own car in the train to couple is not as expected");
     // the frame's gate: the simulation always runs, a frame that cannot be drawn is not drawn (g_mp_nodraw)
     const uint8_t gate[] = {0x8B, 0x47, 0x04, 0xA8, 0x08, 0x75, 0x09, 0xF6, 0x87, 0x9C, 0x22, 0x00, 0x00, 0x02, 0x74, 0x0B,
                             0x8B, 0x0D, 0x14, 0x9A, 0x4A, 0x00, 0xF6, 0x01, 0x01, 0x74, 0x19};
@@ -2790,7 +3861,7 @@ void install_mp() {
     g_mp_installing = false;
     g_on = true;
     patch::log("mp: %d interface checks of army 0 made the local army's here, the enemy tests through factions.cpp (%s); "
-               "%d of 3 rules of army 0 for both armies (targeting, coupling)", fixes, g_factions_enemy_bits ? "army 1" : "army 0", sim);
+               "%d of 5 rules of army 0 for both armies (targeting, coupling)", fixes, g_factions_enemy_bits ? "army 1" : "army 0", sim);
     patch::log("mp: army %d, %s, seed %s, turn %u steps, delay %s; %d of %zu functions and %zu Action slots as commands",
                g_army, g_net ? (g_hosting ? "hosting" : "joining") : "loopback", seed.c_str(), TURN_STEPS,
                g_net ? "at the handshake" : (std::to_string(DELAY) + " turns").c_str(), hooked,

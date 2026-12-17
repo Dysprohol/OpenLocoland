@@ -54,7 +54,7 @@ def mod_file(name):
 
 def map_file(name):
     return mod_file(name) or ends_with(name, ".map") or ends_with(name, ".mods") or ends_with(name, ".lst") \
-        or ends_with(name, ".lakes")
+        or ends_with(name, ".lakes") or ends_with(name, ".band")
 
 
 def split(name):

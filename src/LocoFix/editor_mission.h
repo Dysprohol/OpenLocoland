@@ -23,6 +23,12 @@ struct PushLine {
 // {0, 0} for none (editor_edit.cpp, the held level): written with the lines for the runner (push_of_x[],
 // push_of_y[]).
 std::vector<POINT> edit_line_buildings();
+// The units of the player's factories now (editor_edit.cpp, the held level): the union of the build
+// lists of the map's factories of army 0, in the order seen. Empty when there is none.
+std::vector<int> edit_player_factory_units();
+// The given units as the build list of every factory of armies 0 and 1 now (editor_edit.cpp): a match
+// map's own script takes both armies' lists as they stand in the map (the network mode unions them).
+void edit_match_factory_units(const std::vector<int>& vids);
 
 // The push lines of the editor's block in main(): the Push line tool edits them.
 std::vector<PushLine>& mission_push_lines();
@@ -105,6 +111,33 @@ bool mission_settings_from_file(const std::string& path);
 // The player's side the mission sets: 0 the game's green, 1 red, 2 yellow, 3 black - the colours of army 0 and
 // of that army swapped (Mission settings, the script's PLAYER_SIDE; armyside.lgc). The player is army 0 either way.
 int mission_player_side();
+// The time of day the mission starts at (Mission settings' TIME OF DAY, the script's START_DAYNIGHT): 1 day,
+// 2 evening, 3 night, 4 morning - the held level is shown in its light (editor_vid_colour.cpp kind_light_*).
+int mission_daytime();
+
+// A match map (Mission settings' MULTIPLAYER page): the map is a match map when `on` - in a match
+// (LocoFix's network mode, the script's PVP) both armies start with `money` (PVP_MONEY, unless the
+// host gave one), every factory of armies 0 and 1 builds exactly the ticked units of the game's
+// factory list, and a ticked unit has at most `limits` of it on the map for either army (0: none).
+// The ticks default to the union of the player's factories' lists, taken when the author first
+// turns it on (`chosen`, editor_edit.cpp edit_player_factory_units).
+constexpr int PVP_UNIT_COUNT = 14;
+constexpr int PVP_UNIT_VIDS[PVP_UNIT_COUNT] = {5, 10, 20, 25, 80, 85, 45, 30, 35, 82, 97, 90, 75, 62};  // editor_factory.cpp UNITS
+constexpr int PVP_MONEY_DEFAULT = 1000, PVP_MONEY_MAX = 999999, PVP_LIMIT_MAX = 999, PVP_DELAY_MAX = 3600;
+struct Pvp {
+    bool on = false;
+    int money = PVP_MONEY_DEFAULT;
+    bool units[PVP_UNIT_COUNT] = {};
+    int limits[PVP_UNIT_COUNT] = {};   // 0: no limit
+    int delays[PVP_UNIT_COUNT] = {};   // seconds from the match start when the unit can first be built (0: at the start)
+    bool chosen = false;
+    bool operator==(const Pvp& o) const {
+        if (on != o.on || money != o.money || chosen != o.chosen) return false;
+        for (int i = 0; i < PVP_UNIT_COUNT; ++i)
+            if (units[i] != o.units[i] || limits[i] != o.limits[i] || delays[i] != o.delays[i]) return false;
+        return true;
+    }
+};
 
 // The rising water (Mission settings' RISING WATER; editor-mission.md "Rising water"): mission 15's flood for an
 // editor map. `start` s after the level starts the map's sheet of the kind (its tiles, VID `nvid`, and the kind's
@@ -238,12 +271,12 @@ std::vector<FloodGate> map_flood_gates(int to, int shut, int& missed);
 // script's blocks (editor_mission.cpp says how) and run by its ArrivalsTact().
 enum ArrivalTask : int {
     TASK_NONE = 0,     // stays behind the entry (no order; read from a map, not offered: it holds the entry)
-    TASK_ATTACK,       // the enemy: ATA_FIGHT
+    TASK_ATTACK,       // the enemy: ATA_FIGHT; the others' and an attack from a point: the runner's hunt (-6, -9)
     TASK_FORTS,        // the enemy: ATA_FIGHT_FORT
-    TASK_GUARD,        // the enemy: ATA_STANDn, the point
+    TASK_GUARD,        // the enemy: ATA_STANDn, the point; the others': the runner's guard of an area round it (-7)
     TASK_PATROL,       // the enemy: ATA_PATROLn, the point and the second point
-    TASK_DRIVE,        // ours, the neutrals, the pirates: drive to the point (ACT_MOVE)
-    TASK_TARGET,       // a train of the map, any army: attack the object (VID `target`) at the point (ACT_ATTACK)
+    TASK_DRIVE,        // ours, the neutrals, the pirates: drive to the point (ACT_MOVE); an arrival of the enemy too
+    TASK_TARGET,       // a train of the map or an arrival, any army: attack the object (VID `target`) at the point (ACT_ATTACK)
     TASK_AREA,         // a train of the map, any army: stays put and defends the area of `radius` round the point (the runner)
     TASK_TAKE,         // an arrival, any army: drives to the dropped cargo of the car to bring and takes it (the runner, -8)
 };
@@ -275,6 +308,7 @@ struct Condition {
 };
 const std::vector<Condition>& mission_conditions();
 const Condition& mission_condition(int code);
+constexpr int ARRIVAL_GUARD_RADIUS = 300, ARRIVAL_RADIUS_MIN = 50, ARRIVAL_RADIUS_MAX = 2000;   // GUARDS A POINT's area, px
 struct Arrival {
     int army = 0;                      // 0 ours, 1 enemy, 2 neutral, 3 pirates
     std::vector<int> cars{5};          // VIDs, the first one in front
@@ -288,8 +322,19 @@ struct Arrival {
     int tx2 = 0, ty2 = 0;              // the patrol's second point
     int raid = 0;                      // the enemy: a raid on the player every n s (0: none)
     bool message = true;               // "reinforcements arrived" / "enemy reinforcements arrived"
+    // the runner's fights (editor-mission.md "Attacks, guards and targets of the arrivals"): GUARDS A POINT of ours, the
+    // neutrals' and the pirates' defends `radius` px round its point (the enemy's guard is its AI's post); ATTACKS from
+    // its point (tx, ty, tz: it drives there first) or, `from_point` false, from the entry; TARGET attacks the object of
+    // VID `target` at tx, ty (screen), tz its height
+    int radius = ARRIVAL_GUARD_RADIUS;
+    bool from_point = false;
+    int target = 0;
     bool operator==(const Arrival& o) const;
 };
+// The order an arrival's train gets from the runner's fights, its arrival_task: -2 the enemy's drive (outside its AI),
+// -4 a target, -6 attacks from the entry, -7 guards a point, -9 attacks from a point; 0 none of them (the task is
+// the AI's or the runner's older one). A map with none of them is written as before, byte for byte.
+int arrival_fight_task(const Arrival& a);
 // The arrivals of the map and whether its script runs them (its blocks "// <editor arrivals>" and
 // "// <editor tact>"); an older editor map runs the authors' reinforcement instead
 // (PLAYER_REINFORCEMENT, its point locomotive) until it is converted.
@@ -441,7 +486,8 @@ enum MissionSetting : int {
     MS_PUMPKINS, MS_PUMPKIN_LIMIT, MS_DELIVERY_EXIT, MS_DELIVERY_LX, MS_DELIVERY_LY, MS_DELIVERY_SHOW,
     MS_DELIVERY_DROP, MS_END_BEAT, MS_END_EVERYTHING, MS_END_WIN_ALL, MS_END_LOSE_ALL, MS_GOALS_SHOWN, MS_GOAL_BEAT, MS_GOAL_CAR,
     MS_GOAL_EVERYTHING, MS_GOAL_CAR_LOST, MS_END_SURVIVE, MS_GOAL_SURVIVE, MS_END_DESTROY_ALL, MS_GOAL_DESTROY_ALL,
-    MS_END_TARGETS, MS_GOAL_TARGETS, MS_END_DEFEND, MS_GOAL_DEFEND, MS_END_CAPTURE, MS_GOAL_CAPTURE
+    MS_END_TARGETS, MS_GOAL_TARGETS, MS_END_DEFEND, MS_GOAL_DEFEND, MS_END_CAPTURE, MS_GOAL_CAPTURE,
+    MS_PVP, MS_PVP_MONEY, MS_PVP_UNIT, MS_PVP_LIMIT = MS_PVP_UNIT + 14, MS_PVP_DELAY = MS_PVP_LIMIT + 14  // MS_PVP_UNIT+i / MS_PVP_LIMIT+i / MS_PVP_DELAY+i: a match map's ticks / limits / delays, parallel to PVP_UNIT_VIDS
 };
 // The pumpkins (VID 545, placed from the palette) as the missions 4, 10 and 11 have them: ai_default_event.lgc's F546_15
 // sows seeds while fewer than TYKVA_COUNT of them are on the map (MS_PUMPKINS "1" and MS_PUMPKIN_LIMIT the number),
@@ -454,6 +500,12 @@ constexpr int pumpkins_sown(int limit) { return limit < 2 ? limit : limit / 5 > 
 using MissionValues = std::map<int, std::wstring>;
 // Every setting's value now.
 MissionValues mission_values();
+// An author's own match map's defaults (the held level is loaded): the match units of its factories
+// of army 0, taken once (editor_mission.cpp).
+void mission_pvp_defaults();
+// Before the map is written (editor.cpp save_map): an author's own match map's factories of armies 0
+// and 1 given the match units, so the map carries them itself (editor_mission.cpp).
+void mission_pvp_bake();
 std::wstring mission_value(int setting);
 // Sets the values given, the others staying, by the same rules as the old dialog's OK and the test file: ""
 // when they were taken, else the message why not (in the pack's language; `english` gets it in English for
@@ -470,6 +522,10 @@ std::string mission_type_name(const std::string& token);
 std::string mission_type_token(int type);
 int mission_type_number(const std::string& token);
 std::wstring mission_start_text(const std::vector<EnemyTrain>& trains);
+// TIME OF DAY set to `time` (1-4) as the window's row sets it - one step of the history, the map not saved - from the
+// buttons at the top right (editor_edit.cpp "the time of day"); false when the settings refused it (the message
+// said why).
+bool mission_set_daytime(int time);
 // The settings as they are now, for the editor's history (one step: before and after), and set back.
 std::shared_ptr<const void> mission_settings_state();
 void mission_settings_restore(const std::shared_ptr<const void>& state);

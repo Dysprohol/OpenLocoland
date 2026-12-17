@@ -5,6 +5,8 @@
 // The order, outermost first (a lower rank is called first and calls the next one):
 //
 // GameWorld_Run (GameWorld vtable slot 3, 0x4756f4 + 12), called by WinMain once a picture:
+//   RUN_LAN_SECRETS   lan.cpp: after the picture, one less of the pictures in which what the game releases is
+//                     cleared (the menu's password and code)
 //   RUN_MATCH_STEPS   mp.cpp run_steps: in a match the whole turn 1-4 times a picture at a fixed 16 ms step
 //   RUN_FPU_WORD      fpu_word.cpp: the x87 control word 0x007f put back before each turn - so before every step
 //                     of a match too
@@ -21,7 +23,7 @@
 #include <cstdint>
 #include <string>
 
-enum RunRank { RUN_MATCH_STEPS = 10, RUN_FPU_WORD = 20 };
+enum RunRank { RUN_LAN_SECRETS = 5, RUN_MATCH_STEPS = 10, RUN_FPU_WORD = 20 };
 enum SceneRank { SCENE_RECORDER = 10, SCENE_PROFILE = 20, SCENE_LOGIC_SIDE = 30, SCENE_MATCH = 40 };
 
 // Puts `wrapper` into the chain at `rank`; `next` gets what the wrapper must call (and is kept up to date when another

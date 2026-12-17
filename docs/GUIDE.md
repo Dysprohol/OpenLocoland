@@ -244,7 +244,8 @@ The missions play as they always did. Here is what changed:
   Before, it went to the repair point nearest in a straight line, a neutral one too (which repairs none
   of your cars), even when the rails took it all the way round the map. Now it goes to your own repair
   point nearest by the track. Only when you have none does it go to the nearest neutral one (a map may
-  let you capture it as you come). The enemy's trains do the same: each goes to its side's repair point
+  let you capture it as you come). Whose train it is goes by its locomotive: a train that tows the
+  enemy's cars in front of its locomotive still goes to your point, not the enemy's. The enemy's trains do the same: each goes to its side's repair point
   nearest by the track when it needs one, no longer all to the same one. The missions play as before:
   none of them has two repair points of one side.
 - **Fixes** of some crashes and mistakes of the original: a crash when the repair point took over an
@@ -262,7 +263,7 @@ Left of the menu's buttons stands a short column with four more, OpenLocoland's 
   by players (see below).
 - The hammer and wrench (**Map editor**) starts the editor, see [the map editor](#5-the-map-editor).
 - The two arrows (**Multiplayer**) open the **MULTIPLAYER** page: a match of two players on one local
-  network, see [multiplayer](#9-multiplayer-experimental).
+  network or through the internet, see [multiplayer](#9-multiplayer-experimental).
 - The cog (**Mods**) opens the **MODS** page: the mods the game found in its `mods` folder when it
   started, a lit lamp beside each one in use, and for the others whether they are off (the launcher's
   **Mods** box) or could not be loaded (`logs\mods.txt` tells you why).
@@ -370,6 +371,9 @@ What you see:
   and pick the map's own in Mission settings. It is off at first; the editor remembers whether it played and
   which file.
   **QUICK TEST, NO SAVE** and **PLAY THE SAVED MAP** play the map's own music.
+- **The time of day**, above the music: **DAY**, **EVENING**, **NIGHT**, **MORNING**. The map is shown in
+  the light of the one lit, which is the mission's time of day at the start (see "The time of day" under
+  the object's panel below).
 - **The ? and menu buttons**, at the left end of the bar, where the game has its pause button.
   **?** (or F1) opens the help: 45 pages with everything in this chapter, in short. It opens on its
   **contents**: the categories on the left (BASICS; TRACK AND TRAINS; OBJECTS; MISSION, SAVING;
@@ -426,7 +430,7 @@ brings it closer (up to three times). The point under the cursor stays put, as i
 goes back to 100 %, and the status line says how far you are zoomed.
 
 What the wheel used to do for the tools - turning, a brush's size, the Track tool's ramp, the
-scatter's radius - is now Ctrl+wheel; Shift+wheel and the keys work as before. Over the bar and its
+scatter's radius - is now Ctrl+wheel; the keys work as before, and Shift+wheel is the height (below). Over the bar and its
 rows the wheel does nothing, and in an open panel (the help, the palette) it turns the pages.
 
 If you would rather turn and size things with the plain wheel, open the Menu panel and click **WHEEL:
@@ -434,6 +438,17 @@ ZOOM** on the line of its title. It becomes **WHEEL: TOOL**: now the wheel turns
 the ramp, and Ctrl+wheel zooms. Click it again to go back. The editor remembers your choice, and the status
 line, the hints and the help pages then name the right gesture. The game itself (a mission, a quick test of
 your map) zooms with the plain wheel either way.
+
+**One rule for height.** Shift+wheel and `PgUp` / `PgDn` change the height of what the tool works on,
+whatever WHEEL: ZOOM / TOOL is set to, and `Home` puts it back: the selected object (a region: its level);
+while placing, HEIGHT of the object to place, and of the decals the Decals brush lays; the Bridges tool's
+height on top of the one chosen; the Track tool's ramp (the next rails climb or descend); the Region tool's
+sheet of water or lava, its LEVEL, as LEVEL `-` `+`. A notch of the wheel or a key moves an object 4
+(`Shift+PgUp` 16) and a sheet 1 (`Shift+PgUp` 4). A plate beside it shows the height while it changes. The
+Water tool's lake takes its level from the water there or the ground, so there the keys only say so (and
+in a stroke Shift is the eraser: nothing changes). Paint, the gravel bed and Ground height have no height
+of their own: Shift+wheel sizes their brush, as before. Ctrl+wheel stays the tool's own (a brush's size,
+turning, the ramp).
 
 The bar, the rows, the panels and the status line keep their size, and on the map everything works as
 before. Zoomed out, the editor runs slower. **QUICK TEST, NO SAVE** starts at the game's own zoom, and
@@ -510,13 +525,21 @@ buildings stay the same buildings, only in another colour. **DARK STONE**, **ASH
 **MOSS** are worked out from that kind's own colours, so each looks right on it; **OWN...** opens
 **RED**, **GREEN** and **BLUE** with `-` / `+`, and **ALL**: **DARKER** / **LIGHTER**. **GAME'S** puts the game's
 colour back. The colour shows at once, it is a step of Ctrl+Z, and it is saved in the map's script, so it is
-there in Run the level and in the game. **SEEN AT** shows the whole map in the light of the evening, the
-night or the morning (Mission settings' time of day) until the panel closes - only a preview, the map's
-own light stays. The colour darkens in the evening and at night the way the game's own colours do. A unit or a flag wears its army's colour, so its panel says so instead; a map with its own
-script (no editor block) shows the row but does not change it.
+there in Run the level and in the game. The colour darkens in the evening and at night the way the game's own
+colours do. A unit or a flag wears its army's colour, so its panel says so instead; a map with its own
+script (no editor block) shows the row but does not change it. The Track tool has the same choice for the
+rails it lays: **COLOUR** in its row (see the Track tool).
+
+**The time of day.** Above the music player at the top right are four buttons: **DAY**, **EVENING**,
+**NIGHT** and **MORNING**. The map is always shown in the light of the one that is lit, and it is the
+same setting as Mission settings > **WORLD** > **TIME OF DAY**, the time the mission starts at: change it in
+either place and both show it, it is a step of Ctrl+Z, and it is saved with the map. The light is only how
+the map looks: the map's picture, its colours and its baked shadows are saved the same whatever time you
+work in. On a campaign's mission, or a map whose script is the author's own, the buttons only show that
+light - the map keeps its own time, and the hint says so.
 
 How to recolour a building to dark stone: right-click one, click **DARK STONE** in **KIND'S COLOUR**,
-then **SEEN AT**: **NIGHT** to see it at night, and save the map.
+then **NIGHT** at the top right to see it at night, and save the map.
 
 In every panel (an object's, the Arrivals panel, a factory's) the status line at the top says what the
 row under the mouse does. What you can click is in brackets, [LIKE THIS]; the other texts tell you
@@ -613,7 +636,8 @@ light water, dark water, swamp, swamp 2 or lava.
 - A drag lays a sheet of it over the rectangle, all at one level. A new sheet sits just over the
   ground. Shift+drag takes it away.
 - **THE WHOLE MAP** lays it everywhere, under the ground.
-- **LEVEL** `-` `+` lower or raise the whole sheet.
+- **LEVEL** `-` `+` lower or raise the whole sheet; so do `PgUp` / `PgDn` and Shift+wheel, a level at a time
+  (`Shift+PgUp` 4).
 
 The sheet only shows where the ground is lower than its level. For a lake or a lava pit, lower the
 ground under it with Ground height (keep the sheet 5 levels or more under the ground where it must
@@ -623,16 +647,18 @@ game, as mission 15's flood does; Mission settings' **Rising water** writes that
 The **Ground height** tool shapes the ground. Its row above the bar has:
 - the mode: **RAISE/LOWER** (the left button raises, the right one lowers), **FLATTEN**, **SMOOTH**,
   **RAMP** (drag from one point to another for an even slope between their levels, e.g. a driveway up
-  to a plateau), **ROUGH** (a slight random unevenness) and **REPAIR** (below). `M` steps through the modes;
+  to a plateau) and **ROUGH** (a slight random unevenness). `M` steps through the modes;
 - **SIZE** (Ctrl+wheel too), **STRENGTH** (how fast it works) and **EDGE**, soft or hard (hard for
-  cliffs and plateaus).
+  cliffs and plateaus);
+- **REPAIR MAP**, a button (below).
 
-**REPAIR** changes no height and no colour. The ground's picture knows how high each of its points
-is, so water and objects show in front of it or behind it; older editors could leave patches of it
-off the ground - water showing on dry land, a rim of stray pixels where a lake was taken away, or land
-hiding a lake for good. Drag REPAIR over such a place and it is put right; one undo takes it back. Use
-it only where you see a fault: it also evens out a lake's shore and the hills drawn into the picture
-of a mission's own ground, if you begin a map on one.
+**REPAIR MAP** changes no height, no colour and no object. The ground's picture knows how high each of its
+points is, so water and objects show in front of it or behind it; older editors could leave patches of
+it off the ground - water showing on dry land, a rim of stray pixels where a lake was taken away, or
+land hiding a lake for good. One click puts every such pixel of the whole map right, and the status
+line says how many; one undo takes it back. It leaves a lake's bed and shore, and the hills drawn into
+the picture of a mission's own ground when the map was begun on one (it compares the map with that
+mission's picture); what it cannot tell apart it leaves, and says so.
 
 Shift flattens and Ctrl smooths for one stroke, without changing the mode. The brush keeps working
 while you hold it still, and the status line always shows the level under the cursor.
@@ -740,6 +766,12 @@ two choices, each shown as pictures:
 
 The two mix freely (plain rails on the supports, bare swamp rails, swamp rails on a bed), and the
 pictures and the preview show what you get.
+
+After RAIL comes **COLOUR**: the colour of the rails chosen there, as small squares - the game's own and
+the ready colours (dark stone, ash, sand, rust, moss; the mouse over a square names it), the one in use
+framed - and **OWN...**, which opens red, green and blue with `-` / `+`. It is the same setting as
+**KIND'S COLOUR** in a laid rail's panel: every rail of that kind on the map takes it, both places always
+show the same, and the RAIL pictures show each kind in its colour.
 A line on the supports stands above the ground, like the swamp lines in the missions; started over
 water, it stands above the water.
 Click the end of a rail to go on from it: the tool lays what you have chosen, whatever the track you
@@ -754,8 +786,9 @@ or water lies under it. The rails and their bridge are one undo.
 ones); the status line names the result. `B` switches the gravel bed under new rails on and off,
 keeping its kind.
 
-**Ramps.** `PgUp` / `PgDn` or Ctrl+wheel make every rail you lay climb or descend a step after the one
-before, until you change it; the row shows which. Use it for ramps onto higher ground: each ramp is 11
+**Ramps.** `PgUp` / `PgDn`, Shift+wheel or Ctrl+wheel make every rail you lay climb or descend a step after
+the one before, until you change it; the row shows which, and a plate at the line's end the level the next
+rail reaches. Use it for ramps onto higher ground: each ramp is 11
 levels, and the status line shows the level.
 
 Rails on the ground keep the ground just below them, so a hill in their way is cut down. A ramp or a
@@ -1220,7 +1253,8 @@ under the track itself, use the Track tool's PAINT BED ("The gravel bed" above).
 - **ONTO TRACK** (`N`) puts an object that comes near a rail onto its line, turned along the track by
   itself (`R` `E` turn it round). An arched bridge goes under the rails at their height, turned as in
   the missions;
-- **HEIGHT** (`PgUp` / `PgDn`, `Home`) sets the height before you place; the preview shows it;
+- **HEIGHT** (`PgUp` / `PgDn` or Shift+wheel, `Home`) sets the height before you place, the Decals brush's
+  too; the preview shows it;
 - **TURN: RANDOM** (`Q`) turns each object differently. The preview shows the next turn, and `R` `E`
   draw another;
 - **PLACE: ONE / SCATTER** (`X`), chosen for each object and remembered for next time. Grass, bushes
@@ -1303,7 +1337,7 @@ A fog is thickest low down, and objects rise out of it: over a region it takes t
 (a lake bed), on flat ground it is a tinted rectangle. **OVER: THE WHOLE MAP** makes it a haze over the
 whole view, as in missions 7, 13 and 18, and turns a region's explosions into splashes everywhere.
 - **HEIGHT**: **RAISE** and **LOWER** move the region's level, and its fog with it, four levels a click
-  (PgUp and PgDn on the selected region do the same); **ON THE GROUND** (Home) puts it back at the level
+  (PgUp / PgDn or Shift+wheel on the selected region do the same); **ON THE GROUND** (Home) puts it back at the level
   of the ground under it. Use it when the fog lies too deep to be seen or floats too high. The rectangle
   stays where it is on the screen. The region of water or lava - a lake made with the Water and lava tool
   as much as a sheet - takes its water along, with the bubbles and smoke on it: this is how you raise or
@@ -1359,7 +1393,8 @@ The settings:
   it under another name).
 - **Money at the start** - a new map starts with 0: give the player some (e.g. 1000), or the factory
   cannot build anything. And the **time of day at the start** (day, evening, night, morning); then it
-  moves on, 5 minutes each.
+  moves on, 5 minutes each. The editor shows the map in that light; the four buttons above the music at
+  the top right set the same thing.
 - **Weather** - rain, snow, clouds, storm clouds or meteorites - and **how often**: never, now and then
   (it comes and goes, about half a minute each), or all the time.
 - **Lightning** - flashes in a clear sky. With rain, only while it rains; none with snow, clouds or
@@ -1607,7 +1642,7 @@ has) and the height (N):
   level (elsewhere, above the ground);
 - **ABOVE GROUND** stands its pillars on the lowest ground under it; over water the deck stands well
   above the water, as the missions' river bridges do, with the pillars down in the bed;
-- **ON THE GROUND** keeps it at the ground's height where you press. `-` `+` (PgUp / PgDn) lift it more.
+- **ON THE GROUND** keeps it at the ground's height where you press. `-` `+` (PgUp / PgDn, Shift+wheel) lift it more; a plate shows by how much.
 
 The **footbridge** is drawn as a path, like track, curves included, and floats on water. Over flat
 ground, a bridge at the track's level stands in the ground: lay water under it (Water and lava) or
@@ -1634,13 +1669,13 @@ arched bridge or a span onto it.
 | `[` `]` | the next object of the row above the bar, or the next texture |
 | `<` `>` | the decals' spacing |
 | Ctrl+wheel, `+` `-` | the brush's size (Ground height, Decals, Paint, Water), the scatter's radius |
-| Shift+wheel | the selected object up / down by 4 |
+| Shift+wheel | the height, as PgUp / PgDn (a notch: 4, a sheet's level 1); Paint, the gravel bed, Ground height: the brush's size |
 | M | Ground height: the next mode (raise/lower, flatten, smooth, ramp, rough) |
 | H | show the ground's heights (contour lines) with any tool |
 | B | Track tool: the gravel bed of new track on / off; Push line tool: the selected line is its building's or no building's; Bridges: the bridge |
 | V | the kind of new rails |
-| PgUp / PgDn | the selected object up / down by 4 (Shift: 16); while placing: the height of the object to place; Track tool: the next rail climbs / descends (Ctrl+wheel too) |
-| Home | the selected object back on the ground; while placing: the object to place on the ground |
+| PgUp / PgDn | the height of what the tool works on, by 4 (Shift: 16): the selected object; while placing: the object to place, the decals; Bridges: their height on top; Track tool: the next rail climbs / descends (Ctrl+wheel too); Region tool, a sheet of water or lava: its LEVEL, by 1 (Shift: 4). Whatever WHEEL: ZOOM / TOOL says |
+| Home | the selected object back on the ground; while placing: the object to place on the ground; Bridges: nothing on top |
 | Ctrl+C / Ctrl+V / Ctrl+D | copy the selected object / paste it under the pointer / duplicate it beside the original |
 | Ctrl+M / Ctrl+Shift+M | mirror what is selected left-right / top-bottom (with nothing selected: the copy, for Ctrl+V) |
 | Ctrl+G | place on a grid (its size in the row) |
@@ -1751,17 +1786,22 @@ and please tell us what you find.
 **What you both need.**
 - The same version of OpenLocoland on both computers (it is written in the main menu's bottom right
   corner). The game's language may differ: a Polish and an English game can play together.
-- Two computers on one local network - at home, the ones on the same router. There is no lobby and no
-  server: the one who joins types the host's address. A VPN that puts two computers into one network may
-  work too, but we have not tried it.
+- Two computers on one local network - at home, the ones on the same router - or each with a connection
+  to the internet (see "Through the internet" below). There is no lobby: the one who joins types the
+  host's address, or the host's code. A VPN that puts two computers into one network may work too, but we
+  have not tried it.
 - One of two maps, each made the same on both sides for two players:
-  - **PERMAFROST**, the frozen plain of mission 17. Each player starts with a kamikaze by their station
-    and a big locomotive with a flamethrower car that comes in from the map's edge.
+  - **PERMAFROST**, the frozen plain of mission 17. Each player starts with a big locomotive with a
+    flamethrower car that comes in from the map's edge. The factories build no Kamikaze, Nuclear Mortar or
+    Nuclear Missile here.
   - **CLIFFWOOD**, the green meadows and cliffs of mission 5, with a river between the two bases and a
     bridge over it in the north and in the south. Each player starts with a small locomotive between two
     gun cars that comes in from the map's edge.
 
-**Hosting.** On the MULTIPLAYER page choose **HOST GAME** and fill in its rows (up and down or the mouse
+The MULTIPLAYER page first asks how the two of you are connected: **LOCAL NETWORK** or **INTERNET**. The next
+page has **HOST GAME** and **JOIN GAME** for that way.
+
+**Hosting on a local network.** Choose **LOCAL NETWORK**, then **HOST GAME**, and fill in its rows (up and down or the mouse
 wheel choose a row, left and right change it, Enter does it, Esc goes a page back):
 - **PASSWORD** - 10 to 32 letters, digits or signs, best one you use nowhere else. Tell it to the other
   player. The password itself is never sent over the network, and a strong one keeps your chat from
@@ -1780,10 +1820,52 @@ game **"Steam Application"**. Allow it - for private networks is enough at home 
 cannot reach you. If you closed that window, look for "Steam Application" under "Allow an app through
 firewall" in Windows' firewall settings.
 
-**Joining.** Choose **JOIN GAME**, type the host's **ADDRESS** (for example `192.168.1.20`; add `:port`
+**Joining on a local network.** Choose **LOCAL NETWORK**, then **JOIN GAME**, type the host's **ADDRESS** (for example `192.168.1.20`; add `:port`
 only when the host changed it from 7790) and the **PASSWORD**, then **JOIN**. When the two games have
 proved to each other that they know the password, both start again straight into the match. The host
 commands the first army, the one who joined the second.
+
+**Through the internet.** Two players who are not on one network meet with a code instead of an address.
+Nobody opens a port in a router or a firewall: both games connect out, to a meeting server and then to a
+relay that passes the match between them.
+- Both players choose **INTERNET** and then the same **game server** from the list. The game connects
+  to no server before you choose one - a server sees the address of whoever connects to it. Once chosen, the
+  page shows the server's name and **PING** - how long its relay takes to answer from your computer, in
+  thousandths of a second (`---`: it does not answer now). Two players on different servers do not meet:
+  agree on one first, best the one with a low ping for both of you.
+- The host then chooses **HOST GAME**, sets the map, the speed and the money, then **HOST**. The
+  page shows the server and **JOIN CODE:** - a number and three times four letters or digits, for example `7/K3XM/9TQ4/H7WB`. Tell
+  it to the other player by a way you trust (a call, a messenger); it has no 0, O, 1, I or L, so none of
+  its signs can be read as another. There is no password: the code is one, made
+  anew for every game, and whoever has it can take the other player's place.
+- The other player chooses **JOIN GAME** on the same server, types the code into **JOIN CODE:**, then **JOIN**.
+  Small letters are as good as capitals, and a dash or a space between the parts as good as the stroke.
+
+A code is good for one try. When somebody comes with a wrong code, another version or another map, the
+host's page says so and shows a new code: tell that one. The match itself is encrypted between the two
+games with a key made from the code, as a LAN match is with one made from the password; the servers on
+the way see only who connects and how much is sent, not the commands or the chat. The list has public
+servers of the magic-wormhole project, used under their keepers' terms: the project's own, run by its
+author Brian Warner, and Least Authority's, under the two names the company gives them (Destiny and
+Winden - one machine, but the game takes them for two servers). Every command goes through the
+relay, so the game answers a little later than on a local network - the further the relay is from both
+of you, the later.
+
+A list of your own goes into `OpenLocoland.json` in the game's folder, in place of the game's - both
+players need the same entry:
+
+```json
+{
+  "wormholeServers": [
+    { "name": "Our server", "mailbox": "wss://mailbox.example.org/v1", "relay": "tcp://relay.example.org:4001" }
+  ]
+}
+```
+
+`name` is up to 32 plain characters, `mailbox` a magic-wormhole Mailbox server (`wss://`, or `ws://`
+without encryption of the meeting), `relay` a Transit Relay (`tcp://host:port`, or `wss://` / `ws://` for
+one that takes WebSocket connections). Up to 16 entries are read; one that is not right is left out and
+named in `logs\LocoFix.log`. How to run such a server of your own: [MULTIPLAYER-SERVER.md](MULTIPLAYER-SERVER.md).
 
 **In the match** you play as in a mission, with a few differences:
 - The side that has no units and no factories left loses; both at once is a draw.
@@ -1803,20 +1885,65 @@ left the match."
 
 **When joining does not work**, the page says why in its last lines:
 - "Wrong password." - type it again, exactly as the host wrote it.
-- "Nobody answers there - is the game hosted, the address and the port right?" - the host has not pressed
-  HOST yet, the address or the port is wrong, or the host's firewall does not let the game through (see
-  above).
+- "The host's computer refused the connection: the game is not hosted there, or on another port." - the
+  host's computer answered, but no game listens there: HOST is not pressed yet, or the port is another.
+- "No answer from that address..." - nothing came back at all: the host's firewall does not let the game
+  through (see above), or the address cannot be reached from your computer. With a VPN such as Radmin,
+  type the host's address in the VPN (the page shows it among the host's addresses), not its home one.
+- "Nobody answers there - is the game hosted, the address and the port right?" - the same, when the game
+  cannot tell which of the two it is.
 - "Something answers there, but not a hosted OpenLocoland game." - the address or the port points at
   another program.
-- "The host has another version of the game." - update both games to the same version.
-- "You do not have the game's map" or "Your copy of the game's map is not the same as the host's" - the
-  two installs differ; the same version of OpenLocoland on both sides puts it right.
+- "The host has OpenLocoland v0.2.15, this game v0.2.14: both players need the same version." - update
+  the older one ("The host has another version of the game." when the host's game is older than this
+  page). "Both games are v0.2.15, but their LocoFix.dll or Locoland.exe differ" - one of the two was
+  changed: run Setup of that version again on both computers.
+- "You do not have the game's map" - the host plays a map your game lacks.
+
+**When the two games are not the same.** Before the match starts, the two games compare the files a match
+plays with: the map and its script, the scripts the map's script takes in, the game's objects
+(`objects.res`) and the mods in use. Music, texts, pictures only seen in the menu, scripts no level uses and
+mods not in use do not count, nor does the language. When something differs, the page names it - the first
+three files, whose game has them changed, and what to do - for example:
+
+"THE OTHER PLAYER'S GAME HAS CHANGED SCRIPTS: MAPS\SCRIPT\TRAIN.LGC. RUN SETUP AGAIN ON THE OTHER PLAYER'S
+COMPUTER: IT PUTS THE GAME'S OWN FILES BACK; MAPS, SCORES AND PROGRESS STAY."
+
+- *Your game* or *the other player's game has changed ...* - a file differs from what Setup put there:
+  most often a mod or a map copied over the game's own files. Running Setup again over the same folder puts
+  the game's files back; your own maps, the high scores and your progress in the campaign stay as they
+  are. A map of the game that you replaced with your own copy is put back too.
+- *... differ in the files of the map* - the two have different copies of the match's map: copy the host's
+  to the other player, or both use the one Setup installed.
+- *Mods only in your game / only in the other player's game / in another version* - use the same mods on
+  both (the `mods` folder, the launcher's **Mods** box).
+- *... though both are as Setup installed them* - that is the game's own fault, not yours: please send us
+  a report with **MAKE A PROBLEM REPORT** (below).
+
+A few things can only be compared once the map is loaded - the pictures of the map's objects and the
+scripts as the game compiled them; when those differ, both games start, come back to the MULTIPLAYER page
+at once, and the page says the same kind of words.
+
+After any of these the MULTIPLAYER page has a row **MAKE A PROBLEM REPORT**: it puts a zip on your desktop
+(`OpenLocoland-mp-report-...zip`) and asks whether to open GitHub's page for a new report. Please attach
+**both players'** zips to one report: they hold the logs of the last three matches, the refused tries with
+both sides' lists of the files that differed, and this copy's list of the files a match compares - no
+name, no address, no password and no code. **Report a problem** in the launcher puts the same files in
+its zip.
 - "The host did not prove it knows the password - not the game you meant." - check the address.
 - "The host closed the connection." - the host cancelled, or its game closed.
+- "Wrong code." - the code's letters and digits are not the host's; the host has a new code now, ask for it.
+- "No game waits under this code - is it typed right, and is the host still waiting?" - the number at the
+  code's start is not one a host waits under.
+- "The meeting server does not answer - is there a connection to the internet?" - this computer cannot
+  reach the meeting server; a firewall that lets nothing out to the internet does that too.
 
 The host's page notes the tries that failed, too: "A player tried a wrong password", "A player came
-with another version of the game", "The player who came does not have this map, or not the same", each
-with the address they came from. "The port could not be opened (another program uses it?)" means that
+with another version of the game" (with that player's version), "The player who came does not have this
+map", each with the address they came from, and the words of the files that differ, as the other page
+has them, with the row MAKE A PROBLEM REPORT (the fault may be in the host's copy). After the third wrong password hosting stops ("A wrong password was tried
+three times."), as it does through the internet after three players in a row who came with a wrong code,
+another version or another map: choose **HOST GAME** again - through the internet that gives a new code. "The port could not be opened (another program uses it?)" means that
 port is taken: choose another one, and tell the joiner.
 
 **Two games on one computer.** To try it on your own, make a copy of the whole game folder (**Game

@@ -38,12 +38,20 @@
 #           each rail's level against the picture under it to LocoFix.log (editor test mode; the picture is
 #           read first when no ground tool has read it yet);
 #           B<tag> writes every factory's and repair point's lines and the posts near it to LocoFix.log (editor test mode);
+#           W<tag> writes the waters' model - its layers, invariants, the time of a rebuild, the shadow check's counts - to
+#           LocoFix.log, tagged (editor test mode; src/LocoFix/water_layers.h, tools\water_layers.py compare); W:<operation>
+#           carries a plan out on a water instead: W:move <id> <dx> <dy>, W:level <id> <l>, W:erase <id>,
+#           W:duplicate <id> <dx> <dy>, W:takeback <id> (the ids of the last W dump);
 #           F<x>:<y> opens the panel of the factory at that map point (editor test mode);
 #           H writes the open factory panel's texts and choices with their boxes to LocoFix.log, and
 #           G<n>[:<ms>] clicks the middle of its n-th one (the numbers of H) as k does, T[<k>|]<text> the k-th
-#           (1st) whose text begins with <text> (editor test mode);
+#           (1st) whose text begins with <text> (editor test mode); with no panel open T<text> clicks the button of
+#           the tool's rows above the bar of those English words, T<label>><words> the first after that label
+#           (TSIZE:>+, TEDGE:>HARD: src/LocoFix/editor_edit.cpp edit_option_middle);
 #           M<file> sets the mission settings from a file (editor test mode, src/LocoFix/editor_mission.cpp);
 #           Z<w>:<h> resizes the map (editor test mode: File > Map size);
+#           O<kind>:<numbers> puts damage into the ground picture's depth (editor test mode: Oblob:x:y:r:dz,
+#           Ostreaks:x0:x1:n:dz, Opixels:n:seed:dz, Osquare:x:y:dz - REPAIR MAP's tests);
 #           E<zip> exports the map, I<zip>|overwrite|rename|ask imports one (File > Export / Import map);
 #           R<name> renames the map, X deletes it (editor test mode: Rename or delete without the dialog);
 #           N<name>:<line>[:<w>:<h>[:<level>]] makes a new map (editor test mode: File > New, line = the dialog's ground,
@@ -455,7 +463,7 @@ if ($Steps) {
       }
       Start-Sleep -Milliseconds 100
       [void][W]::PostMessage($game, 0x8001, [IntPtr]0x0208, [IntPtr](($y1 -shl 16) -bor $x1))
-    } elseif ($vk -eq 'w') {
+    } elseif ($vk -ceq 'w') {
       # the engine's mouse state (World.mouse at World+0x230, struct Mouse in re/types.txt) and
       # the menu item under the cursor (World.menu.hover, World+0x260), to see where the game
       # thinks the cursor is
@@ -514,7 +522,7 @@ if ($Steps) {
       $what = if ($Matches[1] -eq 'S') { "Save" } else { "Load" }
       $r = [W]::Command($game, $id, $Matches[2])
       "${what} $($Matches[2]): " + $(if ($r -eq 1) { "ok" } elseif ($r -lt 0) { "no answer" } else { "failed" })
-    } elseif ($vk -cmatch '^[QO](.*)$') {
+    } elseif ($vk -cmatch '^(?:Q|O(?![a-z]+:-?\d))(.*)$') {   # not O<kind>:<numbers>, the damage below
       # the game's file dialog (a #32770 window of the process): the name typed into its file
       # name box (the Edit with id 1001) and OK, or Cancel
       $file = $Matches[1]
@@ -573,6 +581,10 @@ if ($Steps) {
       # editor test mode: the ground's GRID, the picture's heights and the rails' levels near a map point into LocoFix.log
       $r = if ($Matches[3]) { $Matches[3] } else { "60" }
       "Heights $($Matches[1]),$($Matches[2]) r ${r}: " + [W]::Command($game, 40054, "$($Matches[1]) $($Matches[2]) $r")
+    } elseif ($vk -cmatch '^W(.*)$') {
+      # editor test mode: the waters' model (its layers, invariants, the time of a rebuild, the shadow check's counts) into
+      # LocoFix.log, tagged (src/LocoFix/water_layers.h; tools\water_layers.py compare reads it)
+      "Water $($Matches[1]): " + [W]::Command($game, 40055, $Matches[1])
     } elseif ($vk -cmatch '^([KU])(\d+)$') {
       # a key only pressed (K) or only let go (U), to hold Shift over a drag: K16,l..,U16
       $down = $Matches[1] -eq 'K'
@@ -582,6 +594,11 @@ if ($Steps) {
       # the auto-repeat of a held key: WM_KEYDOWN with bit 30 (the key was down before) set
       for ($i = 0; $i -lt [int]$Matches[2]; $i++) { [void][W]::PostMessage($game, 0x0100, [IntPtr][int]$Matches[1], [IntPtr]0x40000001); Start-Sleep -Milliseconds 40 }
       "Key $($Matches[1]) repeated $($Matches[2]) times"
+    } elseif ($vk -cmatch '^O([a-z]+(?::-?[\d.]+)+)$') {
+      # editor test mode: damage put into the ground picture's depth on purpose (REPAIR MAP's tests, tools\ground_fuzz.py),
+      # O<kind>:<numbers> - Oblob:x:y:r:dz, Ostreaks:x0:x1:n:dz, Opixels:n:seed:dz, Osquare:x:y:dz (src/LocoFix/editor_ground.h)
+      $r = [W]::Command($game, 40056, ($Matches[1] -replace ':', ' '))
+      "Damage $($Matches[1]): " + $(if ($r -eq 1) { "ok" } else { "failed" })
     } elseif ($vk -cmatch '^Z(\d+):(\d+)$') {
       # editor test mode: File > Map size without the dialogs
       $r = [W]::Command($game, 40044, "$($Matches[1]) $($Matches[2])")
@@ -735,6 +752,12 @@ if ($Steps) {
       Start-Sleep -Milliseconds 100
       $turn = ([int]$Matches[3] * 120) -band 0xffff
       [void][W]::PostMessage($game, 0x8001, [IntPtr](($turn -shl 16) -bor 0x020A), $l)
+    } elseif ($vk -notmatch '^\d+$') {
+      # a step no branch above reads (a point off the screen - a negative number -, a typing error): said, and the steps
+      # go on - until 2026-12-16 it fell through to the key below and the cast stopped the whole job, every seed of a
+      # tools\ground_fuzz.py run with it
+      "Step ${n}: not a step this script reads: $vk - skipped"
+      continue
     } else {
       [void][W]::PostMessage($game, 0x0100, [IntPtr][int]$vk, [IntPtr]1)
       if ([int]$vk -eq 13 -or [int]$vk -eq 32 -or [int]$vk -eq 27) { [void][W]::PostMessage($game, 0x0102, [IntPtr][int]$vk, [IntPtr]1) }

@@ -11,9 +11,28 @@
 // 1025-1027, at 70: 1586, at 144: 2181); objects and water are drawn against these depths.
 inline uint16_t picture_height(int level) { return static_cast<uint16_t>(1026 + 8 * level); }
 
-// The ground at a point of a GRID of w x h cells (8 px each), past the map's bottom edge too: the band, the last row's
-// ground going down smoothly to the edge's level (editor_ground.cpp, Grid::band).
-float ground_band_z(const short* z, int w, int h, float x, float y);
+// The GRIDs these functions take are the editor's: the map's rows and after them the rows past its last one (editor_edit.cpp
+// "the rows past the GRID's last", ground of their own down to the frame and beyond), `gh` counting both; past the last
+// row given the ground is that row's.
+// The rows past a map's last row (`grid`: the map's own gw x gh; `rows` of them into `out`, rows x gw) a map without its
+// own <map>.band gets: as its picture shows them - each cell's middle that a row of the picture shows takes the level
+// shown there -, and a cell it shows nothing of (hidden behind higher ground, or under the picture's last row) the level
+// of the nearest one shown above it in its column, the last GRID row's when none is. Of a picture (pw x ph, its top left
+// corner at left, top; `height(px, py)` its height texel, < 0 none), or of the map's image (`image`, drawn centred on
+// the ground object at x, y; the one in memory when it is that one): false when it could not be read.
+// ground_band_unseen: those rows of a map whose picture shows none of them - each the last GRID row.
+void ground_band_unseen(const short* grid, int gw, int gh, short* out, int rows);
+void ground_band_given(const short* grid, int gw, int gh, int pw, int ph, float left, float top,
+                       const std::function<int(int, int)>& height, short* out, int rows);
+bool ground_band_given(const std::string& image, float x, float y, const short* grid, int gw, int gh, short* out, int rows);
+// The GRID's ground (gw x gh with the rows past it) as a picture pw x ph with its top left corner at left, top shows it,
+// walked as the relief walks it: f(px, py, y, z) for each pixel some ground reaches - its point y and level z.
+void ground_seen(const short* grid, int gw, int gh, int pw, int ph, float left, float top,
+                 const std::function<void(int px, int py, float y, float z)>& f);
+// The relief's light at a point of the GRID's ground (the sun's, or the earlier editor's from the upper left), and a
+// colour lit by it (within 0.55-1.4, as the relief lights).
+float ground_light_at(const short* grid, int gw, int gh, float x, float y, bool sun);
+uint16_t ground_lit(uint16_t colour, float light);
 
 // A stroke's rectangle of the picture before and after it (one step of the history).
 struct PaintPatch {
@@ -251,9 +270,44 @@ struct DepthRail {
 struct DepthRepair {
     int seen = 0, agree = 0, above = 0;
     int squares = 0, in_squares = 0, left_squares = 0, left = 0, rails_over = 0, under_rails = 0, by_liquid = 0;
+    int put_under = 0, by_source = 0, doubtful = 0;   // REPAIR MAP's (`whole`): put up; left as its source's relief, or doubtful
 };
-DepthRepair ground_depth_repair(const std::string& image, float x, float y, const short* grid, int gw, int gh,
-                                const std::vector<DepthRail>& rails, const std::function<int(float, float)>& liquid, bool fix);
+// What REPAIR MAP tells a picture's own relief by (ground_depth_source): the mission whose picture the map's ground came
+// from - the map's image is that mission's, or the picture is its copy (its pixels the mission's where the editor did not
+// change them) - with that picture's depth and that mission's GRID; none for a picture the editor made itself (a new map's
+// meadow or plain ground: no relief of its own); `doubtful` when a mission's picture resembles it but too little to tell, or
+// none could be read (`resemblance`: the share of compared pixels equal to the best mission's).
+struct DepthSource {
+    int mission = 0;
+    bool doubtful = false;
+    float resemblance = 0;
+    std::vector<uint16_t> heights;   // the mission's picture's depth, w x h, its top left corner at left, top on the map
+    int w = 0, h = 0;
+    float left = 0, top = 0;
+    std::vector<short> grid;   // the mission's GRID
+    int gw = 0, gh = 0;
+};
+// `mission_map(n, grid, gw, gh, gx, gy)`: mission n's GRID and its ground object's place (editor_newmap.cpp
+// campaign_map_ground). The pictures it compares are read once per map and picture size in a session.
+DepthSource ground_depth_source(const std::function<bool(int, std::vector<short>&, int&, int&, float&, float&)>& mission_map);
+// The one rule for a pixel off its ground, in two scopes. A load's (`whole` null): `grid` holds gh rows (the GRID's and the
+// rows past it), `map_rows` of them the GRID's: weighed and put down against those alone, a pixel that shows the rows past
+// them left (as before they were ground of their own), only pixels over their ground, in squares agreeing 95 % or under a
+// rail, as above. REPAIR MAP's (`whole`, the picture in memory, every row of `grid`): every pixel more than DEPTH_AGREE
+// levels off its ground - over (`in_squares`) or under it (`put_under`) - put to it, but a liquid's (in the square of a
+// liquid's tile over that point: `by_liquid`, the rule Check the track counts by), one whose offset from
+// its ground is the offset the source mission's picture has at the same ground point (`by_source`; another is put back to its ground with that offset), and every one when
+// the source is doubtful or the mission's picture shows nothing at that point (`doubtful`). `rails` are the load's only.
+DepthRepair ground_depth_repair(const std::string& image, float x, float y, const short* grid, int gw, int gh, int map_rows,
+                                const std::vector<DepthRail>& rails, const std::function<int(float, float)>& liquid, bool fix,
+                                const DepthSource* whole = nullptr);
+// Test mode (editor.cpp TEST_DAMAGE, tools/ground_fuzz.py "damage"): damage put into the picture's depth on purpose, as the
+// faults REPAIR MAP is for look - `kind` "blob x y r dz" (the old wall bug's patch: the pixels within r of the screen
+// point x, y dz levels deeper or higher), "streaks x0 x1 n dz" (n columns between x0 and x1 whose pixels showing the rows
+// past the GRID's last `map_rows` are dz levels off: streaks under the last row), "pixels n seed dz" (n single pixels
+// +-dz), "square x y dz" (the 128 px square of the picture at the screen point x, y dz levels off). Inside a stroke
+// (ground_stroke_begin), so its step of the history holds it. The pixels changed; -1 when the picture is not read.
+int ground_test_damage(const std::string& kind, const short* grid, int gw, int gh, int map_rows);
 // The same for the rails alone, on the picture in memory, after the editor's own tools (a line laid, a stroke of the Ground
 // height or Water tool): under each rail's footprint a pixel more than half a level over the ground seen there goes down to
 // it (not below a liquid's surface), so no tool leaves a rail drawn behind the ground's picture. Only the columns of the
@@ -261,14 +315,14 @@ DepthRepair ground_depth_repair(const std::string& image, float x, float y, cons
 // patch of the history holds it.
 DepthRepair ground_rails_put_down(const short* grid, int gw, int gh, const std::vector<DepthRail>& rails,
                                   const std::function<int(float, float)>& liquid);
-// The Ground height tool's REPAIR (and Check the track's count, `fix` false): the depth of every pixel the GRID's ground of the
+// Check the track's count (`fix` false) and the Water tool's eraser (erase_depth_to_cells): the depth of every pixel the GRID's ground of the
 // cells cx0..cx1, cy0..cy1 shows - with `radius` > 0 only the ground points whose screen place (x, y - z) lies within it of
 // x, y - put to the ground seen there where it stands more than DEPTH_AGREE (2) levels over or under it. The depth is the
 // ground's, so a liquid shows wherever the ground is under it and nowhere else (a pixel left standing over a lake's ground
-// hid the liquid there for good; one under the ground showed it on dry land). The colours stay. The brush, where the author
-// puts it, passes nothing more; Check the track's count keeps to what the editor and the game drew on purpose, which a
-// picture alone cannot tell from a fault for sure (it still counts a mission ground's relief in squares that agree well:
-// check_ground_depth):
+// hid the liquid there for good; one under the ground showed it on dry land). The colours stay. Check the track's count
+// keeps to what the editor and the game drew on purpose, which a picture alone cannot tell from a fault for sure (it still
+// counts a mission ground's relief in squares that agree well: check_ground_depth; REPAIR MAP tells it by the mission's own
+// picture, ground_depth_repair):
 // - `liquid` (the highest liquid's level whose tile covers a screen point, -1 none): a pixel in a liquid's 128 px tile
 //   square is left (`by_liquid`). The Water tool draws a lake's shore a pixel at a time and lowers the GRID a cell at a
 //   time, so around every lake the two differ on purpose (a lava lake of one drag: 7,336 px over and 22,113 under, 3,432 of
@@ -288,6 +342,29 @@ struct DepthTruth {
 DepthTruth ground_depth_true(const short* grid, int gw, int gh, int cx0, int cy0, int cx1, int cy1, float x, float y, float radius,
                              bool fix, const std::function<int(float, float)>& liquid = nullptr, float square_agree = 0,
                              const std::function<bool(int, int)>& cell = nullptr);
+// The picture's depth follows the cells under a stroke of the Water tool (both buttons), at its end: the cells are what the
+// game stands objects and units on, so the picture goes to them, on a map saved before as on a new one. In the columns
+// cx0..cx1 every pixel more than DEPTH_AGREE levels off the ground it shows (the GRID and the rows past it, as the relief
+// draws it) that the stroke changed itself (`own`, by the pixel's index: ground_stroke_touched before the stroke's end) or
+// whose ground lies on a cell it changed (`changed`) goes to that ground -
+// but one under a liquid's tile (`liquid`: the highest level over a screen point, -1 none) whose water would show or
+// hide by it (the water the author painted stays where it is: following the cells there would move the shore, up to
+// 15,000 px of a lake a stroke in the test rig's random series), and on a campaign terrain's picture (`terrain`) one the
+// stroke did not change in a 128 px square agreeing under 90 % with its ground (its own relief). A pixel raised outside
+// every tile with a liquid's bed painted on it (`bed`) gets its ground's own colour back. Returns the pixels moved, `up`
+// of them put up.
+// Run after the stroke's tiles are settled (the eraser takes a dry square's tile at the stroke's end), as a stroke of its
+// own (ground_stroke_begin) whose patch joins the step's. `gone` (a screen point in the 128 px square of a liquid's tile
+// the stroke took away, at that tile's level) counts as the stroke's own too: an eraser stroke can leave the picture off
+// its cells under a tile it keeps (the water shown there stays), and a later one that takes the tile changes nothing of
+// those pixels itself (the test rig's random series, --relief seed 44: a sheet over a FLATTEN pit, saved and loaded,
+// 8,764 px up to 110 levels over their cells in one square after the whole map was erased).
+int ground_depth_follow_stroke(const short* grid, int gw, int gh, int cx0, int cx1, const std::function<bool(size_t)>& own,
+                               const std::function<bool(int, int)>& changed, const std::function<int(float, float)>& liquid,
+                               const std::function<bool(uint8_t)>& bed, bool terrain, int& up,
+                               const std::function<bool(float, float)>& gone = nullptr);
+// The pixels the stroke under way changed the depth of (as it found them at ground_stroke_begin), empty with none under way.
+std::vector<bool> ground_stroke_touched();
 // The ground under the lakes, kept next to the map (editor_edit.cpp "the ground under the lakes, kept next to the map"):
 // ground_hash - the picture as written by the next save (the one read while it is not painted), 0 when not ready;
 // ground_frame - the picture's size and its top left corner on the map's screen; ground_lake_pixels - the pixels whose

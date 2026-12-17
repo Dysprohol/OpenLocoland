@@ -67,6 +67,8 @@
 int interface_scale();                          // interface_scale.cpp
 int interface_choose_scale();
 void interface_copy_colours(int scale);
+void match_bar_colours();                       // army_colours.cpp: a match's bar icons in the local army's colour
+void match_bar_icons(uint8_t* const* items, int count);   // ...the pictures the bar's slots draw
 uint8_t* interface_vid(int nvid, int scale);
 void* zoom_view_layout_begin();                 // zoom_view.cpp: the window's layout under a zoom
 void zoom_view_layout_end(void* token);
@@ -80,6 +82,8 @@ void factory_log_panel(int step);               // factory_log.cpp
 #include <cstring>
 #include <string>
 #include <vector>
+
+bool mp_on();   // mp.cpp: the network mode (the local army is then World.army, +0x21c)
 
 namespace {
 
@@ -150,6 +154,17 @@ T& at(void* base, int offset) {
 }
 
 uint8_t* world() { return *reinterpret_cast<uint8_t**>(G_WORLD); }
+// In a match the panel is still made for players[0] (the engine's UI player): the build checks and the
+// limits counted in this file are the local army's own (World.army, +0x21c; the players at +0x220).
+void* local_player(void* player) {
+    if (!mp_on() || !player) return player;
+    uint8_t* w = world();
+    void* lp = w ? at<void*>(w, 0x220 + 4 * (at<int>(w, 0x21c) & 3)) : nullptr;
+    return lp ? lp : player;
+}
+int army_of(uint8_t* object);   // below
+int bar_count(void* player);   // below
+uint8_t** bar_items(void* player);   // below
 int bar_count(void* player) { return at<int>(player, 0x18); }
 uint8_t** bar_items(void* player) { return at<uint8_t**>(player, 0x20); }
 int panel_of(void* player) { return at<int>(player, 0x2c) & ~0x10; }
@@ -237,7 +252,7 @@ int add_second_row(void* player, const Shown& shown) {
         int army = 1;
         if (vid && at<int>(vid, 4) != 0) {
             set_unit_icon(icon, vid);
-            army = entry < shown.listed && reinterpret_cast<CanBuild_t>(PLAYER_CAN_BUILD)(player, nullptr, vid) ? 3 : 2;
+            army = entry < shown.listed && reinterpret_cast<CanBuild_t>(PLAYER_CAN_BUILD)(local_player(player), nullptr, vid) ? 3 : 2;
         }
         reinterpret_cast<SetInt_t>(OBJECT_SET_ARMY)(icon, nullptr, army);
     }
@@ -474,8 +489,8 @@ void refresh_menu(void* player) {
             const int seconds = left > 0 ? (left + 999) / 1000 : 0;
             std::snprintf(text, sizeof text, "%d:%02d", seconds / 60, seconds % 60);
         } else {
-            army = reinterpret_cast<CanBuild_t>(PLAYER_CAN_BUILD)(player, nullptr, vid) ? 3 : 2;
-            s.limited = unit_limit(player, vid, s.used, s.max);
+            army = reinterpret_cast<CanBuild_t>(PLAYER_CAN_BUILD)(local_player(player), nullptr, vid) ? 3 : 2;
+            s.limited = unit_limit(local_player(player), vid, s.used, s.max);
             if (s.limited) std::snprintf(text, sizeof text, "%d/%d", s.used, s.max);
         }
         if (s.icon && army_of(s.icon) != army) reinterpret_cast<SetInt_t>(OBJECT_SET_ARMY)(s.icon, nullptr, army);
@@ -643,6 +658,7 @@ void set_panel_laid_out(void* player, void* edx, int panel) {
     if (g_menu.player == player) g_menu = Menu();   // the engine takes the bar back to its 80 objects
     const int wanted = panel & ~0x10;
     const bool list = wanted == PANEL_DEPOT_LIST || wanted == PANEL_DEPOT_QUEUE;
+    match_bar_colours();   // a match's icons in the local army's colour, the picture made again for the panel
     // With no bar (hidden with TAB, a factory clicked) Player_SetPanel(2) builds the bar itself (Player vtable
     // slot 7, status_bar.cpp) and then the list in the same call: the scale is the one that bar will get.
     const int s = list && bar_count(player) == 0 ? interface_choose_scale() : interface_scale();
@@ -742,6 +758,7 @@ void __fastcall update_state_bar(void* player, void* edx, void* mouse) {
     }
     g_update_state_bar(player, edx, mouse);
     if (menu_valid(player)) refresh_menu(player);
+    if (mp_on()) match_bar_icons(bar_items(player), bar_count(player));   // the icons' own pictures (army_colours.cpp)
 }
 
 // World_GetMouseTipText: over a unit of the list with a limit or a time the tip, the unit's name

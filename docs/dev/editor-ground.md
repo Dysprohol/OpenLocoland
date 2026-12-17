@@ -133,7 +133,7 @@ and the tester's "how do I change an object's height" had no answer either. Now:
   the hollow down to the frame - the edge's light smeared down every row (the maintainer, issue #20 point 1: "the
   smearing at the top of the map and at the bottom"; checked in the rig on a new meadow of 4096 x 3072, the ground
   lowered at its bottom edge: the band before, the hollow's own slope now, and undo gives the picture back; the top
-  edge's pits as before. The other edges and the corners of a 1024 x 768 meadow and of l01, lowered, raised, flattened
+  edge's pits as before (that strip past the last row is ground of its own since 2026-12-16: "The map's frame"). The other edges and the corners of a 1024 x 768 meadow and of l01, lowered, raised, flattened
   and smoothed at 1x and 200 %, showed no other smear; ground raised at the top edge is cut at the frame - the picture
   has no rows above the map's first). The cursor over that band under the bottom edge - the ground past the GRID's
   last row, drawn there as high as the edge stands - takes the last row since 2026-12-02 (`cursor_cell`: a cell past
@@ -198,7 +198,15 @@ and the tester's "how do I change an object's height" had no answer either. Now:
   without the Water tool's bed and without the relief's light -, kept in the picture's layout for the
   GRID it was read with, so the ground point x, y is at the pixel of its screen row y - z there. The
   Paint tool writes it for every ground point its pixel shows, from the pixel's own to the next row's
-  (on a slope seen at a grazing angle a row shows several). A point the stroke moves takes its land
+  (on a slope seen at a grazing angle a row shows several): the pixel's own point its colour, each further point its own -
+  the texture's texel at that point's pixel of the land, the right button and the gravel bed's eraser its original there
+  (`land_paint`'s `own`; until 2026-12-16 the pixel's colour for every one of them: a lake's steep shore painted over left
+  columns of one colour in the land, up to 64 rows, and FLATTEN over the bed later showed them as vertical streaks - seen in
+  the test rig on the builds before and after the rows past the map, tools/ground_fuzz.py seed 24; in a model of a column
+  of a shore painted and flattened, 36,800 px in runs of 16 and more of one colour in 800 columns, 0 after, the picture
+  after the paint the same). The land (`land_index`: the point's pixel of the land) is the one source of a ground point's
+  own colour for the relief, Paint and the Water tool's eraser; Map size's new ground takes the meadow by the screen's pixel
+  (`meadow(px, py)`), the same as the land of a new map on its flat ground. A point the stroke moves takes its land
   colour lit by its new ground's light against the light the land was kept for; a point the stroke
   leaves at its height keeps its pixel. Before, each stroke drew from the picture as the stroke found
   it, and what a slope had squeezed into a row or hidden was lost: strokes painted on a meadow, a hill
@@ -237,7 +245,23 @@ and the tester's "how do I change an object's height" had no answer either. Now:
   picture after the same raise, ramp and smooth strokes is the same as v0.2.9's, pixel for pixel. Within
   a Ground height stroke every step is
   drawn from the stroke's start picture, so nothing is lost step by step; the stroke keeps the
-  rectangle it changed (`PaintPatch`) and undo puts the picture back exactly. The track's and a
+  rectangle it changed (`PaintPatch`) and undo puts the picture back exactly. A frame of a drag draws the ground
+  changed since the frame before, against the stroke's start: the walk of the start picture (`shown`, the old ground's
+  rows, and `old_top`, its highest row in front of the point) goes over every row a point drawn can have shown there and
+  every old ground that can show in them - from `y_start` + (`column_max` - `column_min`) down to `y_end` - `column_max`
+  (since 2026-12-16). Before, it went over that frame's rows alone, so ground an earlier frame of the same drag had moved
+  had its old row outside the walk: it was paired with a row its point never showed (or the crest in front that hid it
+  was never walked) and took that row's depth - a wall's height over or under level ground, which every later stroke
+  carried on as the picture's own fine relief. With the relief's column rewritten in Python (one column, the walk and
+  a drag's frames as here): a pit dug by 8 clicks and filled by a FLATTEN drag away from the viewer left 6 to 16 px 62
+  to 73 levels over level ground, and 10 of 200 random series of drags toward the viewer (at level 150) left pixels more
+  than 1.5 levels off; now 0 in both, and 0 of 1000 series of random strokes more than 4 levels off (1 in the first
+  300 before). In the test rig (new maps, the build before and after, Check the track's count): a pit filled by a drag,
+  428 px off before (the farthest +68.2 levels), 0 after; a canyon scene, 5455 before, 0 after. A column's walk of the start picture covers `column_max` - `column_min` px
+  more of ground (an eighth as many cells' middles more) and about twice that many rows of `shown` more, and stops once
+  no row is left to give; the rows drawn are the same. A picture saved with such depth keeps it until REPAIR MAP is
+  clicked: a load does not put it down (a mission's ground has relief of its own, which no rule of the picture alone
+  tells from it, "REPAIR MAP"). The track's and a
   placed building's flattening are drawn the same way, one step each. Always for the Ground height
   tool; for the track and buildings only when the picture is the map's own (an empty map, a meadow, a
   grown map, a painted one, or one the tool already redrew): a campaign terrain's `lNN.vid` is left
@@ -567,21 +591,109 @@ map's track should still stay within 7500 px (the crossing grid).
 **The map's frame.** The camera of a held level goes 300 px past the map (times the editor's interface
 size, editor-ui.md), where nothing is drawn;
 the outside gets a dim 32 px grid and the map's edge a frame, so an empty map stands out - the track
-out there stays visible between the lines. The tools of the ground and the liquids keep to one rule there
-(`on_frame`, `brush_row`, `frame_row`, `frame_dy`, `frame_tile_rows`, `keep_on_frame` in editor_edit.cpp; 2026-12-10, the maintainer
-and paulevs's reports): the ground stands its level over the frame ("A new map"), so the map's first rows are
-drawn over the top line, out of sight in play, and at the bottom a band shows the last row going on down to the
-line. A dab, click or drag of Ground height, Paint or Water off the frame does nothing (over the top line too);
-in the band it is the last row's - the Water tool's cells there are that row's, its tiles and a sheet's go into
-the squares past the map whose drawn part is over the frame (as a rising sheet's did, `flood_rows`). The Ground
-height brush and the Water tool's dab work round the cursor there, where the brush is drawn: the brush's cells past
-the map are the last row's while they are drawn over the frame (`brush_row`, `frame_row`), and a dab's distance to
-the last row runs to the frame (`frame_dy`) - until that evening the brush was laid round the last row's own
-ground, the band's height (70 px) over the cursor, and a click at the frame raised a hill there, where nobody
-clicked (the maintainer). A region (the Region tool's rectangle, a Water stroke's
+out there stays visible between the lines. The ground stands its level over the frame ("A new map": a point x, y at
+level z is drawn at x, y - z), so the map's first rows are drawn over the top line, out of sight in play, and at the
+bottom the picture shows, between the last row's ground and the frame, ground that lies past the GRID's last row - as
+many rows as the ground there stands high (70 px on a new map, up to 400).
+
+*The rows past the GRID's last* (editor_edit.cpp, the section of that name). The editor keeps 51 rows of cells past the
+map's last row (`past_rows::ROWS`, ground_rows.h: ground at 400 in the 51st row is drawn under the frame, so no row
+further on is ever seen), each cell with its own height, and every part of it that deals with the ground addresses them
+as any cell: `ground_cell` / `set_ground_cell` take a row up to `ground_rows() - 1`, `in_grid` is true for them,
+`ground_rows_grid()` hands the GRID with those rows under it to the picture's functions (editor_ground.cpp: the relief,
+its walk `each_seen` and so REPAIR MAP, Check the track's count, the Paint tool's light, the land), and `ground_z` - the
+height objects, the cursor and the brush's outline stand on - reads a cell there as the engine's GetGroundZ reads one,
+its own level. `cursor_cell` gives the cell the cursor shows, so Ground height in every mode (raise and lower, FLATTEN and
+Alt+click, SMOOTH, RAMP, ROUGH), REPAIR MAP, the Water tool (digging, its shore, the right button), the readout of the level,
+the brush's cells, the contours (to the frame; a cell whose ground is drawn under the frame has none) and a building's
+footprint (`flatten_under`) work there as in the middle of the map, and undo and redo take those cells as any
+(`GridChange` through `set_ground_cell`). Paint and the gravel bed change the picture alone, as anywhere; Copy, paste and
+the mirror carry objects, not ground. The engine's GRID stays the map's: its writer `World_SetGroundZ` leaves a point off
+the map as it is, and nothing in play reads these rows - the played picture is the map's picture, drawn with them, with
+its depth. An object stands in the editor on their ground and is saved at that z; in play it keeps it while it stands,
+but what asks the ground there in play - a unit moving past the last row, a shot landing there, one of the VIDs the
+engine puts on the ground when it is made (flag 0x200) - reads the memory after the GRID's block (the engine allocates
+exactly its width x height cells and GetGroundZ checks no bounds, BUGS.md); play differs from the editor there.
+
+One rule gives a map its rows past the last one:
+1. what its `<map>.band` says (formats.md "Map files");
+2. without the file, what its picture shows there (`ground_band_given`): each column's rows from the frame up give the
+   points they show (a pixel of depth 1026 + 8z in screen row r shows the point at y = r + z), and a cell's middle
+   between two of them at most 16 px apart takes their level there;
+3. a cell the picture shows nothing of - hidden behind higher ground, or under the picture's last row - and every cell of
+   a map whose picture cannot be read (`ground_band_unseen`): the level of the nearest cell shown above it in its column,
+   the last GRID row's when none is. Nothing is smoothed or taken from other columns.
+
+The picture read is the one in memory once the ground was read in the session (the one a save writes), else the image
+file as loaded, so the rule gives the same rows at a save and at the next load: the file is written after a save only
+when the rows differ from the ones the rule's steps 2 and 3 give, and deleted when they do not - a map whose rows were
+never changed has none, and opened and saved it writes what it wrote before; a new map is flat (its picture shows its
+level to the frame, and each row past it is that level). A map's own file is read when it is loaded (`edit_band_read`,
+first of all); one of another GRID (the map changed since by an older LocoFix, which neither reads nor writes it, or
+another map's), cut short, damaged or holding heights out of 0-400 is said in LocoFix.log and left out, and the map takes
+the rows its picture gives. Run the level keeps them in memory over the run (`edit_keep_history`); the exchange's
+package, the mods' zips (`mods_zips`), a rename (the map saved anew in its new folder) and Delete the map take the file
+with every other `<map>.*`.
+
+On ChokePoint's and thecliff's files (a model in Python): their pictures show 1,797 and 1,824 of the 13,056 cells past
+the last row; none is hidden behind higher ground, the rest lie under the picture's last row and show only once raised.
+With the strip raised evenly by 40 or by 150 levels, the ground of those cells steps by more than 4 levels from one
+column to the next at 0 px on ChokePoint and at 1.7 % and 1.4 % of its pixels on thecliff (0.3 % on the cells its picture
+shows): its last GRID row goes from cell to cell by up to tens of levels, and each column's goes on straight down. The
+earlier rule (2026-12-11 to 2026-12-16), a taper from the last row to its neighbours' common level, gave 0.03 % on
+ChokePoint and 0.3 % and 0.1 % on thecliff, and 25,057 px of ChokePoint's strip off its picture at the load against
+17,948 now (all of them in its lake's tile squares).
+
+Map size carries the rows (`resize_map_file`): grown, the rows past the old edge become the new GRID's rows where they
+now lie inside the map and the new rows past it are the old ones further on; cropped, the rows past the new edge are the
+old ground there (each new cell the old cell nearest to it, as `set_size` gives the GRID's). Its picture: the old picture
+where it lay on the map, cut at the new edge; past it the GRID and the rows past it walked a column at a time as the
+relief walks them (`ground_seen`), each pixel at the depth of the first ground point that reaches it, a meadow lit by the
+slope there (the sun's light, as the relief's, unless the old picture had the earlier editor's); cropped at the right,
+the old picture's last 4 px columns get their depth walked anew (they showed the ground between the last cell and the
+next, which the map has no more; their colours stay). The rows are then written to `<map>.band` only where they differ
+from the ones the new picture gives. In a model in Python of Map size (a 512 x 384 map at 70 with hills, pits and a
+lake's bed across its bottom edge, three seeds), grown and cropped at the bottom, at the right and both ways: 0 px more
+than 1.5 levels off a full redraw of the new map, the rows past the new edge the old ground. `<map>.lakes` is carried
+over (`read_lakes`, `write_lakes`) when it is the old map's (its hashes those of the map as saved just before; else it
+is left as it is and the load says it does not match): its pixels moved with the old picture, those past the new
+picture dropped; its cells those of the new GRID and rows whose level before the lakes differs from the one they have;
+and where a lake reaches past the old picture, the new picture shows its bed in the colours of the ground before it and
+the file gets that ground's depth there, so the eraser gives it back as anywhere (in a model of the eraser, a lake across
+the bottom edge, grown by 256 px, loaded and taken away: 0 px off).
+
+The depth's repair at a load (`edit_repair_depth`) weighs the picture against the GRID's own rows only and leaves every
+pixel that shows a point past the last row's middle: a pixel that shows the GRID shows the same point with and without
+the rows past it (0 of 3,009,332 and 4,073,754 px otherwise on ChokePoint's and thecliff's files), so a map only opened
+is repaired where its GRID says so and nowhere else. A picture whose strip shows other ground than its rows - drawn by
+an older version, or a picture's own relief (thecliff's bottom: its depth jumps from row to row, the square of 700,2047
+agrees with its ground at 68 %) - is counted by Check the track and put right by REPAIR MAP where the picture's source
+allows.
+
+In the relief's model in Python (two dimensions: the cursor, the brush's cells and the frames' changed rows as the editor
+makes them, the relief's windows on the GRID with the rows under it; tools/ground_fuzz.py for the checks): raise, lower,
+FLATTEN and ROUGH waved along the old edge with a hard size-2 brush and dragged across it with a soft size-6 one, on new
+maps at 70 and at 200 - 0 px off a full redraw of the final ground and 0 counted by Check the track in each of the 30
+strokes; a drag across the old edge draws as many columns a frame as the same drag in the middle. The file's reader and
+writer: `tools/test_ground_rows.py` (written and read back; cut short at 0, 7, 8, 23, 24, 25 and 13,079 of its 13,080
+bytes, a byte too many, another GRID, another width, another magic, rows 0 or 52, heights -1, 401 and -32768 - all not
+read; the Python reader of ground_fuzz.py on the file the C++ writes; the rule's steps 2 and 3 on a flat map, a map
+without a picture and cells hidden behind a ridge).
+
+The top edge: the tools work on the frame only (`on_frame`), so the ground of the map's first rows, drawn over the top line,
+is reached by a brush from below and not under the cursor, and the picture has no rows over the map's first (ground raised
+there is cut at the frame; a point before the first row is drawn from the picture's rows mirrored at its edge, unlit) - as
+before; read in the code, nothing else found there.
+
+The tools of the ground and the liquids keep to one rule at the edges (`on_frame`, `frame_tile_rows`, `keep_on_frame`;
+2026-12-10, the maintainer and paulevs's reports): a dab, click or drag of Ground height, Paint or Water off the frame
+does nothing (over the top line too); a liquid's tiles and a sheet's go into the squares past the map whose drawn part is
+over the frame (as a rising sheet's did, `flood_rows`). A region (the Region tool's rectangle, a Water stroke's
 splash region, a sheet's) and a liquid's effect marks stand on the frame, and a drag that ends off it puts them
-back on its edge. The parts of the liquids' tiles past the frame are painted black under its lines: a tile is a
-128 px square drawn wherever the picture under it is lower than its level, and past the picture there is none.
+back on its edge. The liquids' tiles are shown past the frame like every other object out there: a tile is a
+128 px square drawn wherever the picture under it is lower than its level, and past the picture there is none. From
+2026-12-10 to 2026-12-16 those parts were painted black after the scene, which cut the rails, embankments and
+buildings past the frame too (changes.md 343); in a played map the view stops at the map's edges.
 An empty Water stroke no longer takes another kind's splash region of the same splashes (a light water stroke
 begun in a swamp sheet took its rain region). Such tiles keep a region only where they lie under it: a region over
 the whole map (flag 8) for any of them, the Water tool's own over its rectangle - a dark water sheet laid with the
@@ -590,23 +702,11 @@ series' seed 9, its `reverse` check: one object left over, 2026-12-11). What the
 the map is loaded and when it is saved (`tidy_map_edges`, one step of the history): a liquid's effect mark standing off the frame goes (the
 played game never showed it), a liquid's splash region reaching past it is cut to it, its part on the map as it was;
 one wholly off the frame and every other region stay (a script may name them). None of the campaign's l09, l11, l12,
-l13, l17 has a liquid's mark off the frame. Checked in the test rig (a 1024 x 768 map at 70 with a whole-map
+l13, l17 has a liquid's mark off the frame. Checked in the test rig on 2026-12-10 (a 1024 x 768 map at 70 with a whole-map
 swamp at 65; the same steps before and after): over the top line Paint 481 x 31 px, Ground height 5 cells, Water
-454 cells, 4 tiles and 7 effect marks before - nothing after; in the band Water 42 cells and 4 tiles before, 146
-cells and 8 tiles (4 in the squares past the map) after; a region dragged across the bottom line stood at
+454 cells, 4 tiles and 7 effect marks before - nothing after; a region dragged across the bottom line stood at
 750,840 on a 768 map before, inside after; effect marks and regions off the frame 8 before, 0 after; the map
-saved, loaded and saved again the same bytes. The brush in the band (the same steps before and after, 1024 x 768 and 1920 x 1080 at 70):
-a Ground height click held at the frame raised 9 cells in the last three rows before, 5 cells in the last row,
-under the cursor, after; a Water drag in the band lowered no cell of the last row and left a purple strip of the
-bed under its surface (355 px at 1024 x 768) before, 47 and 73 cells and no strip after; the map saved and loaded
-has the same objects. In the band the last row's ground goes down - or up - smoothly to the edge's level over 64 px (Grid::band in
-editor_ground.cpp: the most common last-row level within 16 cells either way, its mean over 8 cells either way), lit
-as any ground; the relief draws a change of the last row down to the frame, and the contours and the brush's cells
-past the map stand on that ground (`band_z`, `frame_row`). So a hill or a hollow at the edge is rounded off at its
-foot with its contours closed, and ground that ends before the edge leaves the band flat (the maintainer's choice,
-2026-12-11, over a mirror of the ground over the edge, which drew a hill standing just over it a second time; before,
-the band was the last row going on straight down: a raise drew a line, then straight stripes to the frame, unlit
-after issue #20).
+saved, loaded and saved again the same bytes.
 
 **The armies' colours.** The colours of the armies are not in `objects.res`: the mission script sets
 them when the level starts (`SetArmyGamma()` of `maps\script\setarmygamma.lgc`, called by
@@ -648,12 +748,20 @@ inside `if( N/*mod:name*/>=0 )`, so a missing mod costs nothing, and the editor 
 read it. Lines of the author's own outside the block are left as they are and only noted. A map whose script
 the editor does not write (a campaign's mission, the author's own script) shows the row without its choices.
 A kind wearing the armies' colours (a ring member with an army gamma the map did not give: units, cars, flags,
-the sharers 61, 64, 307) gets a note instead, as a colour for every army would undo the sides. SEEN AT shows
-the level in the light of one of the four times of day (Mission settings' START_DAYNIGHT, the template's
-GAMMA1-4) with `Graphics::SetGamma` (0x4101d0) while the panel is open; the map's own light comes back when the
-panel closes and before every save, as the GRPH chunk of the map stores the light. Measured in the rig: a kind's
-four palettes repaint in 0.03 ms, the whole level's light in about 3 ms. Undo is one step of the history; the
-next map loaded starts from the game's colours (the originals are kept per VID and put back).
+the sharers 61, 64, 307) gets a note instead, as a colour for every army would undo the sides. The held level
+is shown in the light of its time of day ("The time of day" below; until 2026-12-16 the row SEEN AT showed it
+only while the panel was open). Measured in the rig: a kind's four palettes repaint in 0.03 ms, the whole
+level's light in about 3 ms. Undo is one step of the history; the next map loaded starts from the game's colours
+(the originals are kept per VID and put back). The Track tool's COLOUR (`editor_edit.cpp` `rail_colour_groups`,
+the maintainer's wish of 2026-12-16) is these rows for the rail kind chosen in its RAIL group - the same choices
+and acts, one setting per kind, so the two places always agree -, the first row's colours as swatches (each
+choice carries the colour it gives the kind by day: `KindColourChoice::swatch`, the picture's average for
+GAME'S, the target for the ready ones) named in the tip above them, the current one framed as the chosen rail
+kind is; OWN... opens the channels' rows as groups of their own, which wrap as the row's groups do. The RAIL
+pictures are drawn in their kind's colour: the atlas's frame through `Graphics_DrawVid` with the kind's shift as
+its stand-in object's own (`army_colours.cpp` `draw_vid_shift`: `Object_SetGamma` 0x448a20, the extra freed by
+the stand-in's destructor; `SpriteVid_Draw` paints a picture of VID flag 0x800 from its original palette with
+that shift alone, 0x451238-0x45127b - so the icon shows the colour by day, as the interface takes no light).
 The night. The engine paints an army's palette with the army's shift and the map's light added byte by byte
 (`Gamma_AddSaturated`, paddusb, in `SpriteVid_SetGamma`), so a darkening sums with the night's (the template's
 GAMMA3 0x715131: red -226, green -162, blue -98): a white dome brought to a dark stone (green -130) lost all its
@@ -663,11 +771,53 @@ help; it is the sum. So the block's values carry a mark in the script value's fo
 only, the kind's darkening and brightening times (256 - the light's darkening) / 256 per channel: added to the
 light that is out = light(kind(c)), the light laid over the colour, as over the game's own (a dark stone at night
 is the night's grey). The VID keeps the shift it was given, so every change of the light - the times of day, the
-rain, the editor's SEEN AT, all through `Graphics::SetGamma` - paints it again from that. The fourth byte is
+rain, the editor's time of day, all through `Graphics::SetGamma` - paints it again from that. The fourth byte is
 never read by the painting (`SpriteVid_ApplyGamma`, `SpriteVid32_ApplyGamma`, `Color_ApplyGamma`: three
 channels), so a game without the mark paints such a map as before, the light added; the armies' colours and an
 author's own `SetVidData` lines have no mark and are painted to the bit as before. A block written before the mark
 is read the same and written marked at the next save; in the editor it shows marked from the load on.
+
+**The time of day** (`editor_vid_colour.cpp` "the held level's light", `editor_edit.cpp` "the time of day"; the
+maintainer's wish of 2026-12-16: "the time should be clicked with buttons in a more visible place and stay as chosen
+in the settings: choose night and the map in the editor is to show in the night"). The held level is always shown in
+the light of one time of day: Mission settings' TIME OF DAY (`Mission::daytime`, the script's `START_DAYNIGHT`), with
+the script's own `GAMMA1-4` (read with the colours, `kind_colour_load`; a script without them gets `daynight.lgc`'s
+`#ifndef` values 0, 0x272727, 0x505050, 0x272727 - until now the template's were taken; every mission and the
+template define theirs), converted as the script's `SetGamma` 140 converts them and set with `Graphics::SetGamma`
+(0x4101d0) - what `daynight.lgc` does a quarter of a second after a level starts. The light follows the setting
+whenever it changes (`kind_light_follow`: after a load, a new map and the way back from Run the level -
+`kind_colour_held` -, a change on the WORLD page or at the top right, undo and redo, and each held frame in case
+anything else changed it). Four buttons choose it where they are always seen while a level is held: a plate under
+the music player at the top right (in its place when the game has no music), right-aligned as it is, the music
+player's plate (VID 946) cut to its width, DAY / EVENING / NIGHT / MORNING in Mission settings' own words
+(`TimeDay` ... in capitals), each after a 9 px square of a light sand colour (0xC8C0A8) as that light shows it, the
+time shown lit and underlined. Chosen there rather than in the bar's upper row (the strip and its sockets, full) or
+the rows above the bar (they belong to the tool, and grow with it): at the top right nothing else stands under the
+player, the status lines wrap before the plate (`status_room`) and nothing on the map under it is placed or picked
+(`on_options`). The plate is at most 336 px wide (English, in brackets: 30 characters of 8 px, four squares; Polish
+28, Hungarian 29, German 27, Russian 25, Czech 23) - a third of 1024 px; on a view narrower than twice that (1024 px
+with the interface at x2: 512) the squares are left out and it is 288 px. A click is the WORLD page's own change (`mission_set_daytime`
+in `editor_mission_panel.cpp`: the same checks, one step of the history, the map not saved); the plate and the page
+show the same value. On a map whose script the editor does not write (`can_save`: a campaign's mission, the author's
+own script) the buttons only show that light (`kind_light_choose`: kept until another map is loaded or the mission's
+time changes), nothing of the map changes, and the tip and the message say so.
+What the light reaches: Graphics' gamma (+0xba0), with which `Graphics::SetGamma` paints every VID's palettes again
+(slot 7, army 4), and the ground's tiles, which `GroundVid_Draw` draws with it as their tint (the textures are never
+changed). Pictures drawn in their own colours (VID flag 0x800, `P_Gamma`: every row of the classes B_Frame and B_Text
+and of type U_Menu in objects.res - the bar, its icons, the fonts, the editor's atlases 939, 944, 948, 958 and their
+bigger copies, the minimap's frame; checked over the 804 rows of an assembled objects.res) and class 8 take none, so the interface looks the same in every light; the minimap's dots are fixed colours; the armies'
+colours and the kinds' are painted again with the light (`army_colours.cpp`), and by DAY are as before. What is saved:
+`Level_Save` writes the field into the map's GRPH (`Graphics_WriteMapSettings`) - the one place the light could reach
+a saved map. OBJ is copied from the map's own file (editor.md "Saving"), the ground's picture is written from its
+textures, a baked shadow is the picture darkened by the objects' strips (`shadow_bake.cpp`, no palette read), the
+relief reads the picture's original, the kinds' averages read the original palettes, and the engine's only bake of a
+palette into the ground (`GroundVid_BakeObject`, `SpriteVid_DrawIntoTile`, which does take the lit palette) is for
+class 8 in play - the editor loads the decals as class 0 (editor-objects.md). So the map's own light, as the load read
+it from GRPH (`Graphics_ReadMapSettings` stores it even when it equals the light shown before), is kept when the level
+is held and put back for every write (`editor.cpp` `write_map_files`: `kind_light_own` before `Level_Save`, the time's
+light again after it, whichever way the write ends), and a map nobody changed is written byte for byte as it was.
+Nothing of this runs in play: a level that runs sets its own light from its script. Seen in the test rig
+(changes.md 346).
 
 **On the track** (`editor_edit.cpp`, the section of the same name). The authors put these on the
 track (measured over the 20 missions): every factory (VID 102) at the dead end of a straight spur,
@@ -1282,8 +1432,9 @@ icons of a page, the chosen one framed, the one under the mouse named right abov
 line (`StatusStripHover`); a click picks it as the palette would, [ and ] step through it (for the
 vehicles across the groups), < and > turn the pages. While the
 Track tool is chosen, its row starts with MODE: LAY TRACK / PAINT BED (`g_track_bed`; PAINT BED: "The gravel
-bed in the Track tool" below, since 2026-11-30); LAY TRACK holds RAIL: the plain, swamp and ice rails as pictures and
-WHOLE / DESTROYED, and UNDER IT: NONE, the four gravel beds, the swamp's wooden supports and the three rail bridges
+bed in the Track tool" below, since 2026-11-30); LAY TRACK holds RAIL: the plain, swamp and ice rails as pictures (each
+in the colour its kind has on the map) and WHOLE / DESTROYED, COLOUR: the chosen kind's colour as swatches and OWN...
+(since 2026-12-16, "The colour of a kind" above), and UNDER IT: NONE, the four gravel beds, the swamp's wooden supports and the three rail bridges
 (the maintainer's design of 2026-11-30: "track should finally be just track"; his notes after testing it the same day
 made the two free choices that combine - "Rail kinds and ramps" below), each a picture, the chosen one framed as the
 strip's icons are, with a bridge the Bridges tool's HEIGHT group after them, then RAILS GO: UP / FLAT / DOWN (the ramp
@@ -1319,7 +1470,7 @@ rows' part `ed-rows`, medians of 2 s windows, four views each, other jobs runnin
 at the normal size and 17.1 -> 18.8 at twice, Paint 4.2 -> 4.8 and 9.2 -> 10.1, Bridges 2.4 -> 2.7 and 5.1 -> 5.5;
 the frames' rate within the runs' noise. The set choice's underline (a Direct3D fill) has no shadow. A build without
 the copy draws the texts alone). Ground height: the modes
-RAISE/LOWER, FLATTEN, SMOOTH, RAMP, ROUGH, REPAIR (2026-12-10, "REPAIR"), SIZE - n +, STRENGTH - n +, EDGE SOFT / HARD; Paint: a
+RAISE/LOWER, FLATTEN, SMOOTH, RAMP, ROUGH, SIZE - n +, STRENGTH - n +, EDGE SOFT / HARD, TRACK, REPAIR MAP ("REPAIR MAP"); Paint: a
 swatch of each texture (until 2026-11-30 after a MODE: TEXTURE / GRAVEL BED, the bed now the Track tool's) (its mean colour, the chosen one framed, its
 name right above it under the mouse as the strip's icons have theirs - since 2026-11-20; the player's
 own after them behind OWN:, see "Paint the ground"; `texture_groups` cuts them into groups no wider than
@@ -1722,6 +1873,8 @@ where the same rail lies already - the same VID, place, direction and height - i
 it (editor-objects.md "Dense track"); a rail of another kind over a lying one (a destroyed rail over a whole one) is laid
 as before. The row's pictures, V and B
 name the result in the status line ("track: plain rails (VID 610), under them: the swamp's wooden supports (602)").
+Each of the six kinds has its own colour on the map (the row's COLOUR, a laid rail's KIND'S COLOUR: "The colour of a
+kind"); a whole kind and its destroyed one are two kinds, coloured apart.
 The supports lie 35 under the rail points whatever the rail (`SUPPORTS_UNDER_POINTS`, `supports_depth`): 28 under a
 swamp rail as l06-l08 have them, 25 under a plain one, 17 under an ice one, so the deck is in the same place under the
 line; `bed_of` finds them at that depth. The beds lie as before (`bed_depth`: 18 under a plain rail, 21 under a swamp
@@ -2161,9 +2314,11 @@ of the ground under its liquids (not decided yet).
 second of the two is taken by a file of the editor's own next to the map, `<map>.lakes`: what the session knew of the
 ground before its lakes, so the eraser after a load is the eraser of the session. Written after every save of a map of
 its own (not Run the level's copy) when the ground was read in the session: the cells the Water tool lowered with their
-levels before it (`g_grid_original`), and the pixels of the liquids' 128 px squares whose original differs from the
-picture, with the original's depth and the colour the eraser gives back there (`land_at_original`: Paint's strokes of the
-session under the lake in it). Binary, little-endian: `OLLAKES1`, the GRID's and the picture's sizes, FNV-1a 64 hashes
+levels before it (`g_grid_original`), and the pixels of the liquids' 128 px squares that water lies on (since
+2026-12-16: a stroke of the Water tool went over them, or the file told about them) whose ground before it differs from
+the picture, with that ground's depth and colour (the pixel before the water where the session had changed it first,
+else the original and the colour the eraser gives back there, `land_at_original`: Paint's strokes of the session under
+the lake in it). Binary, little-endian: `OLLAKES1`, the GRID's and the picture's sizes, FNV-1a 64 hashes
 of the GRID and of the picture as saved, the cells (x, y, level as 16-bit), the pixels as runs of neighbours, their depth
 as runs of one value, their colours (565) raw. Nothing under a lake (no liquid tiles, or every lake taken away) writes
 no file and deletes an old one; without the ground read in the session (no ground tool used) the file is left as it
@@ -2180,6 +2335,43 @@ over sand, saved, loaded, taken away - 0 / 0 / 0 (the swamps' 736 cells before);
 the zip, the map's .vid 3 MB), the four lakes' 461,822 bytes; SeaShoreTest and a copy of Road to home opened and saved:
 no file, the .vid and the GRID byte for byte as they were. The file holds at most the liquids' squares of the picture
 (six bytes a pixel at worst), and is written anew on each save, so it never grows past the map's lakes.
+
+**The ground under a lake over ground shaped in the session** (2026-12-16; `ground_lower`, `g_dry`, the bits of
+`g_water_lowered`). The eraser gave back the picture as read (`g_original_*`, `land_at_original`) and its depth only
+where the cell was back at the level that picture shows, and the load's and the stroke's repair (`erase_depth_to_cells`)
+put a pixel back only in a square that mostly agrees: over ground the Ground height tool had moved in the session before
+the lake, the lake's bed stayed in the picture, under its ground (the test rig, a lake laid and taken away across the
+bottom edge of a map raised and lowered there: 4,695 px up to 51 levels under the ground at 70, 4,418 at 200; Check the
+track's count put them all in "squares"), and anywhere on the map the same (a model in Python of the eraser on a 512 x
+384 map at 70, hills and pits shaped first, a lake laid and taken away along a line through them, three seeds: 16,528 px
+more than 1.5 levels off in the middle, 1,951 to 17,439 at the four edges and the corners, the colours off at up to
+31,802 px). Now the Water tool's first touch of a pixel not under its liquid keeps the pixel as it is, its colour and
+depth, when it differs from the picture as read (`WATER_KEPT`, `g_dry`), and the eraser gives that back exactly; such a
+pixel is left alone by the depth's following of the cells given back (`ground_depth_follow_cells`), which now puts up
+only what the Water tool lowered (a pixel Ground height had lowered by 2 levels or less beside the lake went up to the
+picture as read with its cell given back: 5 px of depth, 69 of colour in the model). In the same model after: the GRID,
+the depth and the colours exactly as before the lake in all seven places. The kept pixels live over Run the level with
+the session's ground (`KeptGround`); a save writes the picture, so after a load the lake's ground comes from
+`<map>.lakes`. Not covered: an undo of the eraser followed by new water and its eraser can give back the lake's picture
+(the cells have the same limit with `g_grid_original`).
+
+Saved and loaded, the same lake came back off two ways (the test rig, a lake on shaped ground saved, grown by Map size,
+loaded and taken away: 4,031 px up to 15.7 levels over their ground). `<map>.lakes` held every pixel of the liquids'
+squares whose original differed from the picture - also ground Ground height had shaped beside the lake, which no water
+touched, with the picture as that session had read it (flat ground under a hill) - and after the load the eraser's stroke
+put those pixels to that depth; now only pixels water lies on are written. And the eraser gave a pixel its depth back
+where the nearest cell to the point it shows stood within 2 levels of that point's level - on a slope the point between
+the cells stands farther from it, and the lake's bed stayed under the ground given back; now the ground at that point,
+between the cells' middles, is asked (`ground_depth_follow_cells`). In the model above, saved and loaded between the lake
+and its eraser, in the middle and across the bottom edge: 466 and 903 px over, 5,330 and 5,788 under (up to 77 levels),
+69 px of colour before; 0 after - with the load's repair put down or not, and grown by Map size before the load (its
+part of the lake, above). Both happen without Map size; the rig's run had it before the load only.
+
+**Check the track, strict** (2026-12-16; test builds only, LocoFix.log). Check the track leaves out the pixels off in
+128 px squares that mostly disagree (a relief of a picture's own), so a fault filling whole squares - the lake's bed
+above - showed only as "left in squares". A test build logs a second line, `check the track strict:`, the same count
+with no square left out (a liquid's tile squares still are: its shore differs on purpose); tools/ground_fuzz.py reads it
+under `--relief`, where every map's picture is the editor's own.
 
 Checked further on the same day (build fr22): renamed (`R`), the old folder went whole with its `.lakes` and the new one's
 was read, the eraser after it 0 / 0 / 0; exported and imported on a fresh copy of the game (`I`), and as a zip dropped
@@ -2228,7 +2420,7 @@ levels up). It now needs the other kind's tile in the square too. And Ground hei
 the cells it changes, a liquid's generators with them: an eruption generator lifted 18 levels by FLATTEN over a lava
 lake's bed was never found at the lava's level again and outlived the lake (seed 12). The eraser now also takes a
 generator in whose square no tile of a kind it belongs to is left. What `--clean` still leaves on those seeds is the
-other tools': FLATTEN over a liquid's bed draws it up to 2 levels over the ground (REPAIR counts that as agreeing),
+other tools': FLATTEN over a liquid's bed draws it up to 2 levels over the ground (REPAIR MAP counts that as agreeing),
 and a soft brush's right button leaves some paint at the trail's edge.
 
 paulevs's way of the same (Discord, 2026-12-10) is the next step: liquids as data of their own, kept apart from the
@@ -2240,7 +2432,7 @@ The original says nothing where Ground height moved the ground since the level w
 its foot then lowered by the lake's bed, or a pit dug there. The Water tool only lowers, so a pixel standing over its
 original is a hill's and is not put back to it (`ground_depth_follow_cells`); and when the eraser's stroke ends, the
 pixels in its rectangle that show a cell which is no liquid's bed any more (its GRID not under the level the Water tool
-found it at) are laid on that cell's ground, as REPAIR lays them (`erase_depth_to_cells`, `ground_depth_true` with a
+found it at) are laid on that cell's ground (`erase_depth_to_cells`, `ground_depth_true` with a
 cell filter; a 128 px square agreeing under 90 % keeps its own relief), before the stroke's step is recorded and the
 squares' tiles weighed. Found by `tools\ground_fuzz.py` (2026-12-10): a hill, a lake of lava beside it, the eraser over
 both - 210 px up to 15 levels under the GRID's ground; a pit dug and erased over - 113 px up to 3.5 levels over it; a
@@ -2249,27 +2441,53 @@ up to 6 levels under. After: 0 px off on all three (Check the track's count), th
 the eraser gives the lake back with the same picture and GRID (its tiles back at the end of the object list), redo
 the same bytes again.
 
-**REPAIR** (2026-12-10; the Ground height tool's sixth mode, `M` after ROUGH; `ground_depth_true`; paulevs's Discord
-reports of that day, "random areas permanently above fluids", "that damage is irreparable"). The picture's depth of the
-ground the brush covers is put to the ground seen there (`each_seen`, the engine's walk of a column, as "The relief"
-draws) where it stands more than 2 levels off; the GRID and the colours stay, objects too; one step of the history
-holding the picture's patch (`OpDepthRepaired`, "the ground's depth repaired"); either button, Shift and Ctrl change
-nothing. It repairs every pixel it reaches, so it is for the places the author sees a fault: the Water tool draws a
-lake's shore a pixel at a time over GRID cells lowered whole, so along every lake the picture and the GRID differ on
-purpose (a lava lake of one drag: 7,336 px over the ground and 22,113 under it, 3,432 of them more than 16 levels), and
-a mission's picture has relief of its own the GRID does not hold (l01: 449,847 of its 717,272 pixels seen stand off,
-l12: 2,816,366 of 3,020,800); the brush makes those follow the cells too. There is no whole map at once: no rule of the
-picture alone told the faults from those - SeaShoreTest's slivers stood in 128 px squares agreeing 91-95 % with their
-ground, which is where the missions' pictures keep thousands of their own pixels too (l18: 83,940 off in squares
-agreeing 90 % and more, outside every liquid), and a map does not say whether it was begun on a mission's ground (a
-Shift+click over the whole map was tried and taken out the same day). Check the track counts the faults it can, for
-LocoFix.log only (editor-objects.md "Check the track"). Checked in the test rig (English, 1024 x 768) on a copy of SeaShoreTest:
-opened and saved, its `.vid` byte for byte as before (SHA-256 337e0956...); one drag of REPAIR at size 10 along its
-slivers put the depth to the ground at all 5,071 of its pixels (all of them over it, 16-32 levels; the load's repair had
-left them, their 128 px squares agreeing 91-95 %), nothing else changed - the colours, the GRID and the other pixels'
-depth the same -; undone, the `.vid` as before again (337e0956...), redone, saved and loaded: 0 px off, the load's
-repair finding nothing. On a lava lake drawn the same day a drag across it made the shore follow the cells at 5,590 px,
-undone exactly.
+**REPAIR MAP** (2026-12-16; a button of the Ground height tool's rows, apart from its modes; `repair_map`,
+`ground_depth_repair` with a `DepthSource`, `ground_depth_source`; the maintainer: "REPAIR should rather be a button that
+repairs the whole map, not smearing with a brush"). One click puts the picture's depth of the whole map - the rows past
+its last one too - to the ground each pixel shows (`each_seen`, as "The relief" draws), where it stands more than 2
+levels off; no height, colour or object changes. One step of the history (`OpDepthRepaired`), the map changed only when
+a pixel was; no question first. The status line says how many pixels were put right (over their ground and under it)
+and how many were left and why, or "nothing to repair". It is the load's repair (`edit_repair_depth`) in another scope,
+one function and one rule for "this pixel is off": the load weighs the GRID's own rows, puts down only pixels over their
+ground and only in 128 px squares agreeing 95 % with it or under a rail, as before; the button weighs everything and
+tells a picture's own relief from damage by evidence:
+- a liquid's bed and shore stay: a pixel in the square of a liquid's tile over it (`liquid_over_map`) - the rule Check
+  the track counts by, so after the button it counts 0. Until 2026-12-16 also a pixel a Water tool stroke had gone over
+  (WATER_WET) and one showing a cell lowered under a lake (`g_grid_original`): when the eraser takes a square's tile away
+  (no water left in it) the lake's shore and bed beside it lie in a dry square, and the button left 128 px there up to
+  10 levels over their ground, which the check counted (the test rig's random series, seed 21);
+- the picture's source: a mission's picture - the map's image is `maps\lNN\lNN.vid`, or a copy of it the editor saved
+  (a map begun on a campaign terrain and painted), which keeps the mission's pixels wherever the editor did not change
+  them - or one the editor made itself (a new map's meadow or plain ground), which has no relief of its own: the
+  editor draws its depth from the GRID. So the map's picture is compared with the missions' own pictures where the
+  player has them (read only, every 16th pixel either way where they overlap on the map, once a session per map): the
+  share of pixels whose colour and depth are a mission's, or whose depth is where the mission's depth texel is not a
+  whole level. 25 % and more: that mission is the source; 5-25 %, or no mission's picture readable: not told; under 5 %:
+  the editor's own. ChokePoint's and thecliff's best are 0.6 and 1.2 % (both the editor's own), a mission against itself
+  100 %;
+- with a mission as the source, a pixel whose depth texel is the mission's own at that place stays, and so does one
+  whose offset from its ground is the offset the mission's picture has from the mission's GRID at the same ground point
+  (the relief keeps a moved point's offset, "The relief"); another is put back to its ground with the mission's relief
+  there; a point the mission's picture does not show leaves the pixel, as does every off pixel when the source is not
+  told ("not sure" in the status line). Missions' pictures stand off their GRID at 80-93 % of their pixels (l05, l12),
+  mostly smooth patches, not grain - no rule of the picture alone tells that from damage, which is why the brush REPAIR
+  (2026-12-10 to 2026-12-16, a sixth mode) left the choice to the author, and the load still does.
+
+In the model in Python of the button (the walk, the rule and the evidence ported; `ground_fuzz.py`'s rows): damage put
+in on purpose - three blobs of the old wall bug, six streaks under the last row, 200 single pixels, a whole 128 px
+square - on new maps at 70, flat and shaped, with a lake and without (eight maps): 1,943 to 20,467 px off outside
+liquids, 0 after the button, a second click putting nothing right; on the missions untouched, their own picture the
+source: l05, l12, l15, l18 - 0 px changed (2,439,789, 2,841,042, 3,594,727 and 365,980 px off their GRID: their own
+relief or liquids'); l05 and l12 damaged the same way: 18,648 and 18,292 of 19,406 damaged pixels put back to the
+mission's relief, 759 and 1,114 left (within the agreement, or the lakes' squares on l12); ChokePoint (a copy): 45,502 px
+off, all of them liquids' (its lake's tiles and `.lakes`) - 0 put right; thecliff (a copy): 67,451 off, 67,187 of
+liquids', 264 put right (43 over, 221 under), 203 of them in its picture's last two rows past its last GRID row, the rest
+single pixels - no relief of its own lost. Time: the walk and the rule over a 4096 x 3072 map with its rows, 0.2 s for the
+editor's own picture and 0.5 s with a mission's (a C++ copy of the loop, compiled as the editor is); reading the missions'
+pictures to compare is the slow part, once a session per map, the window answering meanwhile (`PeekMessage`) and the
+cursor waiting. ground_fuzz.py's `damage` step (`--relief`) puts the four kinds of damage in through the test build's
+`O<kind>` step (`ground_test_damage`) and checks the button in the game: nothing off after it, a second click finding
+nothing, one undo giving the damaged picture back.
 
 **Region**: drag its rectangle; it is picked at its dashed frame (inside it the
 objects under it are), its panel sets the size, the explosions (as they are, on water, on lava), the
@@ -2496,6 +2714,62 @@ over sand at 72, the land's colours over the sand). A square the Water tool's br
 of the Water tool, a mission's lake and a sheet of a map read again give the land back as before. Checked in the
 test rig (a lava sheet at 72 over flat sand at 70, a stroke of the right button over it): 348 GRID cells and
 22,237 px of colour and depth changed before, 0 and 0 after, 3 of its 18 tiles taken; undone, the same bytes.
+
+**The waters' model** (2026-12-16, the first stage of the waters as layers; `src/LocoFix/water_layers.h` and
+`water_layers.cpp`, `tools/water_layers.py`). One model of every water of the map, read from its objects, which stay the
+truth in the format the game reads; this stage changes nothing a tool does, nothing saved and nothing in play. A layer is
+the tiles of one kind and one level that touch or overlap (8-connected, whatever 128 grid each lies on: its grid is the
+one most of its tiles are on, the others are counted off it), or a 750 region (the light water's picture over its
+rectangle - l01's and l05's water). A tile marked `{174, id, 0, "Watr"}` in its own stack belongs to layer `id` whatever it
+touches; the mark is only read, nothing writes it yet. 174 is an act of its own: LocoFix's marks are 170-173 (173 the
+targets'), export.lgc's acts end at 159 (then ACT_NONE 255), and 174 elsewhere in LocoFix is the script function FWrite's
+number, another table. The engine keeps such a command through a save
+and a load as it is (`Object_Action` 80 writes the whole stack, 81 reads it back and turns only the acts 0x20, 0x22, 0x4a
+and 0x96-0x98 into object pointers) and has no act 174 (`Object_Action`'s default writes "Action: have not this act" to
+error.log; an object takes a command from its stack when an animation ends, `Object_Update`), so in play a later stage must
+take the marks out of the stacks as the mirror's and the targets' are. The table of the kinds is `water_layers.h` KINDS,
+now the only one: the Water tool, the Region tool's MAKES, the rising water and Mission settings read it (a new kind is a
+row there and its picture in VID 944, `tools/patch_data.py` WATER_ICON_KINDS). Each layer has its id, kind, level, grid,
+tiles, box on the screen, the generators over it - each belongs to the water under its x, y whose level is nearest under
+it, of any kind: the missions' stand from 8 under their water (l12's lava fountains) to 35 over it (three of l09's), and
+l17's bubbles 206 stand over dark water -, its splash regions by two rules that answer two questions and are two queries:
+in play (`splash_in_play`, what the player sees) as `Vid_GetTerrainVariant` takes them (the rectangle on the map, or the
+whole map with flag 8, the layer's level under the region's + 25; a 752 without pairs - rain circles - as water's), so a
+region over the whole map is shared by every layer of its kind it reaches, as l12's two lava pits share one; in the editor
+(`own_regions`, what a tool moves, grows and takes away with the water) its own, as the Water tool and `region_level` find
+it (a 751 or 752 of its splash within 2 levels of it, over the whole map or over its tiles on the screen). The missions'
+splash regions are mostly no water's own by that rule - l07's at 45 over swamp at 30, l09's at 42 over water at 40, l12's
+and l13's 3 and 7 over their lava, l17's two at 45 under water at 63 - while all of them splash in play. A layer has its fogs too (its 750's own; another region's fog that reaches it with its
+top not under the layer's level). An index
+of 128 px squares of the screen, over the map with a margin of 512 px round it and the rows past it, and over every
+layer's box wherever it lies, answers
+`top_at` (the highest layer over a point, on an equal level the higher id), `layers_at`, `layers_in` and
+`level_shown_at`. It is read anew when a level is held (loaded, or back from Run the level: `edit_level_held`) and after
+every step that made, took away or moved a tile, a generator or a region - done (`trim_history` follows every new step),
+undone or redone (`undo`): the editor changes objects only within a step; during a stroke or a drag the model is the one of
+the step before. `check()` holds it to its invariants: every tile in exactly one layer, each layer one kind and level and
+its own id, each unmarked layer touching itself and no other of its kind and level, a generator in one layer at most, and
+the index answering as a plain scan of the objects does. In test mode the step `W<tag>` (`tools/test_game.ps1`) writes the
+model, `check()`'s result, whether the model kept was a fresh read's and the time of a rebuild to LocoFix.log, and the old
+helpers - `water_level_of`, `water_level_at`, `water_squares`, `water_in_square`, `liquid_over_map` - ask the model too: a
+difference is counted and the first five of each written with a fresh read's answer, their own answers kept. Outside test
+mode a held level with water writes one line. The operations of the next stage are planned in `water_layers.h` without
+the engine (`plan_move`, `plan_set_level`, `plan_erase`, `plan_duplicate`, `plan_take_back`: the objects each moves, makes,
+takes away or marks; `applied` replays a plan on a list of objects): the layer a plan changes is marked, a region marked
+with a layer's id is that layer's own wherever it stands, a region another layer shares is copied rather than moved or
+taken, and a lake's splash region standing off its water is found (`stray_of`) to be offered back. Unmarked waters take
+the lowest ids no mark has, so a water nothing touched keeps its id while marks are added. In play the marks are taken
+out of the stacks at the level's load and their ids kept in a table (`water_play.cpp`), and World_FindRegionAt leaves the
+marked water regions out for every walker (`water_regions.cpp`: a water's region does a water's work only); the editor
+carries a plan out on the held level (`water::carry_out`; the test step `W:move <id> <dx> <dy>`, `W:level <id> <l>`,
+`W:erase <id>`, `W:duplicate <id> <dx> <dy>`, `W:takeback <id>`), as a step of the history once the editor registers
+it. Checked without
+the game: `tools/test_water_layers.py` (grouping, marks, regions and generators, hundreds of layers, an empty map, tiles
+past the frame, `check()` against the plain scan; a 4096 x 3072 map full with 50 layers, 44,800 tiles: a rebuild 21 ms,
+a million `top_at` 38 ms) and the twin, `tools/water_layers.py table`, on the 20 missions and 25 players' maps: l06,
+l07, l08, l09, l11, l13, l15 and l17 one layer each (l15 a tile and l17 two off the grid, in the layer), l12 and l16 two,
+l01 and l05 a 750 each, no map with a kind at two levels, generators off the frame on three players' maps (which a load
+takes away). Not seen in the game yet.
 
 **Shadows baked into the ground** (2026-12-02; the Select tool's **SHADOWS: INTO THE GROUND / LIVE**;
 `src/LocoFix/shadow_bake.cpp`, `editor_ground.cpp` and `editor_edit.cpp` "baked shadows"). A wish of the Discord:

@@ -22,6 +22,13 @@
 // points only (extern 188 RepairPointFor, trainstact.lgc.patch): it captures nothing, so a neutral point would
 // only hold it.
 //
+// The train's army is its locomotive's (Engine_FindLocomotive 0x407fa0: the first car that pulls), the first car's
+// only when it has none: a train that tows cars of another army in front of its locomotive (cars coupled from the
+// other side, not yet taken over) had the first car's army, and went to the other side's repair point - which takes
+// nothing over and repairs none of the train's own cars -, where its own point would have made the towed cars its
+// army's (Building_UpdateWorkshop) (the maintainer, 2026-12-13: "find the locomotive, check its colour and then look
+// for the repair point by that colour").
+//
 // The pick reads only the world (the objects' armies and places, the rails, the trains): the same on both machines
 // of a match, where the key is a command of its army that runs here at the turn's step (mp.cpp's C_REPAIR). The
 // search writes the train's route (Engine.path) - put back after the measuring - and the search's own globals, which
@@ -44,6 +51,7 @@ constexpr uintptr_t TRAIN_GO_TO_NEAREST_REPAIR = 0x4088e0;
 constexpr uintptr_t FIND_NEAREST_SPRITE = 0x420840;     // World method (mask, x, y, range) -> object
 constexpr uintptr_t ENGINE_MOVE_TO_POINT = 0x4089b0;    // Engine method (x, y, z, unused, screen)
 constexpr uintptr_t ENGINE_GET_FIRST = 0x409570;        // Engine method -> the first car
+constexpr uintptr_t ENGINE_FIND_LOCOMOTIVE = 0x407fa0;  // Engine method -> the train's first car that pulls, or 0
 constexpr uintptr_t RAILMAP_NEAREST_DOT_3D = 0x4350e0;  // RailMap method (int x, y, z) -> RailDot
 constexpr uintptr_t RAILPOS_ROUTE_LENGTH = 0x4352e0;    // RailPos method (goalDot, goal, command, engine) -> cost
 constexpr uintptr_t SCRIPT_PUSH_OBJECT = 0x4427b0;      // Script method (object)
@@ -97,6 +105,7 @@ struct Class {
 struct Pick {
     uint8_t* point = nullptr;
     const char* klass = "none";
+    int army = 0;         // the train's: its locomotive's, the first car's without one
     int cost = -1;        // route cost; -1: taken without a search (one point) or in a straight line
     int points = 0;       // of the class
     int reached = 0;      // of them, reached by the route search
@@ -145,7 +154,8 @@ Pick pick_point(uint8_t* car, bool own_only) {
     Pick p;
     uint8_t* first = reinterpret_cast<First_t>(ENGINE_GET_FIRST)(car, nullptr);
     if (!first) first = car;
-    const int army = army_of(first);
+    uint8_t* locomotive = reinterpret_cast<First_t>(ENGINE_FIND_LOCOMOTIVE)(car, nullptr);
+    const int army = p.army = army_of(locomotive ? locomotive : first);
     const Class classes[3] = {
         {"own", VID_REPAIR, 1u << army},
         {"not captured", VID_REPAIR, army == ARMY_NEUTRAL ? 0u : 1u << ARMY_NEUTRAL},
@@ -197,12 +207,12 @@ Pick pick_point(uint8_t* car, bool own_only) {
 
 void log_pick(const char* who, uint8_t* car, const Pick& p) {
     if (!p.point) {
-        patch::log("repair: %s train of army %d at %.0f,%.0f -> no repair point", who, army_of(car), at<float>(car, O_X),
+        patch::log("repair: %s train of army %d at %.0f,%.0f -> no repair point", who, p.army, at<float>(car, O_X),
                    at<float>(car, O_Y));
         return;
     }
     patch::log("repair: %s train of army %d at %.0f,%.0f -> %s point at %.0f,%.0f (army %d), %s; %d of the class, %d "
-               "reached, %.2f ms", who, army_of(car), at<float>(car, O_X), at<float>(car, O_Y), p.klass,
+               "reached, %.2f ms", who, p.army, at<float>(car, O_X), at<float>(car, O_Y), p.klass,
                at<float>(p.point, O_X), at<float>(p.point, O_Y), army_of(p.point),
                p.points == 1 ? "the only one" : p.cost >= 0 ? "nearest by the route" : "none reached: nearest in a straight line",
                p.points, p.reached, p.ms);
@@ -217,7 +227,7 @@ Go_t g_go = nullptr;
 // an object of the world, made for one machine's player only.
 void tell(uint8_t* car, const Pick& p) {
     if (mp_on() || (p.point && p.klass[0] == 'o')) return;   // the own point: nothing to tell
-    const int army = army_of(car);
+    const int army = p.army;   // the locomotive's player
     uint8_t* player = at<uint8_t*>(world(), WORLD_PLAYERS + 4 * army);
     if (!player) return;
     const bool capture = p.point && p.klass[0] == 'n';

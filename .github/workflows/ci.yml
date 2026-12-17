@@ -41,6 +41,9 @@ jobs:
       - name: Script functions (LocoFix's numbers against the engine's)
         run: python tools/test_script_externs.py
 
+      - name: Editions (two clean copies agree in what a network match compares)
+        run: python tools/test_edition_files.py
+
       - uses: actions/upload-artifact@v4
         with:
           name: LocoFix

@@ -25,6 +25,7 @@
 #include "patch.h"
 #include "dialog_template.h"
 #include "editor_ground.h"
+#include "ground_rows.h"
 #include "editor_text.h"
 #include "custom_maps.h"
 
@@ -34,6 +35,7 @@ std::string language_file(const std::string& path);   // language.cpp: the pack'
 #include <cctype>
 #include <cmath>
 #include <cwchar>
+#include <map>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -860,8 +862,9 @@ Chunk* chunk(std::vector<Chunk>& chunks, const char* id) {
 
 // A map's size: HEAD's width and height (the camera kept inside), the GRID - each new cell the height
 // of the old cell nearest to it, or `flat` - and, when `centre`, the ground object in the middle (the
-// ground's picture is drawn centred on it).
-void set_size(std::vector<Chunk>& chunks, int w, int h, bool centre, short flat = -1) {
+// ground's picture is drawn centred on it). `rows` (Map size): the old GRID with the rows past its last row under it
+// (old_rows), so a map grown at the bottom gets those rows as its own where they now lie inside it.
+void set_size(std::vector<Chunk>& chunks, int w, int h, bool centre, short flat = -1, const std::string& rows = std::string()) {
     Chunk* head = chunk(chunks, "HEAD");
     Chunk* grid = chunk(chunks, "GRID");
     Chunk* spr = chunk(chunks, "SPR ");
@@ -875,8 +878,9 @@ void set_size(std::vector<Chunk>& chunks, int w, int h, bool centre, short flat 
     f[2] = (std::max)(0.0f, (std::min)(f[2], static_cast<float>(w - 1024)));
     f[3] = (std::max)(0.0f, (std::min)(f[3], static_cast<float>(h - 768)));
     std::memcpy(&hr[0], f, 16);
-    const int ogw = ow / 8, ogh = oh / 8, gw = w / 8, gh = h / 8;
-    const std::string old = grid->records[0];
+    const int ogw = ow / 8, gw = w / 8, gh = h / 8;
+    const std::string old = rows.empty() ? grid->records[0] : rows;
+    const int ogh = rows.empty() ? oh / 8 : oh / 8 + past_rows::ROWS;
     std::string cells(static_cast<size_t>(gw) * gh * 2, '\0');
     for (int y = 0; y < gh; ++y)
         for (int x = 0; x < gw; ++x) {
@@ -1066,37 +1070,277 @@ void picture_corner(float gx, float gy, int w, int h, int& ox, int& oy) {
     oy = static_cast<int>(std::lround(gy - h / 2.0f));
 }
 
+using Outside = std::function<void(int, int, uint16_t&, uint16_t&)>;
+
 #if LOCOFIX_SAVE_TEST
-// The part w x h of the map from its top-left corner of a ground picture drawn centred on (gx, gy),
-// as a picture of its own; where the old one does not reach, a meadow at the height of the GRID's nearest
-// cell (the test build's whole way; resize_map_file writes the same pixels a tile at a time).
-Picture picture_on_map(const Picture& old, float gx, float gy, int w, int h, uint32_t seed, const std::string& grid, int gw, int gh) {
-    const int ox = static_cast<int>(std::lround(gx - old.width / 2.0f)), oy = static_cast<int>(std::lround(gy - old.height / 2.0f));
+// The resized map's picture w x h as a whole, each pixel as `at` gives it (the test build's whole way; resize_map_file
+// writes the same pixels a tile at a time).
+Picture picture_all(int w, int h, const Outside& at) {
     Picture p;
     p.width = w;
     p.height = h;
     p.pixels.resize(static_cast<size_t>(w) * h);
     p.heights.resize(static_cast<size_t>(w) * h);
     for (int y = 0; y < h; ++y)
-        for (int x = 0; x < w; ++x) {
-            const int sx = x - ox, sy = y - oy;
-            const size_t to = static_cast<size_t>(y) * w + x;
-            if (sx >= 0 && sy >= 0 && sx < old.width && sy < old.height) {
-                p.pixels[to] = old.pixels[static_cast<size_t>(sy) * old.width + sx];
-                p.heights[to] = old.heights[static_cast<size_t>(sy) * old.width + sx];
-            } else {
-                p.pixels[to] = meadow(x, y, seed);
-                p.heights[to] = picture_height(nearest_level(grid, gw, gh, x, y));
-            }
-        }
+        for (int x = 0; x < w; ++x) at(x, y, p.pixels[static_cast<size_t>(y) * w + x], p.heights[static_cast<size_t>(y) * w + x]);
     return p;
 }
 #endif
 
+// The GRID record of a map (gw x gh cells) with the rows past its last under it, as the editor has them: from <map>.band
+// when it is there and is the GRID's (editor_edit.cpp "the rows past the map, kept next to it"), else as its picture
+// (`picture`, its top left corner at ox, oy on the map) shows them (ground_band_given).
+std::string old_rows(const std::string& map, const std::string& grid, int gw, int gh, const Picture* picture, int ox, int oy) {
+    if (gw <= 0 || gh <= 0 || grid.size() < static_cast<size_t>(gw) * gh * 2) return std::string();   // set_size's own way
+    std::vector<short> all(static_cast<size_t>(gw) * (gh + past_rows::ROWS), 0);
+    std::memcpy(all.data(), grid.data(), static_cast<size_t>(gw) * gh * 2);
+    short* past = all.data() + static_cast<size_t>(gw) * gh;
+    if (picture && picture->width > 0)
+        ground_band_given(all.data(), gw, gh, picture->width, picture->height, static_cast<float>(ox), static_cast<float>(oy),
+                          [picture](int px, int py) { return static_cast<int>(picture->heights[static_cast<size_t>(py) * picture->width + px]); },
+                          past, past_rows::ROWS);
+    else
+        ground_band_unseen(all.data(), gw, gh, past, past_rows::ROWS);
+    std::vector<short> read;
+    int n = 0;
+    const std::string file = past_rows::file_of(map);
+    if (GetFileAttributesA(file.c_str()) != INVALID_FILE_ATTRIBUTES) {
+        const past_rows::Read r = past_rows::unpack(read_file(file), gw, past_rows::grid_hash(all.data(), gw, gh), read, n);
+        if (r == past_rows::Read::Ok) std::copy(read.begin(), read.end(), past);
+        else patch::log("map size: %s is %s - the rows past the map are the ones its picture gives", file.c_str(), past_rows::name(r));
+    }
+    return std::string(reinterpret_cast<const char*>(all.data()), all.size() * 2);
+}
+
+// The resized map's cells, gw x (gh + the rows past it), from the old ones (`rows`: ogw x ogh_rows): each the old cell
+// nearest to it - as set_size gives the GRID's -, so a map grown at the bottom takes the old rows past it where they now
+// lie inside it, and a map cropped has the old ground past its new edge.
+std::vector<short> new_rows(const std::string& rows, int ogw, int ogh_rows, int gw, int gh) {
+    std::vector<short> out(static_cast<size_t>(gw) * (gh + past_rows::ROWS), FLAT_LEVEL);
+    for (int y = 0; y < gh + past_rows::ROWS; ++y)
+        for (int x = 0; x < gw; ++x) {
+            const size_t o = (static_cast<size_t>((std::min)(y, ogh_rows - 1)) * ogw + (std::min)(x, ogw - 1)) * 2;
+            if (o + 2 <= rows.size()) std::memcpy(&out[static_cast<size_t>(y) * gw + x], &rows[o], 2);
+        }
+    return out;
+}
+
+// After Map size: the resized map's <map>.band - its rows past the last one (`cells`: the GRID and those rows, gw x (gh +
+// ROWS)), written when they differ from the ones its new picture gives (`given`), deleted when they do not.
+void write_rows(const std::string& map, const std::vector<short>& cells, int gw, int gh, const std::vector<short>& given) {
+    const std::string file = past_rows::file_of(map);
+    const std::vector<short> past(cells.begin() + static_cast<size_t>(gw) * gh, cells.end());
+    if (past == given) {
+        if (DeleteFileA(file.c_str())) patch::log("map size: the rows past %s are the ones its picture gives - %s deleted", map.c_str(), file.c_str());
+        return;
+    }
+    const std::string temp = file + ".saving";
+    if (!write_file(temp, past_rows::pack(past.data(), gw, past_rows::ROWS, past_rows::grid_hash(cells.data(), gw, gh))) ||
+        !MoveFileExA(temp.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+        DeleteFileA(temp.c_str());
+        DeleteFileA(file.c_str());
+        patch::log("map size: %s could not be written - the rows past the map are the ones its picture gives", file.c_str());
+        return;
+    }
+    patch::log("map size: %s written - the rows past the map from its ground before", file.c_str());
+}
+
+// A picture's hash as editor_ground.cpp ground_hash makes it (FNV-1a of 64 bits from 1469598103934665603, a 16-bit value
+// at a time: its width, its height, the colours row by row, then the heights): <map>.lakes holds it.
+uint64_t picture_hash(int w, int h, const Outside& at) {
+    uint64_t hash = 1469598103934665603ULL;
+    auto add = [&](uint32_t v) {
+        hash ^= v;
+        hash *= 1099511628211ULL;
+    };
+    add(static_cast<uint32_t>(w));
+    add(static_cast<uint32_t>(h));
+    uint16_t c, z;
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            at(x, y, c, z);
+            add(c);
+        }
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            at(x, y, c, z);
+            add(z);
+        }
+    return hash;
+}
+
+// <map>.lakes (editor_edit.cpp "the ground under the lakes, kept next to the map") as Map size reads it: the old map's
+// (its sizes and hashes those of the map saved just before), else none (`ok` false; a file of another map is said in the
+// log and left as it is - the load says so).
+struct LakeFile {
+    bool ok = false;
+    struct Cell { uint16_t cx, cy, level; };
+    std::vector<Cell> cells;
+    std::vector<uint32_t> index;   // the pixels in the old picture (pw wide)
+    std::vector<uint16_t> depth, colour;
+    uint32_t pw = 0;
+};
+
+LakeFile read_lakes(const std::string& map, int ogw, int ogh, const std::string& old_grid, const Picture& old) {
+    LakeFile f;
+    const size_t dot = map.find_last_of('.');
+    const std::string file = map.substr(0, dot) + ".lakes";
+    if (GetFileAttributesA(file.c_str()) == INVALID_FILE_ATTRIBUTES) return f;
+    const std::string data = read_file(file);
+    size_t at = 8;
+    bool ok = data.size() >= 8 && data.compare(0, 8, "OLLAKES1") == 0;
+    auto u32v = [&]() -> uint32_t {
+        if (!ok || at + 4 > data.size()) return ok = false, 0;
+        uint32_t v;
+        std::memcpy(&v, &data[at], 4);
+        at += 4;
+        return v;
+    };
+    auto u16v = [&]() -> uint16_t {
+        if (!ok || at + 2 > data.size()) return ok = false, uint16_t(0);
+        uint16_t v;
+        std::memcpy(&v, &data[at], 2);
+        at += 2;
+        return v;
+    };
+    const uint32_t fgw = u32v(), fgh = u32v(), fpw = u32v(), fph = u32v();
+    uint64_t gridh = u32v();
+    gridh |= static_cast<uint64_t>(u32v()) << 32;
+    uint64_t imageh = u32v();
+    imageh |= static_cast<uint64_t>(u32v()) << 32;
+    std::vector<short> og(static_cast<size_t>(ogw) * ogh);
+    if (old_grid.size() >= og.size() * 2) std::memcpy(og.data(), old_grid.data(), og.size() * 2);
+    const uint64_t old_image = picture_hash(old.width, old.height, [&](int x, int y, uint16_t& c, uint16_t& z) {
+        c = old.pixels[static_cast<size_t>(y) * old.width + x];
+        z = old.heights[static_cast<size_t>(y) * old.width + x];
+    });
+    if (!ok || fgw != static_cast<uint32_t>(ogw) || fgh != static_cast<uint32_t>(ogh) || fpw != static_cast<uint32_t>(old.width) ||
+        fph != static_cast<uint32_t>(old.height) || gridh != past_rows::grid_hash(og.data(), ogw, ogh) || imageh != old_image) {
+        patch::log("map size: %s is not the map's before (changed since it was written) - left as it is", file.c_str());
+        return f;
+    }
+    f.cells.resize(u32v());
+    for (LakeFile::Cell& c : f.cells) c = {u16v(), u16v(), u16v()};
+    const uint32_t n = u32v(), n_runs = u32v();
+    for (uint32_t k = 0; k < n_runs && ok; ++k) {
+        const uint32_t from = u32v(), len = u32v();
+        for (uint32_t i = 0; i < len && f.index.size() < n; ++i) f.index.push_back(from + i);
+    }
+    const uint32_t n_depth = u32v();
+    for (uint32_t k = 0; k < n_depth && ok; ++k) {
+        const uint16_t v = u16v(), count = u16v();
+        for (uint32_t i = 0; i < count && f.depth.size() < n; ++i) f.depth.push_back(v);
+    }
+    for (uint32_t k = 0; k < n && ok; ++k) f.colour.push_back(u16v());
+    if (!ok || f.index.size() != n || f.depth.size() != n || f.colour.size() != n) {
+        patch::log("map size: %s is cut short - left as it is", file.c_str());
+        return LakeFile();
+    }
+    f.pw = fpw;
+    f.ok = true;
+    return f;
+}
+
+// After Map size: <map>.lakes carried over - the old one's pixels moved with the old picture into the new one (dropped
+// past it), with `extra` (the new picture's own pixels whose ground before the lakes differs from what it shows: new
+// index -> depth, colour; a pixel of the old picture there takes its depth); its cells those of the new GRID and the rows
+// past it whose level before the lakes (`dry`) differs from the one they have (`cells`); the hashes those of the new GRID
+// and picture.
+void write_lakes(const std::string& map, const LakeFile& f, int ox, int oy, const std::vector<short>& cells, const std::vector<short>& dry,
+                 int gw, int gh, int w, int h, const std::map<uint32_t, std::pair<uint16_t, uint16_t>>& extra, uint64_t new_hash) {
+    const size_t dot = map.find_last_of('.');
+    const std::string file = map.substr(0, dot) + ".lakes";
+    auto put32 = [](std::string& s, uint32_t v) { s.append(reinterpret_cast<const char*>(&v), 4); };
+    auto put16 = [](std::string& s, uint16_t v) { s.append(reinterpret_cast<const char*>(&v), 2); };
+    std::string cell_bytes;
+    uint32_t n_cells = 0;
+    const int rows = gh + past_rows::ROWS;
+    for (int cy = 0; cy < rows; ++cy)
+        for (int cx = 0; cx < gw; ++cx) {
+            const size_t i = static_cast<size_t>(cy) * gw + cx;
+            if (i >= cells.size() || i >= dry.size() || cells[i] == dry[i]) continue;
+            put16(cell_bytes, static_cast<uint16_t>(cx));
+            put16(cell_bytes, static_cast<uint16_t>(cy));
+            put16(cell_bytes, static_cast<uint16_t>(dry[i]));
+            ++n_cells;
+        }
+    std::map<uint32_t, std::pair<uint16_t, uint16_t>> px;   // new index -> depth, colour (in the order of the new picture)
+    for (size_t k = 0; k < f.index.size(); ++k) {
+        const int x = static_cast<int>(f.index[k] % f.pw) + ox, y = static_cast<int>(f.index[k] / f.pw) + oy;
+        if (x < 0 || y < 0 || x >= w || y >= h) continue;
+        px[static_cast<uint32_t>(y) * w + x] = {f.depth[k], f.colour[k]};
+    }
+    for (const auto& e : extra) {
+        const auto it = px.find(e.first);
+        if (it != px.end()) it->second.first = e.second.first;   // the old picture's pixel: its depth walked anew (the seam)
+        else px[e.first] = e.second;
+    }
+    std::string runs, depths, colours;
+    uint32_t nr = 0, ndr = 0;
+    std::vector<uint32_t> ni;
+    std::vector<uint16_t> nd;
+    for (const auto& e : px) {
+        ni.push_back(e.first);
+        nd.push_back(e.second.first);
+        put16(colours, e.second.second);
+    }
+    for (size_t k = 0; k < ni.size();) {
+        size_t e = k + 1;
+        while (e < ni.size() && ni[e] == ni[e - 1] + 1) ++e;
+        put32(runs, ni[k]);
+        put32(runs, static_cast<uint32_t>(e - k));
+        ++nr;
+        k = e;
+    }
+    for (size_t k = 0; k < nd.size();) {
+        size_t e = k + 1;
+        while (e < nd.size() && e - k < 65535 && nd[e] == nd[k]) ++e;
+        put16(depths, nd[k]);
+        put16(depths, static_cast<uint16_t>(e - k));
+        ++ndr;
+        k = e;
+    }
+    std::string out("OLLAKES1", 8);
+    put32(out, static_cast<uint32_t>(gw));
+    put32(out, static_cast<uint32_t>(gh));
+    put32(out, static_cast<uint32_t>(w));
+    put32(out, static_cast<uint32_t>(h));
+    const uint64_t grid_now = past_rows::grid_hash(cells.data(), gw, gh);
+    put32(out, static_cast<uint32_t>(grid_now));
+    put32(out, static_cast<uint32_t>(grid_now >> 32));
+    put32(out, static_cast<uint32_t>(new_hash));
+    put32(out, static_cast<uint32_t>(new_hash >> 32));
+    put32(out, n_cells);
+    out += cell_bytes;
+    put32(out, static_cast<uint32_t>(ni.size()));
+    put32(out, nr);
+    out += runs;
+    put32(out, ndr);
+    out += depths;
+    out += colours;
+    const std::string temp = file + ".saving";
+    if (!write_file(temp, out) || !MoveFileExA(temp.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+        DeleteFileA(temp.c_str());
+        DeleteFileA(file.c_str());   // the old one would not match the map now
+        patch::log("map size: %s could not be written - the ground under its lakes is not kept", file.c_str());
+        return;
+    }
+    patch::log("map size: %s carried over - %u cells and %u px under the lakes (%u px of them the new picture's own)", file.c_str(),
+               static_cast<unsigned>(n_cells), static_cast<unsigned>(ni.size()), static_cast<unsigned>(extra.size()));
+}
+
 // The map file `map` (saved just before) at the size w x h: the right and the bottom edge move. The
 // map gets a ground image of its own, <map>.vid, of exactly its new size: the old picture (its own or
-// the campaign's) where it lay on the map - grown, a meadow where it did not reach; cropped, cut at
-// the new edge, so nothing of the old ground is left past it - with the ground object in the middle.
+// the campaign's) where it lay on the map - cropped, cut at the new edge, so nothing of the old ground
+// is left past it -, and where it did not reach, grown, the new ground drawn as the relief draws it: the GRID and the
+// rows past it walked a column at a time (ground_seen), each pixel the first ground point that reaches it at its depth
+// (1026 + 8 a level), a meadow lit by the ground's slope there - with the ground object in the middle. Until 2026-12-16
+// a pixel there took the level of the cell with its own row number, while ground at level z shows z px higher: grown at
+// the bottom, the old edge's ground was drawn a second time that far lower (the test rig: a lake's strip again 70 px
+// under it, 448 px up to 15 levels off), and the slope was not lit. A lake of the Water tool that reaches past the old
+// picture is drawn there as its ground lies - its bed - in the colours of the ground before it (the Water tool lights
+// nothing), and <map>.lakes gets that ground before the lake, so its eraser gives it back as on the rest (in a model of the
+// eraser, a lake across the bottom edge grown by 256 px: 2,997 px up to 65 levels under the ground given back before).
 bool resize_map_file(const std::string& map, int w, int h, std::string& error) {
     memory_test_point("resize");
     std::vector<Chunk> chunks;
@@ -1117,16 +1361,26 @@ bool resize_map_file(const std::string& map, int w, int h, std::string& error) {
         error = size_error();
         return false;
     }
+    const int ogw = ow / 8, ogh = oh / 8, gw = w / 8, gh = h / 8;
+    Chunk* grid_chunk = chunk(chunks, "GRID");
+    const std::string old_grid = grid_chunk ? grid_chunk->records[0] : std::string();
     // the new image and the map written as temporary files first, put in place together
     const std::string map_temp = map + ".saving";
-    std::string image, image_temp;
+    std::string image, image_temp, rows;
+    std::vector<short> cells;   // the new GRID and the rows past it
+    std::vector<short> given;   // the rows past it its new picture gives
+    Picture old;
+    int ox = 0, oy = 0;
+    uint64_t new_hash = 0;
+    LakeFile lakes;
+    std::vector<short> dry;   // the new GRID and the rows past it before the lakes (<map>.lakes's cells): `cells` without one
+    std::map<uint32_t, std::pair<uint16_t, uint16_t>> lake_extra;
     if (w != ow || h != oh) {
         std::string* record = nullptr;
         for (std::string& r : obj->records)
             if (static_cast<int>(u32(r, 0)) == GROUND_NVID) record = &r;
         size_t start = std::string::npos;
         const std::string old_image = record ? ground_image(*record, start) : "";
-        Picture old;
         float gx = ow / 2.0f, gy = oh / 2.0f;
         ground_place(chunks, gx, gy);
         if (!record || old_image.empty() || !read_ground(old_image, old)) {
@@ -1137,29 +1391,66 @@ bool resize_map_file(const std::string& map, int w, int h, std::string& error) {
         image = map.substr(0, dot) + ".vid";
         image_temp = image + ".saving";
         const uint32_t seed = MEADOW_SEED;
-        int ox, oy;
         picture_corner(gx, gy, old.width, old.height, ox, oy);
-        // the meadow beyond the old picture at the height of the GRID's cells there (set_size gives a new cell
-        // the old one nearest to it): a map made at another level than 70 grows at its own (GitHub issue #21)
-        Chunk* grid_chunk = chunk(chunks, "GRID");
-        const std::string old_grid = grid_chunk ? grid_chunk->records[0] : std::string();
-        const int ogw = ow / 8, ogh = oh / 8;
+        // the old GRID with the rows past its last under it (its file, else as its picture shows them), and the new one's
+        rows = old_rows(map, old_grid, ogw, ogh, &old, ox, oy);
+        const int ogh_rows = rows.empty() ? ogh : ogh + past_rows::ROWS;
+        cells = rows.empty() ? std::vector<short>() : new_rows(rows, ogw, ogh_rows, gw, gh);
+        if (!cells.empty()) lakes = read_lakes(map, ogw, ogh, old_grid, old);
+        if (lakes.ok && !lakes.cells.empty()) {
+            std::string before = rows;
+            for (const LakeFile::Cell& c : lakes.cells)
+                if (c.cx < ogw && c.cy < ogh_rows) std::memcpy(&before[(static_cast<size_t>(c.cy) * ogw + c.cx) * 2], &c.level, 2);
+            dry = new_rows(before, ogw, ogh_rows, gw, gh);
+            if (dry == cells) dry.clear();
+        }
         // the light the editor gives the picture's relief goes with it; a campaign ground has none of the editor's
         const uint16_t frame_speed = campaign_ground_image(old_image) ? GROUND_SPEED_LIT : old.frame_speed;
-        const bool written = write_ground(
-            image_temp, w, h, frame_speed,
-            [&](int px, int py, uint16_t& colour, uint16_t& height) {
+        bool flat = true;
+        for (size_t i = 1; i < cells.size() && flat; ++i) flat = cells[i] == cells[0];
+        const bool sun = frame_speed == GROUND_SPEED_LIT || flat;   // as editor_ground.cpp ground_prepare lights it
+        // cropped at the right, the old picture's last half cell showed its ground between the last cell and the next,
+        // which the map has no more (its last cell's goes on): the depth there is walked anew, its colours kept (in a
+        // model of Map size, 385 px up to 37.5 levels off a full redraw of the cropped map before)
+        const int seam = w < ow ? w - 4 : w;
+        // the new ground where the old picture does not reach: each pixel's colour and depth, drawn once (of the ground
+        // `g`: the map's, and before the lakes where they reach there)
+        const auto draw = [&](const std::vector<short>& g, std::vector<uint32_t>& out) {
+            out.assign(static_cast<size_t>(w) * h, 0xFFFFFFFFu);
+            ground_seen(g.data(), gw, gh + past_rows::ROWS, w, h, 0, 0, [&](int px, int py, float y, float z) {
                 const int sx = px - ox, sy = py - oy;
-                if (px < w && py < h && sx >= 0 && sy >= 0 && sx < old.width && sy < old.height) {
-                    colour = old.pixels[static_cast<size_t>(sy) * old.width + sx];
-                    height = old.heights[static_cast<size_t>(sy) * old.width + sx];
-                } else {
-                    colour = meadow(px, py, seed);
-                    height = picture_height(nearest_level(old_grid, ogw, ogh, px, py));
-                }
-            },
+                if (sx >= 0 && sy >= 0 && sx < old.width && sy < old.height && px < seam) return;
+                const float light = ground_light_at(g.data(), gw, gh + past_rows::ROWS, px + 0.5f, y, sun);
+                const uint16_t c = ground_lit(meadow(px, py, seed), light);
+                const long z8 = (std::max)(0L, (std::min)(65535L, std::lround(1026 + 8 * z)));
+                out[static_cast<size_t>(py) * w + px] = static_cast<uint32_t>(c) << 16 | static_cast<uint32_t>(z8);
+            });
+        };
+        std::vector<uint32_t> fresh, fresh_dry;
+        if (!cells.empty()) draw(cells, fresh);
+        else fresh.assign(static_cast<size_t>(w) * h, 0xFFFFFFFFu);
+        if (!dry.empty()) draw(dry, fresh_dry);
+        const Outside pixel_at = [&](int px, int py, uint16_t& colour, uint16_t& height) {
+            const int sx = px - ox, sy = py - oy;
+            const uint32_t v = fresh[static_cast<size_t>(py) * w + px];
+            if (sx >= 0 && sy >= 0 && sx < old.width && sy < old.height) {
+                colour = old.pixels[static_cast<size_t>(sy) * old.width + sx];
+                height = px >= seam && v != 0xFFFFFFFFu ? static_cast<uint16_t>(v & 0xFFFF) : old.heights[static_cast<size_t>(sy) * old.width + sx];
+                return;
+            }
+            if (v != 0xFFFFFFFFu) {
+                const uint32_t d = fresh_dry.empty() ? 0xFFFFFFFFu : fresh_dry[static_cast<size_t>(py) * w + px];
+                colour = static_cast<uint16_t>((d != 0xFFFFFFFFu ? d : v) >> 16);   // the colours of the ground before the lakes
+                height = static_cast<uint16_t>(v & 0xFFFF);
+            } else {   // no ground reaches it (no GRID): the meadow at the level of the cell under it, as before
+                colour = meadow(px, py, seed);
+                height = picture_height(nearest_level(old_grid, ogw, ogh, px, py));
+            }
+        };
+        const bool written = write_ground(
+            image_temp, w, h, frame_speed, [&](int px, int py, uint16_t& colour, uint16_t& height) { pixel_at(px, py, colour, height); },
             WHOLE([&] {
-                Picture cut = picture_on_map(old, gx, gy, w, h, seed, old_grid, ogw, ogh);
+                Picture cut = picture_all(w, h, pixel_at);
                 cut.frame_speed = frame_speed;
                 return ground_vid_whole(w, h, seed, &cut);
             }()));
@@ -1168,8 +1459,31 @@ bool resize_map_file(const std::string& map, int w, int h, std::string& error) {
             return false;
         }
         *record = record->substr(0, start) + image + '\0';
+        if (!cells.empty()) {
+            given.assign(static_cast<size_t>(gw) * past_rows::ROWS, 0);
+            ground_band_given(cells.data(), gw, gh, w, h, 0, 0, [&](int px, int py) {
+                uint16_t c, z;
+                pixel_at(px, py, c, z);
+                return static_cast<int>(z);
+            }, given.data(), past_rows::ROWS);
+            new_hash = picture_hash(w, h, pixel_at);
+        }
+        // the ground before the lakes where the new picture shows other ground (its own pixels and the seam's depth)
+        if (!fresh_dry.empty())
+            for (int py = 0; py < h; ++py)
+                for (int px = 0; px < w; ++px) {
+                    const int sx = px - ox, sy = py - oy;
+                    const bool in_old = sx >= 0 && sy >= 0 && sx < old.width && sy < old.height;
+                    if (in_old && px < seam) continue;
+                    const uint32_t d = fresh_dry[static_cast<size_t>(py) * w + px];
+                    if (d == 0xFFFFFFFFu) continue;
+                    uint16_t c, z;
+                    pixel_at(px, py, c, z);
+                    const uint16_t dz = static_cast<uint16_t>(d & 0xFFFF), dc = in_old ? c : static_cast<uint16_t>(d >> 16);
+                    if (dz != z || dc != c) lake_extra[static_cast<uint32_t>(py) * w + px] = {dz, dc};
+                }
     }
-    set_size(chunks, w, h, true);
+    set_size(chunks, w, h, true, -1, rows);
     if (!write_file(map_temp, write_res("MAP ", chunks))) {
         DeleteFileA(map_temp.c_str());
         if (!image_temp.empty()) DeleteFileA(image_temp.c_str());
@@ -1181,6 +1495,10 @@ bool resize_map_file(const std::string& map, int w, int h, std::string& error) {
         return false;
     }
     patch::log("map size: %s %dx%d -> %dx%d, a ground image of its own of that size", map.c_str(), ow, oh, w, h);
+    if (!cells.empty()) {
+        write_rows(map, cells, gw, gh, given);
+        if (lakes.ok) write_lakes(map, lakes, ox, oy, cells, dry.empty() ? cells : dry, gw, gh, w, h, lake_extra, new_hash);
+    }
     return true;
 }
 
@@ -1211,6 +1529,30 @@ bool read_ground_picture(const std::string& image, int& w, int& h, std::vector<u
     h = p.height;
     pixels.swap(p.pixels);
     heights.swap(p.heights);
+    return true;
+}
+
+// A campaign mission's map (maps\lNN\lNN.map, read only): its GRID (gw x gh) and where its ground object stands - its
+// picture is drawn centred there (editor_ground.cpp ground_depth_source, the Ground height tool's REPAIR MAP).
+bool campaign_map_ground(int mission, std::vector<short>& grid, int& gw, int& gh, float& gx, float& gy) {
+    char name[32];
+    std::snprintf(name, sizeof name, "maps\\l%02d\\l%02d.map", mission, mission);
+    if (GetFileAttributesA(name) == INVALID_FILE_ATTRIBUTES) return false;
+    std::vector<Chunk> chunks;
+    if (!read_res(read_file(name), "MAP ", chunks)) return false;
+    Chunk* head = chunk(chunks, "HEAD");
+    Chunk* g = chunk(chunks, "GRID");
+    if (!head || head->records[0].size() < 8 || !g) return false;
+    float f[2];
+    std::memcpy(f, head->records[0].data(), 8);
+    gw = static_cast<int>(f[0]) / 8;
+    gh = static_cast<int>(f[1]) / 8;
+    if (gw <= 0 || gh <= 0 || g->records[0].size() < static_cast<size_t>(gw) * gh * 2) return false;
+    grid.assign(static_cast<size_t>(gw) * gh, 0);
+    std::memcpy(grid.data(), g->records[0].data(), grid.size() * 2);
+    gx = f[0] / 2;
+    gy = f[1] / 2;
+    ground_place(chunks, gx, gy);
     return true;
 }
 

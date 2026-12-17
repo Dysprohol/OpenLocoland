@@ -239,7 +239,9 @@ Misje grają się tak jak zawsze. Oto, co się zmieniło:
   naprawy. Dotąd jechał do punktu naprawczego najbliższego w linii prostej, także neutralnego (który
   twoich wagonów nie naprawia), nawet gdy tory prowadziły do niego naokoło całej mapy. Teraz jedzie do
   twojego punktu naprawczego najbliższego po torach. Do najbliższego neutralnego jedzie dopiero wtedy,
-  gdy własnego nie masz (mapa może pozwolić przejąć go po drodze). Pociągi wroga robią tak samo: każdy
+  gdy własnego nie masz (mapa może pozwolić przejąć go po drodze). O tym, czyj jest pociąg, decyduje
+  lokomotywa: pociąg, który ciągnie wagony wroga przed swoją lokomotywą, też jedzie do twojego punktu,
+  a nie do punktu wroga. Pociągi wroga robią tak samo: każdy
   jedzie do najbliższego po torach punktu naprawczego swojej strony, gdy potrzebuje naprawy, a nie
   wszystkie do jednego. Misje toczą się jak dotąd: w żadnej strona nie ma dwóch punktów naprawczych.
 - **Poprawki** części awarii i błędów oryginału, m.in.: awaria, gdy punkt naprawczy przejmował
@@ -257,7 +259,7 @@ Na lewo od przycisków menu stoi krótka kolumna z czterema kolejnymi, przyciska
   przez graczy (o nich niżej).
 - Młotek i klucz (**Edytor map**) uruchamia edytor (zob. [edytor map](#5-edytor-map)).
 - Dwie strzałki (**Gra wieloosobowa**) otwierają stronę **GRA WIELOOSOBOWA**: mecz dwóch graczy w jednej
-  sieci lokalnej, zob. [grę wieloosobową](#9-gra-wieloosobowa-eksperymentalna).
+  sieci lokalnej albo przez internet, zob. [grę wieloosobową](#9-gra-wieloosobowa-eksperymentalna).
 - Zębatka (**Mody**) otwiera stronę **MODY**: mody, które gra znalazła w swoim folderze `mods` przy
   starcie, zapaloną lampkę przy każdym w użyciu, a przy pozostałych, czy są wyłączone (pole **Mody** w
   okienku startowym), czy nie dało się ich wczytać (`logs\mods.txt` mówi dlaczego).
@@ -1713,17 +1715,22 @@ niedoróbek - i daj nam znać, co znajdziesz.
 **Czego potrzebujecie obaj.**
 - Tej samej wersji OpenLocoland na obu komputerach (jest napisana w prawym dolnym rogu menu głównego).
   Język gry może być inny: gra polska i angielska zagrają ze sobą.
-- Dwóch komputerów w jednej sieci lokalnej - w domu: podłączonych do tego samego routera. Nie ma
-  poczekalni ani serwera: ten, kto dołącza, wpisuje adres hosta. VPN, który łączy dwa komputery w jedną
-  sieć, może też zadziałać, ale tego nie sprawdzaliśmy.
+- Dwóch komputerów w jednej sieci lokalnej - w domu: podłączonych do tego samego routera - albo każdego
+  z połączeniem z internetem (zob. „Przez internet” niżej). Nie ma poczekalni: ten, kto dołącza, wpisuje
+  adres hosta albo kod od hosta. VPN, który łączy dwa komputery w jedną sieć, może też zadziałać, ale
+  tego nie sprawdzaliśmy.
 - Jednej z dwóch map, każda zrobiona tak samo po obu stronach, dla dwóch graczy:
-  - **PERMAFROST**, zamarznięta równina misji 17. Każdy zaczyna z kamikadze przy swojej stacji i dużą
-    lokomotywą z wagonem z miotaczem ognia, która wjeżdża z krawędzi mapy.
+  - **PERMAFROST**, zamarznięta równina misji 17. Każdy zaczyna z dużą lokomotywą z wagonem z miotaczem
+    ognia, która wjeżdża z krawędzi mapy. Fabryki nie budują tu Kamikaze, Nuclear Mortar ani Nuclear
+    Missile.
   - **CLIFFWOOD**, zielone łąki i urwiska misji 5, z rzeką między bazami i mostem przez nią na północy
     i na południu. Każdy zaczyna z małą lokomotywą między dwoma wagonami z działem, która wjeżdża
     z krawędzi mapy.
 
-**Zakładanie gry.** Na stronie GRA WIELOOSOBOWA wybierz **ZAŁÓŻ GRĘ** i wypełnij wiersze (strzałki w górę
+Strona GRA WIELOOSOBOWA pyta najpierw, jak jesteście połączeni: **SIEĆ LOKALNA** czy **INTERNET**. Następna
+strona ma **ZAŁÓŻ GRĘ** i **DOŁĄCZ DO GRY** dla wybranej drogi.
+
+**Zakładanie gry w sieci lokalnej.** Wybierz **SIEĆ LOKALNA**, potem **ZAŁÓŻ GRĘ**, i wypełnij wiersze (strzałki w górę
 i w dół albo kółko myszy wybierają wiersz, w lewo i w prawo go zmieniają, Enter wykonuje, Esc cofa o
 stronę):
 - **HASŁO** - od 10 do 32 liter, cyfr lub znaków, najlepiej takie, którego nie używasz nigdzie indziej.
@@ -1743,10 +1750,52 @@ Przy pierwszym założeniu gry **Windows zapyta, czy przepuścić grę przez zap
 połączy. Jeśli to okno zostało zamknięte, poszukaj „Steam Application” w ustawieniach zapory Windows, w
 „Zezwalaj aplikacji na dostęp przez zaporę”.
 
-**Dołączanie.** Wybierz **DOŁĄCZ DO GRY**, wpisz **ADRES** hosta (na przykład `192.168.1.20`; `:port`
+**Dołączanie w sieci lokalnej.** Wybierz **SIEĆ LOKALNA**, potem **DOŁĄCZ DO GRY**, wpisz **ADRES** hosta (na przykład `192.168.1.20`; `:port`
 dopisz tylko wtedy, gdy host zmienił go z 7790) i **HASŁO**, potem **DOŁĄCZ**. Kiedy obie gry udowodnią
 sobie nawzajem, że znają hasło, obie uruchomią się od nowa prosto w mecz. Host dowodzi pierwszą armią,
 dołączający drugą.
+
+**Przez internet.** Dwóch graczy, którzy nie są w jednej sieci, spotyka się przez kod zamiast adresu.
+Nikt nie otwiera portu w routerze ani w zaporze: obie gry łączą się na zewnątrz, z serwerem spotkań, a
+potem z przekaźnikiem, który przekazuje mecz między nimi.
+- Obaj gracze wybierają **INTERNET**, a potem ten sam **serwer gry** z listy. Gra nie łączy się
+  z żadnym serwerem, zanim go nie wybierzesz - serwer widzi adres każdego, kto się z nim łączy. Po wyborze
+  strona pokazuje nazwę serwera i **PING** - ile czasu jego przekaźnik odpowiada twojemu komputerowi, w
+  tysięcznych sekundy (`---`: teraz nie odpowiada). Gracze na różnych serwerach się nie spotkają: umówcie
+  się najpierw na jeden, najlepiej ten z niskim pingiem u was obu.
+- Host wybiera potem **ZAŁÓŻ GRĘ**, ustawia mapę, tempo i pieniądze, potem **ZAŁÓŻ**. Strona pokazuje
+  serwer i **KOD DOŁĄCZENIA:** - liczbę i trzy razy po cztery litery lub cyfry, na przykład `7/K3XM/9TQ4/H7WB`. Podaj go
+  drugiemu graczowi drogą, której ufasz (rozmowa, komunikator); nie ma w nim 0, O, 1, I ani L, więc
+  żadnego znaku nie da się wziąć za inny. Hasła nie ma: kod jest hasłem, nowym dla każdej gry, i kto
+  go zna, może zająć miejsce drugiego gracza.
+- Drugi gracz wybiera na tym samym serwerze **DOŁĄCZ DO GRY**, wpisuje kod w polu **KOD DOŁĄCZENIA:**, potem **DOŁĄCZ**.
+  Małe litery są równie dobre jak wielkie, a myślnik albo spacja między częściami - jak ukośnik.
+
+Kod wystarcza na jedną próbę. Gdy ktoś przyjdzie ze złym kodem, inną wersją albo inną mapą, strona hosta
+to napisze i pokaże nowy kod: podaj ten nowy. Sam mecz jest szyfrowany między dwiema grami kluczem
+zrobionym z kodu, tak jak mecz w sieci lokalnej kluczem z hasła; serwery po drodze widzą tylko, kto się
+łączy i ile danych przesyła, nie rozkazy ani czat. Na liście są publiczne serwery projektu
+magic-wormhole, używane na warunkach ich gospodarzy: własne serwery projektu, prowadzone przez jego autora
+Briana Warnera, i serwery Least Authority pod dwiema nazwami, które nadaje im ta firma (Destiny i Winden -
+jedna maszyna, ale gra ma je za dwa serwery). Każdy rozkaz idzie przez przekaźnik, więc gra odpowiada trochę
+później niż w sieci lokalnej - tym później, im dalej przekaźnik jest od was obu.
+
+Własną listę wpisuje się do `OpenLocoland.json` w folderze gry, zamiast listy gry - obaj gracze potrzebują
+tego samego wpisu:
+
+```json
+{
+  "wormholeServers": [
+    { "name": "Nasz serwer", "mailbox": "wss://mailbox.example.org/v1", "relay": "tcp://relay.example.org:4001" }
+  ]
+}
+```
+
+`name` to najwyżej 32 zwykłe znaki (bez polskich liter), `mailbox` - serwer Mailbox projektu magic-wormhole
+(`wss://`, albo `ws://` bez szyfrowania spotkania), `relay` - Transit Relay (`tcp://host:port`, albo
+`wss://` / `ws://` dla takiego, który przyjmuje połączenia WebSocket). Czytanych jest do 16 wpisów; błędny
+jest pomijany i wymieniony w `logs\LocoFix.log`. Jak postawić własny taki serwer:
+[MULTIPLAYER-SERVER.md](MULTIPLAYER-SERVER.md) (po angielsku).
 
 **W meczu** grasz jak w misji, z kilkoma różnicami:
 - Przegrywa strona, której nie zostały żadne jednostki ani fabryki; obie naraz to remis.
@@ -1764,20 +1813,65 @@ Po meczu obie gry wracają na stronę GRA WIELOOSOBOWA, która mówi, jak się s
 
 **Kiedy dołączenie się nie udaje**, strona mówi dlaczego, w ostatnich linijkach:
 - „Złe hasło.” - wpisz je jeszcze raz, dokładnie tak, jak napisał host.
-- „Nikt tam nie odpowiada - czy gra jest założona, a adres i port dobre?” - host nie kliknął jeszcze
-  ZAŁÓŻ, adres albo port jest zły, albo zapora hosta nie przepuszcza gry (zob. wyżej).
+- „Komputer hosta odrzucił połączenie: gra nie jest tam hostowana albo jest na innym porcie.” - komputer
+  hosta odpowiedział, ale żadna gra tam nie czeka: host nie kliknął jeszcze ZAŁÓŻ albo port jest inny.
+- „Brak odpowiedzi pod tym adresem...” - nic nie wróciło: zapora hosta nie przepuszcza gry (zob. wyżej) albo
+  adresu nie da się stąd osiągnąć. Z VPN-em, np. Radmin, wpisz adres hosta w VPN-ie (strona hosta pokazuje go
+  wśród jego adresów), nie jego adres domowy.
+- „Nikt tam nie odpowiada - czy gra jest założona, a adres i port dobre?” - to samo, gdy gra nie umie
+  powiedzieć, które z dwóch.
 - „Coś tam odpowiada, ale to nie założona gra OpenLocoland.” - adres albo port prowadzi do innego
   programu.
-- „Host ma inną wersję gry.” - zaktualizujcie obie gry do tej samej wersji.
-- „Nie masz mapy tej gry” albo „Twoja kopia mapy tej gry różni się od kopii hosta” - instalacje się
-  różnią; ta sama wersja OpenLocoland po obu stronach to naprawia.
+- „Host ma OpenLocoland v0.2.15, ta gra v0.2.14: obaj gracze potrzebują tej samej wersji.” - zaktualizuj
+  starszą („Host ma inną wersję gry.”, gdy gra hosta jest starsza niż ta strona). „Obie gry to v0.2.15, ale ich
+  LocoFix.dll albo Locoland.exe się różnią” - jedną z nich zmieniono: uruchomcie Setup tej wersji jeszcze raz
+  na obu komputerach.
+- „Nie masz mapy tej gry” - host gra na mapie, której twoja gra nie ma.
 - „Host nie udowodnił, że zna hasło - to nie ta gra.” - sprawdź adres.
 - „Host zamknął połączenie.” - host anulował albo jego gra się zamknęła.
+- „Zły kod.” - litery i cyfry kodu nie są tymi od hosta; host ma teraz nowy kod, poproś o niego.
+- „Pod tym kodem nie czeka żadna gra - czy kod jest dobrze wpisany, a host nadal czeka?” - pod liczbą z
+  początku kodu nie czeka żaden host.
+- „Serwer spotkań nie odpowiada - czy jest połączenie z internetem?” - ten komputer nie może połączyć się
+  z serwerem spotkań; tak samo kończy się zapora, która nie wypuszcza niczego do internetu.
 
 Strona hosta też zapisuje nieudane próby: „Gracz podał złe hasło”, „Przyszedł gracz z inną wersją gry”,
-„Gracz, który przyszedł, nie ma tej mapy albo ma inną” - każda z adresem, z którego przyszedł. „Nie da
+„Gracz, który przyszedł, nie ma tej mapy” - każda z adresem, z którego przyszedł (przy innej wersji: wersja tamtego gracza) - i słowa o plikach, które się różnią, tak jak ma je strona dołączającego, z wierszem ZGŁOŚ PROBLEM. Po trzecim
+złym haśle hostowanie się kończy („Trzy razy podano złe hasło.”), tak jak przez internet po trzech graczach
+z rzędu, którzy przyszli ze złym kodem, inną wersją albo inną mapą: wybierz **ZAŁÓŻ GRĘ** jeszcze raz - przez
+internet dostaniesz wtedy nowy kod. „Nie da
 się otworzyć portu (używa go inny program?)” znaczy, że port jest zajęty: wybierz inny i powiedz o nim
 dołączającemu.
+
+**Gdy obie gry nie są takie same.** Zanim mecz się zacznie, obie gry porównują pliki, z którymi mecz się
+gra: mapę i jej skrypt, skrypty, które skrypt mapy wciąga, obiekty gry (`objects.res`) i używane mody. Muzyka,
+teksty, obrazy widoczne tylko w menu, skrypty, których żaden poziom nie używa, i nieużywane mody się nie
+liczą, tak samo jak język. Gdy coś się różni, strona to nazywa - pierwsze trzy pliki, w czyjej grze są zmienione
+i co zrobić - na przykład:
+
+„GRA DRUGIEGO GRACZA MA ZMIENIONE SKRYPTY: MAPS\SCRIPT\TRAIN.LGC. NIECH DRUGI GRACZ URUCHOMI SETUP JESZCZE
+RAZ: PRZYWRÓCI PLIKI GRY; MAPY, WYNIKI I POSTĘPY ZOSTANĄ.”
+
+- *Twoja gra* albo *gra drugiego gracza ma zmienione ...* - plik różni się od tego, który położył Setup:
+  najczęściej mod albo mapa skopiowane na własne pliki gry. Setup uruchomiony jeszcze raz w tym samym
+  folderze przywraca pliki gry; twoje własne mapy, tabele wyników i postępy w kampanii zostają, jak są.
+  Wraca też mapa gry, którą zastąpiłeś własną kopią.
+- *Gry mają różne pliki mapy* - obie mają różne kopie mapy meczu: skopiuj mapę hosta drugiemu graczowi
+  albo niech obaj używają tej, którą zainstalował Setup.
+- *Mody tylko w twojej grze / tylko w grze drugiego gracza / w innej wersji* - używajcie tych samych modów
+  (folder `mods`, pole **Mods** w okienku startowym).
+- *... choć obie są takie, jak zainstalował je Setup* - to błąd gry, nie twój: wyślij nam proszę zgłoszenie
+  przyciskiem **ZGŁOŚ PROBLEM** (niżej).
+
+Kilka rzeczy da się porównać dopiero po wczytaniu mapy - obrazy obiektów mapy i skrypty tak, jak gra je
+skompilowała; gdy one się różnią, obie gry startują, od razu wracają na stronę gry wieloosobowej, a strona mówi
+to samo, tymi samymi słowami.
+
+Po każdej takiej sytuacji strona gry wieloosobowej - u dołączającego i u hosta - ma wiersz **ZGŁOŚ PROBLEM**:
+kładzie zip na pulpicie (`OpenLocoland-mp-report-...zip`) i pyta, czy otworzyć na GitHubie stronę nowego
+zgłoszenia. Dołącz proszę zipy **obu graczy** do jednego zgłoszenia: są w nich logi trzech ostatnich meczów,
+odrzucone próby z listami plików obu stron, które się różniły, i lista plików tej kopii, które mecz porównuje -
+bez nazwiska, adresu, hasła i kodu. **Zgłoś problem** w okienku startowym kładzie te same pliki do swojego zipa.
 
 **Dwie gry na jednym komputerze.** Żeby spróbować samemu, skopiuj cały folder gry (**Folder gry** w
 okienku startowym go otwiera) w inne miejsce i uruchom `Locoland.exe` w każdym z dwóch folderów. W

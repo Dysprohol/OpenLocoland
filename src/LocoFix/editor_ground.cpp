@@ -46,8 +46,10 @@
 #include <cwchar>
 #include <cwctype>
 #include <functional>
+#include <limits>
 #include <map>
 #include <new>
+#include <unordered_map>
 
 #pragma comment(lib, "windowscodecs.lib")   // the GUIDs of WIC (the player's own textures); the DLL is COM's to load
 
@@ -164,10 +166,22 @@ std::vector<uint16_t> g_land;
 // under a liquid, land_take_original): its land is at the row of the point it shows (land_index); every other pixel's
 // original is the picture as read, and its land is the land's pixel i (land_at_original)
 std::vector<uint8_t> g_original_made;
-// a pixel the Water tool lowered in this session, or whose ground under a lake <map>.lakes gave back: the eraser's
-// stroke as a whole gives the original's depth back to these only (erase_depth_to_cells), not to ground that Ground
-// height lowered
+// A pixel's bits for the Water tool. WATER_LOWERED: it lowered the pixel in this session, or <map>.lakes gave back its
+// ground under a lake - the eraser's stroke as a whole gives the original's depth back to these only
+// (erase_depth_to_cells), not to ground that Ground height lowered. WATER_WET: a stroke of the Water tool went over it
+// since it was last taken away there (or a lake's ground came from <map>.lakes). WATER_KEPT: the pixel as it was when
+// the Water tool first went over it is in g_dry - kept only where that differs from the picture as read (the original):
+// ground the session's own tools changed first. The eraser gives those back exactly (ground_lower); before 2026-12-16
+// it gave the picture as read back there, and over ground Ground height had raised, lowered, flattened or roughened
+// before the water the depth stayed at the lake's bed (the test rig, a lake laid and taken away across the map's old
+// edge: 119 cells, 4695 px up to 51 levels under their ground, its water left in 8 px blocks).
+constexpr uint8_t WATER_LOWERED = 1, WATER_KEPT = 2, WATER_WET = 4;
 std::vector<uint8_t> g_water_lowered;
+struct Dry {
+    uint16_t height, colour;
+    uint8_t texture, shaded;
+};
+std::unordered_map<uint32_t, Dry> g_dry;   // by pixel: its depth, colour, painted texture and baked shadow before the water
 std::vector<short> g_land_grid;
 // the GRID whose light the land's colours carry: g_land_grid's, but the level of the Water tool's land
 // given back where it was laid (flat ground of a flat window, ground_shade_follow)
@@ -204,6 +218,8 @@ struct KeptGround {
     int w = 0, h = 0;
     std::vector<uint16_t> original_pixels, original_heights;
     std::vector<uint8_t> textures_of;
+    std::vector<uint8_t> water;   // g_water_lowered and g_dry: the eraser gives back the same after the run
+    std::unordered_map<uint32_t, Dry> dry;
 } g_kept;
 
 std::vector<std::string> fields(const std::string& line) {
@@ -909,91 +925,12 @@ constexpr uint16_t GROUND_SPEED = 71, GROUND_SPEED_LIT = 72;   // editor_newmap.
 constexpr float OLD_LIGHT[3] = {-0.42f, -0.50f, 0.76f};
 bool g_light_lit = true;
 
-// The band past the map's bottom edge (the rows between the last row's ground and the frame, editor_edit.cpp "the map's
-// edges"): the last row's ground going down - or up - smoothly to the edge's level over BAND_TAPER px, lit as any ground.
-// The edge's level under a column is the most common last-row level within BAND_REACH cells either way, its mean over
-// BAND_SMOOTH cells either way (a wide plateau's level changes across smoothly): a hill or a hollow at the edge is rounded
-// off at its foot, ground that ends before the edge leaves the band flat. The last row going on straight down (until
-// 2026-12-11) drew a raise there as a line, then as straight stripes to the frame, unlit (issue #20); a mirror of the
-// ground over the edge drew a hill standing just over it a second time (the maintainer's choice of the taper).
-constexpr float BAND_TAPER = 64;
-constexpr int BAND_REACH = 16, BAND_SMOOTH = 8;
-
-void band_levels(const short* z, int w, int h, std::vector<float>& out) {
-    const short* last = z + static_cast<size_t>(h - 1) * w;
-    std::vector<int> common(static_cast<size_t>(w));
-    std::vector<short> window;
-    for (int cx = 0; cx < w; ++cx) {
-        window.assign(last + (std::max)(0, cx - BAND_REACH), last + (std::min)(w - 1, cx + BAND_REACH) + 1);
-        std::sort(window.begin(), window.end());
-        int best = window[0], count = 0;
-        for (size_t i = 0; i < window.size();) {
-            size_t j = i;
-            while (j < window.size() && window[j] == window[i]) ++j;
-            const int n = static_cast<int>(j - i);   // a tie: the level nearest the column's own
-            if (n > count || (n == count && std::abs(window[i] - last[cx]) < std::abs(best - last[cx]))) {
-                best = window[i];
-                count = n;
-            }
-            i = j;
-        }
-        common[static_cast<size_t>(cx)] = best;
-    }
-    out.assign(static_cast<size_t>(w), 0.0f);
-    for (int cx = 0; cx < w; ++cx) {
-        int sum = 0, n = 0;
-        for (int c = (std::max)(0, cx - BAND_SMOOTH); c <= (std::min)(w - 1, cx + BAND_SMOOTH); ++c, ++n) sum += common[static_cast<size_t>(c)];
-        out[static_cast<size_t>(cx)] = static_cast<float>(sum) / n;
-    }
-}
-
-// The edge's level at x (band_levels between the cells' middles). The levels of the last few GRIDs asked are kept, a
-// thread's own (the relief and Paint ask from the pool's threads), each with its last row: worked out again when the row
-// differs.
-float band_level(const short* z, int w, int h, float x) {
-    struct Kept {
-        const short* z = nullptr;
-        int w = 0;
-        std::vector<short> row;
-        std::vector<float> levels;
-    };
-    thread_local Kept kept[4];
-    thread_local int next = 0;
-    const short* row = z + static_cast<size_t>(h - 1) * w;
-    Kept* k = nullptr;
-    for (Kept& e : kept)
-        if (e.z == z && e.w == w && std::memcmp(e.row.data(), row, sizeof(short) * w) == 0) k = &e;
-    if (!k) {
-        k = &kept[next];
-        next = (next + 1) % 4;
-        k->z = z;
-        k->w = w;
-        k->row.assign(row, row + w);
-        band_levels(z, w, h, k->levels);
-    }
-    const float fx = x / 8 - 0.5f;
-    const int x0 = floor_int(fx);
-    const float tx = fx - x0;
-    const auto level = [&](int c) { return k->levels[static_cast<size_t>((std::max)(0, (std::min)(w - 1, c)))]; };
-    return level(x0) + (level(x0 + 1) - level(x0)) * tx;
-}
-
-// The band's ground at y past the edge: `last` the last row's ground at the column, `base` the edge's level there.
-float band_taper(float y, float edge, float last, float base) {
-    const float t = (std::min)(1.0f, (y - edge) / BAND_TAPER);
-    return last + (base - last) * (1 - std::cos(t * 3.14159265f)) / 2;
-}
-
+// The rows past the map's last row (editor_edit.cpp "the rows past the GRID's last") are ground of their own: every
+// function here takes a GRID with those rows in it, and past its last row the ground is that row's.
 struct Grid {
     const short* z;
     int w, h;
-    // a point past the bottom edge (the band)
-    float band(float x, float y) const {
-        const float edge = h * 8.0f;
-        return band_taper(y, edge, at(x, edge - 0.001f), band_level(z, w, h, x));
-    }
     float at(float x, float y) const {
-        if (y >= h * 8.0f) return band(x, y);
         const float fx = x / 8 - 0.5f, fy = y / 8 - 0.5f;
         const int x0 = floor_int(fx), y0 = floor_int(fy);
         const float tx = fx - x0, ty = fy - y0;
@@ -1027,13 +964,10 @@ struct GridColumn {
     const Grid* grid = nullptr;
     float x = 0;
     int lo = 0, hi = -1;
-    float band_last = 0, band_base = 0;   // Grid::band's for this column
     std::vector<float> rows;
     void make(const Grid& g, float column_x, int first, int last) {
         grid = &g;
         x = column_x;
-        band_last = g.at(x, g.h * 8 - 0.001f);
-        band_base = band_level(g.z, g.w, g.h, x);
         lo = (std::max)(0, first);
         hi = (std::min)(g.h - 1, last);
         if (hi < lo) return;
@@ -1051,7 +985,6 @@ struct GridColumn {
         const float fy = y / 8 - 0.5f;
         const int y0 = floor_int(fy);
         const float ty = fy - y0;
-        if (y >= grid->h * 8.0f) return band_taper(y, grid->h * 8.0f, band_last, band_base);   // the band (Grid::band)
         const int ra = (std::max)(0, (std::min)(grid->h - 1, y0)), rb = (std::max)(0, (std::min)(grid->h - 1, y0 + 1));
         if (ra < lo || rb > hi || ra > hi || rb < lo) return grid->at(x, y);
         const float top = rows[static_cast<size_t>(ra - lo)], bottom = rows[static_cast<size_t>(rb - lo)];
@@ -1247,21 +1180,29 @@ void land_keep(size_t j) {
 // The picture's pixel (px, py) painted with colour c, as much as a: the land of the ground it shows
 // gets it too - every point from its own (its height texel's level) to the next row's, so a slope seen
 // at a grazing angle, several points of ground in a row, is painted whole (at most 64 points a pixel).
+// The pixel's own point takes c; each further one its own colour, `own(j, y)` - the land's pixel j of the point y: the
+// texture's texel there, or its original -, where the caller gives one. Until 2026-12-16 every point took c: the points
+// one pixel shows at a grazing angle - a lake's steep shore - got that pixel's colour in a column of the land, up to 64
+// rows of one colour, and ground raised there later (FLATTEN over the bed) showed it as vertical streaks (the test rig,
+// tools/ground_fuzz.py seed 24, on the build before the rows past the map as on the one after; in a model of a shore
+// painted with the right button and flattened, 46 px a column in runs of 16 and more, 0 after).
 // Called before the pixel's height texel changes.
-void land_paint(int px, int py, size_t i, uint16_t c, float a) {
+void land_paint(int px, int py, size_t i, uint16_t c, float a, const std::function<uint16_t(size_t, float)>& own = nullptr) {
     if (!g_stroke || !land_on() || a <= 0) return;
     const float x = px + g_left + 0.5f;
     const float y0 = py + g_top + (g_heights[i] - 1026) / 8.0f;
     float y1 = y0 + 1;
     if (py + 1 < g_h) y1 = (std::max)(y1, py + 1 + g_top + (g_heights[i + g_w] - 1026) / 8.0f);
     const int n = (std::min)(64, (std::max)(1, ceil_int(y1 - y0 - 0.01f)));
-    long long last = -1;
+    long long last = -1, first = -1;
     for (int k = 0; k < n; ++k) {
         const long long j = land_index(px, x, y0 + k);
         if (j < 0 || j == last) continue;
         last = j;
+        if (first < 0) first = j;
         if (!land_keep_or_give_up(static_cast<size_t>(j))) return;
-        g_land[static_cast<size_t>(j)] = blend(g_land[static_cast<size_t>(j)], c, a);
+        const uint16_t to = own && j != first ? own(static_cast<size_t>(j), y0 + k) : c;
+        g_land[static_cast<size_t>(j)] = blend(g_land[static_cast<size_t>(j)], to, a);
     }
 }
 
@@ -1532,6 +1473,7 @@ void ground_reset() {
     release(g_land);
     release(g_original_made);
     release(g_water_lowered);
+    std::unordered_map<uint32_t, Dry>().swap(g_dry);
     release(g_land_grid);
     release(g_land_light);
     release(g_land_kept);
@@ -1557,6 +1499,8 @@ void ground_keep() {
     g_kept.original_pixels = std::move(g_original_pixels);
     g_kept.original_heights = std::move(g_original_heights);
     g_kept.textures_of = std::move(g_textures_of);
+    g_kept.water = std::move(g_water_lowered);
+    g_kept.dry = std::move(g_dry);
     ground_reset();
 }
 
@@ -1573,6 +1517,10 @@ void ground_take_kept() {
     g_original_pixels = std::move(k.original_pixels);
     g_original_heights = std::move(k.original_heights);
     g_textures_of = std::move(k.textures_of);
+    if (k.water.size() == g_pixels.size() && g_water_lowered.size() == g_pixels.size()) {
+        g_water_lowered = std::move(k.water);
+        g_dry = std::move(k.dry);
+    }
     g_image = k.image;
     g_painted = k.painted;
     patch::log("ground: back from the run - the original picture is %s's again%s", g_image.c_str(), g_painted ? " (painted)" : "");
@@ -1783,6 +1731,17 @@ void ground_paint(float x, float y, float radius, int texture, bool restore, flo
         }
         colour = c;
     };
+    // the land's own colour of a further point a pixel shows (land_paint): its original, or the texture's texel at the land's
+    // pixel j itself (a transparent one: the land as it is), lit for the land's GRID there
+    const auto own_of = [&](int px) {
+        return std::function<uint16_t(size_t, float)>([&, px](size_t j, float gy) -> uint16_t {
+            if (restore) return g_original_pixels[j];
+            const int row = static_cast<int>(j / static_cast<size_t>(g_w));
+            if (sample_alpha(g_textures[texture], px, row) == 0) return g_land[j];
+            const uint16_t t = sample(g_textures[texture], px, row);
+            return !grid ? t : lit(t, land_light().light(px + g_left + 0.5f, gy));
+        });
+    };
     if (restore || !g_stroke) {   // the right button's original: its dabs change the heights the colours are read at
         each_pixel(x, y, radius, [&](int px, int py, size_t i, float w) {
             float a = w * strength;
@@ -1791,7 +1750,7 @@ void ground_paint(float x, float y, float radius, int texture, bool restore, flo
             work_out(px, py, i, alpha, colour, land_colour);
             if (alpha == 0) return;
             if (alpha < 255) a *= alpha / 255.0f;
-            if (land) land_paint(px, py, i, land_colour, a);
+            if (land) land_paint(px, py, i, land_colour, a, own_of(px));
             g_pixels[i] = blend(g_pixels[i], colour, a);
             if (a >= 0.5f) g_textures_of[i] = restore || alpha < 255 ? NO_TEXTURE : static_cast<uint8_t>(texture);
         }, hard);
@@ -1881,7 +1840,7 @@ void ground_paint(float x, float y, float radius, int texture, bool restore, flo
                 const float a = cell->a;
                 const size_t i = static_cast<size_t>(py) * g_w + px;
                 if (cell->land_row == LAND_SEVERAL) {
-                    land_paint(px, py, i, cell->land_colour, a);
+                    land_paint(px, py, i, cell->land_colour, a, own_of(px));
                     land = land_on();
                 } else if (cell->land_row >= 0 && a > 0) {
                     const size_t j = static_cast<size_t>(cell->land_row) * g_w + px;
@@ -2029,7 +1988,7 @@ void ground_bed(const std::vector<BedRail>& rails, size_t paint, int kind, float
                     if (a <= 0) continue;
                     const size_t i = static_cast<size_t>(py) * g_w + px;
                     if (restore) {
-                        land_paint(px, py, i, g_original_pixels[i], a);
+                        land_paint(px, py, i, g_original_pixels[i], a, [](size_t j, float) { return g_original_pixels[j]; });
                         g_pixels[i] = blend(g_pixels[i], shade_kept(i, g_original_pixels[i]), a);
                         if (a >= 0.5f) g_textures_of[i] = NO_TEXTURE;
                     } else {
@@ -2160,6 +2119,19 @@ void ground_lower(float x, float y, float radius, int bed, int texture, bool res
         // lake saved before, its bed's colour on dry ground, left as a dark rim otherwise. Made the original
         // (as the GRID's cells are), the land stays what a later dab or stroke, Paint's Shift and Run the
         // level give back, and a pixel the session painted keeps its own original
+        const bool flags = g_water_lowered.size() == g_heights.size();
+        if (restore && flags && (g_water_lowered[i] & WATER_KEPT)) {   // as it was before the water, exactly
+            const auto d = g_dry.find(static_cast<uint32_t>(i));
+            if (d != g_dry.end()) {
+                g_heights[i] = d->second.height;
+                g_pixels[i] = d->second.colour;
+                g_textures_of[i] = d->second.texture;
+                if (g_shaded.size() > i) g_shaded[i] = d->second.shaded;
+                g_water_lowered[i] = static_cast<uint8_t>(g_water_lowered[i] & ~WATER_WET);
+                return;
+            }
+        }
+        if (restore && flags) g_water_lowered[i] = static_cast<uint8_t>(g_water_lowered[i] & ~WATER_WET);
         const uint16_t original = g_original_heights[i];
         bool made = false;   // the original made anew here
         bool over_known = false;
@@ -2195,10 +2167,21 @@ void ground_lower(float x, float y, float radius, int bed, int texture, bool res
             if (w >= 0.5f) g_textures_of[i] = NO_TEXTURE;
             return;
         }
+        if (g_water_lowered.size() == g_heights.size() && !(g_water_lowered[i] & WATER_WET)) {
+            // the first water over it since it was dry: kept as it is when the session changed it (the eraser gives it back)
+            const bool as_read = g_heights[i] == g_original_heights[i] && g_pixels[i] == g_original_pixels[i] && g_textures_of[i] == NO_TEXTURE;
+            if (as_read) {
+                g_water_lowered[i] = static_cast<uint8_t>(g_water_lowered[i] & ~WATER_KEPT);
+            } else {
+                g_dry[static_cast<uint32_t>(i)] = {g_heights[i], g_pixels[i], g_textures_of[i], g_shaded.size() > i ? g_shaded[i] : uint8_t(0)};
+                g_water_lowered[i] |= WATER_KEPT;
+            }
+            g_water_lowered[i] |= WATER_WET;
+        }
         const float lowered = g_heights[i] + (bed_height - g_heights[i]) * w;
         if (lowered < g_heights[i]) {
             g_heights[i] = static_cast<uint16_t>(lowered);
-            if (g_water_lowered.size() == g_heights.size()) g_water_lowered[i] = 1;
+            if (g_water_lowered.size() == g_heights.size()) g_water_lowered[i] |= WATER_LOWERED;
         }
         if (tex) g_pixels[i] = blend(g_pixels[i], shade_kept(i, sample(g_textures[texture], px, py, first_lay(g_textures[texture]))), w * 0.85f);
         if (tex && w * 0.85f >= 0.5f) g_textures_of[i] = static_cast<uint8_t>(texture);
@@ -2230,10 +2213,37 @@ int ground_depth_follow_cells(float x, float y, float radius, const std::functio
             // tell about; put down to it, the hill's picture stood up to 15 levels under its GRID (the test rig's random
             // series, seed 1: a hill, then the Water tool's eraser over it, 2026-12-10)
             if (g_heights[i] >= o) continue;
-            if (water_only && g_water_lowered.size() == g_heights.size() && !g_water_lowered[i]) continue;
+            const bool flags = g_water_lowered.size() == g_heights.size();
+            if (flags && (g_water_lowered[i] & WATER_KEPT)) continue;   // given back as it was before the water (ground_lower)
+            // only what the Water tool lowered: a pixel Ground height had lowered by 2 levels or less beside the lake went
+            // up to the picture as read with its cell given back (in a model of the eraser 5 px of 3 strokes, 69 px of colour)
+            (void)water_only;
+            if (flags && !(g_water_lowered[i] & WATER_LOWERED)) continue;
             const float shown = (o - 1026) / 8.0f;   // the level the original shows here, and its cell
-            const int gx = floor_int((px + g_left + 0.5f) / 8), gy = floor_int((py + g_top + 0.5f + shown) / 8);
+            const float sx = px + g_left + 0.5f, sy = py + g_top + 0.5f + shown;
+            const int gx = floor_int(sx / 8), gy = floor_int(sy / 8);
             const int now = level(gx, gy);
+            // the ground at the point the original shows, between the cells' middles as the relief draws it (a cell past
+            // the GRID's rows is the nearest one's): until 2026-12-16 the nearest cell's level, which on a slope stands
+            // more than 2 levels off the point between - after a load the lake's bed stayed there under ground given back
+            // (in a model of the eraser on shaped ground: 5,330 px up to 77 levels under it, three lakes)
+            float ground = -1;
+            {
+                const float fx = sx / 8 - 0.5f, fy = sy / 8 - 0.5f;
+                const int ax = floor_int(fx), ay = floor_int(fy);
+                const float tx = fx - ax, ty = fy - ay;
+                int a = level(ax, ay), b = level(ax + 1, ay), c = level(ax, ay + 1), e = level(ax + 1, ay + 1);
+                if (a < 0) a = b;
+                if (b < 0) b = a;
+                if (c < 0) c = e;
+                if (e < 0) e = c;
+                if (a < 0) a = c, b = e;
+                if (c < 0) c = a, e = b;
+                if (a >= 0 && c >= 0) {
+                    const float top = a + (b - a) * tx, bottom = c + (e - c) * tx;
+                    ground = top + (bottom - top) * ty;
+                }
+            }
             // the ground there is the original's: the level the original shows, or - on a picture with a relief of its own,
             // a campaign map's terrain, whose depth does not follow the GRID - the cell back at its level as the map was read
             // (the land's GRID). Without the second, the eraser left a lake's bed in the picture of a mission's terrain:
@@ -2241,7 +2251,7 @@ int ground_depth_follow_cells(float x, float y, float radius, const std::functio
             // before 2026-12-10 put the original back there)
             const bool as_read = land && gx >= 0 && gy >= 0 && gx < g_land_gw && gy < g_land_gh &&
                                  now == g_land_grid[static_cast<size_t>(gy) * g_land_gw + gx];
-            if (now < 0 || (std::fabs(now - shown) > DEPTH_AGREE && !as_read)) continue;
+            if (now < 0 || ground < 0 || (std::fabs(ground - shown) > DEPTH_AGREE && !as_read)) continue;
             const bool inside = (px - cx) * (px - cx) + (py - cy) * (py - cy) <= radius * radius;
             if (!inside && !given(gx, gy)) continue;   // not this dab's: the water beside the brush stays as it is
             g_heights[i] = o;
@@ -2289,9 +2299,10 @@ void ground_relief(const short* from, const short* to, int gw, int gh, int cx0, 
                 g_shade[c] = static_cast<short>(d ? to[c] + left : g_shade_start[c]);
             }
     const Grid lit_for{land ? g_shade.data() : to, gw, gh};
-    const float map_h = static_cast<float>(gh) * 8;   // the ground's points are 0 <= y < map_h
     const int changed_x0 = cx0, changed_x1 = cx1;   // (rows_lo / rows_hi: of these columns)
-    const bool last_row = cy1 >= gh - 1;   // the band takes its ground from the last row (Grid::band): drawn down to the frame
+    // The GRID's rows past the map's last (the ground the picture shows between the last row and the frame) are rows of
+    // `from` and `to` as any other (editor_edit.cpp "the rows past the GRID's last"): a stroke there changes their cells
+    // and the picture is drawn where those show, as anywhere.
     // the cells around the changed ones too: the heights between the middles and the light use them
     cx0 = (std::max)(0, cx0 - 2);
     cy0 = (std::max)(0, cy0 - 2);
@@ -2309,23 +2320,31 @@ void ground_relief(const short* from, const short* to, int gw, int gh, int cx0, 
             }
         }
     // the screen rows where the changed ground showed or shows now
-    // - and with the last row, every row down to the frame (the band, Grid::band). Drawn only down to the last row's own
-    // ground, raised there it showed as a line - its edge - over the old band (the maintainer, 2026-12-11: "the bottom
-    // strip still cuts it off", only Ground height: Water and Paint draw what is under the cursor)
-    const int s_lo = cy0 * 8 - z_max - 1, s_hi = last_row ? (std::max)((cy1 + 1) * 8 - z_min + 1, gh * 8 - 1) : (cy1 + 1) * 8 - z_min + 1;
+    const int s_lo = cy0 * 8 - z_max - 1, s_hi = (cy1 + 1) * 8 - z_min + 1;
     const int y_start = s_hi + column_max + 1, y_end = s_lo + column_min - 1;
     // the first cell middle (8k + 4) above y_start: the walk steps from middle to middle by an integer
     // (in single precision, 8 * floor((ya - 4.0001f) / 8) + 4 gave ya itself from 2060 down the map -
     // ya - 4.0001f rounds to 8k there - and the walk stood still: the editor hung on a tall map, issue #12)
     const int m_start = static_cast<int>(std::floor((y_start - 5) / 8.0));
-    // the old ground's own walk of a column: the ground point each screen row showed (its y; the
-    // rows from s_lo to the lowest any point of the walk can reach)
-    const int o_lo = s_lo, o_hi = y_start - column_min + 1;
+    // the old ground's own walk of a column: the ground point each screen row showed (its y) - every row a point the walk
+    // draws can have shown in the stroke's start picture (a point y_end .. y_start, its old level column_min ..
+    // column_max), from every old ground that can show in them (from y_old: ground further on shows under y_start -
+    // column_min). The frames of a drag draw what changed since the frame before against the stroke's start: ground
+    // an earlier frame moved has its old row outside this frame's rows, where the walk from y_start down to s_lo did
+    // not go - the row had no ground point (or the crest in front of y_start that hid it was never walked), the point
+    // was taken for one its old row did not show, and its depth was carried on from that one's, a whole wall's height
+    // that every later stroke kept (a pit dug by clicks and filled by a drag: in the test rig 428 px up to 68 levels
+    // over level ground before, 0 after; 2026-12-16)
+    const int y_old = y_start + (column_max - column_min);
+    const int m_old = static_cast<int>(std::floor((y_old - 5) / 8.0));
+    const int o_lo = y_end - column_max - 1, o_hi = y_old - column_min + 1;
     const size_t shown_size = static_cast<size_t>((std::max)(1, o_hi - o_lo + 1));
     // the GRIDs down each column (GridColumn): the old and the new ground, the light the picture shows and the land's,
-    // the land's GRID - for the cell rows the walk reaches (y_end to y_start, and 4 px more for the light)
+    // the land's GRID - for the cell rows the walk reaches (y_end to y_start, and 4 px more for the light; the old ground
+    // to y_old)
     const Grid lg = land ? land_grid() : f;
     const int row_lo = floor_int((y_end - 8) / 8.0f - 0.5f) - 1, row_hi = floor_int((y_start + 8) / 8.0f - 0.5f) + 2;
+    const int row_old = floor_int((y_old + 8) / 8.0f - 0.5f) + 2;
     // With the rows changed in each column (rows_lo / rows_hi, a Ground height stroke's since the last frame) a column
     // of the picture is drawn only in the screen rows where the changed ground of its own columns and the two on either
     // side showed or shows now - worked out as s_lo .. s_hi above, for those cells alone -, not in those of the whole
@@ -2334,8 +2353,8 @@ void ground_relief(const short* from, const short* to, int gw, int gh, int cx0, 
     // The columns go to the pool (thread_pool.h), each part a run of whole columns. A column x writes the picture's column
     // px = floor(x - g_left) and no other (x + 1 - g_left rounds onto the same grid as x - g_left, a column further on), and
     // reads the stroke's start picture, the land, the GRIDs and the light worked out above - nothing changes them while it
-    // runs; the GRIDs down the column, `shown` and the band are the part's own (the band is worked out again at a part's first
-    // column: it depends on the column's cell alone). With one thread it is the one loop over every column, as before.
+    // runs; the GRIDs down the column, `shown` and the rows drawn are the part's own (the rows are worked out again at a
+    // part's first column: they depend on the column's cell alone). With one thread it is the one loop over every column.
     const int x_first = cx0 * 8, x_count = (cx1 + 1) * 8 - x_first;
     struct Drawn {
         int px0, px1, py0, py1;
@@ -2369,12 +2388,13 @@ void ground_relief(const short* from, const short* to, int gw, int gh, int cx0, 
                             zx = (std::max)({zx, a, b2});
                         }
                     band_lo = (std::max)(s_lo, r0 * 8 - zx - 1);
-                    band_hi = r1 >= gh - 1 ? s_hi : (std::min)(s_hi, (r1 + 1) * 8 - zn + 1);   // the last row's: to the frame
+                    band_hi = (std::min)(s_hi, (r1 + 1) * 8 - zn + 1);
                 }
             }
             if (band_hi < band_lo) continue;
+            const int walk_lo = band_lo;
             const float fx = x + 0.5f;
-            F.make(f, fx, row_lo, row_hi);
+            F.make(f, fx, row_lo, row_old);
             T.make(t, fx, row_lo, row_hi);
             if (land) {
                 L.make(lit_for, fx, row_lo, row_hi);
@@ -2385,10 +2405,13 @@ void ground_relief(const short* from, const short* to, int gw, int gh, int cx0, 
             // each): a stretch coming up the screen gives each row it reaches the ground point that
             // reaches it - a sample a row; one going down the screen (rising steeper than 1:1) is hidden
             std::fill(shown.begin(), shown.end(), -1.0f);
+            float old_front = 0;   // the old ground's highest screen row past y_start (its middles and y_old)
             {
                 int top = o_hi + 1;
-                float ya = static_cast<float>(y_start), sa = ya - F.at(ya);
-                for (int m = m_start; ya > y_end; --m) {
+                float ya = static_cast<float>(y_old), sa = ya - F.at(ya);
+                old_front = sa;
+                // (once a row reaches o_lo no other is given one: the rest of the walk is for old_front alone)
+                for (int m = m_old; ya > y_end && (top > o_lo || ya > y_start); --m) {
                     const float yb = static_cast<float>((std::max)(y_end, 8 * m + 4)), sb = yb - F.at(yb);
                     if (sb < sa) {
                         const int first = (std::min)(top - 1, ceil_int(sa) - 1);
@@ -2398,6 +2421,7 @@ void ground_relief(const short* from, const short* to, int gw, int gh, int cx0, 
                             top = r;
                         }
                     }
+                    if (yb >= y_start) old_front = (std::min)(old_front, sb);
                     ya = yb;
                     sa = sb;
                 }
@@ -2406,14 +2430,14 @@ void ground_relief(const short* from, const short* to, int gw, int gh, int cx0, 
             float ya = static_cast<float>(y_start), za = T.at(ya);
             // the old ground's highest screen row in front of the walk's point: a point whose old row is
             // below it was hidden in the stroke's start picture - that picture has no texel of it there
-            float old_top = ya - F.at(ya);
-            for (int m = m_start; ya > y_end && top > band_lo; --m) {
+            float old_top = (std::min)(ya - F.at(ya), old_front);
+            for (int m = m_start; ya > y_end && top > walk_lo; --m) {
                 const float yb = static_cast<float>((std::max)(y_end, 8 * m + 4)), zb = T.at(yb);
                 const float sa = ya - za, sb = yb - zb;
                 if (sb < sa) {
                     const float k = (sa - sb) / (ya - yb);
                     const int first = (std::min)(top - 1, ceil_int(sa) - 1);
-                    const int last = (std::max)(band_lo, ceil_int(sb));
+                    const int last = (std::max)(walk_lo, ceil_int(sb));
                     for (int r = first; r >= last; --r) {
                         if (r > band_hi) {   // above the band: drawn by an earlier frame, the same (the walk goes on under it)
                             top = r;
@@ -2447,8 +2471,7 @@ void ground_relief(const short* from, const short* to, int gw, int gh, int cx0, 
                                                   : y;
                         const float zs = F.at(shown_y);
                         // a point before the map's first row of ground (the walk goes on past it, the GRID read at
-                        // its edge row there): no ground of its own - drawn unlit (past the last row: the band, lit as
-                        // any, Grid::band). Lit as the edge row's slope across, every such row took the
+                        // its edge row there): no ground of its own - drawn unlit. Lit as the edge row's slope across, every such row took the
                         // edge's light: ground lowered at the map's bottom edge drew a dark band with straight
                         // sides from the hollow down to the frame (issue #20, 1: "the smearing at the top and at
                         // the bottom")
@@ -2538,7 +2561,11 @@ void ground_relief(const short* from, const short* to, int gw, int gh, int cx0, 
     upload(px0, py0, px1 + 1, py1 + 1);
 }
 
-float ground_band_z(const short* z, int w, int h, float x, float y) { return Grid{z, w, h}.at(x, y); }
+void ground_band_unseen(const short* grid, int gw, int gh, short* out, int rows) {
+    if (!grid || !out || gw <= 0 || gh <= 0) return;
+    for (int k = 0; k < rows; ++k)
+        std::copy(grid + static_cast<size_t>(gh - 1) * gw, grid + static_cast<size_t>(gh) * gw, out + static_cast<size_t>(k) * gw);
+}
 
 bool campaign_ground_image(const std::string& image) {
     // maps\lNN\lNN.vid
@@ -2911,7 +2938,101 @@ template <typename F> void each_seen(const Grid& t, int x0, int x1, int w, int h
     }
 }
 
+// The rows past a map's last row as a picture (pw x ph, its top left corner at left, top on the map's screen;
+// `height(px, py)`: its height texel, < 0 none) shows them: each column's rows from the frame up give the ground points
+// they show (the point x, y at level z is at the screen row y - z, so a row shows y = its screen row + z), a cell's
+// middle between two of them that are at most 16 px apart takes their level there; a middle no row shows - hidden
+// behind higher ground, or drawn under the picture's last row - the level of the nearest one shown above it in its
+// column, the last GRID row's when none is.
+void band_from_picture(const short* grid, int gw, int gh, int pw, int ph, float left, float top, const std::function<int(int, int)>& height,
+                       short* out, int rows) {
+    std::vector<uint8_t> shown(static_cast<size_t>(rows) * gw, 0);
+    const float edge = gh * 8.0f;
+    std::vector<std::pair<float, float>> seen;   // (y, z), from the frame up: y going down
+    for (int cx = 0; cx < gw; ++cx) {
+        const int px = floor_int(cx * 8 + 4.0f - left);
+        if (px < 0 || px >= pw) continue;
+        seen.clear();
+        float last = 1e30f;
+        for (int py = ph - 1; py >= 0; --py) {
+            const int texel = height(px, py);
+            if (texel < 0) continue;
+            const float z = (texel - 1026) / 8.0f, y = py + top + z;
+            if (y >= last) continue;   // not further back than the row under it: not ground in its own place
+            last = y;
+            seen.push_back({y, z});
+            if (y < edge - 8) break;   // past the last row's middle
+        }
+        for (int k = 0; k < rows; ++k) {
+            const float yk = (gh + k) * 8 + 4.0f;
+            for (size_t i = 0; i + 1 < seen.size(); ++i) {
+                const float ya = seen[i].first, yb = seen[i + 1].first;
+                if (ya < yk || yb > yk) continue;
+                if (ya - yb <= 16) {
+                    const float z = seen[i].second + (seen[i + 1].second - seen[i].second) * (ya - yk) / (std::max)(1e-3f, ya - yb);
+                    out[static_cast<size_t>(k) * gw + cx] = static_cast<short>((std::max)(0L, (std::min)(400L, std::lround(z))));
+                    shown[static_cast<size_t>(k) * gw + cx] = 1;
+                }
+                break;
+            }
+        }
+    }
+    for (int cx = 0; cx < gw; ++cx) {
+        short above = grid[static_cast<size_t>(gh - 1) * gw + cx];
+        for (int k = 0; k < rows; ++k) {
+            const size_t i = static_cast<size_t>(k) * gw + cx;
+            if (shown[i]) above = out[i];
+            else out[i] = above;
+        }
+    }
+}
+
 }  // namespace
+
+void ground_band_given(const short* grid, int gw, int gh, int pw, int ph, float left, float top, const std::function<int(int, int)>& height,
+                       short* out, int rows) {
+    band_from_picture(grid, gw, gh, pw, ph, left, top, height, out, rows);
+}
+
+bool ground_band_given(const std::string& image, float x, float y, const short* grid, int gw, int gh, short* out, int rows) {
+    if (!grid || gw <= 0 || gh <= 0) return false;
+    if (g_ready && !image.empty() && image == g_image) {   // the picture in memory (what the next save writes)
+        band_from_picture(grid, gw, gh, g_w, g_h, g_left, g_top,
+                          [](int px, int py) { return static_cast<int>(g_heights[static_cast<size_t>(py) * g_w + px]); }, out, rows);
+        return true;
+    }
+    int w = 0, h = 0;
+    std::vector<uint16_t> pixels, heights;
+    try {
+        if (image.empty() || !read_ground_picture(image, w, h, pixels, heights)) {
+            ground_band_unseen(grid, gw, gh, out, rows);
+            return false;
+        }
+    } catch (const std::bad_alloc&) {
+        ground_band_unseen(grid, gw, gh, out, rows);
+        return false;
+    }
+    release(pixels);
+    band_from_picture(grid, gw, gh, w, h, x - w / 2.0f, y - h / 2.0f,
+                      [&](int px, int py) { return static_cast<int>(heights[static_cast<size_t>(py) * w + px]); }, out, rows);
+    return true;
+}
+
+void ground_seen(const short* grid, int gw, int gh, int pw, int ph, float left, float top,
+                 const std::function<void(int px, int py, float y, float z)>& f) {
+    if (!grid || gw <= 0 || gh <= 0) return;
+    each_seen(Grid{grid, gw, gh}, 0, gw * 8, pw, ph, left, top, [&](int px, int py, int, int, float y, float z) { f(px, py, y, z); });
+}
+
+float ground_light_at(const short* grid, int gw, int gh, float x, float y, bool sun) {
+    const Grid g{grid, gw, gh};
+    const float dx = (g.at(x + 4, y) - g.at(x - 4, y)) / 8, dy = (g.at(x, y + 4) - g.at(x, y - 4)) / 8;
+    const float* l = sun ? SUN : OLD_LIGHT;
+    const float n = sqrt_float(dx * dx + dy * dy + 1);
+    return 0.5f + 0.5f * (std::max)(0.0f, (-dx * l[0] - dy * l[1] + l[2]) / n) / l[2];
+}
+
+uint16_t ground_lit(uint16_t colour, float light) { return lit(colour, (std::max)(0.55f, (std::min)(1.4f, light))); }
 
 int ground_depth_check(const short* grid, int gw, int gh, int cx0, int cy0, int cx1, int cy1, int& pixels, float& worst,
                        int& wx, int& wy) {
@@ -2934,11 +3055,228 @@ int ground_depth_check(const short* grid, int gw, int gh, int cx0, int cy0, int 
 }
 
 // The depth an older version's relief left standing over the ground (editor_ground.h).
-DepthRepair ground_depth_repair(const std::string& image, float x, float y, const short* grid, int gw, int gh,
-                                const std::vector<DepthRail>& rails, const std::function<int(float, float)>& liquid, bool fix) {
+// REPAIR MAP's source (editor_ground.h). A map's picture is a mission's - its image maps\lNN\lNN.vid, or a copy the
+// editor saved of it (a map begun on a campaign terrain and painted) whose pixels are the mission's wherever the editor did
+// not change them - or one the editor made itself (a new map's meadow or plain ground), which has no relief of its own: the
+// editor draws its depth from the GRID. So the evidence is the mission's own picture where the player has it: of the
+// pixels compared (every 16th either way where the two pictures overlap on the map), the share whose colour and depth
+// are both the mission's, or whose depth is, where the mission's depth texel is not a whole level (a flat ground's
+// depth is; a mission's relief's mostly is not, 64 to 86 % of its texels). A copy keeps most of them (the editor relit
+// or painted others); a picture of its own shares almost none (ChokePoint's and thecliff's best: 0.6 and 1.2 %).
+namespace {
+constexpr float SOURCE_SAME = 0.25f, SOURCE_DOUBT = 0.05f;
+constexpr int SOURCE_MISSIONS = 40;   // maps\l01 ... (the campaign has 20)
+}  // namespace
+
+DepthSource ground_depth_source(const std::function<bool(int, std::vector<short>&, int&, int&, float&, float&)>& mission_map) {
+    DepthSource s;
+    if (!g_ready) return s;
+    // one mission's picture and map read into `out`
+    const auto load = [&](int n, std::vector<uint16_t>& pixels, DepthSource& out) -> bool {
+        char path[32];
+        std::snprintf(path, sizeof path, "maps\\l%02d\\l%02d.vid", n, n);
+        if (GetFileAttributesA(path) == INVALID_FILE_ATTRIBUTES) return false;
+        std::vector<short> grid;
+        int gw = 0, gh = 0, w = 0, h = 0;
+        float gx = 0, gy = 0;
+        if (!mission_map(n, grid, gw, gh, gx, gy)) return false;
+        std::vector<uint16_t> heights;
+        try {
+            if (!read_ground_picture(path, w, h, pixels, heights)) return false;
+        } catch (const std::bad_alloc&) {
+            return false;
+        }
+        out.mission = n;
+        out.w = w;
+        out.h = h;
+        out.left = gx - w / 2.0f;
+        out.top = gy - h / 2.0f;
+        out.heights.swap(heights);
+        out.grid.swap(grid);
+        out.gw = gw;
+        out.gh = gh;
+        return true;
+    };
+    // the answer for this map and picture size, kept for the session (the pictures are big: read once)
+    static std::string kept_image;
+    static int kept_w = 0, kept_h = 0, kept_mission = -1;
+    static bool kept_doubtful = false;
+    static float kept_resemblance = 0;
+    std::vector<uint16_t> pixels;
+    if (campaign_ground_image(g_image)) {   // the mission's own picture
+        const int n = std::atoi(g_image.c_str() + 6);
+        if (!load(n, pixels, s)) s.doubtful = true;
+        s.resemblance = 1;
+        return s;
+    }
+    if (kept_image == g_image && kept_w == g_w && kept_h == g_h && kept_mission >= 0) {
+        if (kept_mission > 0 && !load(kept_mission, pixels, s)) {
+            s = DepthSource();
+            s.doubtful = true;
+            return s;
+        }
+        s.doubtful = kept_doubtful;
+        s.resemblance = kept_resemblance;
+        return s;
+    }
+    DepthSource best, one;
+    bool read_any = false;
+    for (int n = 1; n <= SOURCE_MISSIONS; ++n) {
+        MSG m;
+        PeekMessageA(&m, nullptr, 0, 0, PM_NOREMOVE);   // the window stays answering while the pictures are read
+        one = DepthSource();
+        if (!load(n, pixels, one)) continue;
+        read_any = true;
+        int seen = 0, same = 0, fine = 0, same_fine = 0;
+        for (int py = 0; py < g_h; py += 16)
+            for (int px = 0; px < g_w; px += 16) {
+                const int mx = round_int(px + g_left - one.left), my = round_int(py + g_top - one.top);
+                if (mx < 0 || my < 0 || mx >= one.w || my >= one.h) continue;
+                const size_t i = static_cast<size_t>(py) * g_w + px, j = static_cast<size_t>(my) * one.w + mx;
+                ++seen;
+                if (g_pixels[i] == pixels[j] && g_heights[i] == one.heights[j]) ++same;
+                if ((one.heights[j] - 1026) % 8 != 0) {
+                    ++fine;
+                    if (g_heights[i] == one.heights[j]) ++same_fine;
+                }
+            }
+        one.resemblance = (std::max)(seen ? static_cast<float>(same) / seen : 0.0f, fine ? static_cast<float>(same_fine) / fine : 0.0f);
+        if (seen >= 64 && one.resemblance > best.resemblance) std::swap(best, one);
+    }
+    release(pixels);
+    patch::log("edit: repair map: the picture's source - %s (the best mission's picture l%02d: %.1f %% of the compared pixels its own)",
+               !read_any ? "no mission's picture could be read" : best.resemblance >= SOURCE_SAME ? "a mission's"
+               : best.resemblance >= SOURCE_DOUBT ? "doubtful" : "the editor's own", best.mission, 100.0 * best.resemblance);
+    if (!read_any || best.resemblance < SOURCE_SAME) {
+        s.resemblance = best.resemblance;
+        s.mission = 0;
+        s.doubtful = !read_any || best.resemblance >= SOURCE_DOUBT;
+        kept_mission = 0;
+        kept_doubtful = s.doubtful;
+    } else {
+        s = std::move(best);
+        kept_mission = s.mission;
+        kept_doubtful = false;
+    }
+    kept_image = g_image;
+    kept_w = g_w;
+    kept_h = g_h;
+    kept_resemblance = s.resemblance;
+    return s;
+}
+
+DepthRepair ground_depth_repair(const std::string& image, float x, float y, const short* grid, int gw, int gh, int map_rows,
+                                const std::vector<DepthRail>& rails, const std::function<int(float, float)>& liquid, bool fix,
+                                const DepthSource* whole) {
     DepthRepair d;
     if (!grid) return d;
-    const Grid t{grid, gw, gh};
+    if (whole) {   // REPAIR MAP: the whole map, the rows past the last one too, on the picture in memory
+        if (!g_ready) return d;
+        const DepthSource& s = *whole;
+        const Grid t{grid, gw, gh};
+        // the source picture's rows of the column walked: the ground point each shows and its offset from the mission's own
+        // ground, by the point (the walk gives them front to back: the points' y falling with the row)
+        struct Shown {
+            float y, offset;
+            int row;   // on the map's screen
+        };
+        std::vector<Shown> source;
+        int source_x = -(1 << 30);
+        const Grid sg{s.grid.data(), s.gw, s.gh};
+        // the mission's offset at the ground point y shown by the map's screen row `row`: the same row's when it shows the
+        // same point; else of the rows showing a point within 1 px of it one whose offset is this pixel's `off` (a steep
+        // face of a mission's relief shows one point over many rows), else the nearest; NaN: none shows it
+        const auto source_at = [&](int sx, float sy, float row, float off) -> float {
+            if (sx != source_x) {
+                source_x = sx;
+                source.clear();
+                each_seen(sg, sx, sx + 1, s.w, s.h, s.left, s.top, [&](int mpx, int mpy, int, int mr, float my, float mz) {
+                    source.push_back({my, (s.heights[static_cast<size_t>(mpy) * s.w + mpx] - (1026 + 8 * mz)) / 8, mr});
+                });
+                std::reverse(source.begin(), source.end());
+            }
+            auto lo = std::lower_bound(source.begin(), source.end(), sy - 1.0f, [](const Shown& a, float v) { return a.y < v; });
+            float nearest = std::numeric_limits<float>::quiet_NaN(), gap = 2.0f;
+            for (auto it = lo; it != source.end() && it->y <= sy + 1.0f; ++it)
+                if (it->row == round_int(row) && std::fabs(it->y - sy) <= 0.5f) return it->offset;
+            for (auto it = lo; it != source.end() && it->y <= sy + 1.0f; ++it) {
+                if (std::fabs(off - it->offset) <= DEPTH_AGREE) return it->offset;
+                if (std::fabs(it->y - sy) < gap) {
+                    gap = std::fabs(it->y - sy);
+                    nearest = it->offset;
+                }
+            }
+            return nearest;
+        };
+        int px0 = g_w, py0 = g_h, px1 = -1, py1 = -1;
+        each_seen(t, 0, gw * 8, g_w, g_h, g_left, g_top, [&](int px, int py, int gx, int r, float gy, float z) {
+            const size_t i = static_cast<size_t>(py) * g_w + px;
+            ++d.seen;
+            const float level = 1026 + 8 * z, off = (g_heights[i] - level) / 8;
+            if (std::fabs(off) <= DEPTH_AGREE) {
+                ++d.agree;
+                return;
+            }
+            if (off > 0) ++d.above;
+            // a liquid's bed and shore: in the square of a liquid's tile over the point - the one rule Check the track counts
+            // by, so the button leaves it 0. Until 2026-12-16 also the pixels a Water tool stroke had gone over (WATER_WET)
+            // and those showing a cell lowered under a lake (lake_cell): the eraser takes a square's tile away when no water
+            // is left in it, and its lake's shore and bed beside it then lay in a dry square - 128 px up to 10 levels over
+            // their ground that REPAIR MAP left and the check counted (the test rig's random series, seed 21)
+            if (liquid && liquid(static_cast<float>(gx), static_cast<float>(r)) >= 0) {
+                ++d.by_liquid;
+                return;
+            }
+            if (s.doubtful) {
+                ++d.doubtful;
+                return;
+            }
+            // the mission's relief at this ground point: the same offset from its ground is its own; another is put back to
+            // it (the level its ground has, with the mission's relief there)
+            float to = level;
+            if (s.mission) {
+                // the mission's own pixel as it was (its depth texel the same): its own, whatever the ground's walk says
+                // (past the last row's middle the walk with the rows past it shows other points than the mission's GRID alone)
+                const int mx = round_int(px + g_left - s.left), my = round_int(py + g_top - s.top);
+                if (mx >= 0 && my >= 0 && mx < s.w && my < s.h && s.heights[static_cast<size_t>(my) * s.w + mx] == g_heights[i]) {
+                    ++d.by_source;
+                    return;
+                }
+                const float own = source_at(gx, gy, py + g_top, off);
+                if (std::isnan(own)) {
+                    ++d.doubtful;
+                    return;
+                }
+                if (std::fabs(off - own) <= DEPTH_AGREE) {
+                    ++d.by_source;
+                    return;
+                }
+                to = level + 8 * own;
+            }
+            if (g_heights[i] > to) ++d.in_squares;
+            else ++d.put_under;
+            if (!fix) return;
+            g_heights[i] = static_cast<uint16_t>((std::max)(0L, (std::min)(65535L, std::lround(to))));
+            px0 = (std::min)(px0, px);
+            py0 = (std::min)(py0, py);
+            px1 = (std::max)(px1, px);
+            py1 = (std::max)(py1, py);
+        });
+        if (fix && px1 >= px0) {
+            touch(px0, py0);
+            touch(px1, py1);
+            upload(px0, py0, px1 + 1, py1 + 1);
+        }
+        return d;
+    }
+    // Weighed and put down against the GRID's own rows alone (`map_rows`), as before the rows past it were ground of their
+    // own: the walk from the last row gives every pixel that shows a point of the GRID the same point as the walk from past
+    // the rows (it covers no row the rows in front of it cover), and the squares are weighed as then. A pixel that shows
+    // the rows past the GRID (`past`) is left: a picture an older version drew there shows them as it drew them, and with
+    // them in the walk a load put down more than it did before (ChokePoint, only opened: 3,837 px against 0 before the
+    // rows, 3,275 of them under rails beside its lake; 2026-12-16). So the load puts down no pixel it did not before.
+    const int own = (std::max)(1, (std::min)(gh, map_rows));
+    const Grid t{grid, gw, own};
     // not fixing: the picture of the file (or the one in memory) only read; fixing: the one in memory
     std::vector<uint16_t> pixels, heights;
     const std::vector<uint16_t>* hs = &g_heights;
@@ -2950,6 +3288,16 @@ DepthRepair ground_depth_repair(const std::string& image, float x, float y, cons
         hs = &heights;
         left = x - w / 2.0f;
         top = y - h / 2.0f;
+    }
+    // the pixels that show a point past the GRID's last row's middle: past it the ground goes over to the rows past the
+    // GRID, which the GRID alone (its last row going on) does not have - every other pixel shows the same point both ways
+    // (ChokePoint, thecliff: 0 of 3,009,332 and 4,073,754 px otherwise, in a model of the walk in Python)
+    std::vector<bool> past;
+    if (gh > own) {
+        past.assign(static_cast<size_t>(w) * h, false);
+        each_seen(Grid{grid, gw, gh}, 0, gw * 8, w, h, left, top, [&](int px, int py, int, int, float gy, float) {
+            if (gy > own * 8.0f - 4) past[static_cast<size_t>(py) * w + px] = true;
+        });
     }
     // the rails' footprints: within 15 px of each rail's line as the screen shows it, 7 px up (its
     // sleepers) - one bit a pixel
@@ -3008,6 +3356,7 @@ DepthRepair ground_depth_repair(const std::string& image, float x, float y, cons
     int px0 = w, py0 = h, px1 = -1, py1 = -1;
     each_seen(t, 0, gw * 8, w, h, left, top, [&](int px, int py, int gx, int r, float, float z) {
         const size_t i = static_cast<size_t>(py) * w + px, q = static_cast<size_t>(py / 128) * sw + px / 128;
+        if (!past.empty() && past[i]) return;   // it shows the rows past the GRID: left
         const float level = 1026 + 8 * z, over = ((*hs)[i] - level) / 8;
         const bool rail = foot[i] && over > 0.5f;
         if (over <= DEPTH_AGREE && !rail) return;
@@ -3039,6 +3388,60 @@ DepthRepair ground_depth_repair(const std::string& image, float x, float y, cons
         upload(px0, py0, px1 + 1, py1 + 1);
     }
     return d;
+}
+
+int ground_test_damage(const std::string& kind, const short* grid, int gw, int gh, int map_rows) {
+    if (!g_ready || !grid) return -1;
+    char what[16] = {};
+    float a[5] = {};
+    if (sscanf_s(kind.c_str(), "%15s %f %f %f %f %f", what, static_cast<unsigned>(sizeof what), &a[0], &a[1], &a[2], &a[3], &a[4]) < 2) return -1;
+    const std::string k = what;
+    int n = 0, px0 = g_w, py0 = g_h, px1 = -1, py1 = -1;
+    const auto shift = [&](int px, int py, float dz) {
+        if (px < 0 || py < 0 || px >= g_w || py >= g_h) return;
+        const size_t i = static_cast<size_t>(py) * g_w + px;
+        g_heights[i] = static_cast<uint16_t>((std::max)(0L, (std::min)(65535L, std::lround(g_heights[i] + 8 * dz))));
+        ++n;
+        px0 = (std::min)(px0, px);
+        py0 = (std::min)(py0, py);
+        px1 = (std::max)(px1, px);
+        py1 = (std::max)(py1, py);
+    };
+    if (k == "blob") {
+        const float cx = a[0] - g_left, cy = a[1] - g_top, r = a[2];
+        for (int py = floor_int(cy - r); py <= ceil_int(cy + r); ++py)
+            for (int px = floor_int(cx - r); px <= ceil_int(cx + r); ++px)
+                if ((px + 0.5f - cx) * (px + 0.5f - cx) + (py + 0.5f - cy) * (py + 0.5f - cy) < r * r) shift(px, py, a[3]);
+    } else if (k == "streaks") {
+        const int count = (std::max)(1, static_cast<int>(a[2]));
+        std::vector<int> columns;
+        for (int c = 0; c < count; ++c) columns.push_back(round_int(a[0] + (a[1] - a[0]) * (count > 1 ? c / (count - 1.0f) : 0.0f)));
+        for (int x : columns)
+            each_seen(Grid{grid, gw, gh}, x, x + 1, g_w, g_h, g_left, g_top, [&](int px, int py, int, int, float y, float) {
+                if (y >= map_rows * 8.0f) shift(px, py, a[3]);
+            });
+    } else if (k == "pixels") {
+        uint32_t seed = static_cast<uint32_t>(a[1]) * 2654435761u + 1;
+        for (int c = 0; c < static_cast<int>(a[0]); ++c) {
+            seed = seed * 1664525u + 1013904223u;
+            const int px = static_cast<int>((seed >> 8) % static_cast<uint32_t>(g_w));
+            seed = seed * 1664525u + 1013904223u;
+            const int py = static_cast<int>((seed >> 8) % static_cast<uint32_t>(g_h));
+            shift(px, py, (seed & 1) ? a[2] : -a[2]);
+        }
+    } else if (k == "square") {
+        const int sx = floor_int((a[0] - g_left) / 128) * 128, sy = floor_int((a[1] - g_top) / 128) * 128;
+        for (int py = sy; py < sy + 128; ++py)
+            for (int px = sx; px < sx + 128; ++px) shift(px, py, a[2]);
+    } else {
+        return -1;
+    }
+    if (px1 >= px0) {
+        touch(px0, py0);
+        touch(px1, py1);
+        upload(px0, py0, px1 + 1, py1 + 1);
+    }
+    return n;
 }
 
 DepthRepair ground_rails_put_down(const short* grid, int gw, int gh, const std::vector<DepthRail>& rails,
@@ -3179,6 +3582,75 @@ DepthTruth ground_depth_true(const short* grid, int gw, int gh, int cx0, int cy0
     return d;
 }
 
+std::vector<bool> ground_stroke_touched() {
+    std::vector<bool> out;
+    if (!g_ready || g_stroke_heights.size() != g_heights.size()) return out;
+    out.resize(g_heights.size());
+    for (size_t i = 0; i < g_heights.size(); ++i) out[i] = g_stroke_heights[i] != g_heights[i];
+    return out;
+}
+
+int ground_depth_follow_stroke(const short* grid, int gw, int gh, int cx0, int cx1, const std::function<bool(size_t)>& own_pixel,
+                               const std::function<bool(int, int)>& changed, const std::function<int(float, float)>& liquid,
+                               const std::function<bool(uint8_t)>& bed, bool terrain, int& up,
+                               const std::function<bool(float, float)>& gone) {
+    up = 0;
+    if (!g_ready || !grid) return 0;
+    cx0 = (std::max)(0, cx0);
+    cx1 = (std::min)(gw - 1, cx1);
+    if (cx1 < cx0) return 0;
+    const Grid t{grid, gw, gh};
+    // the picture's 128 px squares agreeing with their ground (a campaign terrain's own relief: under 90 %)
+    const int sw = (g_w + 127) / 128, sh = (g_h + 127) / 128;
+    std::vector<int> seen(static_cast<size_t>(sw) * sh, 0), agree(seen.size(), 0);
+    each_seen(t, cx0 * 8, (cx1 + 1) * 8, g_w, g_h, g_left, g_top, [&](int px, int py, int, int, float, float z) {
+        const size_t q = static_cast<size_t>(py / 128) * sw + px / 128;
+        ++seen[q];
+        if (std::fabs((g_heights[static_cast<size_t>(py) * g_w + px] - (1026 + 8 * z)) / 8) <= DEPTH_AGREE) ++agree[q];
+    });
+    int n = 0, px0 = g_w, py0 = g_h, px1 = -1, py1 = -1;
+    each_seen(t, cx0 * 8, (cx1 + 1) * 8, g_w, g_h, g_left, g_top, [&](int px, int py, int gx, int r, float gy, float z) {
+        const size_t i = static_cast<size_t>(py) * g_w + px;
+        const float level = 1026 + 8 * z, off = (g_heights[i] - level) / 8;
+        if (std::fabs(off) <= DEPTH_AGREE) return;
+        // the stroke changed its depth, or took the liquid's tile over it (`gone`)
+        const bool own = (own_pixel && own_pixel(i)) || (gone && gone(static_cast<float>(gx), static_cast<float>(r)));
+        bool mine = own;
+        const int ax = floor_int(gx / 8.0f - 0.5f), ay = floor_int(gy / 8 - 0.5f);
+        for (int k = 0; k < 4 && !mine; ++k) mine = changed(ax + (k & 1), ay + (k >> 1));
+        if (!mine) return;
+        const size_t q = static_cast<size_t>(py / 128) * sw + px / 128;
+        if (terrain && !own && agree[q] < seen[q] * 0.9) return;   // a terrain's own relief the stroke did not touch
+        const uint16_t to = static_cast<uint16_t>((std::max)(0L, (std::min)(65535L, std::lround(level))));
+        const int l = liquid ? liquid(static_cast<float>(gx), static_cast<float>(r)) : -1;
+        if (l >= 0 && (g_heights[i] < 1026 + 8 * l) != (to < 1026 + 8 * l)) return;   // the water shown there stays
+        if (to > g_heights[i]) {
+            ++up;
+            // outside every tile: a liquid's bed painted there goes with it (a rim of bed on dry ground otherwise)
+            if (l < 0 && bed && i < g_textures_of.size() && bed(g_textures_of[i])) {
+                g_pixels[i] = land_at_original(px, py, i);
+                g_textures_of[i] = NO_TEXTURE;
+                if (g_shaded.size() > i) g_shaded[i] = 0;
+            }
+        }
+        g_heights[i] = to;
+        // the original made this session (the land the eraser gave back) is this ground too, or a later stroke, Shift or Run
+        // the level would part them again
+        if (g_original_made.size() == g_heights.size() && g_original_made[i]) g_original_heights[i] = to;
+        ++n;
+        px0 = (std::min)(px0, px);
+        py0 = (std::min)(py0, py);
+        px1 = (std::max)(px1, px);
+        py1 = (std::max)(py1, py);
+    });
+    if (n) {
+        touch(px0, py0);
+        touch(px1, py1);
+        upload(px0, py0, px1 + 1, py1 + 1);
+    }
+    return n;
+}
+
 double ground_clock() {
     static LARGE_INTEGER frequency = {};
     if (!frequency.QuadPart) QueryPerformanceFrequency(&frequency);
@@ -3238,16 +3710,28 @@ void ground_frame(int& w, int& h, float& left, float& top) {
 LakeGround ground_lake_pixels(const std::function<bool(int, int)>& in_lake) {
     LakeGround g;
     if (!g_ready || g_original_heights.size() != g_heights.size()) return g;
+    const bool flags = g_water_lowered.size() == g_heights.size();
     for (int py = 0; py < g_h; ++py)
         for (int px = 0; px < g_w; ++px) {
             const size_t i = static_cast<size_t>(py) * g_w + px;
-            if (g_original_heights[i] == g_heights[i] && g_original_pixels[i] == g_pixels[i]) continue;
+            // only where water lies (WATER_WET: a stroke of the Water tool went over it, or <map>.lakes told about it):
+            // until 2026-12-16 every pixel of a liquid's square whose original differed from the picture, so ground the
+            // session had shaped with Ground height beside a lake was written with the picture as that session read it
+            // - flat ground under a hill -, and after the load the eraser's stroke put such pixels to that depth (the
+            // test rig, a lake on shaped ground saved, loaded and taken away: 4,031 px up to 15.7 levels over their
+            // ground; in a model of the eraser 466 px over in the middle of the map, without Map size)
+            if (flags && !(g_water_lowered[i] & WATER_WET)) continue;
+            // the pixel before the water, kept where the session had changed it first (g_dry), else the original
+            const bool kept = flags && (g_water_lowered[i] & WATER_KEPT) && g_dry.count(static_cast<uint32_t>(i));
+            const Dry dry = kept ? g_dry.at(static_cast<uint32_t>(i)) : Dry{};
+            const uint16_t height = kept ? dry.height : g_original_heights[i];
+            if (height == g_heights[i] && (kept ? dry.colour : g_original_pixels[i]) == g_pixels[i]) continue;
             if (!in_lake(px, py)) continue;
             g.index.push_back(static_cast<uint32_t>(i));
-            g.height.push_back(g_original_heights[i]);
+            g.height.push_back(height);
             // the colour the eraser gives back there (the land of the point it shows at its original depth: Paint's
             // strokes of the session in it), not the picture as read
-            g.colour.push_back(land_at_original(px, py, i));
+            g.colour.push_back(kept ? dry.colour : land_at_original(px, py, i));
         }
     return g;
 }
@@ -3262,7 +3746,7 @@ int ground_lake_take(const LakeGround& g, const std::vector<LakeCell>& cells) {
         g_original_heights[i] = g.height[k];
         g_original_pixels[i] = g.colour[k];
         if (land) g_land[i] = g.colour[k];   // the land under the lake: the ground's own colours, as before it
-        if (g_water_lowered.size() == g_heights.size()) g_water_lowered[i] = 1;
+        if (g_water_lowered.size() == g_heights.size()) g_water_lowered[i] = WATER_LOWERED | WATER_WET;   // its original is the ground
         ++n;
     }
     if (land)   // the GRID the land is kept for and the light it and the picture carry: the ground before the lake

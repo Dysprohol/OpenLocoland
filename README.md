@@ -146,6 +146,8 @@ The [trailer](https://www.youtube.com/watch?v=04BeRSnfL6o) and more videos of th
 - [Your first mod](docs/MODDING.md) - a walk-through for making a mod, and
   [MODDING-constants.md](docs/MODDING-constants.md), the names a mod's tables can use.
 - [TRANSLATING.md](docs/TRANSLATING.md) - translating the game into your language.
+- [MULTIPLAYER-SERVER.md](docs/MULTIPLAYER-SERVER.md) - running your own game server for matches through the
+  internet, and what the players put in for it.
 - [MAP_RULES.md](MAP_RULES.md) - what a map needs to work.
 - [BUGS.md](BUGS.md) - the bugs of the original game, fixed and open.
 

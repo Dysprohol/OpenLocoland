@@ -5,8 +5,8 @@ OBRÓÆ (STR. 15)         R / E, CTRL+KÓ£KO
 ARMIA / AKTYWNOŒÆ       K / A, CTRL+A
 SEMAFOR CZERW./ZIELONY  T
 LINIA PRZY SEMAFORZE    L / SHIFT+L
-PODNIEŒ / OPUŒÆ OBIEKT  PGUP / PGDN
-Z POWROTEM NA ZIEMIÊ    HOME
+WYSOKOŒÆ / NA ZIEMIÊ    PGUP / PGDN / HOME
+WYSOKOŒÆ TE¯            SHIFT+KÓ£KO
 DEKORACJA / ODSTÊP      [ ] / < >
 PODSYPKA W£. / WY£.     B
 ZAPISZ MAPÊ             CTRL+S

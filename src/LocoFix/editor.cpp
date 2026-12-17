@@ -71,6 +71,7 @@
 #include "mods.h"
 #include "script_check.h"
 #include "editor_vid_colour.h"
+#include "water_layers.h"
 #include <shobjidl.h>
 #include <cctype>
 #include <cstdio>
@@ -111,6 +112,8 @@ void edit_army_colours();
 void edit_repair_depth();   // editor_edit.cpp: an older version's depth over the ground, repaired
 void edit_lakes_read();     // editor_edit.cpp: the ground under the lakes, kept next to the map, put back
 void edit_lakes_write(const std::string& map);   // ... and written after a save
+void edit_band_read();   // editor_edit.cpp: the rows of ground past the GRID's last, kept next to the map (<map>.band), read
+void edit_band_write(const std::string& map);   // ... and written after a save
 void tidy_map_edges();      // editor_edit.cpp: liquids' marks and splash regions past the map's frame, tidied
 void edit_repair_crates();  // editor_edit.cpp: money crates of another army or without their pick-up, put right
 void edit_touch();
@@ -120,6 +123,8 @@ void edit_commit_mission(const ArrivalsState& arrivals_before, const FactoryStat
 void panel_open_mission();   // editor_panel.cpp: the Mission settings window (editor_mission_panel.cpp)
 bool edit_open_factory_at(float x, float y);   // editor_edit.cpp: the panel of the factory at a map point
 int edit_interface_scale();                     // editor_edit.cpp: the editor's interface size now
+bool edit_option_middle(const std::string& what, float& x, float& y);   // editor_edit.cpp: a button of the tool's rows (test mode)
+bool edit_test_damage(const std::string& kind);   // editor_edit.cpp: damage put into the picture's depth (test mode)
 bool zoom_view_split();                         // zoom_view.cpp: a zoom's view in effect (the interface in the window)
 bool zoom_editor_kept(double& z, float& x, float& y);   // zoom.cpp: the editor's zoom over Run the level
 void zoom_editor_restore(double z, float x, float y);
@@ -201,6 +206,8 @@ constexpr int TEST_PANEL_ROW = 40051;   // test mode: WM_COPYDATA "n" or "=[k|]t
 constexpr int TEST_PANEL_ROWS = 40052;  // test mode: WM_COPYDATA - the factory panel's texts and choices into the log
 constexpr int TEST_POSTS = 40053;     // test mode: WM_COPYDATA "<tag>" - the factories', repair points' posts into the log
 constexpr int TEST_HEIGHTS = 40054;   // test mode: WM_COPYDATA "x y r" - the ground's and the rails' heights there into the log
+constexpr int TEST_DAMAGE = 40056;    // test mode: WM_COPYDATA "<kind> <numbers>" - damage put into the picture's depth (REPAIR MAP's tests)
+constexpr int TEST_WATER = 40055;     // test mode: WM_COPYDATA "<tag>" - the waters' model into the log (water_layers.h)
 #if LOCOFIX_SAVE_TEST
 constexpr int TEST_VID_CHECK = 40090;   // the test build: c40090 reads and writes every ground image both ways (editor_newmap.cpp)
 #endif
@@ -707,7 +714,14 @@ bool write_map_files(uint8_t* w, const std::string& target, bool scratch, std::s
     along = false;
     std::string image_temp;
     edit_before_save();   // a stroke under way ends first: the picture written is whole
-    kind_colour_light_back();   // the map's own light, not a time's preview, into its GRPH
+    // the map's own light, not the time of day it is shown in, into its GRPH; the time's light again after the write,
+    // whichever way it ends (editor_vid_colour.cpp "the held level's light")
+    struct OwnLight {
+        OwnLight() { kind_light_own(); }
+        ~OwnLight() { kind_light_again(); }
+        OwnLight(const OwnLight&) = delete;
+        OwnLight& operator=(const OwnLight&) = delete;
+    } own_light;
     if (ground_save_needed()) {
         image = ground_save_image(target);
         image_temp = image + ".saving";
@@ -838,6 +852,7 @@ bool save_map(const std::string& path, bool say = true) {
     // Run the level's copy in its scratch folder: nothing is saved for the user, and it stays off the
     // custom maps page
     const bool scratch = auto_folder(folder_of(target));
+    mission_pvp_bake();   // an author's own match map: its factories' lists set to the match units, for this save
     std::string image;
     bool along = false;
     g_save_said = false;
@@ -875,6 +890,7 @@ bool save_map(const std::string& path, bool say = true) {
     QueryPerformanceCounter(&save_t1);
     if (!scratch) {
         edit_lakes_write(target);
+        edit_band_write(target);
         edit_saved();
     }
     QueryPerformanceFrequency(&save_f);
@@ -1878,6 +1894,15 @@ LRESULT CALLBACK editor_wndproc(HWND window, UINT m, WPARAM w, LPARAM l) {
                 const PanelRows& panel = factory_rows().fresh()        ? factory_rows()
                                          : mission_panel_rows().fresh() ? mission_panel_rows()
                                                                         : arrivals_rows();
+                float ox = 0, oy = 0;
+                if (!panel.fresh() && data->dwData == TEST_PANEL_ROW && path.size() > 1 && path[0] == '=' &&
+                    edit_option_middle(path.substr(1), ox, oy)) {   // no panel: a button of the tool's rows above the bar
+                    const int scale = edit_interface_scale();
+                    POINT at = {static_cast<LONG>(ox * scale), static_cast<LONG>(oy * scale)};
+                    if (!zoom_view_split()) logical_to_window(at);
+                    patch::log("option \"%s\" clicked at %ld,%ld", path.c_str() + 1, at.x, at.y);
+                    return (at.y << 16) | at.x;
+                }
                 if (!panel.fresh()) {   // not drawn now: its boxes are an old frame's
                     patch::log("panel rows: neither the factory panel nor the Arrivals panel is open");
                     return 0;
@@ -1917,6 +1942,7 @@ LRESULT CALLBACK editor_wndproc(HWND window, UINT m, WPARAM w, LPARAM l) {
                 patch::log("panel row %d clicked at %ld,%ld: %s %s", n, at.x, at.y, d.choice ? "choice" : "text", d.text.c_str());
                 return (at.y << 16) | at.x;
             }
+            if (data->dwData == TEST_DAMAGE) return edit_test_damage(path) ? TRUE : FALSE;
             if (data->dwData == TEST_FACTORY) {   // "x y": the panel of the factory there
                 PanelRows::record = true;
                 float x = 0, y = 0;
@@ -1941,6 +1967,11 @@ LRESULT CALLBACK editor_wndproc(HWND window, UINT m, WPARAM w, LPARAM l) {
                 float x = 0, y = 0, r = 60;
                 if (std::sscanf(path.c_str(), "%f %f %f", &x, &y, &r) < 2 || !world()) return FALSE;
                 edit_log_heights(x, y, r);
+                return TRUE;
+            }
+            if (data->dwData == TEST_WATER) {   // "<tag>": the waters' model, its invariants and timings into the log
+                if (!world() || !g_held) return FALSE;
+                water::dump_held(path.empty() ? "-" : path.c_str());
                 return TRUE;
             }
             if (data->dwData == TEST_VIEW) {   // "x y": the top-left of the view
@@ -2070,9 +2101,11 @@ void editor_level_loaded(void* w) {
         if (auto_folder(folder_of(g_current))) mark_folder(folder_of(g_current), nullptr);
         mission_load(game_path(map));
         hold_level(world, true);
+        mission_pvp_defaults();   // an author's own match map's units (its factories of army 0, held now)
         if (mission_own_script() && !g_run_back)   // once when it is loaded; a message below may follow it
             edit_message_line(ui_text("MsgOwnScript", "this map's script is the author's own: the editor does not write it "
                                                       "(Mission settings)"));
+        if (!g_run_back) edit_band_read();   // first: the ground the tools, the depth's repair and the objects stand on
         const std::string lost = missing_ground();
         if (!lost.empty()) {
             patch::log("editor: the ground image %s of %s is missing - the ground is black", lost.c_str(), map);
