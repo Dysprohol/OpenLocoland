@@ -2433,6 +2433,14 @@ struct Drag {
     bool several = false;      // the objects of a selection of several (g_several)
     std::vector<int> ride;     // with `several`: a gun's or a piece's host among `objects`, -1 none
     float dx = 0, dy = 0;      // with `several`: the step of the drag so far (on the grid when it is on)
+    float cam_x = 0, cam_y = 0;   // the camera at the start: the map scrolled while the button is held (the middle
+                                  // button, the arrows, the edge) moves the objects with the cursor's point of the map
+    // the height changed while the button is held (PgUp / PgDn / Home, Shift+wheel): made as those keys make it after the
+    // drop, in the move's step of the history (end_drag); drawn meanwhile (`dz`, each object's change; none with rails)
+    int raise = 0;
+    bool to_ground = false;
+    bool rails = false;        // with `several`: rails among them (the block is laid again at the drop)
+    std::vector<float> dz;
 } g_drag;
 // The picture of a drag of several (below, "the picture of a drag"): what the drop will do, shown while the button is
 // held. Begun at the drag's first move (before anything moves), ended when it is let go or cancelled.
@@ -4225,10 +4233,15 @@ std::vector<uint8_t*> several_objects(std::vector<uint8_t*> roots, bool moving, 
 
 void start_drag(POINT p) {
     g_drag = Drag();
+    if (uint8_t* w = world()) {
+        g_drag.cam_x = at<float>(w, W_CAMERA_X);
+        g_drag.cam_y = at<float>(w, W_CAMERA_Y);
+    }
     if (const std::vector<uint8_t*> roots = several(); !roots.empty()) {   // a selection of several: all that moves, together
         // what moves with the cursor; the cars, the rails and what keeps to the track go where it is let go (drop_several)
         g_drag.objects = several_objects(roots, true, &g_drag.ride);
         g_drag.several = true;
+        g_drag.rails = std::any_of(roots.begin(), roots.end(), [](uint8_t* o) { return class_of(o) == B_RAIL; });
         g_drag.active = true;
         g_drag.start = p;
         g_drag.before = states(g_drag.objects);
@@ -4246,9 +4259,17 @@ void start_drag(POINT p) {
 }
 
 void grid_snap(float& x, float& y);   // placing helps, below
+void place_dragged();
 
+// The step of a drag on the map: the cursor's move and the camera's (the Discord report of 2026-12-13, "objects when
+// holding them and moving around the map": while the map was scrolled by the middle button the object went the other
+// way, by the arrows it stayed - the step was the cursor's on the screen only).
 void continue_drag(POINT p) {
     float dx = static_cast<float>(p.x - g_drag.start.x), dy = static_cast<float>(p.y - g_drag.start.y);
+    if (uint8_t* w = world()) {
+        dx += at<float>(w, W_CAMERA_X) - g_drag.cam_x;
+        dy += at<float>(w, W_CAMERA_Y) - g_drag.cam_y;
+    }
     if (!g_drag.moved && std::fabs(dx) + std::fabs(dy) < 3) return;   // a click, not a drag
     if (!g_drag.moved && g_drag.several) drag_show_begin();   // what the drop takes, before anything moves
     g_drag.moved = true;
@@ -4261,11 +4282,18 @@ void continue_drag(POINT p) {
     }
     g_drag.dx = dx;
     g_drag.dy = dy;
+    place_dragged();
+}
+
+// The dragged objects where the step g_drag.dx, dy puts them (none yet: where they were), each at its height above the
+// ground with the change made while the button is held (g_drag.dz).
+void place_dragged() {
+    const float dx = g_drag.dx, dy = g_drag.dy;
     for (size_t i = 0; i < g_drag.objects.size(); ++i) {
         uint8_t* o = g_drag.objects[i];
         const State& s = g_drag.before[i];
         const float x = s.x + dx, y = s.y + dy;
-        if (wreck_vid(nvid_of(o)) && g_drag.objects.size() == 1 && !g_drag.several) {   // a wreck: onto the track near it, else on the ground
+        if (wreck_vid(nvid_of(o)) && g_drag.objects.size() == 1 && !g_drag.several && g_drag.moved) {   // a wreck: onto the track near it, else on the ground
             float sx, sy, wx, wy, wz;
             int direction;
             mouse_on_map(sx, sy);
@@ -4282,9 +4310,23 @@ void continue_drag(POINT p) {
         // under a mining plant's gun is not the plant's, and the gun stood above or inside its tower)
         // (in a selection of several on its own host, g_drag.ride)
         const int host = g_drag.several ? g_drag.ride[i] : i > 0 && (is_gun(nvid_of(o)) || is_piece(nvid_of(o))) ? 0 : -1;
-        const float z = host >= 0 ? at<float>(g_drag.objects[host], O_Z) + (s.z - g_drag.before[host].z) : ground_z(vid_of(o), x, y) + g_drag.lift[i];
+        const float raised = i < g_drag.dz.size() ? g_drag.dz[i] : 0.0f;
+        const float z = host >= 0 ? at<float>(g_drag.objects[host], O_Z) + (s.z - g_drag.before[host].z)
+                                  : ground_z(vid_of(o), x, y) + g_drag.lift[i] + raised;
         reinterpret_cast<MoveTo_t>(OBJECT_MOVE_TO)(o, nullptr, x, y, z);
     }
+}
+
+// The camera moved while objects are dragged (the arrows, the edge, the middle button): they follow the cursor's point
+// of the map, once a frame (DrawScene_editor).
+void drag_follow_camera() {
+    uint8_t* w = world();
+    if (!g_drag.active || !w) return;
+    static float last_x = 0, last_y = 0;
+    const float cx = at<float>(w, W_CAMERA_X), cy = at<float>(w, W_CAMERA_Y);
+    if (cx == last_x && cy == last_y) return;
+    last_x = cx, last_y = cy;
+    continue_drag(g_mouse);
 }
 
 void drop_several(float dx, float dy);   // a drag of several let go, below (the mirror's machinery)
@@ -4303,7 +4345,35 @@ void move_region_fogs(const std::vector<uint8_t*>& objects, const std::vector<St
     }
 }
 
+// A drag let go (drop_drag, below). A height changed while the button was held (drag_height): the drop as without it,
+// then the change as PgUp / PgDn / Home make it on the selection after the drop - each object, with its guns and pieces,
+// so far above the ground where it lies now (lift, lift_several; what the track puts at its height, a factory, a fort, a
+// post, by its track's level first) - and both one step of the history (the Discord report of 2026-12-13, "dragging
+// object will reset its height": the next move of the mouse put it back at the height it was dragged with, and the
+// change was a step of its own in the middle of the drag, whose undo put the object half-way).
+void lift(int by, bool to_ground);
+void merge_steps(unsigned n, const UiText& what);
+void drop_drag();
 void end_drag() {
+    const int raise = g_drag.raise;
+    const bool ground = g_drag.to_ground;
+    if (!g_drag.active || (!raise && !ground)) return drop_drag();
+    g_drag.raise = 0;
+    g_drag.to_ground = false;
+    g_drag.dz.clear();
+    if (g_drag.moved) place_dragged();   // where the drop finds them: their heights as they were
+    else
+        for (size_t i = 0; i < g_drag.objects.size(); ++i) apply(g_drag.objects[i], g_drag.before[i]);   // exactly as they were
+    const size_t steps = g_undo.size();
+    drop_drag();
+    const bool moved = g_undo.size() > steps;
+    if (ground) lift(0, true);
+    if (raise) lift(raise, false);
+    if (g_undo.size() >= steps + 2)
+        merge_steps(static_cast<unsigned>(g_undo.size() - steps), moved ? UiText{"OpMove", "move"} : UiText{"OpLift", "object height"});
+}
+
+void drop_drag() {
     drag_show_end();   // everything drawn by the engine again, where the drop puts it
     if (g_drag.active && g_drag.moved) {
         // a drag whose objects all end where they began - back to the start, or less than half a cell of
@@ -5222,6 +5292,49 @@ void lift(int by, bool to_ground) {
     const int above = static_cast<int>(std::lround(lift_of(o)));   // under it: "16 below", not "-16 above" (the maintainer, 2026-12-16)
     if (above < 0) MESSAGE("MsgLiftBelow", "VID %d: %d below the ground", nvid_of(o), -above);
     else MESSAGE("MsgLift", "VID %d: %d above the ground", nvid_of(o), above);
+}
+
+// PgUp / PgDn / Home or Shift+wheel while objects are dragged (the left button held): the change is kept with the drag
+// and made where it is let go (end_drag), meanwhile each liftable object is drawn at the height it will have there - its
+// root's change, as lift and lift_several reckon it (its guns and pieces ride on it); with rails in a selection of
+// several (the block is laid again at the drop) nothing is drawn higher until the drop. A car (or another object that
+// cannot be lifted) dragged alone says why at once, as without a drag.
+void drag_height(int by, bool to_ground) {
+    if (g_drag.objects.empty() || g_selection.empty()) return;
+    const bool several_on = g_drag.several;
+    uint8_t* first = g_selection[0];
+    if (!several_on && !is_region(first) && why_not_liftable(first).english[0]) return lift(by, to_ground);
+    if (to_ground) {
+        g_drag.to_ground = true;
+        g_drag.raise = 0;
+    } else {
+        g_drag.raise = (std::max)(MIN_LIFT - MAX_LIFT, (std::min)(MAX_LIFT - MIN_LIFT, g_drag.raise + by));
+    }
+    // each dragged object's change: its root's (the selection's first object, or each root of several)
+    const size_t n = g_drag.objects.size();
+    g_drag.dz.assign(n, 0.0f);
+    std::vector<uint8_t*> shown;   // the roots drawn higher: the tag's
+    if (!g_drag.rails) {
+        const std::vector<uint8_t*> roots = several_on ? several() : std::vector<uint8_t*>{first};
+        for (uint8_t* r : roots) {
+            const auto at_r = std::find(g_drag.objects.begin(), g_drag.objects.end(), r);
+            if (at_r == g_drag.objects.end() || !liftable(r)) continue;   // what the drop puts by the track: at the drop
+            const float now = g_drag.lift[static_cast<size_t>(at_r - g_drag.objects.begin())];
+            const int base = g_drag.to_ground ? 0 : static_cast<int>(std::lround(now));
+            const float d = static_cast<float>((std::max)(MIN_LIFT, (std::min)(MAX_LIFT, base + g_drag.raise))) - now;
+            for (uint8_t* o : group_of(r)) {
+                const auto k = std::find(g_drag.objects.begin(), g_drag.objects.end(), o);
+                if (k != g_drag.objects.end()) g_drag.dz[static_cast<size_t>(k - g_drag.objects.begin())] = d;
+            }
+            shown.push_back(r);
+        }
+    }
+    if (!shown.empty()) tag_objects(shown);
+    place_dragged();
+    if (g_drag.to_ground)
+        MESSAGE("MsgDragLiftGround", "dragged: on the ground %+d - kept where it is let go (one undo with the move)", g_drag.raise);
+    else
+        MESSAGE("MsgDragLift", "dragged: %+d in height - kept where it is let go (one undo with the move)", g_drag.raise);
 }
 
 // Rails deleted take along what depends on their points (track_goes, below): the train cars standing
@@ -23197,7 +23310,8 @@ bool height_change(int dir, bool wheel, bool big) {
                 g_place_lift);
         return true;
     case Target::Selection:
-        lift(dir * step, dir == 0);
+        if (g_drag.active) drag_height(dir * step, dir == 0);   // dragged: kept to the drop (end_drag)
+        else lift(dir * step, dir == 0);
         return true;
     case Target::Say:
         if (t == Tool::Water)
@@ -23773,6 +23887,7 @@ void __fastcall DrawScene_editor(void* g, void* edx, int draw) {
     relief_flush();   // the strokes' changes since the last frame: into the picture and its textures
     ground_flush();
     lap.to(prof::ED_FLUSH);
+    if (held) drag_follow_camera();   // objects dragged while the map scrolls: with the cursor's point of the map
     if (held) drag_show_update();   // a drag of several: where all of it will lie (once a frame, when the step changed)
     lap.to(prof::ED_TOOL);
     const double began = ground_clock();

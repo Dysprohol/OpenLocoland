@@ -3536,6 +3536,20 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       place and sized the Water and Decals brushes. The height tag now also shows for the Decals brush, the bridges'
       height (also their row's - +) and the Track tool's ramp (also its row and Ctrl+wheel). The status lines, hints, a
       tip, three new messages, help pages 4, 23, 30 and 32 in the six packs and the guide name the keys. The rule tested (`tools/test_height_rule.py`); built. Seen in the test rig with both settings of the wheel.
+  380. Editor: a height changed while an object is dragged stays (editor-objects.md "Several objects at once", the
+      height during a drag; the Discord report of 2026-12-13 "Dragging object will reset its height"). PgUp / PgDn /
+      Home or Shift+wheel with the left button held lifted the object at once as a step of its own, and the next move
+      of the mouse put it back at the height it was dragged with; undo then put it half-way along the drag. Now the
+      change is kept with the drag and drawn at once (the height tag with it), and at the drop it is made as those keys
+      make it on the selection after the drop - an object with its guns and pieces that far above the ground where it
+      lies, what the track puts at its height (a factory, a fort, a post) from the track's height there, a selection
+      of several each by the same step -, in one step of the history with the move. A car dragged alone says it cannot
+      be lifted, as before; with rails in a selection of several nothing is drawn higher until the drop. Two new
+      messages in the six packs. Built, no new warning; Seen in the test rig.
+  381. Editor: objects dragged while the map scrolls follow the cursor (the Discord report of 2026-12-13, "Incorrect
+      behaviour of objects when holding them and moving around the map"): the drag's step is the cursor's point of the
+      map, so with the middle button held the object no longer goes the other way, and with the arrows or the edge it
+      moves with the view instead of staying (`continue_drag`, `drag_follow_camera` once a frame). Built; Seen in the test rig.
   Every fix checks the expected bytes; when something doesn't match, it skips the fix and
   writes the reason to `logs\LocoFix.log` of the game folder. The library works only with the exe
   from 2003-10-07 (date in the PE header).
