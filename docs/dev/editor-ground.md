@@ -2886,7 +2886,10 @@ outlines of replaced cells in a marked stroke (none are drawn there).
 over one place the one earlier in the list is on top - the older. `water::draw_order` sorts the water tiles that meet one of
 another level among their own slots, highest first; `water_layers.cpp` `order_for_drawing` writes it into the world's lists
 before the model is read anew after a step (not at a load). The model's own rule (`layers_at`: the highest first) and the
-picture now agree. A square of another water goes over to a stroke when what still shows of it is under `WATER_REST_PX`
+picture now agree. `Level_Save` writes each list from its end and a load fills it in the file's order, so the save
+turned the tiles round and the lower water was in front after a load and in play; `write_map_files` puts each list's water
+tiles in the reverse order among their slots before the save and back after it (`water::reverse_tiles_for_save`), so the
+file holds them in the list's order (2026-12-17, the random series with waters, seed 4). A square of another water goes over to a stroke when what still shows of it is under `WATER_REST_PX`
 (32 x 32 px, `tile_gone_over`, `box_gone_over`); the old stroke weighs the marked waters by the model (`model_overlaps`),
 the marked one weighs every water so. The eraser takes a marked tile it reached showing less, and a reached water's rest
 when all of it shows less. A kind's level for a new stroke is its unmarked tiles' (`WaterSquares::free_level`);

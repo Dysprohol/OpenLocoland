@@ -3869,6 +3869,14 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       42 and 43: 130, 586, 3062 px): left so and written in editor-ground.md; `tools/ground_fuzz.py` counts the eraser's
       way back by its own 2 levels and leaves a remaining liquid's squares out, as its depth check does. Built, no new
       warning. Seen in the test rig (w11-relief2).
+  385. Editor, the waters' drawing order kept by a save (the random series with waters, seed 4, 2026-12-17): `Level_Save`
+      writes each layer list from its end and a load fills it in the file's order, so a save turned the water tiles round -
+      the higher water, put first in the list since 380 and drawn in front in the editor, was behind the lower one after a
+      load and in play (a lava sheet at 72 over a lake at 50: the lake's water in front). The editor's save puts each list's
+      water tiles in the reverse order among their own slots before `Level_Save` and back after it
+      (`water::reverse_tiles_for_save`): the file holds them in the list's order, the other objects as before. A map saved
+      by the builds of 2026-12-17 has its overlapping waters turned round until a step of the waters orders them again.
+      Built; seen in the test rig (a lake, a RECTANGLE of lava over it, save and load).
   390. Editor, Ground height: FLATTEN and SMOOTH reach their aim at the soft edge (editor-ground.md "The brush"). A step
       goes its share toward the aim from the cell's exact height - its level and the part of a level the stroke's steps
       left it, kept per cell as RAISE keeps its parts. Before, each step started from the level and was rounded, so a

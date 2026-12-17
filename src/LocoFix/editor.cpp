@@ -756,7 +756,11 @@ bool write_map_files(uint8_t* w, const std::string& target, bool scratch, std::s
     if (!name) return false;
     std::memcpy(name, map_temp.c_str(), map_temp.size() + 1);
     const auto save = *reinterpret_cast<SaveLevel_t*>(*reinterpret_cast<uint8_t**>(w) + WORLD_VTABLE_SAVE_LEVEL);
+    // the waters' tiles in the file in the list's order (Level_Save writes a list from its end): the higher water stays in
+    // front after a load and in play (water_layers.h reverse_tiles_for_save; the random series with waters, seed 4, 2026-12-17)
+    water::reverse_tiles_for_save();
     save(w, nullptr, name);   // Level_Save frees the name
+    water::reverse_tiles_for_save();
     if (!level_save_succeeded()) return false;
     // a map saved under a new name takes its ground image along when the picture lies in another
     // map's folder - the new map's scratch folder (it goes when the editor leaves it), POLIGON's or

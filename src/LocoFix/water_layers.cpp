@@ -280,6 +280,22 @@ void order_for_drawing(bool test) {
     }
 }
 
+void reverse_tiles_for_save() {
+    uint8_t* w = world();
+    for (int layer = 0; w && layer < LAYERS; ++layer) {
+        uint8_t* list = w + W_LAYERS + layer * LIST_SIZE;
+        const int n = at<int>(list, LIST_COUNT);
+        uint8_t** items = at<uint8_t**>(list, LIST_ITEMS);
+        std::vector<int> slot;
+        for (int i = 0; items && i < n; ++i) {
+            uint8_t* o = items[i];
+            uint8_t* v = o ? at<uint8_t*>(o, O_VID) : nullptr;
+            if (v && !(at<uint32_t>(o, O_FLAGS) & REMOVED) && water::kind_index(at<int>(v, V_NVID)) >= 0) slot.push_back(i);
+        }
+        for (size_t a = 0, b = slot.size(); a + 1 < b; ++a, --b) std::swap(items[slot[a]], items[slot[b - 1]]);
+    }
+}
+
 void rebuild_held(const char* why) {
     const bool test = test_mode();
     const double t0 = test ? now_ms() : 0;

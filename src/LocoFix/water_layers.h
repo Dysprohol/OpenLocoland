@@ -1938,6 +1938,11 @@ inline int take_marks(int* items, int& count) {
 // when the level goes. Outside test mode a held level's rebuild writes one short line to LocoFix.log, nothing else does.
 const Model& held();
 bool held_built();                   // a model of the held level is read
+// Each layer list's water tiles put in the reverse order among their own slots (the other objects keep theirs). Level_Save
+// writes a list from its end and a load fills it in the file's order, so the map's file had the tiles turned round: the
+// higher water drawn in front in the editor (draw_order) was behind after a load and in play. Called before the save and
+// again after it (twice is none), the file holds them in the list's order.
+void reverse_tiles_for_save();
 unsigned held_generation();           // one more at every read anew (a drawing kept of the model knows it is old)
 // The level of a kind's water as editor_edit.cpp water_level_of reads it - the first unmarked tile of that VID in the
 // world's order, else the first marked one, -1 none - from the objects the model was read of (once a read: no scan of the
