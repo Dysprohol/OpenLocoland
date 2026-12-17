@@ -3536,6 +3536,98 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       place and sized the Water and Decals brushes. The height tag now also shows for the Decals brush, the bridges'
       height (also their row's - +) and the Track tool's ramp (also its row and Ctrl+wheel). The status lines, hints, a
       tip, three new messages, help pages 4, 23, 30 and 32 in the six packs and the guide name the keys. The rule tested (`tools/test_height_rule.py`); built. Seen in the test rig with both settings of the wheel.
+  370. Editor: a water is one thing of the map (editor-ground.md "The waters' model", "A water as a thing of the map";
+      the stage 3 plan's first delivery). In the Select tool a click where no object is - or inside a region, whose
+      frame and handle stay the region's - selects the water seen there, its tiles or its 750 with its generators and
+      its own splash regions, framed by its outline; a click again on the spot the water under it. A drag of the
+      selected water moves it at its level (its outline shows where it goes; past the map's frame too; a drag begun on
+      a water not selected is the select box, as before), Shift+arrows by 1 px (Ctrl 8, a key held
+      one step), PgUp / PgDn / Shift+wheel its level (Shift with a key 4, Home just over the ground under its middle)
+      with the height tag; Del, the Delete tool's click and a sweep begun on a water (nothing filtered out) take it away,
+      the ground's hollow staying - a sweep begun elsewhere leaves the waters it passes over; Ctrl+C / V / D copy it in the editor. Its panel (the right button): LEVEL, SPLASH (its own
+      region, one standing apart taken back, another region splashing it in play selected), COPY, DELETE. The Water
+      and lava tool's row lists the map's WATERS, a page of 8 at a time; a click selects one and centres it. Each change
+      is one step of the history (`water::carry_out` through the editor's commit; the objects' marks are a part of their
+      state, so undo and redo give them back). The first change marks the water ({174, id, 0, "Watr"}): it stays apart
+      from a water of its kind and level it comes to touch, and a map none of whose waters was changed saves as it was
+      read. A water's own splash region has no frame or handle of its own (one with a fog keeps them: its fog's rows are
+      still the region panel's). A region of its own that a civilian or a creature stands in is never taken over: it
+      stays where it was as their walking area, its pairs cleared, the water gets a region of its own over its box, and
+      the status line names them (`water::regions_held`, World_FindRegionAt's rule with the marked regions left out).
+      The Region tool's sheet (LEVEL - +, the rising water's sheet) and the kind's level leave a changed water's tiles
+      as they are. Where two waters overlap, both show where the ground's picture is below both levels, the one earlier
+      in the layer's list drawn last over the other (World_DrawLayer draws a list from its end; a change lays the tiles
+      again at the end, so a water just changed lies under the others there) - the higher does not hide the lower yet.
+      Texts in the six packs, help page 55, the guide. Tested: `tools/test_water_layers.py` (the walkers' regions, a
+      copy pasted after its original went, the outline; on 4096 x 3072 with 50 waters a plan of a water of 896 tiles
+      2.8 ms, its outline 0.01 ms, a click's queries 1 us); built, no new warning. Not seen in the game yet.
+  371. Editor, the waters as things of the map, three faults of 370 the test rig's first round found (2026-12-17): after
+      an undo or a redo the water was no longer selected, so PgUp, Del or Ctrl+C right after Ctrl+Z did nothing - now it is
+      found again by its objects still there (the step's, when it changed that water; the one most of them belong to) with
+      its panel, and an erase undone gives the water back selected; the selection goes only when nothing of it is left. A
+      water's drag counted the cursor's move on the screen only, so a map scrolled with the button held (the middle button,
+      the arrows, the edge) dropped it elsewhere - now the camera's move counts too, also once a frame while the cursor stands
+      still, as the objects' drag does since its own fix; PgUp / PgDn / Home pressed during the drag are kept to the drop, one
+      step with the move. The kind's level (`water_level_of`, which the rows, the height tag and the drowning's WATER_Z read,
+      some of them every frame) is read from the waters' model once a change instead of a scan of every object; the own
+      regions' set and the panel read only the model. Built, no new warning. Not seen in the game yet.
+  372. Editor: liquids only in the Water tool, regions only in the Region tool (the maintainer's decision of 2026-12-16;
+      the stage 3 plan's second delivery). The Water and lava tool's row has SHAPE: BRUSH (the lake with a shore, as
+      before) / RECTANGLE (S): a drag lays the kind over the 128 squares of a rectangle, the surface only, as the missions'
+      sheets - begun on a water of the kind it grows that water at its level, else a new water just over the ground under
+      it or at the row's LEVEL - + (PgUp / PgDn / Shift+wheel, Home: NEW), with its own splash region; Shift+drag or the
+      right button takes the kind's squares in it away; THE WHOLE MAP lays a new water over every free square. The squares
+      it lays or takes are drawn while it is dragged. The water's panel has KIND (the water made of another kind: its tiles,
+      its circles, bubbles or fountains, its region's splashes) and FOG (NONE, UNDER WATER - the authors' mist of mission 5,
+      35 to 5 under the surface -, MIST, DUST, HAZE, GLOW round its level, FOG LOOK), the fog on its own region, so a water's
+      own region with a fog has no frame of its own any more either. The Region tool's MAKES row, its sheet's LEVEL - + (every
+      tile of a kind at once) and THE WHOLE MAP went, with their texts; a region's HEIGHT moves the region alone (it took the
+      tiles of the kind within 2 levels along); the Region of light water (750) left All objects - one on a map is a water.
+      Old maps keep working: their sheets are waters like any other, the rising water's sheet is laid as before, and
+      Mission settings put the flood kind's waters changed in the editor at the start level too (`plan_set_level`). Each one
+      step of the history. Texts in the six packs (the water words de, hu, ru and cs had in English translated), help pages
+      11, 32 and 55, the guide; `tools/ground_fuzz.py` picks the Water tool's kinds by their words and lays its sheets with
+      RECTANGLE. Tested: `tools/test_water_layers.py` (plan_create, plan_add_cells, plan_remove_cells, plan_convert,
+      plan_set_fog with the invariants after each); built, no new warning. Not seen in the game yet.
+  373. Editor, a water the ground hides is said (the test rig's pictures of 370, 2026-12-17): a lake dug into flat ground and
+      dragged away lies under the ground at its level (its hollow stays where it was dug, decision 1 of 16.12), and nothing
+      was drawn or said. After a move, a paste, a copy or a level change a water of which under a tenth shows (the ground
+      seen over its tiles against its level, at most 2400 points a water) is said in the status line with the way out
+      (Home: just over the ground under its middle), and its outline turns orange-red; while it is dragged the outline of
+      where it would lie does so too, and the status line says it once. Help page 55 and the guide also say that lakes of
+      one kind whose squares touch are one water. Built, no new warning. Not seen in the game yet.
+  374. Editor: one rule for "wet" (the ground audit of 2026-12-17, F1): a point is wet only under a liquid tile's square at
+      that tile's level, and a bed of the Water tool's is carried by Ground height (and by any step that moves the ground:
+      track, buildings) only onto a wet point. Carried as any fine relief, ground raised beside a lake took its bed's depth
+      into the dry rows between two squares of two levels (the test rig, --relief seeds 42 and 43: 1-24 px up to ~26
+      levels under their ground, an object standing there cut). The rule is the waters' model's (`water::wet_at`, the same
+      answer as `liquid_over_map`); a mission's own relief under its ground has no water bit and is kept as before. Tested
+      (`tools/test_water_layers.py`: seed 43's rows between the swamp's square and the dark one's dry); built. Not seen in
+      the game yet.
+  375. Editor, the waters as things of the map, three faults the test rig's second round found (2026-12-17): after Del on
+      l16's lake 1 (marked, id 1) the other lake was left selected - the model numbers the unmarked waters anew, lake 2
+      became "water 1", and the selection, kept as a number, took it: a second Del would have deleted it, and an undo
+      selected the wrong lake. A water is now held by its objects (`water::WaterRef`: its first, middle and last tile, its
+      750) - the selection, the drag, the nudge's step, the height tag -, the panel by its own object, and a plan's water
+      after it by the plan's mark (`water::water_after`: after an erase none). LEVEL - + from NEW began at what NEW gives
+      under the cursor, which is on the rows when they are clicked (a map of ground 70 went 3, 4, 5, and THE WHOLE MAP lay
+      unseen under it all) - now from the last new water's level, else from the ground at the view's middle; a new water
+      the ground hides is said as a moved one is (373). The height tag said "HIDDEN HERE" on a lake plainly seen when its
+      box's middle lay on an island - it now stands on the point nearest the middle where the water shows. Tested
+      (`tools/test_water_layers.py`: an erase frees its id, the other lake found again by its tiles); built.
+  376. Editor: a water's PARTS, SPLIT (the maintainer's wish of 2026-12-17: two lakes painted near each other count as one
+      water, as their squares touch). The panel of a water whose seen water falls into parts that do not meet shows PARTS:
+      n with SPLIT: each part becomes a water of its own by marks alone (`water::parts_of`, `water::plan_split`) - no tile
+      moves; the largest keeps its id and its own regions, each other part gets a splash region of its own over its box;
+      one step of the history. Two touching tiles' water meets where it shows 2 px into both, every 4 px along their common
+      side (at a corner, at the corner); a tile whose water is all hidden joins the part it touches, never two parts into
+      one. Texts in the six packs, the guide. Tested (`tools/test_water_layers.py`); built. Not seen in the game yet.
+  377. Editor, the Water tool's NEW (the test rig, 2026-12-17): a rectangle of 1 px - the one LEVEL - + start from at the
+      view's middle, and the preview's at a drag's start - or a thin one holds no cell's middle, so NEW was 2 on ground 70
+      (LEVEL + went 3, 4, 5; "1 squares at level 2"). Now such a rectangle takes the ground seen at its middle (the front
+      cell whose place holds it; past the map's edges the nearest), and a middle hidden by ground in front no longer counts
+      (it is always lower than the cell hiding it, so a big rectangle's level is the same as before) -
+      `water::new_water_level`, tested on a 1 px box, a thin one, one past the bottom edge and one on a hill's face; built.
   Every fix checks the expected bytes; when something doesn't match, it skips the fix and
   writes the reason to `logs\LocoFix.log` of the game folder. The library works only with the exe
   from 2003-10-07 (date in the PE header).

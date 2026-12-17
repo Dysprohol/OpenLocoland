@@ -34,8 +34,8 @@ constexpr int LAYERS = 16;
 constexpr size_t O_VID = 0x1c, O_FLAGS = 0x28, O_X = 0x30, O_Y = 0x34, O_Z = 0x38, O_UPLINK = 0x44, O_COMMANDS = 0x58;
 constexpr size_t V_NVID = 0x04, V_CLASS = 0x10;
 constexpr uint32_t REMOVED = 0x100;   // the editor's delete (editor_edit.cpp)
-// a region (editor_edit.cpp "regions": B_REGION, Region_Action's fields)
-constexpr int B_REGION = 23;
+// a region (editor_edit.cpp "regions": B_REGION, Region_Action's fields); the walkers World_FindRegionAt holds to one
+constexpr int B_REGION = 23, B_CIV_ROBOT = 20, B_CREATURE = 25;
 constexpr size_t RG_FLAGS = 0x7c, RG_HIGH = 0x80, RG_LOW = 0x84, RG_COLOUR = 0x88, RG_WIDTH = 0x90, RG_HEIGHT = 0x94, RG_FROM = 0xa0, RG_TO = 0xb8;
 constexpr int SPLASH_WATER = 338, SPLASH_LAVA = 528;   // the pairs' second VIDs: a splash on water, on lava
 constexpr int SPLASH_FROM[] = {308, 309};              // the big and the small explosion (editor_edit.cpp set_region_splash)
@@ -98,11 +98,17 @@ std::vector<water::Object> read_objects() {
             uint8_t* v = o ? at<uint8_t*>(o, O_VID) : nullptr;
             if (!v || (at<uint32_t>(o, O_FLAGS) & REMOVED)) continue;
             const int nvid = at<int>(v, V_NVID);
-            if (!water::is_water_object(nvid)) continue;
+            const bool walker = at<int>(v, V_CLASS) == B_CIV_ROBOT || at<int>(v, V_CLASS) == B_CREATURE;
+            if (!water::is_water_object(nvid) && !walker) continue;
             water::Object r;
             r.handle = reinterpret_cast<uintptr_t>(o);
             r.nvid = nvid;
             r.x = at<float>(o, O_X), r.y = at<float>(o, O_Y), r.z = at<float>(o, O_Z);
+            if (walker) {   // where it stands, for the regions it is held to (water::regions_held); no part of a water
+                r.walker = true;
+                out.push_back(r);
+                continue;
+            }
             r.mark = mark_of(o);
             r.uplink = reinterpret_cast<uintptr_t>(at<uint8_t*>(o, O_UPLINK));   // a linked part: left out by the model
             if (water::is_region_vid(nvid) && at<int>(v, V_CLASS) == B_REGION) {
@@ -217,9 +223,35 @@ namespace water {
 
 const Model& held() { return g_model; }
 
+unsigned g_generation = 0;
+unsigned held_generation() { return g_generation; }
+
+bool held_wet(double sx, double sy) { return !g_built || wet_at(g_model, sx, sy); }
+
+int held_kind_level(int nvid) {
+    if (!g_built) return -2;
+    static unsigned of = ~0u;
+    static std::map<int, int> levels;   // VID -> level
+    if (of != g_generation) {
+        of = g_generation;
+        levels.clear();
+        std::map<int, int> marked;
+        for (const Object& o : g_objects) {
+            if (kind_index(o.nvid) < 0 || o.walker) continue;
+            const int level = static_cast<int>(std::lround(o.z));
+            if (!o.mark) levels.emplace(o.nvid, level);
+            else marked.emplace(o.nvid, level);
+        }
+        for (const auto& m : marked) levels.emplace(m.first, m.second);
+    }
+    const auto it = levels.find(nvid);
+    return it == levels.end() ? -1 : it->second;
+}
+
 void rebuild_held(const char* why) {
     const bool test = test_mode();
     const double t0 = test ? now_ms() : 0;
+    ++g_generation;
     g_objects = read_objects();
     g_model = fresh_model(g_objects);
     g_object_at.clear();
@@ -243,6 +275,7 @@ void forget_held() {
     g_objects.clear();
     g_object_at.clear();
     g_built = false;
+    ++g_generation;
 }
 
 bool test_operation(const char* text);   // below: W:<operation>
@@ -265,6 +298,7 @@ void dump_held(const char* tag) {
     std::sort(times.begin(), times.end());
     const std::string text = m.dump();
     const bool same = g_built && text == kept;
+    ++g_generation;
     g_objects = objects;
     g_model = m;
     g_object_at.clear();
@@ -285,7 +319,7 @@ void dump_held(const char* tag) {
     {   // the parts of link chains the engine made (not the map's; tools/water_layers.py compare checks the count)
         std::map<int, int> linked;
         for (const Object& o : objects)
-            if (o.uplink) ++linked[o.nvid];
+            if (o.uplink && !o.walker) ++linked[o.nvid];
         std::string line;
         int all = 0;
         for (const auto& l : linked) {
@@ -507,8 +541,10 @@ bool carry_out(const Plan& plan, const char* what) {
     const bool kept = g_history && g_history(what, touched, run);
     if (!g_history) run();
     rebuild_held(what);
-    patch::log("water: %s of water %d - %u objects changed or taken away, %u made%s", what, plan.id, static_cast<unsigned>(touched.size()),
-               static_cast<unsigned>(made), kept ? ", one step of the history" : g_history ? ", the history refused it" : " (no history registered yet: not undoable)");
+    patch::log("water: %s of water %d - %u objects changed or taken away, %u made%s%s", what, plan.id, static_cast<unsigned>(touched.size()),
+               static_cast<unsigned>(made), kept ? ", one step of the history" : g_history ? ", the history refused it" : " (no history registered yet: not undoable)",
+               plan.held.empty() ? "" : printf_text("; its region held %u walkers: kept as their walking area, the water has a region of its own",
+                                                    static_cast<unsigned>(plan.held.size())).c_str());
     return true;
 }
 

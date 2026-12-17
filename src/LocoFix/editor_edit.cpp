@@ -88,6 +88,7 @@
 #include <map>
 #include <set>
 #include <tuple>
+#include <unordered_set>
 #include <vector>
 
 void window_to_logical(POINT& p);   // screen_scaling.cpp
@@ -494,6 +495,7 @@ struct State {
     bool baked = false;
     // a polar rat's route (rat_route_code), -1 none
     int rat = -1;
+    int water_mark = 0;   // the water's mark in its stack (water_layers.h ACT_LAYER), 0 none: an undo puts it back
 };
 int rat_route_code(uint8_t* o);   // the polar rats, below
 void give_rat_route_code(uint8_t* o, int code);
@@ -696,6 +698,7 @@ State state_of(uint8_t* o) {
     s.goal_target = target_mark::kind(o);
     s.baked = shadow_bake::is(o);
     s.rat = rat_route_code(o);
+    s.water_mark = water::object_mark(o);
     if (nvid_of(o) == VID_DEPOT) {
         s.factory = true;
         const short* items = at<short*>(o, O_ITEMS);
@@ -829,6 +832,7 @@ void apply(uint8_t* o, const State& s) {
     if (s.present && s.mirrored != mirrored::is(o)) mirrored::set(o, s.mirrored);
     if (s.present && s.goal_target != target_mark::kind(o)) target_mark::set(o, s.goal_target);
     if (s.present && s.baked != shadow_bake::is(o)) shadow_bake::set(o, s.baked);
+    if (s.present && s.water_mark != water::object_mark(o)) water::set_object_mark(o, s.water_mark);
     if (s.present && s.rat >= 0 && s.rat != rat_route_code(o)) give_rat_route_code(o, s.rat);   // its route, from where it stands (a save moves it along)
     if (s.present && s.factory && state_of(o).items != s.items) {
         act(o, ACT_DELETE_ALL_ITEM);
@@ -944,6 +948,7 @@ struct Operation {
     std::shared_ptr<const void> settings_before, settings_after;   // Mission settings (the window) changed
     std::shared_ptr<const void> colours_before, colours_after;     // the colours of kinds (editor_vid_colour.cpp)
     uint32_t serial = 0;   // commit's number of the step (the baked shadows that follow it, below)
+    int water = 0;         // a plan of the waters' (water_carry): the water it changed, by the plan's id
 };
 
 std::vector<Operation> g_undo, g_redo;
@@ -951,9 +956,23 @@ bool g_dirty = false;
 
 // The waters' model (water_layers.h) read anew after a step - done (trim_history follows every new step), undone or
 // redone - that made, took away or moved a tile, a generator or a region: the editor changes objects only in steps.
+void water_model_changed();   // the selected water's, below ("the waters as things of the map")
+// The selected water (and its open panel) through an undo or a redo: what it was made of before, so it is found again
+// after by an object of it that is still there (below, "the waters as things of the map").
+struct WaterKeep {
+    int id = 0;
+    bool panel = false;
+    std::vector<uintptr_t> parts;
+};
+WaterKeep water_keep_before(const Operation& op);
+void water_keep_after(const WaterKeep& keep, const Operation& op);
 void water_follow(const Operation& op, const char* why) {
     for (const Change& c : op.changes)
-        if (water::is_water_object(nvid_of(c.object))) return water::rebuild_held(why);
+        if (water::is_water_object(nvid_of(c.object))) {
+            water::rebuild_held(why);
+            water_model_changed();
+            return;
+        }
 }
 
 // The history is bounded: a stroke of the ground's tools keeps the picture's rectangle it changed
@@ -1195,6 +1214,7 @@ void undo(bool redo) {
     end_line();
     Operation op = from.back();
     from.pop_back();
+    const WaterKeep keep = water_keep_before(op);   // the water selected, found again after
     tag_step(op);   // a height's step: the height tag (before it is undone)
     // the cars leave their points before the rails under them go (RailDot_Release deletes a point no
     // rail uses, and a car taken away later would write into it) and come back after the rails
@@ -1244,6 +1264,7 @@ void undo(bool redo) {
     water_follow(op, redo ? "redo" : "undo");
     g_dirty = true;
     select(nullptr);
+    water_keep_after(keep, op);
     MESSAGE("MsgUndoRedo", "%s: %s", redo ? ui_text("WordRedo", "redo") : ui_text("WordUndo", "undo"), op.what.get());
 }
 
@@ -1793,9 +1814,11 @@ Box box_of(uint8_t* o) {
 }
 
 bool rails_bed(uint8_t* b);   // a bed at a rail's place: the rail's (the track's joints, below)
+bool water_own_region(uint8_t* o);   // a water's own splash region: the water's, not picked (the waters as things of the map, below)
 bool pickable(uint8_t* o) {
     uint8_t* v = vid_of(o);
     if (!v || removed(o) || at<uint8_t*>(o, O_UPLINK) || o == *reinterpret_cast<uint8_t**>(G_CURSOR)) return false;
+    if (at<int>(v, V_CLASS) == B_REGION && water_own_region(o)) return false;
     const int c = at<int>(v, V_CLASS);
     // a rail's gravel bed goes with the rail (the swamp's supports always: they are the rails'); a loose bed is a decal
     if (is_bed(at<int>(v, V_NVID)) && (at<int>(v, V_NVID) == 602 || rails_bed(o))) return false;
@@ -2601,7 +2624,9 @@ UiText marker_in_play() {
     return {"CtxTakenAway", "TAKEN AWAY AT THE START (NO WAVES)"};
 }
 
+void water_selection_gone();   // the waters as things of the map, below
 void select(uint8_t* o) {
+    water_selection_gone();   // a water selected is no more (its frame and panel go)
     g_selection = o ? group_of(o) : std::vector<uint8_t*>();
     log_units("selected", g_selection);
     g_several.clear();   // one object, or none
@@ -5123,6 +5148,8 @@ void tag_step(const Operation& op) {
     for (uint8_t* o : moved)
         if (is_region(o)) return tag_objects({o});
     if (sheet) {
+        for (const Change& c : op.changes)   // a water's own level (the waters as things of the map): not the kind's sheet
+            if (c.before.water_mark || c.after.water_mark) return;
         for (const Change& c : op.changes)
             for (const WaterKind& k : WATER_KINDS)
                 if (k.nvid == nvid_of(c.object)) return tag_sheet(&k);
@@ -10407,13 +10434,29 @@ void take_beds_near(float sx, float sy, float r) {
     });
 }
 
-// The level of the map's water of a VID (its tiles'), or -1.
+// The level of the map's water of a VID (its tiles'), or -1. A water changed as a thing of the map (marked, at a level of
+// its own: "the waters as things of the map") is not the kind's: the unmarked tiles' level, else a marked one's.
+// Read from the waters' model (once a read anew, water::held_kind_level) when one is held: the Region tool's rows and
+// the height tag ask it every frame, and a scan of every object was a frame's work on a big map; in test mode the scan
+// as well, a difference written.
 int water_level_of(int nvid) {
-    int level = -1;
+    const int kept = water::held_kind_level(nvid);
+    if (kept != -2 && !water::shadow_on()) return kept;
+    int level = -1, marked = -1;
     for_each_object([&](uint8_t* o) {
-        if (level < 0 && !removed(o) && nvid_of(o) == nvid) level = static_cast<int>(std::lround(at<float>(o, O_Z)));
+        if (level >= 0 || removed(o) || nvid_of(o) != nvid) return;
+        const int z = static_cast<int>(std::lround(at<float>(o, O_Z)));
+        if (!water::object_mark(o)) level = z;
+        else if (marked < 0) marked = z;
     });
-    if (water::shadow_on()) water::shadow_level_of(nvid, level);   // test mode: the waters' model asked too
+    if (level < 0) level = marked;
+    if (water::shadow_on()) {   // test mode: the waters' model asked too
+        water::shadow_level_of(nvid, level);
+        if (kept != level) {
+            static int said = 0;
+            if (++said <= 5) patch::log("water shadow: water_level_of VID %d - the model's %d, a scan %d", nvid, kept, level);
+        }
+    }
     return level;
 }
 
@@ -11410,16 +11453,15 @@ const char* ground_texture_name(int i) {
 
 POINT g_region_start = {-1, -1};   // the Region tool's drag (screen coordinates of the map)
 bool g_region_drag = false;
-// The Region tool's MAKES (its row): 0 a region as before, 1 ... a sheet of WATER_KINDS[k - 1] (sheets, below).
+// The kind of water whose sheet the rising water moves (edit_flood_sheet: 1 ... WATER_KINDS[k - 1]), 0 none. The Region
+// tool makes regions only (the maintainer, 2026-12-16): its MAKES row with the liquids went to the Water tool's RECTANGLE.
 int g_region_kind = 0;
-
-void lay_sheet(float l, float t, float r, float b, bool away);   // below
 
 void finish_region(float sx, float sy) {
     g_region_drag = false;
     float l = (std::min)(sx, static_cast<float>(g_region_start.x)), r = (std::max)(sx, static_cast<float>(g_region_start.x));
     float t = (std::min)(sy, static_cast<float>(g_region_start.y)), b = (std::max)(sy, static_cast<float>(g_region_start.y));
-    if (grid()) {   // the rectangle on the frame (the map's edges): a region or a sheet past the map is no part of it
+    if (grid()) {   // the rectangle on the frame (the map's edges): a region past the map is no part of it
         l = (std::max)(0.0f, l);
         t = (std::max)(0.0f, t);
         r = (std::min)(grid_width() * 8.0f - 1, r);
@@ -11428,10 +11470,6 @@ void finish_region(float sx, float sy) {
             MESSAGE("MsgRegionSmall", "a region: drag its rectangle (16 px at least)");
             return;
         }
-    }
-    if (g_region_kind > 0) {   // a sheet of water or lava over the rectangle (the missions' way)
-        lay_sheet(l, t, r, b, shift_down());
-        return;
     }
     if (r - l < 16 || b - t < 16) {
         MESSAGE("MsgRegionSmall", "a region: drag its rectangle (16 px at least)");
@@ -11452,7 +11490,7 @@ void finish_region(float sx, float sy) {
     MESSAGE("MsgRegion", "region %.0f x %.0f at %.0f,%.0f, level %d", r - l, b - t, at<float>(o, O_X), at<float>(o, O_Y), level);
 }
 
-// ---- sheets of water and lava (the Region tool's MAKES) ----
+// ---- sheets of water and lava (the rising water's) ----
 //
 // The missions' water and lava are not regions: they are sheets of the kind's 128 px tiles (199 dark
 // water, 204 light, 205 and 229 swamp, 293 lava - SPRITE objects on the 128 grid, at 64 + 128 i, 64 + 128
@@ -11461,21 +11499,11 @@ void finish_region(float sx, float sy) {
 // 21, l06's 208 swamp tiles at 17, l12's 44 lava tiles only round its pits -, and with them one small
 // region flagged THE WHOLE MAP 1-7 levels above the sheet with the kind's splash pairs (308 / 309 ->
 // 338 on water, 528 on lava): a 752 (rain circles) over light water and swamp (l06, l09, l15), a 751
-// over lava and dark water (l12, l13, l11, l17); l13 has the lava's glow fog over the whole view too
-// (7-20 over lava at 5), which is not laid here: it tints all ground below its low level, and l13's
-// ground stands above it - over a sheet laid on flat ground it turned the whole view orange (the
-// region's panel has it: FOG: GLOW). A sheet is raised and lowered whole: l15's flood moves its tiles and its 752
-// with ChangeZUnit(204, z) and ChangeZUnit(752, z + 1) over 80 s. The Region tool lays such sheets:
-// MAKES: a kind, then a drag lays the kind's tiles over the squares of the rectangle (not where a tile
-// of another kind is: a tile shows wherever the picture is below its level, so two kinds in one
-// square would show each other), at the map's level of that kind, else WATER_SHEET above the highest
-// ground in the rectangle (a flat sheet over the ground, as the palette's light water region) - and the
-// splash region of the kind where the map has none; THE WHOLE MAP lays it over every square (a new
-// kind 5 below the map's lowest ground: it shows where the ground is lowered under it); LEVEL - and +
-// move the kind's tiles and its region a level, as the flood does (one step of the history each);
-// Shift+drag takes the kind's tiles in the rectangle away (and its region with the last of them). Unlike
-// the Water and lava tool it lowers no ground and paints no bed: a lake is the sheet over ground lowered
-// with the Ground height tool, or the sheet raised over the ground.
+// over lava and dark water (l12, l13, l11, l17). A sheet is raised and lowered whole: l15's flood moves its
+// tiles and its 752 with ChangeZUnit(204, z) and ChangeZUnit(752, z + 1) over 80 s. Mission settings' rising
+// water moves the kind's sheet (its unmarked tiles) to its start level here. Such sheets are laid with the Water
+// tool's RECTANGLE and THE WHOLE MAP now (the waters as things of the map); until 2026-12-17 the Region tool's MAKES
+// laid them, with LEVEL - + for every tile of the kind.
 void merge_steps(unsigned n, const UiText& what);   // the Delete tool's sweep, below
 
 const WaterKind* sheet_kind() { return g_region_kind > 0 && g_region_kind <= WATER_KIND_COUNT ? &WATER_KINDS[g_region_kind - 1] : nullptr; }
@@ -11492,143 +11520,14 @@ uint8_t* sheet_region(const WaterKind& k) {
     return found;
 }
 
+// The kind's sheet: its tiles, but those of a water changed as a thing of the map (marked: its own level, its own LEVEL
+// in its panel), which the sheet's LEVEL leaves where they are.
 std::vector<uint8_t*> sheet_tiles(int nvid) {
     std::vector<uint8_t*> out;
     for_each_object([&](uint8_t* o) {
-        if (!removed(o) && nvid_of(o) == nvid) out.push_back(o);
+        if (!removed(o) && nvid_of(o) == nvid && !water::object_mark(o)) out.push_back(o);
     });
     return out;
-}
-
-void lay_sheet(float l, float t, float r, float b, bool away) {
-    const WaterKind* k = sheet_kind();
-    if (!k || !grid()) return;
-    std::vector<uint8_t*> objects;
-    std::vector<State> before;
-    int level = water_level_of(k->nvid);
-    const bool fresh = level < 0;
-    if (fresh && away) return;
-    if (fresh) {   // a flat sheet over the highest ground under the rectangle
-        int high = 0;
-        const int x0 = (std::max)(0, static_cast<int>(l / 8)), x1 = (std::min)(grid_width() - 1, static_cast<int>(r / 8));
-        const int y0 = (std::max)(0, static_cast<int>(t / 8)), y1 = (std::min)(ground_rows() - 1, static_cast<int>((b + 400) / 8));
-        for (int cy = y0; cy <= y1; ++cy)
-            for (int cx = x0; cx <= x1; ++cx) {
-                const int g = ground_cell(cx, cy);
-                if (cy * 8 + 4 - g >= t && cy * 8 + 4 - g <= b) high = (std::max)(high, g);
-            }
-        level = high + WATER_SHEET;
-    }
-    const auto a = tile_square(l, t, level), z = tile_square(r, b, level);
-    std::set<std::pair<int, int>> mine, others;
-    std::map<std::pair<int, int>, uint8_t*> mine_at;
-    for_each_object([&](uint8_t* o) {
-        if (removed(o) || !is_water_tile(nvid_of(o))) return;
-        const std::pair<int, int> q{static_cast<int>(std::floor(at<float>(o, O_X) / 128)), static_cast<int>(std::floor(at<float>(o, O_Y) / 128))};
-        if (nvid_of(o) == k->nvid) mine_at[q] = o;
-        (nvid_of(o) == k->nvid ? mine : others).insert(q);
-    });
-    const int qw = (grid_width() * 8 + 127) / 128, qh = frame_tile_rows(level);   // with the band's (the map's edges)
-    unsigned made = 0, gone = 0;
-    for (int j = (std::max)(0, a.second); j <= (std::min)(qh - 1, z.second); ++j)
-        for (int i = (std::max)(0, a.first); i <= (std::min)(qw - 1, z.first); ++i) {
-            if (away) {
-                const auto it = mine_at.find({i, j});
-                if (it == mine_at.end()) continue;
-                objects.push_back(it->second);
-                before.push_back(state_of(it->second));
-                State st = before.back();
-                st.present = false;
-                apply(it->second, st);
-                ++gone;
-                continue;
-            }
-            if (mine.count({i, j}) || others.count({i, j})) continue;
-            if (uint8_t* o = create(k->nvid, 64.0f + 128 * i, 64.0f + 128 * j, static_cast<float>(level), 0, 0)) {
-                objects.push_back(o);
-                State none = state_of(o);
-                none.present = false;
-                before.push_back(none);
-                ++made;
-                g_sheet_tiles.insert({k->nvid, {i, j}});
-            }
-        }
-    uint8_t* region = sheet_region(*k);
-    if (!away && made && !region) {   // the kind's splash region, as the missions have it
-        const float cx = (l + r) / 2, cy = (t + b) / 2;
-        if ((region = create(sheet_region_vid(*k), cx, cy + level + 1, static_cast<float>(level + 1), 0, 0)) != nullptr) {
-            keep_on_frame(region);   // the map's edges
-            at<float>(region, RG_WIDTH) = 32;
-            at<float>(region, RG_HEIGHT) = 32;
-            at<uint32_t>(region, RG_FLAGS) |= 8u;
-            set_region_splash(region, k->splash);
-            objects.push_back(region);
-            State none = state_of(region);
-            none.present = false;
-            before.push_back(none);
-        }
-    }
-    // the sheet's last tiles gone: its region with them. The kind's tiles a region of the Water tool's own covers (a lake's
-    // splash region over its painted water) need it no more: until 2026-12-16 the region stayed while any tile of the kind
-    // was left on the map, a swamp's lake too, and a sheet laid and taken away again left a rain region over the whole map
-    // (the test rig's random series, seed 24, an old fault)
-    const auto needed = [&] {
-        for (uint8_t* tile : sheet_tiles(k->nvid)) {
-            const float tx = at<float>(tile, O_X), ty = at<float>(tile, O_Y) - at<float>(tile, O_Z);
-            bool lake = false;
-            for_each_object([&](uint8_t* o) {
-                if (lake || o == region || removed(o) || !is_region(o) || region_splash(o) != k->splash || (at<uint32_t>(o, RG_FLAGS) & 8u) ||
-                    std::fabs(at<float>(o, O_Z) - at<float>(tile, O_Z)) >= 2)
-                    return;
-                const float rx = at<float>(o, O_X), ry = at<float>(o, O_Y) - at<float>(o, O_Z);
-                lake = std::fabs(tx - rx) < at<float>(o, RG_WIDTH) / 2 + 64 && std::fabs(ty - ry) < at<float>(o, RG_HEIGHT) / 2 + 64;
-            });
-            if (!lake) return true;
-        }
-        return false;
-    };
-    if (away && region && !needed()) {
-        objects.push_back(region);
-        before.push_back(state_of(region));
-        State st = before.back();
-        st.present = false;
-        apply(region, st);
-    }
-    if (objects.empty()) {
-        MESSAGE("MsgSheetNothing", "%s: nothing to %s in the rectangle", ui_text(k->key, k->english), away ? ui_text("WordTakeAway", "take away") : ui_text("WordLay", "lay"));
-        return;
-    }
-    commit(away ? UiText{"OpSheetAway", "water away"} : UiText{"OpSheet", "sheet of water"}, objects, before);
-    if (away)
-        MESSAGE("MsgSheetAway", "%s: %u tiles taken away", ui_text(k->key, k->english), gone);
-    else
-        MESSAGE("MsgSheet", "%s: %u tiles at level %d%s - it shows where the ground is lower than %d (LEVEL - + in the row)",
-                ui_text(k->key, k->english), made, level, fresh ? ui_text("MsgSheetNew", ", a new sheet over the ground") : "", level);
-}
-
-// THE WHOLE MAP: the sheet over every square of the map.
-void sheet_whole_map() {
-    const WaterKind* k = sheet_kind();
-    if (!k || !grid()) return;
-    const size_t steps = g_undo.size();
-    if (water_level_of(k->nvid) < 0) {   // a new one 5 below the lowest ground: it shows where the ground is lowered
-        int low = 1 << 20;
-        for (int cy = 0; cy < ground_rows(); ++cy)   // the rows past the GRID's last where they show over the frame
-            for (int cx = 0; cx < grid_width(); ++cx)
-                if (cy < grid_height() || cy * 8 + 4 - ground_cell(cx, cy) < grid_height() * 8) low = (std::min)(low, static_cast<int>(ground_cell(cx, cy)));
-        // 5 below: within ~4 levels under the ground the held editor shows the tiles now and then (their
-        // picture's own depth against the ground's; in a run they stay hidden - a sheet 2 under the ground
-        // flickered in the editor and not in Run the level)
-        const int level = (std::max)(0, low - 5);
-        if (uint8_t* first = create(k->nvid, 64, 64, static_cast<float>(level), 0, 0)) {   // the level for lay_sheet
-            State none = state_of(first);
-            none.present = false;
-            commit({"OpSheet", "sheet of water"}, {first}, {none});
-        }
-    }
-    const int level = water_level_of(k->nvid);
-    lay_sheet(0, -static_cast<float>(level), grid_width() * 8.0f - 1, grid_height() * 8.0f - level - 1, false);
-    if (g_undo.size() == steps + 2) merge_steps(2, {"OpSheet", "sheet of water"});   // the first tile and the rest: one step
 }
 
 // LEVEL - / +: the kind's sheet a level higher or lower, as l15's flood moves it (ChangeZUnit). Its tiles
@@ -11693,6 +11592,8 @@ const WaterKind* water_kind(int nvid) {
 // The squares of the 128 grid the sheet of a flood rising to `to` must cover: the map's and the rows below it.
 int flood_rows(int to) { return frame_tile_rows(to); }   // the map's edges
 
+bool water_carry(const water::Plan& plan, const char* what);   // the waters as things of the map, below
+
 }  // namespace
 
 void edit_flood_sheet(bool changed) {
@@ -11707,6 +11608,12 @@ void edit_flood_sheet(bool changed) {
         sheet_level(f.from - was);
         g_region_kind = keep;
     }
+    // the waters of the kind changed in the editor (marked: the sheet's tiles leave them) to the start level too - in play
+    // the flood moves every tile of the kind (ChangeZUnit) whatever the editor did
+    std::vector<int> changed_waters;
+    for (const water::Layer& l : water::held().all())
+        if (l.touched && !l.from_region && l.nvid() == k->nvid && l.level != f.from) changed_waters.push_back(l.id);
+    for (int id : changed_waters) water_carry(water::plan_set_level(water::held(), water::held_objects(), id, f.from), "level");
     std::set<std::pair<int, int>> taken;
     for_each_object([&](uint8_t* o) {
         if (!removed(o) && is_water_tile(nvid_of(o)))
@@ -11726,7 +11633,7 @@ void edit_flood_sheet(bool changed) {
                     before.push_back(none);
                 }
     const size_t made = objects.size();
-    if (made && !sheet_region(*k)) {   // the kind's splash region, as the missions have it (lay_sheet)
+    if (made && !sheet_region(*k)) {   // the kind's splash region, as the missions have it
         if (uint8_t* region = create(sheet_region_vid(*k), 64, 64.0f + f.from + 1, static_cast<float>(f.from + 1), 0, 0)) {
             at<float>(region, RG_WIDTH) = 32;
             at<float>(region, RG_HEIGHT) = 32;
@@ -11816,45 +11723,10 @@ void region_level(uint8_t* o, int by) {
     const int level = static_cast<int>(std::lround(at<float>(o, O_Z)));
     by = (std::max)(-level, (std::min)(MAX_Z - level, by));
     if (!by) return;
-    // the splash region of water or lava - a lake of the Water tool (its region over the painted water) as much as
-    // a sheet (its region over the whole map): the water is the level, so its tiles go too (laid again a level
-    // higher, as LEVEL - + of the Water tool does) and the bubbles and smoke lying on it - the region alone left
-    // the water behind (the maintainer, 2026-12-03, on a lake: "it does not raise the water or lava yet?"). The
-    // water that belongs to the region is the kind of its splashes whose level is the region's, the rule by which
-    // the Water tool finds a lake's region.
-    std::vector<const WaterKind*> kinds;
-    if (const int splash = region_splash(o))
-        for (const WaterKind& k : WATER_KINDS) {
-            const int water = water_level_of(k.nvid);
-            if (k.splash == splash && water >= 0 && std::abs(water - level) < 2 && water + by >= 0 && water + by <= MAX_Z)
-                kinds.push_back(&k);
-        }
-    if (!kinds.empty()) {
-        const size_t steps = g_undo.size();
-        std::vector<uint8_t*> with;   // the generators on the water (made a level above it), then the region
-        for (const WaterKind* k : kinds) {
-            const int water = water_level_of(k->nvid);
-            for_each_object([&](uint8_t* e) {
-                if (removed(e) || (nvid_of(e) != k->effect && (!k->second || nvid_of(e) != k->second))) return;
-                if (std::fabs(at<float>(e, O_Z) - (water + 1)) < 2 && std::find(with.begin(), with.end(), e) == with.end()) with.push_back(e);
-            });
-        }
-        const unsigned effects = static_cast<unsigned>(with.size());
-        for (const WaterKind* k : kinds) sheet_level_kind(k, by, false);
-        with.push_back(o);
-        const std::vector<State> before = states(with);
-        for (uint8_t* e : with)
-            reinterpret_cast<MoveTo_t>(OBJECT_MOVE_TO)(e, nullptr, at<float>(e, O_X), at<float>(e, O_Y) + by, at<float>(e, O_Z) + by);
-        if (at<int>(o, RG_HIGH) > at<int>(o, RG_LOW))
-            set_region_fog(o, at<int>(o, RG_LOW) + by, at<int>(o, RG_HIGH) + by, at<uint32_t>(o, RG_COLOUR));
-        commit({"OpSheetLevel", "level of the water"}, with, before);
-        const unsigned made = static_cast<unsigned>(g_undo.size() - steps);
-        if (made > 1) merge_steps(made, {"OpSheetLevel", "level of the water"});
-        patch::log("edit: region VID %d level %d -> %d with its water: %u kind(s), VID %d now at %d, %u effects on it", nvid_of(o),
-                   level, static_cast<int>(std::lround(at<float>(o, O_Z))), static_cast<unsigned>(kinds.size()), kinds[0]->nvid,
-                   water_level_of(kinds[0]->nvid), effects);
-        return;
-    }
+    // a region's level is its own: a water's level is the water's (its panel, PgUp / PgDn with it selected), and a water's
+    // own splash region goes with it there. Until 2026-12-17 a splash region raised here took every tile of the kind within
+    // 2 levels along (the maintainer, 2026-12-03, on a lake: "it does not raise the water or lava yet?"), which the
+    // waters as things of the map do one water at a time.
     region_change(o, [o, by] {
         reinterpret_cast<MoveTo_t>(OBJECT_MOVE_TO)(o, nullptr, at<float>(o, O_X), at<float>(o, O_Y) + by, at<float>(o, O_Z) + by);
         if (at<int>(o, RG_HIGH) > at<int>(o, RG_LOW))
@@ -15699,6 +15571,8 @@ struct Sweep {
     bool gap = false;    // over the bar or the rows: the next point starts anew
     unsigned steps = 0;  // the steps of the history it made
     unsigned objects = 0;
+    bool begun = false;   // its first point taken
+    bool waters = false;  // it began on a water: the waters it passes over go too (else a sweep over a shore's bushes kept the lake)
 };
 Sweep g_sweep;
 
@@ -15869,9 +15743,21 @@ void delete_pipette(float x, float y) {
     set_delete_kind(DelKind::ThisKind);
 }
 
-// What a click of the Delete tool at the map point takes, and its deletion (one step of the history).
+// What a click of the Delete tool at the map point takes, and its deletion (one step of the history): an object, else
+// (nothing filtered out) the water seen there with its parts (water_delete_at, below).
+bool water_delete_at(float x, float y);
 bool delete_at(float x, float y) {
     uint8_t* o = pick(x, y, delete_filter());
+    const bool first = !g_sweep.active || !g_sweep.begun;   // a click, or a sweep's first point
+    if (g_sweep.active) g_sweep.begun = true;
+    if ((!o || pick_class(o, x, y) == 3) && !delete_filtered() && (first || g_sweep.waters) && water_delete_at(x, y)) {   // a region's inside: the water over it first
+        if (g_sweep.active) {
+            g_sweep.waters = true;
+            ++g_sweep.steps;
+            ++g_sweep.objects;
+        }
+        return true;
+    }
     if (!o) return false;
     if (g_del_kind == DelKind::ThisKind && !g_del_vid) {   // THIS KIND chosen with none yet: the first one clicked gives it
         g_del_vid = nvid_of(o);
@@ -16183,9 +16069,13 @@ struct EntryDrag {
 EntryDrag g_entry_drag;
 void finish_entry_drag();   // below, by the arrivals' marks
 
+bool water_drag_on();             // a water dragged (the waters as things of the map, below)
+void end_water_drag(bool drop);
+bool water_rect_on();             // the Water tool's rectangle under way (below)
+void end_water_rect(bool drop);
 bool stroke_under_way() {
     return g_stroke.active || g_gstroke.active || g_drag.active || g_sweep.active || g_region_drag || g_entry_drag.active ||
-           g_line_drag.active || bridge_drag_on() || g_box.active;
+           g_line_drag.active || bridge_drag_on() || g_box.active || water_drag_on() || water_rect_on();
 }
 
 const char* stroke_kind() {
@@ -16193,7 +16083,8 @@ const char* stroke_kind() {
          : g_stroke.active ? "decals"
          : g_gstroke.active ? (g_gstroke.water ? "water" : g_gstroke.gravel ? "gravel bed" : "paint")
          : g_drag.active ? "drag" : g_sweep.active ? "delete sweep" : g_entry_drag.active ? "entry drag"
-         : g_line_drag.active ? "line end drag" : bridge_drag_on() ? "bridges" : g_box.active ? "select box" : "region";
+         : g_line_drag.active ? "line end drag" : bridge_drag_on() ? "bridges" : g_box.active ? "select box"
+         : water_drag_on() ? "water drag" : water_rect_on() ? "water rectangle" : "region";
 }
 
 // The cursor is over the game's view (always in test mode, whose mouse is the messages' own).
@@ -16218,6 +16109,8 @@ void end_strokes(const char* why) {
     g_held_button = 0;
     if (g_window) KillTimer(g_window, HEIGHT_TIMER);
     end_drag();
+    end_water_drag(why && std::strcmp(why, "the button let go") == 0);   // dropped only where the button is let go
+    end_water_rect(why && std::strcmp(why, "the button let go") == 0);   // the same
     end_sweep();
     if (g_stroke.active && tool() == Tool::Height) {
         if (g_stroke.brush == Brush::Ramp) ramp_apply();
@@ -17163,6 +17056,7 @@ void draw_regions() {
         const float x = at<float>(o, O_X) - cam_x, y = at<float>(o, O_Y) - at<float>(o, O_Z) - cam_y;
         const float hw = at<float>(o, RG_WIDTH) / 2, hh = at<float>(o, RG_HEIGHT) / 2;
         if (x + hw < v.l - 8 || x - hw > v.r + 8 || y + hh < v.t - 8 || y - hh > v.b + 8) return;
+        if (water_own_region(o)) return;   // a water's own: no frame or handle of its own (its water is selected)
         const bool selected = !g_selection.empty() && g_selection[0] == o;
         const int splash = region_splash(o);
         uint32_t c = splash == 1 ? 0x4080c0 : splash == 2 ? 0xf08020 : at<int>(o, RG_HIGH) > at<int>(o, RG_LOW) ? 0xa0a0a0 : 0xffffff;
@@ -17192,8 +17086,7 @@ void draw_regions() {
         mouse_on_map(sx, sy);
         const float l = (std::min)(sx, static_cast<float>(g_region_start.x)) - cam_x, r = (std::max)(sx, static_cast<float>(g_region_start.x)) - cam_x;
         const float t = (std::min)(sy, static_cast<float>(g_region_start.y)) - cam_y, b = (std::max)(sy, static_cast<float>(g_region_start.y)) - cam_y;
-        const WaterKind* k = sheet_kind();
-        const uint32_t c = !k ? 0xf0ffffff : shift_down() ? 0xf0ff4040 : k->splash == 2 ? 0xf0f08020 : 0xf04080c0;
+        const uint32_t c = 0xf0ffffff;
         fill_rect(l, t, r, t + 1, c);
         fill_rect(l, b - 1, r, b, c);
         fill_rect(l, t, l + 1, b, c);
@@ -19442,6 +19335,7 @@ const char* wheel_words(const char* text) {
 }
 
 // The few words of a tool (its key tips).
+bool water_rect_shape();   // the Water tool's SHAPE: RECTANGLE (the waters as things of the map, below)
 const char* hint_of(Tool t) {
     switch (t) {
     case Tool::Select: return ui_text("HintSelect", "click: select, drag: move, right: its panel, R / E: turn, Ctrl+M: mirror");
@@ -19463,11 +19357,11 @@ const char* hint_of(Tool t) {
     case Tool::PushLine: return ui_text("HintPushLine", "click: begin, click: end; on a line: Del, T, R, B, drag an end");
     case Tool::Height: return ui_text("HintHeight", "drag: the mode, right: lower, M: mode, Alt+click: level");
     case Tool::Paint: return ui_text("HintPaint", "drag: paint, right: original back, Alt+click: pipette");
-    case Tool::Water: return ui_text("HintWater", "drag: water, Shift: take away, W: kind");
+    case Tool::Water:
+        return water_rect_shape() ? ui_text("HintWaterRect", "drag: a rectangle of water, Shift: take away, W: kind, S: brush")
+                                  : ui_text("HintWater", "drag: water, Shift: take away, W: kind");
     case Tool::Bridges: return ui_text("HintBridges", "drag along its line: a chain, R / E: turn, B: bridge, N: at the track");
-    case Tool::Region:
-        return g_region_kind ? ui_text("HintSheet", "drag: the sheet's tiles there, Shift+drag: away, LEVEL - +")
-                             : ui_text("HintRegion", "drag: its rectangle, right on it: its panel");
+    case Tool::Region: return ui_text("HintRegion", "drag: its rectangle, right on it: its panel");
     // the strip's two panels (the tester found no hint on them, the last two of its upper row)
     case Tool::Arrivals: return ui_text("HintArrivals", "click: the trains that come during the mission (a panel)");
     case Tool::Settings: return ui_text("HintSettings", "click: the mission's settings - texts, money, weather, music");
@@ -19651,7 +19545,7 @@ constexpr float SWATCH = 15;
 bool strip_tool() { return tool() == Tool::Decals || (tool() == Tool::Place && is_palette(entry())); }
 // The bar's Money crate: the placing helps' rows without a strip (its own ONTO TRACK, HEIGHT, ...).
 bool crate_entry() { return tool() == Tool::Place && entry().nvid == VID_CRATE; }
-bool options_tool() { return crate_entry() || tool() == Tool::Select || tool() == Tool::Delete || tool() == Tool::Height || tool() == Tool::Paint || tool() == Tool::Water || tool() == Tool::Track || tool() == Tool::Region || tool() == Tool::Bridges || strip_tool(); }
+bool options_tool() { return crate_entry() || tool() == Tool::Select || tool() == Tool::Delete || tool() == Tool::Height || tool() == Tool::Paint || tool() == Tool::Water || tool() == Tool::Track || tool() == Tool::Bridges || strip_tool(); }
 constexpr float DECAL_ICON = 40;  // a palette icon (VID 944), also a kind of rail's
 int g_strip_page = 0;             // the page of the strip above the bar
 int g_strip_shown = -1;           // the object the page was last set for
@@ -20327,6 +20221,7 @@ std::vector<OptionGroup> rail_colour_groups(int nvid) {
     return groups;
 }
 
+void water_tool_groups(std::vector<OptionGroup>& groups);   // the Water tool's rows (the waters as things of the map, below)
 std::vector<OptionGroup> option_groups() {
     std::vector<OptionGroup> groups;
     if (strip_tool() || crate_entry()) {
@@ -20503,46 +20398,8 @@ std::vector<OptionGroup> option_groups() {
     if (tool() == Tool::Bridges) return bridge_groups();
     if (tool() == Tool::Delete) return delete_groups();
     if (tool() == Tool::Select) return select_groups();
-    if (tool() == Tool::Water) {   // the kind of water (W cycles it) and the brush's size
-        const UiText KINDS[] = {{"OptSheetLight", "LIGHT WATER"}, {"OptSheetDark", "DARK WATER"}, {"OptSheetSwamp", "SWAMP"},
-                                {"OptSheetSwamp2", "SWAMP 2"}, {"OptSheetLava", "LAVA"}};
-        OptionGroup kinds{option_label({"OptWaterKind", "KIND:"})};
-        for (int k = 0; k < WATER_KIND_COUNT; ++k)
-            kinds.push_back(option_icon(water_icon(k), KINDS[k], g_water_kind == k, [k] {
-                g_water_kind = k;
-                MESSAGE("MsgWaterKind", "water: %s (VID %d)", ui_text(WATER_KINDS[k].key, WATER_KINDS[k].english), WATER_KINDS[k].nvid);
-            }));
-        groups.push_back(kinds);
-        groups.push_back(option_number({"OptSize", "SIZE:"}, g_paint_radius, MIN_PAINT_RADIUS, MAX_PAINT_RADIUS, PAINT_STEP,
-                                       "MsgBrushSize", "brush %d px"));
-        return groups;
-    }
-    if (tool() == Tool::Region) {   // MAKES: a region, or a sheet of water or lava (sheets, above)
-        OptionGroup makes{option_label({"OptMakes", "MAKES:"}),
-                          option_button({"OptMakesRegion", "REGION"}, g_region_kind == 0, [] {
-                              g_region_kind = 0;
-                              MESSAGE("MsgMakesRegion", "Region tool: a region (its panel sets the rest)");
-                          })};
-        const UiText KINDS[] = {{"OptSheetLight", "LIGHT WATER"}, {"OptSheetDark", "DARK WATER"}, {"OptSheetSwamp", "SWAMP"},
-                                {"OptSheetSwamp2", "SWAMP 2"}, {"OptSheetLava", "LAVA"}};
-        for (int k = 1; k <= WATER_KIND_COUNT; ++k)
-            makes.push_back(option_icon(water_icon(k - 1), KINDS[k - 1], g_region_kind == k, [k] {
-                g_region_kind = k;
-                const int level = water_level_of(WATER_KINDS[k - 1].nvid);
-                MESSAGE("MsgMakesSheet", "Region tool: a sheet of %s (VID %d)%s", ui_text(WATER_KINDS[k - 1].key, WATER_KINDS[k - 1].english),
-                        WATER_KINDS[k - 1].nvid, level >= 0 ? ui_printf(ui_format("MsgSheetAt", ", the map's at level %d"), level).c_str() : "");
-            }));
-        groups.push_back(makes);
-        if (const WaterKind* k = sheet_kind()) {
-            const int level = water_level_of(k->nvid);
-            OptionGroup lv{option_label({"OptLevel", "LEVEL:"}), option_button({nullptr, "-"}, false, [] { tag_sheet(sheet_kind()); sheet_level(-1); })};
-            OptionItem value;
-            value.value = level >= 0 ? std::to_string(level) : ui_text("WordNewSheet", "NEW");
-            lv.push_back(value);
-            lv.push_back(option_button({nullptr, "+"}, false, [] { tag_sheet(sheet_kind()); sheet_level(1); }));
-            groups.push_back(lv);
-            groups.push_back({option_button({"OptSheetWhole", "THE WHOLE MAP"}, false, [] { sheet_whole_map(); })});
-        }
+    if (tool() == Tool::Water) {   // KIND (W), SHAPE, the brush's SIZE or the rectangle's LEVEL and THE WHOLE MAP, WATERS
+        water_tool_groups(groups);   // the waters as things of the map, below
         return groups;
     }
     if (tool() == Tool::Height) {
@@ -21314,6 +21171,10 @@ struct ContextRow {
 };
 
 uint8_t* g_context = nullptr;   // the object of the open panel
+water::WaterRef g_water;            // the selected water, held by its objects (water_layers.h WaterRef: an id is no water's
+                                    // over a change of the model); none: empty ("the waters as things of the map", below)
+uint8_t* g_water_anchor = nullptr;   // the object the open panel is a water's by (its first tile, or its 750)
+int context_water();                // the water of the open panel, 0 none (below)
 int g_context_line = -1;        // or the push line (an index of the editor's lines)
 
 // The point locomotive of the authors' reinforcement (reinforcement.lgc): the VID 5 in army 3 that
@@ -22531,7 +22392,11 @@ void context_box(uint8_t* o, int rows, float& x, float& y) {
     uint8_t* w = world();
     const Box v = ui_view();
     float sx, sy;
-    if (!o && g_context_line >= 0 && g_context_line < static_cast<int>(mission_push_lines().size())) {   // a line: by its end
+    const water::Layer* water = o && o == g_water_anchor ? water::held().get(context_water()) : nullptr;   // a water's: beside its box
+    if (water) {
+        sx = static_cast<float>((water->box.l + water->box.r) / 2) - at<float>(w, W_CAMERA_X);
+        sy = static_cast<float>((water->box.t + water->box.b) / 2) - at<float>(w, W_CAMERA_Y);
+    } else if (!o && g_context_line >= 0 && g_context_line < static_cast<int>(mission_push_lines().size())) {   // a line: by its end
         sx = mission_push_lines()[g_context_line].ex - at<float>(w, W_CAMERA_X);
         sy = mission_push_lines()[g_context_line].ey - at<float>(w, W_CAMERA_Y);
     } else {
@@ -22539,7 +22404,12 @@ void context_box(uint8_t* o, int rows, float& x, float& y) {
         sy = at<float>(o, O_Y) - at<float>(o, O_Z) - at<float>(w, W_CAMERA_Y);
     }
     float left = sx - 50, right = sx + 50;
-    if (o)   // and what goes with it: a fort's guns stay in sight
+    if (water) {   // the panel beside the water, or over the view's edge when the water is wider than the view
+        const Box v0 = view();
+        left = (std::max)(v0.l, static_cast<float>(water->box.l) - at<float>(w, W_CAMERA_X) - 12);
+        right = (std::min)(v0.r, static_cast<float>(water->box.r) - at<float>(w, W_CAMERA_X) + 12);
+        sy = (std::max)(v0.t, (std::min)(v0.b, sy));
+    } else if (o)   // and what goes with it: a fort's guns stay in sight
         for (uint8_t* m : group_of(o))
             if (!is_car(m)) {
                 const Box b = box_of(m);
@@ -22615,8 +22485,11 @@ const char* kept_text(const std::string& text) {
     return texts.insert(text).first->c_str();
 }
 
+int context_water();                          // the waters as things of the map, below
+std::vector<ContextRow> water_rows(int id);
 std::vector<ContextRow> open_rows() {
     std::vector<ContextRow> rows;
+    if (const int id = context_water()) return water_rows(id);
     if (g_context) rows = context_rows(g_context);
     if (g_context && !is_marker(g_context)) {   // a mod's object: which mod it comes from, first
         const std::string mod = mods_title_of(nvid_of(g_context));
@@ -22630,6 +22503,1130 @@ std::vector<ContextRow> open_rows() {
             for (const LabelTip& t : LABEL_TIPS)
                 if (std::strcmp(t.label, r.label.key) == 0) r.tip = {t.key, t.english};
     return rows;
+}
+
+// ---- the waters as things of the map ----
+//
+// A water (water_layers.h: a lake of tiles or a 750's area, with the generators over it and its own splash regions) is
+// selected, moved, raised, deleted and copied as one thing in the Select tool, each change one step of the history:
+// water::carry_out through the history registered in edit_level_held (water_history), the objects' states before and
+// after with their marks (State.water_mark), so undo and redo give it back whole. What it takes:
+//  - a click on the map where no object is - or inside a region, whose frame and handle stay the region's - selects
+//    the water seen there (the highest over the point, Model::top_at), framed by its outline (water::outline, its shape:
+//    not a box a tile); a click again on the same spot the next water under it (Model::layers_at);
+//  - its panel (the right button): LEVEL - LOWER / RAISE -, SPLASH (its own region's state, a region standing apart
+//    given back, another region splashing it in play selected), COPY - DUPLICATE -, DELETE;
+//  - a drag of the selected water moves it at its level: its outline shows where it goes, and it is moved - one step -
+//    where the button is let go, past the map's frame too (a drag begun on a water not selected is the select box, as
+//    from the ground); Shift+arrows by 1 px (Ctrl+Shift 8; a key held down is one step);
+//  - PgUp / PgDn / Shift+wheel its level (Shift with a key 4 levels; Home: just over the ground under its middle), with
+//    the height tag; Delete, the Delete tool's click and a sweep begun on a water take it away (with nothing filtered
+//    out; a sweep begun elsewhere leaves the waters);
+//  - Ctrl+C copies it (water::Copy: pasted as it was copied, also after it changed or went), Ctrl+V puts the copy's
+//    middle where the cursor is, Ctrl+D beside it; in this editor only (not the clipboard);
+//  - the Water tool's WATERS row lists every water of the map, a page at a time; a click selects it (the Select tool)
+//    and shows it in the view's middle.
+// Its own splash regions have no frame or handle of their own (pickable, draw_regions): a click there is the water's -
+// but one with a fog keeps them, its fog's rows staying the region panel's until the water's panel has its own. The
+// first change of a water marks it (ACT_LAYER), so a map no water of which was changed saves as it was read. A region of
+// its own that a walker stands in is kept as the walker's area (water_layers.h keep_held), and the status line says so.
+// (g_water, g_water_anchor: by g_context, above)
+water::Copy g_water_clip;           // the last water copied (Ctrl+C)
+bool g_water_clip_last = false;     // ... and the last copy was a water's (Ctrl+V pastes it)
+size_t g_water_nudge_mark = 0;      // g_undo's size after the last nudge of a water
+water::WaterRef g_water_nudge;      // the water of that nudge
+int g_waters_page = 0;              // the WATERS row's page
+struct WaterDrag {
+    bool active = false, moved = false;
+    bool pending = false;   // a press on a water not selected: a click selects it, a drag is the select box (as before)
+    water::WaterRef ref;    // the water pressed on, held by its objects
+    POINT start{};
+    float dx = 0, dy = 0;
+    bool again = false;   // the press was a click again on the selected water's spot: the next one there, when let go unmoved
+    float x = 0, y = 0;   // the press, on the map
+    float cam_x = 0, cam_y = 0;   // the camera at the press: the map scrolled while the button is held (the middle button,
+                                  // the arrows, the edge) moves the water with the cursor's point of the map
+    int raise = 0;          // PgUp / PgDn / Shift+wheel while it is dragged: its level so much changed where it is let go
+    bool to_ground = false;  // Home while it is dragged: just over the ground under its middle there
+    bool hidden = false;     // where it would lie now the ground hides it (said once each time it comes to be so)
+} g_wdrag;
+float g_water_click_x = -1e9f, g_water_click_y = -1e9f;   // the Select tool's last click on a water
+
+// The selected water in the Select tool with no object selected, else 0.
+int selected_water() {
+    return tool() == Tool::Select && g_selection.empty() && several().empty() ? water::water_of(water::held(), g_water) : 0;
+}
+
+// The panel's object is an object of the water (its anchor), so the water is the one that object belongs to now.
+int context_water() {
+    return g_context && g_context == g_water_anchor && !removed(g_context) ? water::held().layer_of(reinterpret_cast<uintptr_t>(g_context)) : 0;
+}
+
+void water_selection_gone() {
+    if (context_water()) g_context = nullptr;
+    g_water = water::WaterRef();
+}
+
+// A step of the history made, undone or redone changed a water: the selection is held by its objects, so it is the same
+// water still, or none when none of them is left.
+void water_model_changed() {
+    if (!water::water_of(water::held(), g_water)) g_water = water::WaterRef();
+}
+
+// A water's own region: the water's (no frame, no handle, not picked) - its fog too is the water's panel's (FOG). A set
+// of handles made once a read of the model: draw_regions and pickable ask it for every object, every frame.
+bool water_own_region(uint8_t* o) {
+    static unsigned generation = ~0u;
+    static std::unordered_set<uintptr_t> own;
+    if (generation != water::held_generation()) {
+        generation = water::held_generation();
+        own.clear();
+        for (const water::Region& r : water::held().regions())
+            if (!r.own.empty()) own.insert(r.handle);
+    }
+    return own.count(reinterpret_cast<uintptr_t>(o)) != 0;
+}
+
+uint8_t* water_anchor(const water::Layer& l) {
+    return reinterpret_cast<uint8_t*>(l.from_region ? l.region : l.tiles.empty() ? 0 : l.tiles[0].handle);
+}
+
+const char* water_name(const water::Layer& l) { return ui_text(water::KINDS[l.kind].key, water::KINDS[l.kind].english); }
+
+// "33 tiles", or a 750's area
+std::string water_size_text(const water::Layer& l) {
+    if (l.from_region)
+        return ui_printf(ui_format("WordWaterArea", "the area of a region 750, %.0f x %.0f px"), l.box.r - l.box.l, l.box.b - l.box.t);
+    return ui_printf(ui_format("WordWaterTiles", "%u tiles"), static_cast<unsigned>(l.tiles.size()));
+}
+
+// The walkers whose region stays theirs: "Civilian (3), Fish (1)".
+std::string walkers_text(const std::vector<int>& nvids) {
+    std::map<int, int> count;
+    for (int n : nvids) ++count[n];
+    std::string s;
+    for (const auto& c : count) {
+        const char* name = ui_unit_name(c.first) ? ui_unit_name(c.first) : object_name(c.first);
+        s += (s.empty() ? "" : ", ") + (name ? std::string(name) : "VID " + std::to_string(c.first)) + " (" + std::to_string(c.second) + ")";
+    }
+    return s;
+}
+
+void select_water(int id) {
+    select(nullptr);
+    g_context = nullptr;
+    g_context_line = -1;
+    const water::Layer* l = water::held().get(id);
+    if (!l) return;
+    g_water = water::ref_of(water::held(), id);
+    MESSAGE("MsgWaterSelected", "selected %s %d: level %d, %s%s - drag to move it, PgUp / PgDn its level, Del deletes it, the right button its panel",
+            water_name(*l), id, l->level, water_size_text(*l).c_str(), l->touched ? ui_text("WordWaterMarked", " (changed in the editor)") : "");
+}
+
+void open_water_panel(int id) {
+    const water::Layer* l = water::held().get(id);
+    uint8_t* a = l ? water_anchor(*l) : nullptr;
+    if (!a) return;
+    g_context = g_water_anchor = a;
+    g_context_line = -1;
+    patch::log("edit: context panel of water %d", id);
+}
+
+// The history of a plan (water::set_history): the objects before it, the plan carried out, the objects it made - one
+// step, under the word of what it did.
+void water_history() {
+    water::set_history([](const char* what, const std::vector<uintptr_t>& touched, const std::function<std::vector<uintptr_t>()>& run) {
+        std::vector<uint8_t*> objects;
+        for (uintptr_t h : touched) objects.push_back(reinterpret_cast<uint8_t*>(h));
+        std::vector<State> before = states(objects);
+        for (uintptr_t h : run()) {   // the objects the plan made: none before
+            uint8_t* o = reinterpret_cast<uint8_t*>(h);
+            State none = state_of(o);
+            none.present = false;
+            objects.push_back(o);
+            before.push_back(none);
+        }
+        const std::string w = what;
+        const UiText name = w == "move" ? UiText{"OpMove", "move"} : w == "nudge" ? UiText{"OpNudge", "nudge"}
+                          : w == "level" ? UiText{"OpSheetLevel", "level of the water"} : w == "erase" ? UiText{"OpDelete", "delete"}
+                          : w == "duplicate" ? UiText{"OpDuplicate", "duplicate"} : w == "paste" ? UiText{"OpPaste", "paste"}
+                          : w == "rectangle" || w == "whole map" ? UiText{"OpSheet", "sheet of water"}
+                          : w == "rectangle away" ? UiText{"OpSheetAway", "water away"} : w == "kind" ? UiText{"OpWaterKind", "kind of the water"}
+                          : w == "fog" ? UiText{"OpWaterFog", "fog of the water"} : w == "split" ? UiText{"OpWaterSplit", "split the water"}
+                                         : UiText{"OpWater", "water"};
+        commit(name, objects, before);   // trim_history -> water_follow: the model read anew
+        return true;
+    });
+}
+
+// A plan carried out as one step; the water stays selected (its id is the plan's) and its panel open on it.
+bool water_carry(const water::Plan& plan, const char* what) {
+    if (!plan.ok) {
+        MESSAGE("MsgWaterNot", "the water stays as it is: %s", plan.why.c_str());
+        return false;
+    }
+    const bool panel = context_water() != 0;
+    end_strokes("a water changed");
+    const size_t steps = g_undo.size();
+    const bool done = water::carry_out(plan, what);
+    if (!done) return false;
+    if (g_undo.size() > steps) g_undo.back().water = plan.id;   // undo and redo select it again (water_keep_after)
+    // the plan's water by its mark (an erase's id is another water's now: nothing stays selected after it)
+    const int after = water::water_after(water::held(), plan);
+    g_water = water::ref_of(water::held(), after);
+    if (panel && after) open_water_panel(after);
+    else if (panel) g_context = nullptr;
+    return true;
+}
+
+// The objects a water is made of, by handle: its tiles, its 750, its generators, its own regions.
+std::vector<uintptr_t> water_parts(int id) {
+    std::vector<uintptr_t> out;
+    const water::Layer* l = water::held().get(id);
+    if (!l) return out;
+    for (const water::Tile& t : l->tiles) out.push_back(t.handle);
+    if (l->from_region) out.push_back(l->region);
+    out.insert(out.end(), l->effects.begin(), l->effects.end());
+    for (const water::Region* r : water::held().own_regions(id)) out.push_back(r->handle);
+    return out;
+}
+
+// Before an undo or a redo: the water selected and what it is made of; with none selected (the Select tool), a plan's
+// step marks its water to be selected after (an erase undone gives the water back selected). After it: the water that
+// the objects of the step still there belong to, when the step changed the selected one (its tiles laid again: a move,
+// a level), else the water its own objects still there belong to - most of them, as its id may be another now; the
+// selection and its panel go only when none is left.
+WaterKeep water_keep_before(const Operation& op) {
+    WaterKeep k;
+    k.id = selected_water();
+    if (!k.id && op.water && tool() == Tool::Select && g_selection.empty() && several().empty()) k.id = -1;
+    k.panel = k.id > 0 && context_water() == k.id;
+    if (k.id > 0) k.parts = water_parts(k.id);
+    return k;
+}
+
+void water_keep_after(const WaterKeep& k, const Operation& op) {
+    if (!k.id || tool() != Tool::Select) return;
+    const water::Model& m = water::held();
+    std::map<int, int> votes;
+    auto vote = [&](uintptr_t h) {
+        if (removed(reinterpret_cast<uint8_t*>(h))) return;
+        int id = m.layer_of(h);
+        if (!id)
+            for (const water::Region& r : m.regions())
+                if (r.handle == h && r.own.size() == 1) id = r.own[0];
+        if (id) ++votes[id];
+    };
+    bool touched = k.id < 0;
+    for (const Change& c : op.changes)
+        touched = touched || std::find(k.parts.begin(), k.parts.end(), reinterpret_cast<uintptr_t>(c.object)) != k.parts.end();
+    if (touched)
+        for (const Change& c : op.changes) vote(reinterpret_cast<uintptr_t>(c.object));
+    else
+        for (uintptr_t h : k.parts) vote(h);
+    int best = 0, most = 0;
+    for (const auto& v : votes)
+        if (v.second > most) best = v.first, most = v.second;
+    if (!best) return;
+    g_water = water::ref_of(water::held(), best);
+    if (k.panel) open_water_panel(best);
+    patch::log("edit: water %d selected again after the %s", best, k.id < 0 ? "step of a water" : "step");
+}
+
+// How much of a water shows: the share of points over its tiles (or its 750's area) where the ground seen there is under
+// its level - the water moved by dx, dy (a drag's place). 4 points a tile, of at most ~600 tiles (a stride over a bigger
+// one): a call is at most 2400 reads of the ground. A lake painted into flat ground and moved away lies under the
+// ground at its level: nothing is drawn (the bed stays where it was dug, decision 1 of 16.12), so it is said.
+constexpr float WATER_HIDDEN = 0.1f;   // under this share shown, a water is hidden
+float water_shown(const water::Layer& l, float dx, float dy) {
+    uint8_t* vid = vid_by_number(l.nvid());
+    std::vector<water::Box> boxes;
+    for (const water::Tile& t : l.tiles) boxes.push_back(water::tile_box(t.x, t.y, l.level));
+    if (l.from_region) boxes.insert(boxes.end(), l.off.begin(), l.off.end());
+    if (boxes.empty() || !grid()) return 1;
+    const size_t stride = (std::max)(size_t(1), boxes.size() / 600);
+    int seen = 0, all = 0;
+    for (size_t k = 0; k < boxes.size(); k += stride) {
+        const water::Box& b = boxes[k];
+        for (const double fy : {0.25, 0.75})
+            for (const double fx : {0.25, 0.75}) {
+                const float x = static_cast<float>(b.l + (b.r - b.l) * fx) + dx, y = static_cast<float>(b.t + (b.b - b.t) * fy) + dy;
+                ++all;
+                seen += ground_seen_level(vid, x, y) < l.level;
+            }
+    }
+    return all ? static_cast<float>(seen) / all : 1.0f;
+}
+
+// The selected water's share shown, kept until the model, the history or the drag's place changes (the frame asks it
+// every frame).
+float water_shown_kept(int id, float dx, float dy) {
+    static unsigned generation = ~0u;
+    static size_t steps = ~size_t(0);
+    static int of = 0;
+    static float at_x = 0, at_y = 0, shown = 1;
+    const size_t now = g_undo.size() + (g_redo.size() << 16);
+    if (generation == water::held_generation() && steps == now && of == id && at_x == dx && at_y == dy) return shown;
+    generation = water::held_generation(), steps = now, of = id, at_x = dx, at_y = dy;
+    const water::Layer* l = water::held().get(id);
+    return shown = l ? water_shown(*l, dx, dy) : 1.0f;
+}
+
+// After a move, a paste, a copy or a level: a water the ground hides (all or nearly all of it) is said, with the way out.
+void water_hidden_said(int id) {
+    const water::Layer* l = water::held().get(id);
+    if (!l) return;
+    const float shown = water_shown_kept(id, 0, 0);
+    if (shown >= WATER_HIDDEN) return;
+    MESSAGE("MsgWaterHidden", "%s %d lies under the ground here: %d%% of it shows at level %d - Home puts it just over the ground under its middle (PgUp / PgDn: its level)",
+            water_name(*l), id, static_cast<int>(std::lround(shown * 100)), l->level);
+}
+
+// The walkers whose region was kept, in the status line (after the step's own message).
+void water_held_said(const water::Plan& plan) {
+    if (plan.held.empty()) return;
+    MESSAGE("MsgWaterHeld",
+            "this water's region held %s until now: it stays as their walking area, the water has a region of its own - delete the area to let them walk free",
+            walkers_text(plan.held).c_str());
+}
+
+void water_move(int id, float dx, float dy, const char* what) {
+    const water::Layer* l = water::held().get(id);
+    if (!l || (dx == 0 && dy == 0)) return;
+    const std::string name = water_name(*l);
+    const water::Plan p = water::plan_move(water::held(), water::held_objects(), id, dx, dy);
+    if (!water_carry(p, what)) return;
+    MESSAGE("MsgWaterMoved", "moved %s %d by %+.0f,%+.0f at its level (one step of the history)", name.c_str(), id, dx, dy);
+    water_held_said(p);
+    water_hidden_said(water::water_after(water::held(), p));
+}
+
+// Where the tag stands on a water: of the points water_shown weighs (4 a tile), the one nearest its box's middle where the
+// water shows - its middle may lie on an island or an iceberg (l16's lake 1: "HIDDEN HERE" on a lake plainly seen,
+// 2026-12-17) -, else (the ground hides it all) the middle. Kept until the model or the history changes.
+void water_shown_point(const water::Layer& l, float& x, float& y) {
+    static unsigned generation = ~0u;
+    static size_t steps = ~size_t(0);
+    static int of = 0;
+    static float kx = 0, ky = 0;
+    const size_t now = g_undo.size() + (g_redo.size() << 16);
+    if (generation == water::held_generation() && steps == now && of == l.id) {
+        x = kx, y = ky;
+        return;
+    }
+    generation = water::held_generation(), steps = now, of = l.id;
+    const float mx = static_cast<float>((l.box.l + l.box.r) / 2), my = static_cast<float>((l.box.t + l.box.b) / 2);
+    kx = mx, ky = my;
+    uint8_t* vid = vid_by_number(l.nvid());
+    std::vector<water::Box> boxes;
+    for (const water::Tile& t : l.tiles) boxes.push_back(water::tile_box(t.x, t.y, l.level));
+    if (l.from_region) boxes.insert(boxes.end(), l.off.begin(), l.off.end());
+    const size_t stride = (std::max)(size_t(1), boxes.size() / 600);
+    float best = 1e30f;
+    for (size_t k = 0; grid() && k < boxes.size(); k += stride) {
+        const water::Box& b = boxes[k];
+        for (const double fy : {0.25, 0.75})
+            for (const double fx : {0.25, 0.75}) {
+                const float px = static_cast<float>(b.l + (b.r - b.l) * fx), py = static_cast<float>(b.t + (b.b - b.t) * fy);
+                const float d = (px - mx) * (px - mx) + (py - my) * (py - my);
+                if (d < best && ground_seen_level(vid, px, py) < l.level) best = d, kx = px, ky = py;
+            }
+    }
+    x = kx, y = ky;
+}
+
+// The height tag of a water (a level changed): its water held by its objects (g_tag_water, the plan's water again after
+// the change: water_set_level), the tag on a point where it shows.
+std::shared_ptr<water::WaterRef> g_tag_water = std::make_shared<water::WaterRef>();
+void tag_water(int id) {
+    static std::set<int> keys;   // a key a water, whose address the tag tells its things by (a raising goes on under it)
+    const void* key = &*keys.insert(id).first;
+    *g_tag_water = water::ref_of(water::held(), id);
+    const std::shared_ptr<water::WaterRef> ref = g_tag_water;
+    height_tag::show({key}, height_tag::Kind::Water, [ref](std::vector<height_tag::Spot>& out) {
+        height_tag::Spot s;
+        const water::Layer* l = water::held().get(water::water_of(water::held(), *ref));
+        if (!l) {
+            s.gone = true;
+            out.push_back(s);
+            return;
+        }
+        water_shown_point(*l, s.x, s.row);
+        s.box = {static_cast<float>(l->box.l), static_cast<float>(l->box.t), static_cast<float>(l->box.r), static_cast<float>(l->box.b)};
+        s.level = l->level;
+        s.above = l->level - ground_seen_level(vid_by_number(l->nvid()), s.x, s.row);
+        out.push_back(s);
+    });
+}
+
+void water_set_level(int id, int level) {
+    const water::Layer* l = water::held().get(id);
+    if (!l) return;
+    level = (std::max)(0, (std::min)(400, level));
+    if (level == l->level) {
+        MESSAGE("MsgWaterLevelEnd", "%s %d: level %d - a level is 0-400", water_name(*l), id, level);
+        return;
+    }
+    const std::string name = water_name(*l);
+    tag_water(id);
+    const water::Plan p = water::plan_set_level(water::held(), water::held_objects(), id, level);
+    if (!water_carry(p, "level")) return;
+    *g_tag_water = water::ref_of(water::held(), water::water_after(water::held(), p));   // its tiles were laid again
+    MESSAGE("MsgWaterLevel", "%s %d: level %d - its generators and its own regions with it (PgUp / PgDn, Shift+wheel)", name.c_str(), id, level);
+    water_held_said(p);
+    water_hidden_said(water::water_after(water::held(), p));
+}
+
+void water_erase(int id) {
+    const water::Layer* l = water::held().get(id);
+    if (!l) return;
+    const std::string name = water_name(*l), size = water_size_text(*l);
+    const water::Plan p = water::plan_erase(water::held(), water::held_objects(), id);
+    if (!water_carry(p, "erase")) return;
+    MESSAGE("MsgWaterDeleted", "deleted %s %d (%s) with its generators and its own regions - the ground's hollow stays", name.c_str(), id, size.c_str());
+    water_held_said(p);
+}
+
+void water_take_back(int id, uintptr_t region) {
+    const water::Plan p = water::plan_take_back(water::held(), water::held_objects(), id, region);
+    if (!water_carry(p, "takeback")) return;
+    MESSAGE("MsgWaterTakenBack", "water %d: its splash region is over it again, its own", id);
+    water_held_said(p);
+}
+
+// The panel's KIND: the water made of another kind (plan_convert).
+void water_convert(int id, int kind) {
+    const water::Layer* l = water::held().get(id);
+    if (!l) return;
+    const std::string was = water_name(*l);
+    const water::Plan p = water::plan_convert(water::held(), water::held_objects(), id, kind);
+    if (!water_carry(p, "kind")) return;
+    MESSAGE("MsgWaterConverted", "%s %d is %s now - its tiles, generators and splash with it (one step of the history)", was.c_str(), id,
+            ui_text(water::KINDS[kind].key, water::KINDS[kind].english));
+    water_held_said(p);
+}
+
+// The panel's FOG and FOG LOOK: the water's fog (plan_set_fog), `name` the choice's.
+void water_fog(int id, const water::Fog& fog, const UiText& name) {
+    const water::Layer* l = water::held().get(id);
+    if (!l) return;
+    const std::string what = water_name(*l);
+    const water::Plan p = water::plan_set_fog(water::held(), water::held_objects(), id, fog);
+    if (!water_carry(p, "fog")) return;
+    if (fog.none())
+        MESSAGE("MsgWaterFogNone", "%s %d: no fog", what.c_str(), id);
+    else
+        MESSAGE("MsgWaterFog", "%s %d: fog %s, %d-%d (one step of the history)", what.c_str(), id, name.get(), fog.low, fog.high);
+}
+
+// The parts of a water whose seen water does not meet (water::parts_of), read from the ground: two tiles side by side meet
+// where, every 4 px along their common side, the water shows 2 px into both; two at a corner where it shows 2 px into
+// both at the corner; a tile shows when one of 9 points over it does; tiles off the grid that overlap meet when both show.
+// Kept until the model or the history changes (the panel asks every frame).
+std::vector<std::vector<int>> water_parts_seen(const water::Layer& l) {
+    static unsigned generation = ~0u;
+    static size_t steps = ~size_t(0);
+    static int of = 0;
+    static std::vector<std::vector<int>> parts;
+    const size_t now = g_undo.size() + (g_redo.size() << 16);
+    if (generation == water::held_generation() && steps == now && of == l.id) return parts;
+    generation = water::held_generation(), steps = now, of = l.id;
+    uint8_t* vid = vid_by_number(l.nvid());
+    auto wet = [&](double x, double y) { return ground_seen_level(vid, static_cast<float>(x), static_cast<float>(y)) < l.level; };
+    auto box = [&](int k) { return water::tile_box(l.tiles[static_cast<size_t>(k)].x, l.tiles[static_cast<size_t>(k)].y, l.level); };
+    std::vector<char> shown(l.tiles.size(), 0);
+    for (size_t k = 0; k < l.tiles.size(); ++k) {
+        const water::Box b = box(static_cast<int>(k));
+        for (int sy = 1; sy <= 3 && !shown[k]; ++sy)
+            for (int sx = 1; sx <= 3 && !shown[k]; ++sx) shown[k] = wet(b.l + (b.r - b.l) * sx / 4, b.t + (b.b - b.t) * sy / 4);
+    }
+    auto meets = [&](int a, int c) {
+        const water::Box A = box(a), C = box(c);
+        const double dx = l.tiles[static_cast<size_t>(c)].x - l.tiles[static_cast<size_t>(a)].x;
+        const double dy = l.tiles[static_cast<size_t>(c)].y - l.tiles[static_cast<size_t>(a)].y;
+        const bool side_x = std::fabs(std::fabs(dx) - water::TILE) < 1, side_y = std::fabs(std::fabs(dy) - water::TILE) < 1;
+        const double sx = dx > 0 ? 1 : -1, sy = dy > 0 ? 1 : -1;
+        if (side_x && std::fabs(dy) < 1) {   // side by side: their common side, x = ex
+            const double ex = dx > 0 ? A.r : A.l;
+            for (double y = (std::max)(A.t, C.t) + 2; y < (std::min)(A.b, C.b) - 1; y += 4)
+                if (wet(ex - 2 * sx, y) && wet(ex + 2 * sx, y)) return true;
+            return false;
+        }
+        if (side_y && std::fabs(dx) < 1) {   // one over the other
+            const double ey = dy > 0 ? A.b : A.t;
+            for (double x = (std::max)(A.l, C.l) + 2; x < (std::min)(A.r, C.r) - 1; x += 4)
+                if (wet(x, ey - 2 * sy) && wet(x, ey + 2 * sy)) return true;
+            return false;
+        }
+        if (side_x && side_y) {   // at a corner
+            const double cx = dx > 0 ? A.r : A.l, cy = dy > 0 ? A.b : A.t;
+            return wet(cx - 2 * sx, cy - 2 * sy) && wet(cx + 2 * sx, cy + 2 * sy);
+        }
+        return shown[static_cast<size_t>(a)] && shown[static_cast<size_t>(c)];   // off the grid, overlapping
+    };
+    parts = water::parts_of(l, meets, [&](int k) { return shown[static_cast<size_t>(k)] != 0; });
+    return parts;
+}
+
+// The panel's SPLIT: each part a water of its own, by marks (water::plan_split).
+void water_split(int id) {
+    const water::Layer* l = water::held().get(id);
+    if (!l) return;
+    const std::string name = water_name(*l);
+    const std::vector<std::vector<int>> parts = water_parts_seen(*l);
+    const water::Plan p = water::plan_split(water::held(), water::held_objects(), id, parts);
+    if (!water_carry(p, "split")) return;
+    MESSAGE("MsgWaterSplit", "%s %d split into %d waters, each its own now (one step of the history)", name.c_str(), id, p.waters);
+}
+
+// The Delete tool at a map point: the water seen there (its top), taken away.
+bool water_delete_at(float x, float y) {
+    const water::Layer* l = water::held().top_at(x, y);
+    if (!l) return false;
+    water_erase(l->id);
+    return true;
+}
+
+bool water_copy() {
+    const int id = selected_water();
+    if (!id) return false;
+    g_water_clip = water::copy_of(water::held(), water::held_objects(), id);
+    g_water_clip_last = true;
+    MESSAGE("MsgWaterCopied", "copied %s %d - Ctrl+V puts it where the cursor is (in this editor)", water_name(*water::held().get(id)), id);
+    return true;
+}
+
+void water_paste_by(float dx, float dy, const char* what) {
+    const water::Plan p = water::plan_paste(water::held(), water::held_objects(), g_water_clip, std::round(dx), std::round(dy));
+    if (!water_carry(p, what)) return;
+    select_water(water::water_after(water::held(), p));
+    MESSAGE("MsgWaterPasted", "a copy of %s made: water %d, marked as its own (one step of the history)",
+            ui_text(water::KINDS[g_water_clip.kind].key, water::KINDS[g_water_clip.kind].english), p.id);
+    water_hidden_said(water::water_after(water::held(), p));
+}
+
+// Ctrl+V: the copy's middle where the cursor is. False: the last copy was no water's.
+bool water_paste() {
+    if (!g_water_clip_last || g_water_clip.empty()) return false;
+    float x, y;
+    mouse_on_map(x, y);
+    const water::Box& b = g_water_clip.box;
+    water_paste_by(x - static_cast<float>((b.l + b.r) / 2), y - static_cast<float>((b.t + b.b) / 2), "paste");
+    return true;
+}
+
+// Ctrl+D, the panel's DUPLICATE: a copy beside it, a tile apart to the right.
+void water_duplicate(int id) {
+    if (!water::held().get(id)) return;
+    g_water_clip = water::copy_of(water::held(), water::held_objects(), id);
+    g_water_clip_last = true;
+    const water::Box& b = g_water_clip.box;
+    water_paste_by(static_cast<float>(water::TILE * std::ceil((b.r - b.l) / water::TILE) + water::TILE), 0, "duplicate");
+}
+
+// Shift+arrows with a water selected; false: none is.
+bool water_nudge(WPARAM key, bool repeat, bool big) {
+    const int id = selected_water();
+    if (!id) return false;
+    const float step = big ? 8.0f : 1.0f;
+    const float dx = key == VK_LEFT ? -step : key == VK_RIGHT ? step : 0, dy = key == VK_UP ? -step : key == VK_DOWN ? step : 0;
+    const bool join = repeat && !g_undo.empty() && g_undo.size() == g_water_nudge_mark && g_redo.empty() && water::water_of(water::held(), g_water_nudge) == id &&
+                      g_undo.back().what.key && std::strcmp(g_undo.back().what.key, "OpNudge") == 0;
+    const size_t steps = g_undo.size();
+    water_move(id, dx, dy, "nudge");
+    if (g_undo.size() == steps + 1 && join) {
+        merge_steps(2, {"OpNudge", "nudge"});
+        g_undo.back().water = water::water_of(water::held(), g_water);
+    }
+    g_water_nudge_mark = g_undo.size();
+    g_water_nudge = g_water;
+    return true;
+}
+
+// PgUp / PgDn / Shift+wheel / Home with a water selected (height_change); false: none is.
+bool water_height(int dir, bool wheel, bool big) {
+    const int id = selected_water();
+    if (!id) return false;
+    const water::Layer* l = water::held().get(id);
+    if (g_wdrag.active && !g_wdrag.pending && water::water_of(water::held(), g_wdrag.ref) == id) {   // dragged: kept to the drop (end_water_drag), one step with the move
+        if (dir == 0) g_wdrag.to_ground = true, g_wdrag.raise = 0;
+        else g_wdrag.raise = (std::max)(-400, (std::min)(400, g_wdrag.raise + dir * height_rule::step(height_rule::Target::SheetLevel, wheel, big)));
+        const std::string change = g_wdrag.to_ground ? ui_printf("%s %+d", ui_text("WordWaterOnGround", "just over the ground"), g_wdrag.raise)
+                                                     : ui_printf("%+d", g_wdrag.raise);
+        MESSAGE("MsgWaterDragLevel", "%s %d dragged: its level %s where it is let go (one undo with the move)", water_name(*l), id, change.c_str());
+        return true;
+    }
+    if (dir == 0) {   // just over the ground under its middle
+        const float x = static_cast<float>((l->box.l + l->box.r) / 2), y = static_cast<float>((l->box.t + l->box.b) / 2 + l->level);
+        water_set_level(id, static_cast<int>(std::lround(ground_z(vid_by_number(l->nvid()), x, y))) + 1);
+        return true;
+    }
+    water_set_level(id, l->level + dir * height_rule::step(height_rule::Target::SheetLevel, wheel, big));
+    return true;
+}
+
+bool water_drag_on() { return g_wdrag.active; }
+bool water_drag_moved() { return g_wdrag.active && g_wdrag.moved; }
+
+// The step of the drag on the map: the cursor's move and the camera's (as the objects' drag, drag_follow_camera); also
+// once a frame (draw_water_selection), so a map scrolled under a cursor held still carries the water along.
+void continue_water_drag(POINT p) {
+    if (!g_wdrag.active) return;
+    float dx = static_cast<float>(p.x - g_wdrag.start.x), dy = static_cast<float>(p.y - g_wdrag.start.y);
+    if (uint8_t* w = world()) {
+        dx += at<float>(w, W_CAMERA_X) - g_wdrag.cam_x;
+        dy += at<float>(w, W_CAMERA_Y) - g_wdrag.cam_y;
+    }
+    if (!g_wdrag.moved && std::fabs(dx) + std::fabs(dy) < 3) return;   // a click, not a drag
+    if (g_wdrag.pending) {   // dragged from a water not selected: the select box, as from the ground
+        const WaterDrag d = g_wdrag;
+        g_wdrag = WaterDrag();
+        start_box(d.x, d.y, false);
+        return;
+    }
+    g_wdrag.moved = true;
+    g_wdrag.dx = dx;
+    g_wdrag.dy = dy;
+}
+
+// The drag's end: moved where the button was let go (`drop`), else (a tool, a panel, the window left) left as it was; a
+// click again on the selected water's spot selects the next water there.
+void end_water_drag(bool drop) {
+    if (!g_wdrag.active) return;
+    const WaterDrag d = g_wdrag;
+    g_wdrag = WaterDrag();
+    if (!g_test && GetCapture()) ReleaseCapture();
+    if (d.pending) {   // a click on a water not selected: it is
+        if (drop) select_water(water::water_of(water::held(), d.ref));
+        return;
+    }
+    if (drop && (d.raise || d.to_ground)) {   // its level changed while it was held: the move, then the level - one step
+        const size_t steps = g_undo.size();
+        if (d.moved) water_move(water::water_of(water::held(), d.ref), std::round(d.dx), std::round(d.dy), "move");
+        const int id = d.moved ? water::water_of(water::held(), g_water) : water::water_of(water::held(), d.ref);
+        if (id && d.to_ground) water_height(0, false, false);
+        if (const water::Layer* l = id && d.raise ? water::held().get(id) : nullptr) water_set_level(id, l->level + d.raise);
+        if (g_undo.size() >= steps + 2) {
+            merge_steps(static_cast<unsigned>(g_undo.size() - steps), d.moved ? UiText{"OpMove", "move"} : UiText{"OpSheetLevel", "level of the water"});
+            g_undo.back().water = id;
+        }
+        return;
+    }
+    if (!d.moved) {
+        if (!drop || !d.again) return;
+        const std::vector<const water::Layer*> here = water::held().layers_at(d.x, d.y);
+        for (size_t i = 0; i < here.size(); ++i)
+            if (here[i]->id == water::water_of(water::held(), d.ref)) {
+                const int next = here[(i + 1) % here.size()]->id;
+                patch::log("edit: click again - %u waters here, the %u. of them: water %d", static_cast<unsigned>(here.size()),
+                           static_cast<unsigned>((i + 1) % here.size() + 1), next);
+                select_water(next);
+                return;
+            }
+        return;
+    }
+    if (!drop) {
+        patch::log("edit: water drag cancelled - water %d stays where it was", water::water_of(water::held(), d.ref));
+        return;
+    }
+    water_move(water::water_of(water::held(), d.ref), std::round(d.dx), std::round(d.dy), "move");
+}
+
+// The Select tool's press at a map point (`o` the object a click takes there, `chosen` the selected object is under
+// it), when no object takes the click or only a region's inside does: on the selected water its drag begun (let go
+// unmoved on the spot of the click before: the next water there); on another water a press that selects it when let go
+// unmoved and is the select box when dragged, as a press on the ground was - so a water moves only once selected. False:
+// no water there.
+bool water_press(float x, float y, uint8_t* o, bool chosen) {
+    if ((o && pick_class(o, x, y) != 3) || chosen) return false;
+    const std::vector<const water::Layer*> here = water::held().layers_at(x, y);
+    if (here.empty()) return false;
+    const int now = selected_water();
+    const bool on_selected = now && std::any_of(here.begin(), here.end(), [now](const water::Layer* l) { return l->id == now; });
+    const bool again = std::hypot(x - g_water_click_x, y - g_water_click_y) <= AGAIN_REACH;
+    g_water_click_x = x;
+    g_water_click_y = y;
+    if (!on_selected) select(nullptr);   // as a press on the ground did
+    g_wdrag = WaterDrag();
+    g_wdrag.active = true;
+    g_wdrag.pending = !on_selected;
+    g_wdrag.ref = water::ref_of(water::held(), on_selected ? now : here.front()->id);
+    g_wdrag.start = g_mouse;
+    if (uint8_t* w = world()) {
+        g_wdrag.cam_x = at<float>(w, W_CAMERA_X);
+        g_wdrag.cam_y = at<float>(w, W_CAMERA_Y);
+    }
+    g_wdrag.again = on_selected && again && here.size() > 1;
+    g_wdrag.x = x;
+    g_wdrag.y = y;
+    return true;
+}
+
+// The right button in the Select tool at a map point: the panel of the water seen there (no object taking the click);
+// false: none, or its panel is open already (another right click closes it).
+bool water_panel_at(float x, float y, uint8_t* o) {
+    if (o && pick_class(o, x, y) != 3) return false;
+    const water::Layer* top = water::held().top_at(x, y);
+    const int now = selected_water();
+    const std::vector<const water::Layer*> here = water::held().layers_at(x, y);
+    const bool on_selected = now && std::any_of(here.begin(), here.end(), [now](const water::Layer* l) { return l->id == now; });
+    const int id = on_selected ? now : top ? top->id : 0;
+    if (!id || context_water() == id) return false;
+    if (id != now) select_water(id);
+    open_water_panel(id);
+    return true;
+}
+
+// The water's panel: its level, its splash region, a copy, delete.
+std::vector<ContextRow> water_rows(int id) {
+    std::vector<ContextRow> rows;
+    const water::Model& m = water::held();
+    const water::Layer* l = m.get(id);
+    if (!l) return rows;
+    rows.push_back({{"OptLevel", "LEVEL:"},
+                    {{{"CtxLiftDown", "LOWER"}, false, [id] {
+                          if (const water::Layer* w = water::held().get(id)) water_set_level(id, w->level - 1);
+                      }},
+                     {{nullptr, kept_text(std::to_string(l->level))}, true, nullptr},
+                     {{"CtxLiftUp", "RAISE"}, false, [id] {
+                          if (const water::Layer* w = water::held().get(id)) water_set_level(id, w->level + 1);
+                      }}},
+                    {"TipCtxWaterLevel", "Level: the water's surface (PgUp / PgDn, Shift+wheel; Shift with a key 4 levels) - its generators and its own "
+                                         "regions go with it, the ground stays"}});
+    if (!l->from_region) {   // its kind (a 750's water is light water only)
+        const UiText NAMES[] = {{"OptSheetLight", "LIGHT WATER"}, {"OptSheetDark", "DARK WATER"}, {"OptSheetSwamp", "SWAMP"},
+                                {"OptSheetSwamp2", "SWAMP 2"}, {"OptSheetLava", "LAVA"}};
+        ContextRow kinds{{"OptWaterKind", "KIND:"}, {},
+                         {"TipCtxWaterKind", "Kind: its tiles laid again of the other kind where they are, its circles, bubbles or fountains "
+                                             "the kind's, its splash region's explosions the kind's"}};
+        for (int k = 0; k < WATER_KIND_COUNT; ++k) kinds.choices.push_back({NAMES[k], l->kind == k, [id, k] { water_convert(id, k); }});
+        rows.push_back(kinds);
+    }
+    {   // its fog: the authors' under-water mist (l05's) and the region panel's presets, around its level
+        const water::Fog now = water::fog_of(m, id);
+        ContextRow fog{{"CtxFog", "FOG:"}, {},
+                       {"TipCtxWaterFog", "Fog: on the water's own region, set around its level and going with it; UNDER WATER is the authors' "
+                                          "mist of mission 5, 35 to 5 under the surface"}};
+        auto choice = [&](const UiText& name, const water::Fog& f) {
+            const bool current = f.none() ? now.none() : now.low == f.low && now.high == f.high && now.colour == f.colour;
+            fog.choices.push_back({name, current, [id, f, name] { water_fog(id, f, name); }});
+        };
+        choice({"CtxFogNone", "NONE"}, water::Fog());
+        choice({"CtxFogUnderWater", "UNDER WATER"}, {l->level - 35, l->level - 5, 0xff006478u, false});
+        for (const FogPreset& p : FOGS)
+            if (p.above) choice(p.name, {l->level - p.below, l->level + p.above, p.colour, p.darkens});
+        rows.push_back(fog);
+        if (!now.none()) {
+            water::Fog light = now, dark = now;
+            light.darkens = false, dark.darkens = true;
+            rows.push_back({{"CtxFogLook", "FOG LOOK:"},
+                            {{{"CtxFogLightens", "LIGHTENS"}, !now.darkens, [id, light] { water_fog(id, light, {"CtxFogLightens", "LIGHTENS"}); }},
+                             {{"CtxFogDarkens", "DARKENS"}, now.darkens, [id, dark] { water_fog(id, dark, {"CtxFogDarkens", "DARKENS"}); }}},
+                            {"TipFogLook", "Fog look: LIGHTENS adds its colour (for dark ground); DARKENS takes light away (for snow and sand)"}});
+        }
+    }
+    ContextRow splash{{"CtxWaterSplash", "SPLASH:"}, {},
+                      {"TipCtxWaterSplash", "Splash: the region that turns an explosion on this water into a splash - its own goes with it; one standing "
+                                            "apart is given back; another region that splashes it in play is selected"}};
+    const std::vector<const water::Region*> own = m.own_regions(id);
+    if (!own.empty())
+        splash.choices.push_back({{nullptr, kept_text(ui_printf(ui_format("CtxSplashOwn", "ITS OWN REGION (%u)"), static_cast<unsigned>(own.size())))}, true, nullptr});
+    for (const water::Region& r : m.regions())
+        if (r.stray_of == id) {
+            const uintptr_t h = r.handle;
+            splash.choices.push_back({{"CtxSplashTakeBack", "TAKE BACK ITS REGION STANDING APART"}, false, [id, h] { water_take_back(id, h); }});
+            break;
+        }
+    for (const water::Region* r : m.splash_in_play(id))
+        if (std::find(own.begin(), own.end(), r) == own.end()) {
+            uint8_t* o = reinterpret_cast<uint8_t*>(r->handle);
+            splash.choices.push_back({{"CtxSplashAlso", "ALSO SPLASHED BY A REGION: SELECT IT"}, false, [o] {
+                                          if (!removed(o)) select(o);
+                                      }});
+            break;
+        }
+    if (splash.choices.empty()) splash.choices.push_back({{"CtxWaterSplashNone", "NONE"}, true, nullptr});
+    rows.push_back(splash);
+    if (!l->from_region) {   // lakes whose squares touch are one water: its parts whose seen water does not meet
+        const size_t parts = water_parts_seen(*l).size();
+        if (parts > 1)
+            rows.push_back({{"CtxWaterParts", "PARTS:"},
+                            {{{nullptr, kept_text(std::to_string(parts))}, true, nullptr}, {{"CtxSplit", "SPLIT"}, false, [id] { water_split(id); }}},
+                            {"TipCtxWaterParts", "Parts: lakes of one kind whose squares touch are one water; SPLIT makes each part whose seen "
+                                                 "water does not meet the others' a water of its own (its tiles stay where they are)"}});
+    }
+    rows.push_back({{"CtxCopyRow", "COPY:"}, {{{"CtxDuplicate", "DUPLICATE (CTRL+D)"}, false, [id] { water_duplicate(id); }}},
+                    {"TipCtxWaterCopy", "Copy: a copy of the water beside it, with its generators and its own region (Ctrl+C, Ctrl+V where the cursor is)"}});
+    rows.push_back({{"CtxDelete", "DELETE (DEL):"}, {{{"CtxDeleteIt", "DELETE"}, false, [id] { water_erase(id); }}},
+                    {"TipCtxWaterDelete", "Delete: the water with its generators and its own regions - the ground's hollow stays"}});
+    return rows;
+}
+
+// The selected water's outline, bright with a dark edge under it; while it is dragged, dim where it is and bright where
+// the drop puts it.
+void draw_water_selection(float cam_x, float cam_y) {
+    if (g_wdrag.active) continue_water_drag(g_mouse);   // the map scrolled under the cursor held still: the drag follows
+    const int id = g_wdrag.active ? water::water_of(water::held(), g_wdrag.ref) : selected_water();
+    const water::Layer* l = id ? water::held().get(id) : nullptr;
+    if (!l) return;
+    static unsigned generation = ~0u;
+    static int of = 0;
+    static std::vector<water::Segment> sides;
+    if (generation != water::held_generation() || of != id) {
+        generation = water::held_generation();
+        of = id;
+        sides = water::outline(*l);
+    }
+    const Box v = view();
+    FillBatch batch;
+    auto draw = [&](float ox, float oy, uint32_t colour) {
+        for (int edge = 1; edge >= 0; --edge) {   // the dark edge under, then the colour
+            const float e = static_cast<float>(edge);
+            const uint32_t c = edge ? 0xb0000000 : colour;
+            for (const water::Segment& s : sides) {
+                const float x0 = static_cast<float>((std::min)(s.x0, s.x1)) - cam_x + ox, x1 = static_cast<float>((std::max)(s.x0, s.x1)) - cam_x + ox;
+                const float y0 = static_cast<float>((std::min)(s.y0, s.y1)) - cam_y + oy, y1 = static_cast<float>((std::max)(s.y0, s.y1)) - cam_y + oy;
+                if (x1 < v.l - 4 || x0 > v.r + 4 || y1 < v.t - 4 || y0 > v.b + 4) continue;
+                fill_rect(x0 - 1 + e, y0 - 1 + e, x1 + 1 + e, y1 + 1 + e, c);
+            }
+        }
+    };
+    // a water the ground hides (all or nearly all of it: water_shown) is outlined orange-red, where it is and where a drag
+    // would put it - its outline is all that shows of it
+    constexpr uint32_t HIDDEN = 0xf0ff5030;
+    if (g_wdrag.active && g_wdrag.moved) {
+        const float dx = std::round(g_wdrag.dx), dy = std::round(g_wdrag.dy);
+        const bool hidden = water_shown_kept(id, dx, dy) < WATER_HIDDEN;
+        if (hidden && !g_wdrag.hidden)
+            MESSAGE("MsgWaterDragHidden", "%s %d would lie under the ground there - let go anyway and Home puts it just over the ground",
+                    water_name(*l), id);
+        g_wdrag.hidden = hidden;
+        draw(0, 0, 0x70f0e080);
+        draw(dx, dy, hidden ? HIDDEN : 0xf040d8ff);
+    } else {
+        draw(0, 0, !g_wdrag.active && water_shown_kept(id, 0, 0) < WATER_HIDDEN ? HIDDEN : 0xf0f0e080);
+    }
+}
+
+// The Water tool's WATERS row: how many, and a page of them - each its kind's picture and its level, the one selected
+// lit, its words in the tip; a click selects it in the Select tool and shows it in the view's middle.
+void water_from_list(int id) {
+    const water::Layer* l = water::held().get(id);
+    if (!l) return;
+    choose_entry(0);   // the Select tool
+    select_water(id);
+    if (uint8_t* w = world())
+        reinterpret_cast<SetPosition_t>(SET_POSITION)(w, nullptr, static_cast<float>((l->box.l + l->box.r) / 2), static_cast<float>((l->box.t + l->box.b) / 2), 0);
+}
+
+OptionGroup waters_group() {
+    const std::vector<water::Layer>& all = water::held().all();
+    OptionGroup g{option_label({"OptWaters", "WATERS:"}), option_value(static_cast<int>(all.size()))};
+    constexpr int PAGE = 8;
+    const int n = static_cast<int>(all.size()), pages = (n + PAGE - 1) / PAGE;
+    if (!n) return g;
+    g_waters_page = (std::max)(0, (std::min)(g_waters_page, pages - 1));
+    if (pages > 1) g.push_back(option_button({nullptr, "<"}, false, [pages] { g_waters_page = (g_waters_page + pages - 1) % pages; }));
+    for (int k = g_waters_page * PAGE; k < (std::min)(n, (g_waters_page + 1) * PAGE); ++k) {
+        const water::Layer& l = all[static_cast<size_t>(k)];
+        const int id = l.id;
+        OptionItem i = option_icon(water_icon(l.kind), {nullptr, kept_text(std::to_string(l.level))}, id == water::water_of(water::held(), g_water), [id] { water_from_list(id); });
+        i.tip = kept_text(ui_printf(ui_format("TipWaterLine", "%s %d: level %d, %s%s - a click selects it and shows it"), water_name(l), id, l.level,
+                                    water_size_text(l).c_str(), l.touched ? ui_text("WordWaterMarked", " (changed in the editor)") : ""));
+        g.push_back(i);
+    }
+    if (pages > 1) {
+        g.push_back(option_button({nullptr, ">"}, false, [pages] { g_waters_page = (g_waters_page + 1) % pages; }));
+        g.push_back(option_label({nullptr, kept_text(std::to_string(g_waters_page + 1) + "/" + std::to_string(pages))}));
+    }
+    return g;
+}
+
+// ---- the Water tool's RECTANGLE and THE WHOLE MAP (the stage 3 plan, section 2; the Region tool's MAKES before) ----
+//
+// SHAPE: BRUSH is the lake with a shore as before (the strokes, editor_ground.cpp); SHAPE: RECTANGLE lays the kind's
+// tiles over the 128 squares a drag's rectangle meets, the surface only (no ground lowered, no bed, no generator), as the
+// missions' sheets are: begun on a water of the kind it grows that water (on its grid, at its level: plan_add_cells), else
+// it makes a new water (plan_create) at LEVEL - NEW is WATER_SHEET over the highest ground whose place is in the rectangle
+// (a flat sheet just over the ground), or the level - + (PgUp / PgDn / Shift+wheel, Home: NEW) set; a square any water's
+// tile lies in is left out (two waters in a square show each other). Shift+drag or the right button takes the kind's
+// tiles in it away (plan_remove_cells). THE WHOLE MAP lays a new water of the kind over every free square of the map and
+// of the rows its level shows past the frame, at LEVEL (NEW: 5 under the map's lowest ground, so it shows where the ground
+// is lowered), with a splash region over the whole map as the missions' sheets have. Each one step; the squares it lays or
+// takes are drawn while it is dragged, and S switches the shape.
+bool g_water_rect = false;   // SHAPE: RECTANGLE
+int g_new_level = -1;        // LEVEL of a new water there: -1 NEW
+int g_last_new_level = -1;   // the level the last new water got (a rectangle's, THE WHOLE MAP's), -1 none yet
+struct WaterRect {
+    bool active = false, away = false;
+    float x = 0, y = 0;   // the press, on the map (screen coordinates plus the camera)
+} g_wrect;
+
+bool water_rect_shape() { return g_water_rect; }
+bool water_rect_on() { return g_wrect.active; }
+
+void set_water_shape(bool rect) {
+    end_strokes("the shape changed");
+    g_water_rect = rect;
+    MESSAGE("MsgWaterShape", "Water and lava: %s", rect ? ui_text("OptRectangle", "RECTANGLE") : ui_text("OptBrush", "BRUSH"));
+}
+
+// The map's 128 squares a water tile lies in (any water's), read once a change of the model.
+const std::set<std::pair<int, int>>& taken_squares() {
+    static unsigned of = ~0u;
+    static std::set<std::pair<int, int>> out;
+    if (of != water::held_generation()) {
+        of = water::held_generation();
+        out.clear();
+        for (const water::Layer& l : water::held().all())
+            for (const water::Tile& t : l.tiles) out.insert({static_cast<int>(std::floor(t.x / 128)), static_cast<int>(std::floor(t.y / 128))});
+    }
+    return out;
+}
+
+// NEW over a rectangle of the screen: WATER_SHEET over the highest ground whose place there is in it (the sheets' rule),
+// or over the ground seen at its middle when no cell's place is in it (water::new_water_level). Kept for the rectangle
+// and the history's size, so a drag held still reads the ground once.
+int new_level_over(const water::Box& rect) {
+    if (!grid()) return WATER_SHEET;
+    static water::Box last{1, 1, 0, 0};
+    static size_t steps = ~size_t(0);
+    static int level = 0;
+    if (last.l == rect.l && last.t == rect.t && last.r == rect.r && last.b == rect.b && steps == g_undo.size() + (g_redo.size() << 16)) return level;
+    last = rect;
+    steps = g_undo.size() + (g_redo.size() << 16);
+    return level = water::new_water_level(rect, grid_width(), ground_rows(), [](int cx, int cy) { return static_cast<int>(ground_cell(cx, cy)); },
+                                          WATER_SHEET);
+}
+
+// What a rectangle lays: onto the water of the kind under the press (its id), else a new one; its level, grid and squares.
+struct RectLay {
+    int add = 0, kind = 0, level = 0;
+    double ox = 0, oy = 0;
+    water::Cells cells;
+};
+RectLay rect_lay(const water::Box& rect, float px, float py) {
+    RectLay r;
+    r.kind = g_water_kind;
+    for (const water::Layer* l : water::held().layers_at(px, py))
+        if (!l->from_region && l->kind == r.kind) {
+            r.add = l->id, r.level = l->level, r.ox = l->ox, r.oy = l->oy;
+            break;
+        }
+    if (!r.add) r.level = g_new_level >= 0 ? g_new_level : new_level_over(rect);
+    if (!grid()) return r;
+    const double w = grid_width() * 8.0, h = frame_tile_rows(r.level) * 128.0;   // the map's and the rows its level shows past it
+    const std::set<std::pair<int, int>>& taken = taken_squares();
+    const int i0 = static_cast<int>(std::floor((rect.l - r.ox) / 128)), i1 = static_cast<int>(std::floor((rect.r - r.ox) / 128));
+    const int j0 = static_cast<int>(std::floor((rect.t + r.level - r.oy) / 128)), j1 = static_cast<int>(std::floor((rect.b + r.level - r.oy) / 128));
+    for (int j = j0; j <= j1; ++j)
+        for (int i = i0; i <= i1; ++i) {
+            const double cx = r.ox + 64 + 128.0 * i, cy = r.oy + 64 + 128.0 * j;
+            if (cx < 0 || cx >= w || cy < 0 || cy >= h) continue;
+            if (taken.count({static_cast<int>(std::floor(cx / 128)), static_cast<int>(std::floor(cy / 128))})) continue;
+            r.cells.push_back({i, j});
+        }
+    return r;
+}
+
+water::Box rect_now() {
+    float sx, sy;
+    mouse_on_map(sx, sy);
+    return {(std::min)(g_wrect.x, sx), (std::min)(g_wrect.y, sy), (std::max)(g_wrect.x, sx) + 1, (std::max)(g_wrect.y, sy) + 1};
+}
+
+void start_water_rect(bool away) {
+    g_wrect = WaterRect();
+    g_wrect.active = true;
+    g_wrect.away = away;
+    mouse_on_map(g_wrect.x, g_wrect.y);
+}
+
+// The rectangle let go (`drop`): laid or taken away, one step; else (a tool, a panel, the window left) nothing.
+void end_water_rect(bool drop) {
+    if (!g_wrect.active) return;
+    const water::Box rect = rect_now();
+    const WaterRect r = g_wrect;
+    g_wrect = WaterRect();
+    if (!g_test && GetCapture()) ReleaseCapture();
+    if (!drop) {
+        patch::log("edit: the water's rectangle cancelled");
+        return;
+    }
+    const WaterKind& k = WATER_KINDS[g_water_kind];
+    const std::string name = ui_text(k.key, k.english);
+    if (r.away) {
+        const water::Plan p = water::plan_remove_cells(water::held(), water::held_objects(), g_water_kind, rect);
+        if (!p.ok) {
+            MESSAGE("MsgWaterRectNone", "%s: none of it in the rectangle", name.c_str());
+            return;
+        }
+        if (!water_carry(p, "rectangle away")) return;
+        MESSAGE("MsgWaterRectAway", "%s: %d tiles taken away from %d waters (one step of the history)", name.c_str(), p.tiles, p.waters);
+        water_held_said(p);
+        return;
+    }
+    const RectLay lay = rect_lay(rect, r.x, r.y);
+    if (lay.cells.empty()) {
+        MESSAGE("MsgWaterRectFull", "%s: every square of the rectangle has water already", name.c_str());
+        return;
+    }
+    const water::Plan p = lay.add ? water::plan_add_cells(water::held(), water::held_objects(), lay.add, lay.cells)
+                                  : water::plan_create(water::held(), water::held_objects(), lay.kind, lay.level, lay.cells, 0, 0, false);
+    if (!water_carry(p, "rectangle")) return;
+    if (lay.add)
+        MESSAGE("MsgWaterRectAdded", "%s %d: %d tiles added at its level %d (one step of the history)", name.c_str(), p.id, p.tiles, lay.level);
+    else
+        MESSAGE("MsgWaterRectNew", "%s %d: a new water of %d tiles at level %d - it shows where the ground is lower (one step of the history)",
+                name.c_str(), p.id, p.tiles, lay.level);
+    if (!lay.add) g_last_new_level = lay.level;
+    water_held_said(p);
+    water_hidden_said(water::water_after(water::held(), p));
+}
+
+// THE WHOLE MAP: a new water of the kind over every free square, at LEVEL (NEW: 5 under the lowest ground).
+void water_whole_map() {
+    if (!grid()) return;
+    end_strokes("the whole map");
+    const WaterKind& k = WATER_KINDS[g_water_kind];
+    int level = g_new_level;
+    if (level < 0) {   // 5 under the lowest ground (the rows past the GRID's last where they show over the frame): it shows
+        int low = 1 << 20;   // where the ground is lowered; within ~4 levels under the ground the held editor showed it now and then
+        for (int cy = 0; cy < ground_rows(); ++cy)
+            for (int cx = 0; cx < grid_width(); ++cx)
+                if (cy < grid_height() || cy * 8 + 4 - ground_cell(cx, cy) < grid_height() * 8) low = (std::min)(low, static_cast<int>(ground_cell(cx, cy)));
+        level = (std::max)(0, low - 5);
+    }
+    const std::set<std::pair<int, int>>& taken = taken_squares();
+    water::Cells cells;
+    const int qw = (grid_width() * 8 + 127) / 128, qh = frame_tile_rows(level);
+    for (int j = 0; j < qh; ++j)
+        for (int i = 0; i < qw; ++i)
+            if (!taken.count({i, j})) cells.push_back({i, j});
+    const std::string name = ui_text(k.key, k.english);
+    if (cells.empty()) {
+        MESSAGE("MsgWaterRectFull", "%s: every square of the rectangle has water already", name.c_str());
+        return;
+    }
+    const water::Plan p = water::plan_create(water::held(), water::held_objects(), g_water_kind, level, cells, 0, 0, true);
+    if (!water_carry(p, "whole map")) return;
+    MESSAGE("MsgWaterWhole", "%s %d: over the whole map, %d tiles at level %d - it shows where the ground is lower (one step of the history)",
+            name.c_str(), p.id, p.tiles, level);
+    g_last_new_level = level;
+    water_hidden_said(water::water_after(water::held(), p));   // under the ground everywhere (NEW: 5 under the lowest): said
+}
+
+// LEVEL - + / PgUp / PgDn / Shift+wheel with RECTANGLE: a new water's level (`dir` 0: NEW).
+void water_new_level(int dir, int step) {
+    if (dir == 0) {
+        g_new_level = -1;
+    } else {
+        // from NEW: from the last new water's level, else from what NEW gives at the view's middle - not under the cursor,
+        // which is on the rows when - + are clicked (the test rig, 2026-12-17: a map of ground 70 went 3, 4, 5, and THE
+        // WHOLE MAP lay under everything)
+        if (g_new_level < 0 && g_last_new_level >= 0) {
+            g_new_level = g_last_new_level;
+        } else if (g_new_level < 0) {
+            uint8_t* w = world();
+            const Box v = view();
+            const float mx = (w ? at<float>(w, W_CAMERA_X) : 0) + (v.l + v.r) / 2, my = (w ? at<float>(w, W_CAMERA_Y) : 0) + (v.t + v.b) / 2;
+            g_new_level = new_level_over({mx, my, mx + 1, my + 1});
+        }
+        g_new_level = (std::max)(0, (std::min)(400, g_new_level + dir * step));
+    }
+    const std::string level = g_new_level < 0 ? ui_text("WordNewSheetLong", "new: just over the ground under it") : std::to_string(g_new_level);
+    MESSAGE("MsgWaterNewLevel", "a new water's level: %s (- +, PgUp / PgDn, Shift+wheel; NEW or Home: just over the ground under it)", level.c_str());
+}
+
+// The Water tool's rows: KIND, SHAPE, the brush's SIZE or the rectangle's LEVEL and THE WHOLE MAP, WATERS.
+void water_tool_groups(std::vector<OptionGroup>& groups) {
+    const UiText KINDS[] = {{"OptSheetLight", "LIGHT WATER"}, {"OptSheetDark", "DARK WATER"}, {"OptSheetSwamp", "SWAMP"},
+                            {"OptSheetSwamp2", "SWAMP 2"}, {"OptSheetLava", "LAVA"}};
+    OptionGroup kinds{option_label({"OptWaterKind", "KIND:"})};
+    for (int k = 0; k < WATER_KIND_COUNT; ++k)
+        kinds.push_back(option_icon(water_icon(k), KINDS[k], g_water_kind == k, [k] {
+            g_water_kind = k;
+            MESSAGE("MsgWaterKind", "water: %s (VID %d)", ui_text(WATER_KINDS[k].key, WATER_KINDS[k].english), WATER_KINDS[k].nvid);
+        }));
+    groups.push_back(kinds);
+    OptionGroup shape{option_label({"OptShape", "SHAPE:"}), option_button({"OptBrush", "BRUSH"}, !g_water_rect, [] { set_water_shape(false); }),
+                      option_button({"OptRectangle", "RECTANGLE"}, g_water_rect, [] { set_water_shape(true); })};
+    shape[1].tip = ui_text("TipWaterBrush", "a lake with a shore: the ground lowered under it, its bed, its circles and bubbles (S)");
+    shape[2].tip = ui_text("TipWaterRect", "the surface over the squares of a rectangle, as the missions' sheets: no ground lowered (S)");
+    groups.push_back(shape);
+    if (!g_water_rect) {
+        groups.push_back(option_number({"OptSize", "SIZE:"}, g_paint_radius, MIN_PAINT_RADIUS, MAX_PAINT_RADIUS, PAINT_STEP, "MsgBrushSize",
+                                       "brush %d px"));
+    } else {
+        const int step = height_rule::step(height_rule::Target::SheetLevel, false, false);
+        OptionGroup lv{option_label({"OptLevel", "LEVEL:"}), option_button({nullptr, "-"}, false, [step] { water_new_level(-1, step); })};
+        OptionItem value;
+        value.value = g_new_level >= 0 ? std::to_string(g_new_level) : ui_text("WordNewSheet", "NEW");
+        lv.push_back(value);
+        lv.push_back(option_button({nullptr, "+"}, false, [step] { water_new_level(1, step); }));
+        if (g_new_level >= 0) {
+            lv.push_back(option_button({"WordNewSheet", "NEW"}, false, [] { water_new_level(0, 0); }));
+            lv.back().tip = ui_text("TipWaterNewLevel", "a new water just over the ground under it (Home)");
+        }
+        groups.push_back(lv);
+        groups.push_back({option_button({"OptSheetWhole", "THE WHOLE MAP"}, false, [] { water_whole_map(); })});
+    }
+    groups.push_back(waters_group());   // the map's waters, a click selects one
+}
+
+// The rectangle under way, or the square under the cursor: the squares it lays (or the tiles it takes) drawn, and the
+// status line saying where they go.
+void draw_water_rect(float cam_x, float cam_y) {
+    float mx, my;
+    mouse_on_map(mx, my);
+    const water::Box rect = g_wrect.active ? rect_now() : water::Box{mx, my, mx + 1, my + 1};
+    const WaterKind& k = WATER_KINDS[g_water_kind];
+    const std::string name = ui_text(k.key, k.english);
+    const uint32_t colour = k.splash == 2 ? 0xf08020 : 0x4080c0;
+    FillBatch batch;
+    auto frame = [&](const water::Box& b, uint32_t c, bool fill) {
+        const float l = static_cast<float>(b.l) - cam_x, t = static_cast<float>(b.t) - cam_y, r = static_cast<float>(b.r) - cam_x,
+                    bt = static_cast<float>(b.b) - cam_y;
+        if (fill) fill_rect(l, t, r, bt, 0x30000000 | c);
+        fill_rect(l, t, r, t + 1, 0xe0000000 | c);
+        fill_rect(l, bt - 1, r, bt, 0xe0000000 | c);
+        fill_rect(l, t, l + 1, bt, 0xe0000000 | c);
+        fill_rect(r - 1, t, r, bt, 0xe0000000 | c);
+    };
+    char text[512];
+    if (g_wrect.active && g_wrect.away) {
+        unsigned n = 0;
+        for (const water::Layer* l : water::held().layers_in(rect.l, rect.t, rect.r, rect.b)) {
+            if (l->from_region || l->kind != g_water_kind) continue;
+            for (const water::Tile& t : l->tiles) {
+                const water::Box b = water::tile_box(t.x, t.y, l->level);
+                if (!b.meets(rect)) continue;
+                ++n;
+                frame(b, 0xff4040, true);
+            }
+        }
+        frame(rect, 0xff4040, false);
+        std::snprintf(text, sizeof text, "%s", ui_printf(ui_format("StatusWaterRectAway", "Water - RECTANGLE: %u tiles of %s in it go (let go: taken away)"), n,
+                                                         name.c_str()).c_str());
+    } else {
+        const RectLay lay = rect_lay(rect, g_wrect.active ? g_wrect.x : mx, g_wrect.active ? g_wrect.y : my);
+        for (const auto& c : lay.cells) frame(water::cell_box(lay.ox, lay.oy, c.first, c.second, lay.level), colour, true);
+        if (g_wrect.active) frame(rect, 0xffffff, false);
+        const std::string level = g_new_level >= 0 ? std::to_string(g_new_level) : ui_text("WordNewSheetLong", "new: just over the ground under it");
+        if (!g_wrect.active)
+            std::snprintf(text, sizeof text, "%s",
+                          ui_printf(ui_format("StatusWaterRect", "Water - RECTANGLE: %s (W); a drag lays it over the squares - onto the water of its kind where you begin, else a new one at LEVEL %s; Shift+drag or the right button takes it away; S: the brush"),
+                                    name.c_str(), level.c_str()).c_str());
+        else if (lay.add)
+            std::snprintf(text, sizeof text, "%s",
+                          ui_printf(ui_format("StatusWaterRectAdd", "Water - RECTANGLE: %u squares of %s onto water %d, at its level %d (begun on it)"),
+                                    static_cast<unsigned>(lay.cells.size()), name.c_str(), lay.add, lay.level).c_str());
+        else
+            std::snprintf(text, sizeof text, "%s",
+                          ui_printf(ui_format("StatusWaterRectNew", "Water - RECTANGLE: a new water of %s, %u squares at level %d"), name.c_str(),
+                                    static_cast<unsigned>(lay.cells.size()), lay.level).c_str());
+    }
+    g_ground_status = text;
 }
 
 // A row's texts as the panel lays them out: each choice in brackets (ui_clickable), a statement that is
@@ -22696,9 +23693,12 @@ void draw_context() {
         ch = at<float>(font, V_SIZE_Y);
     }
     char title[128];
-    if (g_context) {
+    if (const int id = context_water()) {
+        std::snprintf(title, sizeof title, "%s", ui_printf(ui_format("CtxWaterTitle", "%s - WATER %d"), water_name(*water::held().get(id)), id).c_str());
+    } else if (g_context) {
         const int nvid = nvid_of(g_context);
         const char* name = ui_unit_name(nvid) ? ui_unit_name(nvid) : object_name(nvid);
+        if (!name && nvid == VID_REGION_WATER) name = ui_text("Obj750", "Region of light water");   // out of the palette (a water)
         std::string rail;   // a rail has no name of its own: the Track row's word and its kind
         if (!name && class_of(g_context) == B_RAIL) name = (rail = std::string(ui_text("OptRailKind", "RAIL:")) + " " + rail_kind_name(nvid)).c_str();
         std::snprintf(title, sizeof title, "%s (VID %d)", name ? name : "", nvid);
@@ -22870,9 +23870,10 @@ bool context_click(POINT m) {
             const std::vector<ContextRow> rows = open_rows();
             if (h.row < static_cast<int>(rows.size()) && h.choice < static_cast<int>(rows[h.row].choices.size())) {
                 patch::log("edit: context %s %s", rows[h.row].label.english, rows[h.row].choices[h.choice].text.english);
-                if (g_context) g_selection = group_of(g_context);
+                if (g_context && !context_water()) g_selection = group_of(g_context);   // a water's panel: the water stays selected
+                const bool water = context_water() != 0;
                 rows[h.row].choices[h.choice].act();
-                if (g_context && !removed(g_context)) g_selection = group_of(g_context);
+                if (g_context && !removed(g_context) && !context_water() && !water) g_selection = group_of(g_context);
             }
             return true;
         }
@@ -23159,6 +24160,11 @@ void tag_track() {
 // False: nothing of the tool has a height here (the wheel then sizes a brush, as it did).
 bool height_change(int dir, bool wheel, bool big) {
     using height_rule::Target;
+    if (water_height(dir, wheel, big)) return true;   // a water selected in the Select tool: its level
+    if (tool() == Tool::Water && water_rect_shape() && !water_rect_on()) {   // RECTANGLE: a new water's LEVEL (Home: NEW)
+        water_new_level(dir, height_rule::step(height_rule::Target::SheetLevel, wheel, big));
+        return true;
+    }
     height_rule::Situation s;
     const Tool t = tool();
     s.tool = t == Tool::Bridges ? height_rule::Tool::Bridges : t == Tool::Track ? height_rule::Tool::Track
@@ -23201,13 +24207,10 @@ bool height_change(int dir, bool wheel, bool big) {
         return true;
     case Target::Say:
         if (t == Tool::Water)
-            MESSAGE("MsgWaterLevelNot", "%s: a lake takes its level from the water there or the ground - LEVEL - + is the Region tool's, for a sheet",
+            MESSAGE("MsgWaterLevelBrush", "%s: the brush's lake takes its level from the water there or the ground - a level of your own: SHAPE: RECTANGLE, LEVEL; a water's: select it",
                     ui_text(WATER_KINDS[g_water_kind].key, WATER_KINDS[g_water_kind].english));
-        else if (const WaterKind* k = sheet_kind())
-            MESSAGE("MsgSheetLevelHome", "%s: a sheet has no ground of its own to go back to - LEVEL - + (PgUp / PgDn, Shift+wheel)",
-                    ui_text(k->key, k->english));
         else
-            MESSAGE("MsgRegionLevelNot", "Region tool: choose a sheet of water or lava (MAKES) for its LEVEL, or select a region - its height is its level");
+            MESSAGE("MsgRegionLevelSelect", "Region tool: select a region - its height is its level (a water's level: select the water)");
         return true;
     }
     return false;
@@ -23394,20 +24397,23 @@ void draw_overlay() {
             began = ground_clock();
             draw_ground_tool(tool() == Tool::Height);
             g_frame_times.tool += ground_clock() - began;
+        } else if (tool() == Tool::Water && water_rect_shape()) {
+            draw_water_rect(cam_x, cam_y);   // the rectangle's squares (the waters as things of the map)
         } else if (tool() == Tool::Paint || tool() == Tool::Water) {
             began = ground_clock();
             draw_paint_tool();
             g_frame_times.tool += ground_clock() - began;
-        } else if (g_drag.active && g_drag.moved) {
+        } else if ((g_drag.active && g_drag.moved) || water_drag_moved()) {
             cursor = CURSOR_MOVE;
             if (!g_drag.objects.empty()) draw_grid_near(at<float>(g_drag.objects[0], O_X), at<float>(g_drag.objects[0], O_Y));
-        } else if (pick(mx, my)) {
+        } else if (pick(mx, my) || (tool() == Tool::Select && water::held().top_at(mx, my))) {
             cursor = CURSOR_SELECT;
         }
     }
     set_cursor(cursor);
     lap.to(prof::ED_TOOL);
     draw_regions();
+    draw_water_selection(cam_x, cam_y);   // the selected water's outline, or where a drag puts it
     lap.to(prof::ED_REGIONS);
     draw_track_marks();   // the Track tool's marks of the joints (Direct3D, no lock)
     draw_mines();
@@ -23666,15 +24672,9 @@ void draw_interface() {
     } else if (tool() == Tool::Height || tool() == Tool::Decals || tool() == Tool::Paint || tool() == Tool::Water || bed_painting()) {
         status_line(v.l, v.t + LINE_HEIGHT, g_ground_status.c_str());
     }
-    if (tool() == Tool::Region && !sheet_kind())
+    if (tool() == Tool::Region)
         status_line(v.l, v.t + LINE_HEIGHT,
                     ui_text("StatusRegion", "Region: drag its rectangle on the map; the right button on a region opens its panel (Select and Delete take one by a click inside)"));
-    if (const WaterKind* k = tool() == Tool::Region ? sheet_kind() : nullptr) {
-        const int level = water_level_of(k->nvid);
-        status_line(v.l, v.t + LINE_HEIGHT,
-                    ui_printf(ui_format("StatusSheet", "Region - a sheet of %s: drag lays its tiles there (Shift+drag: away), level %s (LEVEL - +); it shows where the ground is lower than its level"),
-                              ui_text(k->key, k->english), level >= 0 ? std::to_string(level).c_str() : ui_text("WordNewSheetLong", "new: just over the ground under it")).c_str());
-    }
     if (tool() == Tool::Delete && !delete_filtered())
         status_line(v.l, v.t + LINE_HEIGHT,
                     ui_text("StatusDelete", "Delete: a click or a drag deletes the objects under the cursor; Shift+click on a rail deletes its section, up to a junction or an end"));
@@ -23975,6 +24975,7 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
             g_tracking_leave = TrackMouseEvent(&t) != FALSE;
         }
         if (g_drag.active) continue_drag(g_mouse);
+        continue_water_drag(g_mouse);
         continue_entry_drag(g_mouse);
         continue_line_drag(g_mouse);
         if (bridge_drag_on()) move_bridge_drag();
@@ -24084,6 +25085,9 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
             g_stroke.nvid = decal_nvid();
             if (!start_pipe_line()) decal_step(true);   // the pipeline: a line to its release
             if (!g_test) SetCapture(window);
+        } else if (tool() == Tool::Water && water_rect_shape()) {   // RECTANGLE: from the press to the release (Shift: away)
+            start_water_rect(shift_down());
+            if (!g_test) SetCapture(window);
         } else if (tool() == Tool::Paint || tool() == Tool::Water) {
             start_ground_stroke(tool() == Tool::Water);
             ground_step(true);
@@ -24138,7 +25142,9 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
                 g_last_click_x = x;
                 g_last_click_y = y;
             }
-            if (select_tool && ctrl_down()) {   // Ctrl: one object into the selection or out of it, or a box that adds
+            if (select_tool && !ctrl_down() && !member && water_press(x, y, o, chosen != nullptr)) {
+                // the water seen there: selected, its drag begun (the waters as things of the map)
+            } else if (select_tool && ctrl_down()) {   // Ctrl: one object into the selection or out of it, or a box that adds
                 if (o) toggle_selected(o);
                 else start_box(x, y, true);
             } else if (member) {   // a press on one of several: all of them dragged
@@ -24154,7 +25160,7 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
                 if (o) start_drag(g_mouse);
                 else if (select_tool) start_box(x, y, false);   // nothing under it: a box
             }
-            if ((g_drag.active || g_box.active) && !g_test) SetCapture(window);
+            if ((g_drag.active || g_box.active || g_wdrag.active) && !g_test) SetCapture(window);
         }
         if (stroke_under_way()) g_held_button = VK_LBUTTON;
         return true;
@@ -24213,8 +25219,11 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
         if ((tool() == Tool::Height || tool() == Tool::Paint || tool() == Tool::Water || bed_painting()) &&
             !mouse_on_bar() && !mouse_on_options()) {
             // the right button stays with these tools (Esc leaves them): Raise lowers, the brushes of
-            // the picture put the original back
-            if (tool() == Tool::Height && g_brush == Brush::Raise) {
+            // the picture put the original back, the water's rectangle takes away
+            if (tool() == Tool::Water && water_rect_shape()) {
+                start_water_rect(true);
+                if (!g_test) SetCapture(window);
+            } else if (tool() == Tool::Height && g_brush == Brush::Raise) {
                 if (start_height_stroke(true)) {
                     height_step();
                     g_window = window;
@@ -24255,9 +25264,11 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
                 g_context_line = li;
                 return true;
             }
-            uint8_t* o = pick(at<float>(w0, W_CAMERA_X) + g_mouse.x, at<float>(w0, W_CAMERA_Y) + g_mouse.y);
-            if (o && o != g_context) {   // its context panel (another right click closes it)
-                open_context(o);
+            const float px = at<float>(w0, W_CAMERA_X) + g_mouse.x, py = at<float>(w0, W_CAMERA_Y) + g_mouse.y;
+            uint8_t* o = pick(px, py);
+            if (water_panel_at(px, py, o)) return true;   // the water seen there (no object over it): its panel
+            if (o && o != g_context && !(context_water() && water::held().top_at(px, py) && pick_class(o, px, py) == 3)) {
+                open_context(o);   // its context panel (another right click closes it)
                 return true;
             }
         }
@@ -24322,15 +25333,24 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
         if (m == WM_KEYUP) return w != VK_CONTROL && w != VK_SHIFT && (w < VK_LEFT || w > VK_DOWN);
         const bool ctrl = g_ctrl || GetKeyState(VK_CONTROL) < 0;
         const bool placing = (tool() == Tool::Place && !nothing_picked()) || tool() == Tool::Decals;
-        if (shift_down() && w >= VK_LEFT && w <= VK_DOWN) {   // Shift+arrows: a nudge of the selection
+        if (shift_down() && w >= VK_LEFT && w <= VK_DOWN) {   // Shift+arrows: a nudge of the selection (or of the water selected)
+            if (!g_wdrag.active && water_nudge(w, (l & (1 << 30)) != 0, ctrl)) return true;
             if (g_selection.empty() || tool() == Tool::Track || tool() == Tool::PushLine || g_drag.active) return false;   // the arrows scroll
             nudge(w, (l & (1 << 30)) != 0, ctrl);
         } else if (ctrl && w == '0') zoom_editor_reset();   // the level's own zoom again (zoom.cpp)
         else if (ctrl && w == 'Z') undo(false);
         else if (ctrl && w == 'Y') undo(true);
-        else if (ctrl && w == 'C') copy_selection();
-        else if (ctrl && w == 'V') paste();
-        else if (ctrl && w == 'D') duplicate();
+        else if (ctrl && w == 'C') {
+            if (!water_copy()) {   // a water selected: copied in this editor; else the objects (the clipboard too)
+                if (!g_selection.empty() || !several().empty()) g_water_clip_last = false;
+                copy_selection();
+            }
+        } else if (ctrl && w == 'V') {
+            if (!water_paste()) paste();
+        } else if (ctrl && w == 'D') {
+            if (const int id = selected_water()) water_duplicate(id);
+            else duplicate();
+        }
         else if (ctrl && w == 'A') activity_key(true);   // the train's activity, as the game's Ctrl+A
         else if (ctrl && w == 'M') mirror_selection(shift_down() ? mirror::Axis::TopBottom : mirror::Axis::LeftRight);
         else if (ctrl && w == 'G') {
@@ -24389,6 +25409,8 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
                 if (t[g_texture].available) break;
             }
             MESSAGE("MsgTexture", "texture: %s", ground_texture_name(g_texture));
+        } else if (tool() == Tool::Water && w == 'S' && !ctrl) {   // SHAPE: BRUSH / RECTANGLE
+            set_water_shape(!water_rect_shape());
         } else if (tool() == Tool::Water && w == 'W') {
             g_water_kind = (g_water_kind + 1) % WATER_KIND_COUNT;
             MESSAGE("MsgWaterKind", "water: %s (VID %d)", ui_text(WATER_KINDS[g_water_kind].key, WATER_KINDS[g_water_kind].english),
@@ -24409,6 +25431,8 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
             // the bed's switch: on (the kind last chosen, also in place of the supports or a bridge) or off; the rails stay
             set_under(under_rail() == Under::Bed ? Under::Nothing : Under::Bed);
         }
+        else if (w == VK_DELETE && selected_water())   // a water selected: it, with its generators and its own regions
+            water_erase(selected_water());
         else if ((w == VK_DELETE || w == 'T') && g_selection.empty() && g_push_selected >= 0) {   // a push line selected
             push_change(static_cast<int>(w));
             if (w == VK_DELETE) g_context_line = -1;
@@ -24540,6 +25564,11 @@ void edit_reset() {
     g_selection.clear();
     g_several.clear();
     g_several_with.clear();
+    g_water = water::WaterRef();   // the waters' selection, drag and copy go with the level
+    g_wdrag = WaterDrag();
+    g_water_clip = water::Copy();
+    g_water_clip_last = false;
+    g_last_new_level = -1;   // the last new water's level is the level's (LEVEL from NEW)
     g_box = SelectBox();
     g_again = ClickAgain();
     drag_show_end();   // (the level's objects are new)
@@ -25597,6 +26626,8 @@ void edit_level_held() {
     });
     if (unarmed) patch::log("edit: %d mines unarmed until the level runs", unarmed);
     water::rebuild_held("held");   // the waters' model of the level (water_layers.h)
+    water_history();               // its operations, steps of this history
+    g_water = water::WaterRef();
 }
 
 // editor.cpp after the mission settings changed.

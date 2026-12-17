@@ -62,6 +62,9 @@ bool write_ground_picture(const std::string& image, int w, int h, const std::vec
 bool read_sprite_frame(const std::string& image, int frame, int& w, int& h, std::vector<uint32_t>& argb);
 void edit_message_text(const char* key, const char* english);   // editor_edit.cpp: a line of the status strip
 void editor_baked_objects(std::vector<uint8_t*>& out);           // editor_edit.cpp: the objects whose shadows are baked
+namespace water {
+bool held_wet(double sx, double sy);   // water_layers.h: a point of the screen under a liquid tile's square (the one rule for "wet")
+}
 
 namespace {
 
@@ -2487,7 +2490,16 @@ void ground_relief(const short* from, const short* to, int gw, int gh, int cx0, 
                             // went back - a hill raised and flattened at 70 again left 256 px of its depth an
                             // eighth of a level off, in a grain (the maintainer's "scribble, then clean it with the
                             // tools", 2026-12-11)
-                            const float fine = g_stroke_heights[src] - (1026 + 8 * zs);
+                            float fine = g_stroke_heights[src] - (1026 + 8 * zs);
+                            // A bed of the Water tool's (a texel it lowered under its ground) is carried only onto a wet
+                            // point - one rule for "wet": a liquid tile's square at its level covers it (water_layers.h
+                            // wet_at, the ground audit's F1 of 2026-12-17). Carried as any fine relief, ground raised
+                            // beside a lake took its bed's depth into the dry rows between two squares of two levels (the
+                            // test rig, --relief seeds 42 and 43: 1-24 px up to ~26 levels under their ground, an object
+                            // standing there cut). A mission's own relief under its ground has no water bit: kept as before.
+                            if (fine < -1.0f && g_water_lowered.size() == g_heights.size() && (g_water_lowered[src] & WATER_LOWERED) &&
+                                !water::held_wet(x, r))
+                                fine = 0;
                             height = round_int(1026 + 8 * zt + (std::fabs(fine) <= 1.0f ? 0.0f : fine));
                         } else {
                             // hidden there (behind ground in front that the stroke brought down): the texel

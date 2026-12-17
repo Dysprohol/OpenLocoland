@@ -111,6 +111,9 @@ struct Object {
     int splash = 0;         // its pairs turn explosions into 1 water's or 2 lava's splashes, 0 none
     int fog_low = 0, fog_high = 0;
     uint32_t fog_colour = 0;
+    // a walker: a civilian (CivRobot, class 20) or a creature (class 25: the dragon, the golem, the fish, the tornado),
+    // which World_FindRegionAt holds to the region it starts in (region_held_by); no part of any water
+    bool walker = false;
 };
 
 // A rectangle, left and top in, right and bottom out.
@@ -846,6 +849,56 @@ inline std::string Model::dump() const {
     return out;
 }
 
+// ---- the region a walker is in, as World_FindRegionAt finds it ----
+//
+// World_FindRegionAt (0x404060; the walkers' code calls it, ECX the walker): layer 7's objects from the last back, the
+// first one whose VID's spriteType has bit 0x40 and whose class is B_REGION (0x17) and whose rectangle on the map (x, y,
+// half its width and height round it, both ends in) holds the point. The same here over `count` objects that `at(i)`
+// describes, with the regions `skip` says yes to left out (a water's own, marked: section 7 of the stage 3 plan) - so
+// nothing a water's region is holds a walker.
+struct RegionSeen {
+    bool present = false;   // an object there
+    bool region = false;    // spriteType & 0x40 and class 0x17
+    float x = 0, y = 0, w = 0, h = 0;
+    bool skip = false;
+};
+template <typename At> int region_index_at(int count, At at, float px, float py) {
+    for (int i = count - 1; i >= 0; --i) {
+        const RegionSeen r = at(i);
+        if (!r.present || !r.region || r.skip) continue;
+        const float hw = r.w * 0.5f, hh = r.h * 0.5f;
+        if (r.x - hw <= px && px <= hw + r.x && r.y - hh <= py && py <= hh + r.y) return i;
+    }
+    return -1;
+}
+
+// The regions the walkers among `objects` stand in at the start, each with the walkers' VIDs: the editor's emulation of
+// World_FindRegionAt with water_regions.cpp's rule (the regions in the objects' order, which is the world's and so layer
+// 7's; a marked region - a water's own - holds nobody).
+inline std::unordered_map<uintptr_t, std::vector<int>> regions_held(const std::vector<Object>& objects) {
+    std::vector<const Object*> regions;
+    for (const Object& o : objects)
+        if (is_region_vid(o.nvid) && !o.walker) regions.push_back(&o);
+    std::unordered_map<uintptr_t, std::vector<int>> out;
+    if (regions.empty()) return out;
+    for (const Object& o : objects) {
+        if (!o.walker) continue;
+        const int i = region_index_at(
+            static_cast<int>(regions.size()),
+            [&regions](int k) {
+                RegionSeen r;
+                const Object& g = *regions[k];
+                r.present = r.region = true;
+                r.x = static_cast<float>(g.x), r.y = static_cast<float>(g.y), r.w = static_cast<float>(g.w), r.h = static_cast<float>(g.h);
+                r.skip = g.mark != 0;
+                return r;
+            },
+            static_cast<float>(o.x), static_cast<float>(o.y));
+        if (i >= 0) out[regions[i]->handle].push_back(o.nvid);
+    }
+    return out;
+}
+
 // ---- operations: their pure part, a plan ----
 //
 // An operation on a layer is planned here from the model and the objects it was built of, as a list of edits; the editor
@@ -860,7 +913,11 @@ inline std::string Model::dump() const {
 //  - a region that is the own of other layers too is never moved or taken away with one of them: the layer that leaves
 //    gets a copy of it (a rectangle; one over the whole map splashes the copy's water in play wherever it is anyway, so a
 //    copy is made for its own in the editor only when the level changes);
-//  - after `applied`, check() holds and the layer is found again under its id with what the plan says.
+//  - after `applied`, check() holds and the layer is found again under its id with what the plan says;
+//  - a region of its own alone that a walker stands in at the start (regions_held: World_FindRegionAt holds a civilian
+//    or a creature to it) is never taken over, moved or taken away: it stays where it is, unmarked, as their walking
+//    area, its pairs cleared (no water's work left in it), and the water gets a new region of its own over its box with
+//    the same pairs, marked (the stage 3 plan, section 3); Plan::held names the walkers for the status line.
 // Undo is the editor's: the states before the step, marks with them.
 struct Edit {
     enum What { Move, Remove, Create, Mark };
@@ -873,6 +930,8 @@ struct Plan {
     int id = 0;               // the layer moved, raised, taken away, or the copy made
     std::vector<Edit> edits;
     std::string why;          // not ok: why, for the status line (English; the editor's text has its key)
+    std::vector<int> held;    // the VIDs of the walkers (one each) whose region of this water's stays their walking area
+    int tiles = 0, waters = 0;   // plan_create / plan_add_cells / plan_remove_cells: the tiles laid or taken, the waters touched
 };
 
 namespace detail {
@@ -880,6 +939,8 @@ namespace detail {
 struct Parts {   // a layer's objects as the plans take them
     const Layer* layer = nullptr;
     std::vector<const Object*> tiles, effects, alone, shared;   // alone: its own regions no other layer has; shared: the others
+    std::vector<const Object*> held;                            // of its own alone, the ones a walker stands in (not in alone)
+    std::vector<int> walkers;                                   // those walkers' VIDs
     const Object* area = nullptr;                               // its 750
 };
 
@@ -895,8 +956,22 @@ inline Parts parts(const Model& m, const std::vector<Object>& objects, int id) {
     for (uintptr_t e : p.layer->effects)
         if (const Object* o = of(e)) p.effects.push_back(o);
     if (p.layer->from_region) p.area = of(p.layer->region);
-    for (int r : p.layer->own_regions)
-        if (const Object* o = of(m.regions()[r].handle)) (m.regions()[r].own.size() == 1 ? p.alone : p.shared).push_back(o);
+    const std::unordered_map<uintptr_t, std::vector<int>> held = regions_held(objects);
+    for (int r : p.layer->own_regions) {
+        const Object* o = of(m.regions()[r].handle);
+        if (!o) continue;
+        if (m.regions()[r].own.size() != 1) {
+            p.shared.push_back(o);
+            continue;
+        }
+        const auto h = o->mark ? held.end() : held.find(o->handle);
+        if (h == held.end()) {
+            p.alone.push_back(o);
+            continue;
+        }
+        p.held.push_back(o);
+        p.walkers.insert(p.walkers.end(), h->second.begin(), h->second.end());
+    }
     return p;
 }
 
@@ -924,7 +999,330 @@ inline Plan refused(const char* why) {
     return p;
 }
 
+// The layer's box on the map (its tiles' and area's places, not as drawn).
+inline Box map_box(const Layer& l) { return {l.box.l, l.box.t + l.level, l.box.r, l.box.b + l.level}; }
+
+// The regions a walker holds (Parts::held): each stays where it is, unmarked, its pairs cleared - their walking area -,
+// and the water gets a region of its own instead, marked, over `over` on the map (the water's box there after the plan)
+// at the held one's level plus `dz`, with its pairs and flags, no fog (the fog stays where it was). `over` empty: no new
+// one (the water is taken away).
+inline void keep_held(Plan& plan, const Parts& p, int id, const Box& over, double dz, int splash = -1) {
+    for (const Object* o : p.held) {
+        Edit keep = moved(*o, 0, 0, 0, 0);
+        keep.object.splash = 0;
+        plan.edits.push_back(keep);
+        if (over.empty()) continue;
+        Edit e = made(*o, 0, 0, 0, id);
+        e.object.x = (over.l + over.r) / 2, e.object.y = (over.t + over.b) / 2, e.object.z = o->z + dz;
+        e.object.w = over.r - over.l, e.object.h = over.b - over.t;
+        e.object.fog_low = e.object.fog_high = 0;
+        e.object.fog_colour = 0;
+        if (splash >= 0) e.object.splash = splash;
+        plan.edits.push_back(e);
+    }
+    plan.held.insert(plan.held.end(), p.walkers.begin(), p.walkers.end());
+}
+
+// A new id: above every id and mark in use.
+inline int fresh_id(const Model& m, const std::vector<Object>& objects) {
+    int fresh = 0;
+    for (const Layer& l : m.all()) fresh = (std::max)(fresh, l.id);
+    for (const Object& o : objects) fresh = (std::max)(fresh, o.mark);
+    return fresh + 1;
+}
+
+// The layer's tiles and 750 marked with `id` (Mark edits, for those not marked so yet).
+inline void mark_parts(Plan& plan, const Parts& p, int id) {
+    std::vector<const Object*> v = p.tiles;
+    if (p.area) v.push_back(p.area);
+    for (const Object* o : v)
+        if (o->mark != id) {
+            Edit e;
+            e.what = Edit::Mark;
+            e.handle = o->handle;
+            e.object = *o;
+            e.object.mark = id;
+            plan.edits.push_back(e);
+        }
+}
+
 }  // namespace detail
+
+// ---- making, growing and shrinking waters; their kind and fog (the Water tool's RECTANGLE, the panel) ----
+
+// The splash region's VID a kind's own region has, as the missions have it: a 752 (rain circles too) over light water and
+// swamp, a 751 over dark water and lava.
+inline int splash_region_vid(int kind) {
+    const int n = kind >= 0 && kind < KIND_COUNT ? KINDS[kind].nvid : 0;
+    return n == 204 || n == 205 || n == 229 ? VID_REGION_RAIN : VID_REGION;
+}
+
+using Cells = std::vector<std::pair<int, int>>;   // squares of a 128 grid: i, j
+
+// The screen's box of a cell of a grid from ox, oy at `level`.
+inline Box cell_box(double ox, double oy, int i, int j, int level) { return tile_box(ox + TILE / 2 + TILE * i, oy + TILE / 2 + TILE * j, level); }
+
+namespace detail {
+
+inline Object splash_region_over(int kind, const Box& map, int level, bool whole, int id) {
+    Object r;
+    r.nvid = splash_region_vid(kind);
+    r.z = level + 1;
+    r.splash = KINDS[kind].splash;
+    r.mark = id;
+    if (whole) {   // the missions' way: a small region flagged over the whole map
+        r.flags = REGION_WHOLE_MAP;
+        r.w = r.h = 32;
+        r.x = (map.l + map.r) / 2, r.y = (map.t + map.b) / 2 + 1;
+    } else {
+        r.w = map.r - map.l, r.h = map.b - map.t;
+        r.x = (map.l + map.r) / 2, r.y = (map.t + map.b) / 2 + 1;
+    }
+    return r;
+}
+
+inline Edit create(const Object& o) {
+    Edit e;
+    e.what = Edit::Create;
+    e.object = o;
+    return e;
+}
+
+}  // namespace detail
+
+// A new water of `kind` at `level` over `cells` (a grid from ox, oy: a tile's middle at ox + 64 + 128 i, oy + 64 + 128 j),
+// with its own splash region - over its box, or (`whole`) a small one flagged over the whole map, as the missions' sheets
+// have it -, all marked with a new id. No generator: a rectangle lays the surface only, as the sheets did.
+inline Plan plan_create(const Model& m, const std::vector<Object>& objects, int kind, int level, const Cells& cells, double ox, double oy,
+                        bool whole) {
+    if (kind < 0 || kind >= KIND_COUNT) return detail::refused("no such kind");
+    if (level < 0 || level > 400) return detail::refused("a level is 0-400");
+    if (cells.empty()) return detail::refused("no square to lay");
+    Plan plan;
+    plan.ok = true, plan.id = detail::fresh_id(m, objects), plan.waters = 1;
+    Box map;
+    for (const auto& c : cells) {
+        Object t;
+        t.nvid = KINDS[kind].nvid;
+        t.x = ox + TILE / 2 + TILE * c.first, t.y = oy + TILE / 2 + TILE * c.second, t.z = level;
+        t.mark = plan.id;
+        plan.edits.push_back(detail::create(t));
+        map.add({t.x - TILE / 2, t.y - TILE / 2, t.x + TILE / 2, t.y + TILE / 2});
+        ++plan.tiles;
+    }
+    plan.edits.push_back(detail::create(detail::splash_region_over(kind, map, level, whole, plan.id)));
+    return plan;
+}
+
+// Cells added to a water of tiles, on its grid at its level; its tiles marked, its own region (alone, not over the whole
+// map) grown over its new box, one made when it has none; a region of its own a walker stands in kept as their area.
+inline Plan plan_add_cells(const Model& m, const std::vector<Object>& objects, int id, const Cells& cells) {
+    const detail::Parts p = detail::parts(m, objects, id);
+    if (!p.layer) return detail::refused("no such water");
+    if (p.layer->from_region) return detail::refused("a region's water grows by its region");
+    if (cells.empty()) return detail::refused("no square to lay");
+    const Layer& l = *p.layer;
+    Plan plan;
+    plan.ok = true, plan.id = id, plan.waters = 1;
+    detail::mark_parts(plan, p, id);
+    Box map = detail::map_box(l);
+    for (const auto& c : cells) {
+        Object t;
+        t.nvid = l.nvid();
+        t.x = l.ox + TILE / 2 + TILE * c.first, t.y = l.oy + TILE / 2 + TILE * c.second, t.z = l.level;
+        t.mark = id;
+        plan.edits.push_back(detail::create(t));
+        map.add({t.x - TILE / 2, t.y - TILE / 2, t.x + TILE / 2, t.y + TILE / 2});
+        ++plan.tiles;
+    }
+    bool own = false;
+    for (const Object* o : p.alone) {
+        Edit e = detail::moved(*o, 0, 0, 0, id);
+        if (!(o->flags & REGION_WHOLE_MAP)) {
+            const Box s = {o->x - o->w / 2, o->y - o->h / 2, o->x + o->w / 2, o->y + o->h / 2};
+            Box grown = s;
+            grown.add(map);
+            e.object.x = (grown.l + grown.r) / 2, e.object.y = (grown.t + grown.b) / 2;
+            e.object.w = grown.r - grown.l, e.object.h = grown.b - grown.t;
+        }
+        own = own || o->splash;
+        plan.edits.push_back(e);
+    }
+    for (const Object* o : p.shared) own = own || o->splash;
+    detail::keep_held(plan, p, id, map, 0);
+    if (!own && p.held.empty()) plan.edits.push_back(detail::create(detail::splash_region_over(l.kind, map, l.level, false, id)));
+    return plan;
+}
+
+// The tiles of the waters of `kind` (-1: any) whose square on the screen meets `rect` taken away, with the generators
+// standing on those squares. A water left with tiles is marked (it stays one water, however it is cut); one left with none
+// goes whole, its own regions alone with it (one a walker stands in stays as their area, its pairs cleared). A 750's
+// water is not cut.
+inline Plan plan_remove_cells(const Model& m, const std::vector<Object>& objects, int kind, const Box& rect) {
+    Plan plan;
+    for (const Layer* lp : m.layers_in(rect.l, rect.t, rect.r, rect.b)) {
+        const Layer& l = *lp;
+        if (l.from_region || (kind >= 0 && l.kind != kind)) continue;
+        const detail::Parts p = detail::parts(m, objects, l.id);
+        std::vector<const Object*> gone, left;
+        for (const Object* t : p.tiles) (tile_box(t->x, t->y, l.level).meets(rect) ? gone : left).push_back(t);
+        if (gone.empty()) continue;
+        if (!plan.ok) plan.ok = true, plan.id = l.id;
+        ++plan.waters;
+        plan.tiles += static_cast<int>(gone.size());
+        auto remove = [&plan](const Object* o) {
+            Edit e;
+            e.what = Edit::Remove;
+            e.handle = o->handle;
+            e.object = *o;
+            plan.edits.push_back(e);
+        };
+        for (const Object* t : gone) remove(t);
+        for (const Object* e : p.effects) {
+            bool on = left.empty();
+            for (const Object* t : gone)
+                on = on || (std::fabs(e->x - t->x) < TILE / 2 && std::fabs(e->y - t->y) < TILE / 2);
+            if (on) remove(e);
+        }
+        if (left.empty()) {
+            for (const Object* o : p.alone) remove(o);
+            detail::keep_held(plan, p, l.id, {}, 0);
+            continue;
+        }
+        detail::Parts rest = p;
+        rest.tiles = left;
+        detail::mark_parts(plan, rest, l.id);
+        Box map;
+        for (const Object* t : left) map.add({t->x - TILE / 2, t->y - TILE / 2, t->x + TILE / 2, t->y + TILE / 2});
+        for (const Object* o : p.alone) plan.edits.push_back(detail::moved(*o, 0, 0, 0, l.id));
+        detail::keep_held(plan, p, l.id, map, 0);
+    }
+    if (!plan.ok) plan.why = "no tile in the rectangle";
+    return plan;
+}
+
+// The water made of another kind: its tiles laid again of the kind's VID where they are, each generator of the old kind
+// one of the new kind's in its place (its second where the new has one, else none; one of another kind stays), its own
+// regions' pairs the new kind's (one it shares copied for it with them; one a walker stands in kept as their area).
+inline Plan plan_convert(const Model& m, const std::vector<Object>& objects, int id, int kind) {
+    const detail::Parts p = detail::parts(m, objects, id);
+    if (!p.layer) return detail::refused("no such water");
+    if (p.layer->from_region) return detail::refused("a region's water is light water only");
+    if (kind < 0 || kind >= KIND_COUNT) return detail::refused("no such kind");
+    if (kind == p.layer->kind) return detail::refused("it is of that kind already");
+    const Kind &was = KINDS[p.layer->kind], &now = KINDS[kind];
+    Plan plan;
+    plan.ok = true, plan.id = id;
+    for (const Object* t : p.tiles) {
+        Edit e = detail::moved(*t, 0, 0, 0, id);
+        e.object.nvid = now.nvid;
+        plan.edits.push_back(e);
+    }
+    for (const Object* g : p.effects) {
+        const int to = g->nvid == was.effect ? now.effect : (was.second && g->nvid == was.second) ? now.second : g->nvid;
+        if (to == g->nvid) continue;
+        Edit e;
+        e.what = Edit::Remove;
+        e.handle = g->handle;
+        e.object = *g;
+        plan.edits.push_back(e);
+        if (to) {
+            Edit n = detail::made(*g, 0, 0, 0, -1);
+            n.object.nvid = to;
+            plan.edits.push_back(n);
+        }
+    }
+    for (const Object* o : p.alone) {
+        Edit e = detail::moved(*o, 0, 0, 0, id);
+        if (e.object.splash) e.object.splash = now.splash;
+        plan.edits.push_back(e);
+    }
+    for (const Object* o : p.shared)
+        if (o->splash && o->splash != now.splash) {
+            Edit e = detail::made(*o, 0, 0, 0, id);
+            e.object.splash = now.splash;
+            plan.edits.push_back(e);
+        }
+    detail::keep_held(plan, p, id, detail::map_box(*p.layer), 0, now.splash);
+    return plan;
+}
+
+// A water's fog (`high` over `low`: none). It lies on the water's own region - its 750 for a region's water; else the own
+// region alone that has a fog, else one not over the whole map, else a new 751 over its box, marked - between `low` and
+// `high` in `colour`, darkening (flag 2) or lightening. None: every fog of its own taken away (a region made for a fog
+// alone, without pairs, goes with it).
+struct Fog {
+    int low = 0, high = 0;
+    uint32_t colour = 0;
+    bool darkens = false;
+    bool none() const { return high <= low; }
+};
+inline Plan plan_set_fog(const Model& m, const std::vector<Object>& objects, int id, const Fog& fog) {
+    const detail::Parts p = detail::parts(m, objects, id);
+    if (!p.layer) return detail::refused("no such water");
+    Plan plan;
+    plan.ok = true, plan.id = id;
+    detail::mark_parts(plan, p, id);
+    auto with_fog = [&fog](Edit& e) {
+        e.object.fog_low = fog.none() ? 0 : fog.low, e.object.fog_high = fog.none() ? 0 : fog.high;
+        e.object.fog_colour = fog.none() ? 0 : fog.colour;
+        e.object.flags = fog.darkens ? (e.object.flags | 2u) : (e.object.flags & ~2u);
+    };
+    const Object* on = p.area;
+    if (!on)
+        for (const Object* o : p.alone)
+            if (o->fog_high > o->fog_low) on = o;
+    if (!on && !fog.none())
+        for (const Object* o : p.alone)
+            if (!(o->flags & REGION_WHOLE_MAP)) on = o;
+    for (const Object* o : p.alone) {   // the others: marked, and their fogs gone (one fog a water)
+        if (o == on) continue;
+        Edit e = detail::moved(*o, 0, 0, 0, id);
+        if (e.object.fog_high > e.object.fog_low) {
+            if (!o->splash) {   // made for its fog alone
+                e.what = Edit::Remove;
+            } else {
+                e.object.fog_low = e.object.fog_high = 0;
+                e.object.fog_colour = 0;
+            }
+        }
+        plan.edits.push_back(e);
+    }
+    if (on) {
+        Edit e = detail::moved(*on, 0, 0, 0, id);
+        with_fog(e);
+        if (fog.none() && on != p.area && !on->splash) e.what = Edit::Remove;
+        plan.edits.push_back(e);
+    } else if (!fog.none()) {
+        const Box map = detail::map_box(*p.layer);
+        Object r;
+        r.nvid = VID_REGION;
+        r.x = (map.l + map.r) / 2, r.y = (map.t + map.b) / 2, r.z = p.layer->level;
+        r.w = map.r - map.l, r.h = map.b - map.t;
+        r.mark = id;
+        Edit e = detail::create(r);
+        with_fog(e);
+        plan.edits.push_back(e);
+    }
+    return plan;
+}
+
+// The fog a water has, as plan_set_fog sets it (its 750's, else its own regions'), none when it has none.
+inline Fog fog_of(const Model& m, int id) {
+    Fog f;
+    const Layer* l = m.get(id);
+    if (!l) return f;
+    auto take = [&f](const Region& r) {
+        if (!r.fog()) return false;
+        f.low = r.fog_low, f.high = r.fog_high, f.colour = r.fog_colour, f.darkens = (r.flags & 2u) != 0;
+        return true;
+    };
+    for (const Region& r : m.regions())
+        if (l->from_region && r.handle == l->region && take(r)) return f;
+    for (const Region* r : m.own_regions(id))
+        if (take(*r)) return f;
+    return f;
+}
 
 // The layer moved by dx, dy on the map, at its level: its tiles (its grid's origin with them), its 750, its generators,
 // the rectangles of its own regions; a rectangle it shares, copied for it there.
@@ -939,6 +1337,8 @@ inline Plan plan_move(const Model& m, const std::vector<Object>& objects, int id
     for (const Object* o : p.alone) plan.edits.push_back(detail::moved(*o, (o->flags & REGION_WHOLE_MAP) ? 0 : dx, (o->flags & REGION_WHOLE_MAP) ? 0 : dy, 0, id));
     for (const Object* o : p.shared)
         if (!(o->flags & REGION_WHOLE_MAP)) plan.edits.push_back(detail::made(*o, dx, dy, 0, id));
+    const Box b = detail::map_box(*p.layer);
+    detail::keep_held(plan, p, id, {b.l + dx, b.t + dy, b.r + dx, b.b + dy}, 0);
     return plan;
 }
 
@@ -965,6 +1365,7 @@ inline Plan plan_set_level(const Model& m, const std::vector<Object>& objects, i
     for (const Object* o : p.effects) plan.edits.push_back(detail::moved(*o, 0, by, by, -1));
     for (const Object* o : p.alone) plan.edits.push_back(lifted(detail::moved(*o, 0, by, by, id)));
     for (const Object* o : p.shared) plan.edits.push_back(lifted(detail::made(*o, 0, by, by, id)));
+    detail::keep_held(plan, p, id, detail::map_box(*p.layer), by);
     return plan;
 }
 
@@ -985,35 +1386,67 @@ inline Plan plan_erase(const Model& m, const std::vector<Object>& objects, int i
     if (p.area) gone(p.area);
     for (const Object* o : p.effects) gone(o);
     for (const Object* o : p.alone) gone(o);
+    detail::keep_held(plan, p, id, {}, 0);
     return plan;
 }
 
-// A copy of the layer dx, dy away on the map under a new id (above every id and mark in use), marked: its tiles, 750,
-// generators and its own regions (those it shares too, for the copy's own); the original stays as it is.
-inline Plan plan_duplicate(const Model& m, const std::vector<Object>& objects, int id, double dx, double dy) {
+// A water copied (Ctrl+C, Ctrl+D): what a copy of it is made of, as it was then - so a copy is pasted (plan_paste) also
+// after the original changed or went. Its tiles, 750, generators and its own regions (those it shares too and those a
+// walker holds, for the copy's own; one over the whole map only when marked: unmarked, it is the copy's own by the rule
+// already - its kind, its level), unmarked, their handles none.
+struct Copy {
+    int kind = -1, level = 0, tiles = 0;
+    Box box;   // the original's on the screen
+    std::vector<Object> objects;
+    bool empty() const { return objects.empty(); }
+};
+
+inline Copy copy_of(const Model& m, const std::vector<Object>& objects, int id) {
     const detail::Parts p = detail::parts(m, objects, id);
-    if (!p.layer) return detail::refused("no such water");
+    Copy c;
+    if (!p.layer) return c;
+    c.kind = p.layer->kind, c.level = p.layer->level, c.box = p.layer->box, c.tiles = static_cast<int>(p.tiles.size());
+    auto take = [&c](const Object* o) {
+        Object x = *o;
+        x.handle = 0;
+        x.mark = 0;
+        c.objects.push_back(x);
+    };
+    for (const Object* o : p.tiles) take(o);
+    if (p.area) take(p.area);
+    for (const Object* o : p.effects) take(o);
+    for (const std::vector<const Object*>* v : {&p.alone, &p.shared, &p.held})
+        for (const Object* o : *v)
+            if (!(o->flags & REGION_WHOLE_MAP) || o->mark) take(o);
+    return c;
+}
+
+// A copy put dx, dy from where its original was, on the map, under a new id (above every id and mark in use), marked
+// (its tiles, 750 and regions; the generators go with the water under them). A region over the whole map stays over it.
+inline Plan plan_paste(const Model& m, const std::vector<Object>& objects, const Copy& copy, double dx, double dy) {
+    if (copy.empty()) return detail::refused("nothing copied");
     int fresh = 0;
     for (const Layer& l : m.all()) fresh = (std::max)(fresh, l.id);
     for (const Object& o : objects) fresh = (std::max)(fresh, o.mark);
     ++fresh;
     Plan plan;
     plan.ok = true, plan.id = fresh;
-    for (const Object* o : p.tiles) plan.edits.push_back(detail::made(*o, dx, dy, 0, fresh));
-    if (p.area) plan.edits.push_back(detail::made(*p.area, dx, dy, 0, fresh));
-    for (const Object* o : p.effects) plan.edits.push_back(detail::made(*o, dx, dy, 0, -1));
-    // a rectangle copied over the copy; one over the whole map unmarked is the copy's own by the rule already (its kind,
-    // its level), a marked one is the original's alone, so the copy gets one of its own
-    for (const std::vector<const Object*>* v : {&p.alone, &p.shared})
-        for (const Object* o : *v) {
-            const bool whole = (o->flags & REGION_WHOLE_MAP) != 0;
-            if (!whole || o->mark) plan.edits.push_back(detail::made(*o, whole ? 0 : dx, whole ? 0 : dy, 0, fresh));
-        }
+    for (const Object& o : copy.objects) {
+        const bool whole = is_region_vid(o.nvid) && (o.flags & REGION_WHOLE_MAP);
+        plan.edits.push_back(detail::made(o, whole ? 0 : dx, whole ? 0 : dy, 0, is_effect(o.nvid) ? 0 : fresh));
+    }
     return plan;
 }
 
+// A copy of the layer dx, dy away on the map (copy_of, plan_paste); the original stays as it is.
+inline Plan plan_duplicate(const Model& m, const std::vector<Object>& objects, int id, double dx, double dy) {
+    if (!m.get(id)) return detail::refused("no such water");
+    return plan_paste(m, objects, copy_of(m, objects, id), dx, dy);
+}
+
 // The layer's own region given back to it: a splash region left away from it (Region::stray_of) put over its water's box
-// on the map, marked its own.
+// on the map, marked its own. One a walker stands in stays as their walking area, its pairs cleared, and a new one of the
+// water's own is made over its box instead.
 inline Plan plan_take_back(const Model& m, const std::vector<Object>& objects, int id, uintptr_t region) {
     const Layer* l = m.get(id);
     const Object* o = nullptr;
@@ -1022,11 +1455,289 @@ inline Plan plan_take_back(const Model& m, const std::vector<Object>& objects, i
     if (!l || !o || !is_region_vid(o->nvid)) return detail::refused("no such water or region");
     Plan plan;
     plan.ok = true, plan.id = id;
+    const std::unordered_map<uintptr_t, std::vector<int>> held = regions_held(objects);
+    if (const auto h = o->mark ? held.end() : held.find(o->handle); h != held.end()) {
+        detail::Parts p;
+        p.held.push_back(o);
+        p.walkers = h->second;
+        detail::keep_held(plan, p, id, detail::map_box(*l), 0);
+        return plan;
+    }
     Edit e = detail::moved(*o, 0, 0, 0, id);
     e.object.w = l->box.r - l->box.l, e.object.h = l->box.b - l->box.t;
     e.object.x = (l->box.l + l->box.r) / 2, e.object.y = (l->box.t + l->box.b) / 2 + o->z;   // its rectangle over the water on the screen
     plan.edits.push_back(e);
     return plan;
+}
+
+// ---- the level a new water gets (the Water tool's RECTANGLE, NEW) ----
+//
+// `above` over the highest ground whose place on the screen (a cell's middle, cy * 8 + 4 less its level) lies in the
+// rectangle of the screen - the GRID's cells `cell(cx, cy)`, gw wide and `rows` down (the rows past the map's last too).
+// A rectangle that holds no cell's middle - a 1 px one under the cursor or at the view's middle, a thin one, one past the
+// map's bottom edge - takes the ground seen at its middle: of the column there, the cell whose place is nearest to it (the
+// test rig, 2026-12-17: a 1 px box found no middle, so NEW was 0 + 2 on ground 70, and LEVEL + went 3, 4, 5). 0-400.
+template <typename Cell> int new_water_level(const Box& rect, int gw, int rows, Cell cell, int above) {
+    if (gw <= 0 || rows <= 0) return (std::max)(0, (std::min)(400, above));
+    int high = 0;
+    bool found = false;
+    const int x0 = (std::max)(0, static_cast<int>(std::floor(rect.l / 8))), x1 = (std::min)(gw - 1, static_cast<int>(std::floor(rect.r / 8)));
+    const int y0 = (std::max)(0, static_cast<int>(std::floor(rect.t / 8))), y1 = (std::min)(rows - 1, static_cast<int>(std::floor((rect.b + 400) / 8)));
+    // each column from the front: a middle hidden by ground in front (whose places reach over it) is not seen there - it
+    // is always lower than the cell hiding it, so a big rectangle's highest ground is the same; a thin one no longer takes
+    // ground it does not show (a cell in front of y1 reaches no row over the rectangle's bottom: the ground is 0-400)
+    for (int cx = x0; cx <= x1; ++cx) {
+        double top = 1e30;   // the highest screen row the cells in front reach
+        for (int cy = y1; cy >= y0; --cy) {
+            const int g = cell(cx, cy), at = cy * 8 + 4 - g;
+            if (at < top && at >= rect.t && at <= rect.b) high = (std::max)(high, g), found = true;
+            top = (std::min)(top, static_cast<double>(cy * 8 - g));
+        }
+    }
+    if (!found) {   // the ground seen at the middle: of its column, the front cell whose place holds it (a cell's 8 rows less
+                    // its level: ground in front hides what is behind), else (past the map's edges) the nearest one's
+        const double mx = (rect.l + rect.r) / 2, my = (rect.t + rect.b) / 2;
+        const int cx = (std::max)(0, (std::min)(gw - 1, static_cast<int>(std::floor(mx / 8))));
+        for (int cy = rows - 1; cy >= 0 && !found; --cy) {
+            const int g = cell(cx, cy);
+            if (cy * 8 - g <= my && my < cy * 8 + 8 - g) high = g, found = true;
+        }
+        double best = 0;
+        for (int cy = 0; cy < rows && !found; ++cy) {
+            const int g = cell(cx, cy);
+            const double d = std::fabs(cy * 8 + 4 - g - my);
+            if (cy == 0 || d <= best) best = d, high = g;
+        }
+    }
+    return (std::max)(0, (std::min)(400, high + above));
+}
+
+// ---- SPLIT: the parts of a water whose seen water does not meet ----
+//
+// Lakes of one kind and level whose squares touch are one water (8-connected tiles), also when the water seen of them does
+// not meet (two lakes dug near each other: their squares touch, their water does not). The parts: the layer's tiles
+// (indices of Layer::tiles) joined where two touching tiles' seen water meets (`meets(a, b)`, the editor's reading of the
+// ground along where they touch); a part none of whose tiles shows any water (`shows(a)`) goes to the part it touches
+// with the most tiles (else the largest), so hidden tiles between two lakes join neither to the other. The largest first.
+template <typename Meets, typename Shows> std::vector<std::vector<int>> parts_of(const Layer& l, Meets meets, Shows shows) {
+    const int n = static_cast<int>(l.tiles.size());
+    detail::Union u(static_cast<size_t>(n));
+    std::vector<std::pair<int, int>> touching;
+    std::unordered_map<int64_t, std::vector<int>> grid;   // by 256 px, its 9 around (as touching_groups)
+    auto key = [](int64_t a, int64_t b) { return (a << 32) ^ (b & 0xffffffff); };
+    for (int k = 0; k < n; ++k)
+        grid[key(static_cast<int64_t>(std::floor(l.tiles[k].x / 256)), static_cast<int64_t>(std::floor(l.tiles[k].y / 256)))].push_back(k);
+    for (int k = 0; k < n; ++k) {
+        const int64_t bx = static_cast<int64_t>(std::floor(l.tiles[k].x / 256)), by = static_cast<int64_t>(std::floor(l.tiles[k].y / 256));
+        for (int64_t dy = -1; dy <= 1; ++dy)
+            for (int64_t dx = -1; dx <= 1; ++dx) {
+                const auto it = grid.find(key(bx + dx, by + dy));
+                if (it == grid.end()) continue;
+                for (int o : it->second)
+                    if (o > k && detail::touch(l.tiles[k].x, l.tiles[k].y, l.tiles[o].x, l.tiles[o].y)) {
+                        touching.push_back({k, o});
+                        if (meets(k, o)) u.join(k, o);
+                    }
+            }
+    }
+    std::map<int, std::vector<int>> groups;
+    for (int k = 0; k < n; ++k) groups[u.find(k)].push_back(k);
+    // a part with no water seen: into the part it touches with the most tiles, else the largest
+    std::map<int, bool> seen;
+    for (const auto& g : groups) {
+        bool any = false;
+        for (int k : g.second) any = any || shows(k);
+        seen[g.first] = any;
+    }
+    int largest = -1;
+    for (const auto& g : groups)
+        if (seen[g.first] && (largest < 0 || g.second.size() > groups[largest].size())) largest = g.first;
+    if (largest < 0) {   // no water of it seen at all: one part
+        std::vector<int> all(static_cast<size_t>(n));
+        for (int k = 0; k < n; ++k) all[static_cast<size_t>(k)] = k;
+        return {all};
+    }
+    std::map<int, int> into;   // a part merged into another: where its tiles went
+    auto root = [&](int r) {
+        while (into.count(r)) r = into[r];
+        return r;
+    };
+    // in passes: a hidden part joins a seen one it touches (also through hidden parts joined before); what is left at the end
+    // goes to the largest
+    for (bool last = false, moved = true; moved || !last;) {
+        if (!moved) last = true;
+        moved = false;
+        for (auto& g : groups) {
+            if (seen[g.first] || g.second.empty()) continue;
+            int to = -1;
+            for (const auto& t : touching) {
+                const int a = root(u.find(t.first)), b = root(u.find(t.second));
+                const int other = a == g.first ? b : b == g.first ? a : -1;
+                if (other >= 0 && other != g.first && seen[other] && (to < 0 || groups[other].size() > groups[to].size())) to = other;
+            }
+            if (to < 0 && !last) continue;
+            if (to < 0) to = largest;
+            groups[to].insert(groups[to].end(), g.second.begin(), g.second.end());
+            g.second.clear();
+            into[g.first] = to;
+            moved = true;
+        }
+        if (last) break;
+    }
+    std::vector<std::vector<int>> out;
+    for (auto& g : groups)
+        if (!g.second.empty()) {
+            std::sort(g.second.begin(), g.second.end());
+            out.push_back(g.second);
+        }
+    std::stable_sort(out.begin(), out.end(), [](const std::vector<int>& a, const std::vector<int>& b) { return a.size() > b.size(); });
+    return out;
+}
+
+// The water split into its parts (parts_of), by marks only: the largest keeps its id, each other part gets a new one (above
+// every id and mark in use); no tile moves. Its own regions stay the largest part's (marked; one a walker stands in kept as
+// their area); each other part gets a splash region of its own over its box with the pairs of the first of them (a region
+// over the whole map splashes every part in play anyway). The generators go with the water under them, as always.
+inline Plan plan_split(const Model& m, const std::vector<Object>& objects, int id, const std::vector<std::vector<int>>& parts) {
+    const detail::Parts p = detail::parts(m, objects, id);
+    if (!p.layer) return detail::refused("no such water");
+    if (p.layer->from_region) return detail::refused("a region's water is one rectangle");
+    if (parts.size() < 2) return detail::refused("its water seen is one");
+    std::unordered_map<uintptr_t, const Object*> by;
+    for (const Object& o : objects) by[o.handle] = &o;
+    Plan plan;
+    plan.ok = true, plan.id = id, plan.waters = static_cast<int>(parts.size());
+    const Object* model_region = nullptr;   // the pairs the other parts' regions take
+    for (const std::vector<const Object*>* v : {&p.alone, &p.held})
+        for (const Object* o : *v)
+            if (!model_region && o->splash && !(o->flags & REGION_WHOLE_MAP)) model_region = o;
+    int fresh = detail::fresh_id(m, objects);
+    for (size_t k = 0; k < parts.size(); ++k) {
+        const int part_id = k == 0 ? id : fresh++;
+        Box map;
+        for (int t : parts[k]) {
+            if (t < 0 || t >= static_cast<int>(p.layer->tiles.size())) continue;
+            const auto it = by.find(p.layer->tiles[static_cast<size_t>(t)].handle);
+            if (it == by.end()) continue;
+            const Object& o = *it->second;
+            map.add({o.x - TILE / 2, o.y - TILE / 2, o.x + TILE / 2, o.y + TILE / 2});
+            if (o.mark == part_id) continue;
+            Edit e;
+            e.what = Edit::Mark;
+            e.handle = o.handle;
+            e.object = o;
+            e.object.mark = part_id;
+            plan.edits.push_back(e);
+        }
+        if (k == 0) {
+            for (const Object* o : p.alone) plan.edits.push_back(detail::moved(*o, 0, 0, 0, id));
+            detail::keep_held(plan, p, id, map, 0);
+        } else if (model_region) {
+            Edit e = detail::made(*model_region, 0, 0, 0, part_id);
+            e.object.x = (map.l + map.r) / 2, e.object.y = (map.t + map.b) / 2;   // a region's rectangle is on the map
+            e.object.w = map.r - map.l, e.object.h = map.b - map.t;
+            e.object.fog_low = e.object.fog_high = 0;
+            e.object.fog_colour = 0;
+            e.object.mark = part_id;
+            plan.edits.push_back(e);
+        }
+    }
+    return plan;
+}
+
+// ---- a water held over a change of the model ----
+//
+// An id is a water's only until the model is read anew: an unmarked water's id is its place among the unmarked (the
+// lowest ids no mark has), so a water erased frees its id for another (the test rig, 2026-12-17: Del on l16's lake 1 left
+// lake 2 selected as "water 1", and a second Del would have taken it). So what outlives a change holds a water by objects
+// of it, and a plan's water after it is named by the plan's mark alone.
+
+// The water a plan left: the plan's id when the water under it carries the plan's mark (every plan but an erase marks its
+// water), else 0 - an erase's id is another, unmarked water's after it.
+inline int water_after(const Model& m, const Plan& p) {
+    const Layer* l = p.ok ? m.get(p.id) : nullptr;
+    return l && l->touched && l->id == p.id ? p.id : 0;
+}
+
+// A water held by up to four of its objects (its first, middle and last tile, its 750): the one it is resolved by is the
+// first still in the model, so a tile taken by another tool does not lose it.
+struct WaterRef {
+    uintptr_t o[4] = {};
+    bool empty() const { return !o[0]; }
+};
+inline WaterRef ref_of(const Model& m, int id) {
+    WaterRef r;
+    const Layer* l = m.get(id);
+    if (!l) return r;
+    int n = 0;
+    if (l->from_region) r.o[n++] = l->region;
+    if (!l->tiles.empty()) {
+        r.o[n++] = l->tiles.front().handle;
+        if (l->tiles.size() > 2) r.o[n++] = l->tiles[l->tiles.size() / 2].handle;
+        if (l->tiles.size() > 1) r.o[n++] = l->tiles.back().handle;
+    }
+    return r;
+}
+// The water a reference holds now, 0 none (every object of it gone).
+inline int water_of(const Model& m, const WaterRef& r) {
+    for (uintptr_t h : r.o)
+        if (h)
+            if (const int id = m.layer_of(h)) return id;
+    return 0;
+}
+
+// ---- wet: the one rule (the ground audit of 2026-12-17, F1, section 6a) ----
+//
+// A point of the screen is wet when a liquid tile's 128 px square at that tile's level covers it - what the game draws
+// and what Check the track, REPAIR MAP and the depth's checks take (editor_edit.cpp liquid_over_map). A 750's area is no
+// tile: its picture is the region's, drawn over ground that is never lowered for it.
+inline bool wet_at(const Model& m, double sx, double sy) {
+    for (const Layer* l : m.layers_at(sx, sy))
+        if (!l->from_region) return true;
+    return false;
+}
+
+// ---- the outline of a layer, for the editor's frame ----
+//
+// Its edges on the screen: of each cell with a tile, the sides whose neighbour has none - joined into runs along a row or
+// a column -, and the four sides of each tile off its grid and of a 750's area. A lake's frame is its shape, not a box a
+// tile.
+struct Segment {
+    double x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+};
+inline std::vector<Segment> outline(const Layer& l) {
+    std::vector<Segment> out;
+    const double top = l.oy - l.level;   // the grid's rows on the screen
+    for (int pass = 0; pass < 2; ++pass) {   // 0: the horizontal sides (a row's top and bottom), 1: the vertical ones
+        const int lines = pass == 0 ? l.ch : l.cw, along = pass == 0 ? l.cw : l.ch;
+        for (int a = 0; a < lines; ++a)
+            for (int side = 0; side < 2; ++side) {   // the top (left) side, the bottom (right) one
+                int run = -1;
+                for (int b = 0; b <= along; ++b) {
+                    bool edge = false;
+                    if (b < along) {
+                        const int i = l.i0 + (pass == 0 ? b : a), j = l.j0 + (pass == 0 ? a : b);
+                        const int ni = pass == 1 ? i + (side ? 1 : -1) : i, nj = pass == 0 ? j + (side ? 1 : -1) : j;
+                        edge = l.cell(i, j) && !l.cell(ni, nj);
+                    }
+                    if (edge && run < 0) run = b;
+                    if (!edge && run >= 0) {
+                        const double fixed = pass == 0 ? top + TILE * (l.j0 + a + side) : l.ox + TILE * (l.i0 + a + side);
+                        const double from = pass == 0 ? l.ox + TILE * (l.i0 + run) : top + TILE * (l.j0 + run);
+                        const double to = pass == 0 ? l.ox + TILE * (l.i0 + b) : top + TILE * (l.j0 + b);
+                        out.push_back(pass == 0 ? Segment{from, fixed, to, fixed} : Segment{fixed, from, fixed, to});
+                        run = -1;
+                    }
+                }
+            }
+    }
+    for (const Box& b : l.off) {
+        out.push_back({b.l, b.t, b.r, b.t});
+        out.push_back({b.l, b.b, b.r, b.b});
+        out.push_back({b.l, b.t, b.l, b.b});
+        out.push_back({b.r, b.t, b.r, b.b});
+    }
+    return out;
 }
 
 // The objects after a plan: moved and marked where it says, taken away, made (with handles from `next` on).
@@ -1082,35 +1793,20 @@ inline int take_marks(int* items, int& count) {
     return id;
 }
 
-// ---- the region a walker is in, as World_FindRegionAt finds it ----
-//
-// World_FindRegionAt (0x404060; the walkers' code calls it, ECX the walker): layer 7's objects from the last back, the
-// first one whose VID's spriteType has bit 0x40 and whose class is B_REGION (0x17) and whose rectangle on the map (x, y,
-// half its width and height round it, both ends in) holds the point. The same here over `count` objects that `at(i)`
-// describes, with the regions `skip` says yes to left out (a water's own, marked: section 7 of the stage 3 plan) - so
-// nothing a water's region is holds a walker.
-struct RegionSeen {
-    bool present = false;   // an object there
-    bool region = false;    // spriteType & 0x40 and class 0x17
-    float x = 0, y = 0, w = 0, h = 0;
-    bool skip = false;
-};
-template <typename At> int region_index_at(int count, At at, float px, float py) {
-    for (int i = count - 1; i >= 0; --i) {
-        const RegionSeen r = at(i);
-        if (!r.present || !r.region || r.skip) continue;
-        const float hw = r.w * 0.5f, hh = r.h * 0.5f;
-        if (r.x - hw <= px && px <= hw + r.x && r.y - hh <= py && py <= hh + r.y) return i;
-    }
-    return -1;
-}
-
 // ---- the held level's model (water_layers.cpp) ----
 //
 // editor_edit.cpp keeps it in step: rebuild_held when a level is held (also back from Run the level) and after every
 // step of the history - done, undone, redone - that made, took away or moved a tile, a generator or a region; forget_held
 // when the level goes. Outside test mode a held level's rebuild writes one short line to LocoFix.log, nothing else does.
 const Model& held();
+unsigned held_generation();           // one more at every read anew (a drawing kept of the model knows it is old)
+// The level of a kind's water as editor_edit.cpp water_level_of reads it - the first unmarked tile of that VID in the
+// world's order, else the first marked one, -1 none - from the objects the model was read of (once a read: no scan of the
+// world each frame); -2 when no model is held.
+int held_kind_level(int nvid);
+// Whether a point of the screen is wet (wet_at) by the held model; true when none is held (nothing is known: as before).
+// Only reads: the ground's relief asks it from its worker threads while the model stands still (no step is under way).
+bool held_wet(double sx, double sy);
 void rebuild_held(const char* why);   // why: "held", or the step ("a step", "undo", "redo")
 void forget_held();
 // The test step W<tag> (editor.cpp): the model read anew and written to LocoFix.log ("water dump <tag>: " a line, as
