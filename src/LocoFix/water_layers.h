@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <functional>
 #include <map>
+#include <set>
 #include <string>
 #include <tuple>
 #include <unordered_map>
@@ -1470,6 +1471,128 @@ inline Plan plan_take_back(const Model& m, const std::vector<Object>& objects, i
     return plan;
 }
 
+// ---- the order the waters are drawn in: the higher water wins ----
+//
+// The engine draws a layer list from its last object to its first: of two tiles over one place the one earlier in the list
+// is drawn last, on top - the older one, as the editor appends what it lays. Lava at 58 laid over a light water at 55 was
+// drawn under it, the light water's pale blue over the lava (the test rig, 2026-12-17). `tiles`: one list's water tiles in
+// its order. Each tile that meets one of another level (their boxes on the screen, each at its own level) is sorted among
+// the slots of such tiles by level, the highest first, the order of equal levels kept; every other tile keeps its slot, so a
+// map whose waters of different levels do not overlap keeps its order. Returns, for each of those slots in order, the index
+// in `tiles` of the tile it gets - or nothing when the order is right already.
+inline std::vector<std::pair<size_t, size_t>> draw_order(const std::vector<Object>& tiles) {
+    const size_t n = tiles.size();
+    std::vector<Box> box(n);
+    std::vector<int> level(n);
+    std::unordered_map<int64_t, std::vector<size_t>> grid;   // by 128 px of the screen
+    auto key = [](int64_t a, int64_t b) { return (a << 32) ^ (b & 0xffffffff); };
+    for (size_t k = 0; k < n; ++k) {
+        level[k] = level_of(tiles[k].z);
+        box[k] = tile_box(tiles[k].x, tiles[k].y, level[k]);
+        for (int64_t j = static_cast<int64_t>(std::floor(box[k].t / 128)); j <= static_cast<int64_t>(std::floor((box[k].b - 0.001) / 128)); ++j)
+            for (int64_t i = static_cast<int64_t>(std::floor(box[k].l / 128)); i <= static_cast<int64_t>(std::floor((box[k].r - 0.001) / 128)); ++i)
+                grid[key(i, j)].push_back(k);
+    }
+    std::vector<char> moves(n, 0);
+    for (const auto& g : grid)
+        for (size_t a = 0; a < g.second.size(); ++a)
+            for (size_t b = a + 1; b < g.second.size(); ++b) {
+                const size_t p = g.second[a], q = g.second[b];
+                if (level[p] != level[q] && box[p].meets(box[q])) moves[p] = moves[q] = 1;
+            }
+    std::vector<size_t> slots;
+    for (size_t k = 0; k < n; ++k)
+        if (moves[k]) slots.push_back(k);
+    std::vector<size_t> order = slots;
+    std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) { return level[a] > level[b]; });
+    if (order == slots) return {};
+    std::vector<std::pair<size_t, size_t>> out;
+    for (size_t k = 0; k < slots.size(); ++k) out.push_back({slots[k], order[k]});
+    return out;
+}
+
+// ---- the squares a step of the waters leaves dry ----
+//
+// The map squares (a tile's 128 px around its middle, on the map) whose tile a step moved elsewhere or took away, less those
+// a tile of any water covers after it - a tile laid again in its place (a level, a kind) leaves none. Judged by the ground's
+// point on the map: the picture's depth there follows the cells afterwards (water_left_dry in the editor). Judged first by
+// the screen at the water's level, the top 20 px of every square on ground 70 under a water at 50 were missed (the load
+// then put their depth down as "an older version's levelling", 1039 px), and every PgUp counted the whole water as left -
+// the band of picture the brush keeps over lowered cells went down step by step and the raised water showed it as two thin
+// hooks (the test rig, 2026-12-17).
+struct DryMap {
+    std::unordered_map<int64_t, std::vector<Box>> left, wet;
+    Box all;   // the left squares' extent on the map
+    static int64_t key(int64_t i, int64_t j) { return (i << 32) ^ (j & 0xffffffff); }
+    static void put(std::unordered_map<int64_t, std::vector<Box>>& to, const Box& b) {
+        for (int64_t j = static_cast<int64_t>(std::floor(b.t / 128)); j <= static_cast<int64_t>(std::floor((b.b - 0.001) / 128)); ++j)
+            for (int64_t i = static_cast<int64_t>(std::floor(b.l / 128)); i <= static_cast<int64_t>(std::floor((b.r - 0.001) / 128)); ++i)
+                to[key(i, j)].push_back(b);
+    }
+    static bool in(const std::unordered_map<int64_t, std::vector<Box>>& of, double x, double y) {
+        const auto it = of.find(key(static_cast<int64_t>(std::floor(x / 128)), static_cast<int64_t>(std::floor(y / 128))));
+        if (it == of.end()) return false;
+        for (const Box& b : it->second)
+            if (b.contains(x, y)) return true;
+        return false;
+    }
+    bool empty() const { return left.empty(); }
+    bool has(double x, double y) const { return in(left, x, y) && !in(wet, x, y); }
+};
+inline Box map_square(double x, double y) { return {x - TILE / 2, y - TILE / 2, x + TILE / 2, y + TILE / 2}; }
+inline DryMap left_dry(const std::vector<Object>& before, const Plan& plan, const Model& after) {
+    DryMap d;
+    std::unordered_map<uintptr_t, const Object*> by;
+    for (const Object& o : before) by[o.handle] = &o;
+    std::set<std::pair<double, double>> now;   // the tiles' middles after it
+    for (const Layer& l : after.all())
+        for (const Tile& t : l.tiles) now.insert({t.x, t.y});
+    for (const Edit& e : plan.edits) {
+        if (e.what != Edit::Move && e.what != Edit::Remove) continue;
+        const auto it = by.find(e.handle);
+        if (it == by.end() || it->second->walker || kind_index(it->second->nvid) < 0) continue;
+        const Object& o = *it->second;
+        if (e.what == Edit::Move && e.object.x == o.x && e.object.y == o.y) continue;
+        if (now.count({o.x, o.y})) continue;   // laid again in its place (a level's step, a kind's)
+        DryMap::put(d.left, map_square(o.x, o.y));
+        d.all.add(map_square(o.x, o.y));
+    }
+    if (d.left.empty()) return d;
+    for (const Layer& l : after.all())
+        for (const Tile& t : l.tiles) DryMap::put(d.wet, map_square(t.x, t.y));
+    return d;
+}
+
+// ---- the Water tool's brush on the model (delivery 3) ----
+//
+// A stroke begun on a water changed in the editor (marked) paints into that water: its level, its grid, its mark. Begun on
+// an unmarked one, or on none, it is today's stroke, byte for byte (the kind's level, the missions' grid from 64): an old
+// map the brush paints is the same as before. The target: of the waters at the press, the highest of the brush's kind - when
+// it is marked; nullptr else (also when the highest of the kind there is unmarked: it is painted as before).
+inline const Layer* brush_target(const Model& m, int kind, double sx, double sy) {
+    for (const Layer* l : m.layers_at(sx, sy))
+        if (!l->from_region && l->kind == kind) return l->touched ? l : nullptr;
+    return nullptr;
+}
+
+// A water's cell (i, j) of its grid from ox, oy under a point of the screen at `level`, and the cells a brush of radius r at
+// sx, sy reaches (its box's).
+inline std::pair<int, int> cell_under(double sx, double sy, int level, double ox, double oy) {
+    return {static_cast<int>(std::floor((sx - ox) / TILE)), static_cast<int>(std::floor((sy + level - oy) / TILE))};
+}
+inline Cells brush_cells(double sx, double sy, double r, int level, double ox, double oy) {
+    const auto a = cell_under(sx - r, sy - r, level, ox, oy), b = cell_under(sx + r, sy + r, level, ox, oy);
+    Cells out;
+    for (int j = a.second; j <= b.second; ++j)
+        for (int i = a.first; i <= b.first; ++i) out.push_back({i, j});
+    return out;
+}
+// The distance from a point to a box (0 inside): whether a brush's dab reached a tile's square.
+inline double box_distance(const Box& b, double x, double y) {
+    const double nx = (std::max)(b.l, (std::min)(x, b.r)), ny = (std::max)(b.t, (std::min)(y, b.b));
+    return std::hypot(x - nx, y - ny);
+}
+
 // ---- the level a new water gets (the Water tool's RECTANGLE, NEW) ----
 //
 // `above` over the highest ground whose place on the screen (a cell's middle, cy * 8 + 4 less its level) lies in the
@@ -1596,8 +1719,20 @@ template <typename Meets, typename Shows> std::vector<std::vector<int>> parts_of
 
 // The water split into its parts (parts_of), by marks only: the largest keeps its id, each other part gets a new one (above
 // every id and mark in use); no tile moves. Its own regions stay the largest part's (marked; one a walker stands in kept as
-// their area); each other part gets a splash region of its own over its box with the pairs of the first of them (a region
-// over the whole map splashes every part in play anyway). The generators go with the water under them, as always.
+// their area), each rectangle trimmed to that part's box - kept whole, a region over both lakes went on splashing the
+// other lake's place after it was moved (the test rig, 2026-12-17) -; each other part gets a splash region of its own with
+// the pairs of the first of them, its rectangle trimmed to its part's box the same way. A region over the whole map is
+// left as it is (it splashes every part in play anyway). The generators go with the water under them, as always.
+namespace detail {
+// A region's rectangle on the map trimmed to a box on the map (the box itself when they do not meet).
+inline void trim_to(Object& r, const Box& map) {
+    Box a{r.x - r.w / 2, r.y - r.h / 2, r.x + r.w / 2, r.y + r.h / 2};
+    Box b{(std::max)(a.l, map.l), (std::max)(a.t, map.t), (std::min)(a.r, map.r), (std::min)(a.b, map.b)};
+    if (b.empty()) b = map;
+    r.x = (b.l + b.r) / 2, r.y = (b.t + b.b) / 2, r.w = b.r - b.l, r.h = b.b - b.t;
+}
+}  // namespace detail
+
 inline Plan plan_split(const Model& m, const std::vector<Object>& objects, int id, const std::vector<std::vector<int>>& parts) {
     const detail::Parts p = detail::parts(m, objects, id);
     if (!p.layer) return detail::refused("no such water");
@@ -1630,12 +1765,15 @@ inline Plan plan_split(const Model& m, const std::vector<Object>& objects, int i
             plan.edits.push_back(e);
         }
         if (k == 0) {
-            for (const Object* o : p.alone) plan.edits.push_back(detail::moved(*o, 0, 0, 0, id));
+            for (const Object* o : p.alone) {
+                Edit e = detail::moved(*o, 0, 0, 0, id);
+                if (!(o->flags & REGION_WHOLE_MAP)) detail::trim_to(e.object, map);
+                plan.edits.push_back(e);
+            }
             detail::keep_held(plan, p, id, map, 0);
         } else if (model_region) {
             Edit e = detail::made(*model_region, 0, 0, 0, part_id);
-            e.object.x = (map.l + map.r) / 2, e.object.y = (map.t + map.b) / 2;   // a region's rectangle is on the map
-            e.object.w = map.r - map.l, e.object.h = map.b - map.t;
+            detail::trim_to(e.object, map);   // a region's rectangle is on the map
             e.object.fog_low = e.object.fog_high = 0;
             e.object.fog_colour = 0;
             e.object.mark = part_id;
@@ -1799,6 +1937,7 @@ inline int take_marks(int* items, int& count) {
 // step of the history - done, undone, redone - that made, took away or moved a tile, a generator or a region; forget_held
 // when the level goes. Outside test mode a held level's rebuild writes one short line to LocoFix.log, nothing else does.
 const Model& held();
+bool held_built();                   // a model of the held level is read
 unsigned held_generation();           // one more at every read anew (a drawing kept of the model knows it is old)
 // The level of a kind's water as editor_edit.cpp water_level_of reads it - the first unmarked tile of that VID in the
 // world's order, else the first marked one, -1 none - from the objects the model was read of (once a read: no scan of the

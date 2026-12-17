@@ -605,22 +605,27 @@ is saved with the map.
 ### 3. Water, swamp, lava
 
 Pick **Water and lava** in the strip. Its row has **KIND** (light water, dark water, swamp, swamp 2,
-lava; `W` cycles them), **SHAPE** (BRUSH or RECTANGLE, `S` switches) and, for the brush, **SIZE**. With the
-brush, drag to lay it: the tool lowers the ground into a basin with a
+lava; `W` cycles them), **SHAPE** (BRUSH or RECTANGLE, `S` switches) and, for the brush, **SIZE** and **BED**
+(ON paints the kind's bed - a lake bed, the swamp's mud, the lava's rock - under the brush; OFF, the default, leaves
+the ground's own colours under the water). With the brush, drag to lay it: the tool lowers the ground into a basin with a
 shore, lays the surface and adds its effects (circles on the water, bubbles, lava eruptions) and a
 region where explosions splash.
 The game draws water in 128 px squares, one kind to a square. Another kind's water in a square changes
-to the new kind only once you have painted over all of it there, in one stroke or several. Until then
-it stays as it was, and the status line says so. The squares that will change are outlined first.
+to the new kind once you have painted over it there, in one stroke or several, until less than about
+32 x 32 px of it still shows. Until then it stays as it was, and the status line says so. The squares
+that will change are outlined first. Where two waters lie over one place, the higher one is the one
+you see.
 
-The right button or Shift+drag takes any water away. It gives back the ground that was there before
-the lake, its height and its textures, also after the map was saved and loaded again: the editor keeps
+The right button or Shift+drag takes any water away, its edge as soft as the brush's. It gives back the
+ground that was there before the lake, its height and its textures, also after the map was saved and loaded again: the editor keeps
 that ground in a small file next to the map (`<name>.lakes`), which goes with the map when you export,
 rename or zip it. On a map saved by an older version, and on a mission's own lakes, it leaves dry
 ground as high as the land around, coloured like the ground nearby. Water laid with RECTANGLE lies
 over the ground, so there it takes only those squares away and leaves the ground as it is.
 
-The Water tool lays a kind of water at one level on a map, as in the missions. An infantry robot that
+The brush lays a kind of water at one level on a map, as in the missions - but a stroke begun on a water you
+changed (moved, raised, pasted, split, or laid with RECTANGLE) paints into that water, at its own level, and keeps it
+one water apart from the others. The eraser takes such a water square by square as any other. An infantry robot that
 walks into lava, where it covers the ground, dies there. Water harms nobody unless a map's script says
 so (missions 11, 16 and 17 do).
 

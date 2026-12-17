@@ -225,6 +225,7 @@ const Model& held() { return g_model; }
 
 unsigned g_generation = 0;
 unsigned held_generation() { return g_generation; }
+bool held_built() { return g_built; }
 
 bool held_wet(double sx, double sy) { return !g_built || wet_at(g_model, sx, sy); }
 
@@ -248,9 +249,42 @@ int held_kind_level(int nvid) {
     return it == levels.end() ? -1 : it->second;
 }
 
+// The higher water drawn on top (water::draw_order): each list's water tiles that meet one of another level put in order
+// among their own slots, the highest first (the engine draws a list from its end, so the first is drawn last). The objects
+// stay the same objects; the map is saved in this order, so the game shows it too.
+void order_for_drawing(bool test) {
+    uint8_t* w = world();
+    for (int layer = 0; w && layer < LAYERS; ++layer) {
+        uint8_t* list = w + W_LAYERS + layer * LIST_SIZE;
+        const int n = at<int>(list, LIST_COUNT);
+        uint8_t** items = at<uint8_t**>(list, LIST_ITEMS);
+        std::vector<int> slot;
+        std::vector<water::Object> tiles;
+        for (int i = 0; items && i < n; ++i) {
+            uint8_t* o = items[i];
+            uint8_t* v = o ? at<uint8_t*>(o, O_VID) : nullptr;
+            if (!v || (at<uint32_t>(o, O_FLAGS) & REMOVED)) continue;
+            const int nvid = at<int>(v, V_NVID);
+            if (water::kind_index(nvid) < 0) continue;
+            water::Object r;
+            r.handle = reinterpret_cast<uintptr_t>(o);
+            r.nvid = nvid;
+            r.x = at<float>(o, O_X), r.y = at<float>(o, O_Y), r.z = at<float>(o, O_Z);
+            slot.push_back(i);
+            tiles.push_back(r);
+        }
+        const std::vector<std::pair<size_t, size_t>> order = water::draw_order(tiles);
+        for (const auto& p : order) items[slot[p.first]] = reinterpret_cast<uint8_t*>(tiles[p.second].handle);
+        if (!order.empty() && test)
+            patch::log("water: drawn in order - %u tiles of list %d over one of another level put highest first", static_cast<unsigned>(order.size()), layer);
+    }
+}
+
 void rebuild_held(const char* why) {
     const bool test = test_mode();
     const double t0 = test ? now_ms() : 0;
+    // after a step of the editor's (not at a load: a mission's map keeps its order until the editor changes its waters)
+    if (std::strcmp(why, "held") != 0 && std::strcmp(why, "a test operation") != 0) order_for_drawing(test);
     ++g_generation;
     g_objects = read_objects();
     g_model = fresh_model(g_objects);

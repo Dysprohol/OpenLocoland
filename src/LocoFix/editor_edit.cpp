@@ -10200,6 +10200,9 @@ const char* ground_texture_name(int i);
 void open_context(uint8_t* o);
 int g_texture = 0;              // Paint: the texture ([ and ], editor\textures.tsv's order)
 int g_water_kind = 0;           // Water: WATER_KINDS (W)
+// Water: BED - the kind's bed texture painted under the brush's strokes; off by default (the maintainer's decision 2 of
+// 2026-12-16: the bed is a choice, the lake's ground keeps its own colours)
+bool g_water_bed = false;
 int g_paint_radius = 40;        // px, + and -
 int g_paint_strength = 5;       // Paint: how much of the texture a pass lays (1-5: a fifth to all of it)
 bool g_paint_hard = false;      // Paint: the brush's edge soft or hard
@@ -10230,7 +10233,18 @@ void water_cover_forget() { g_water_cover.clear(); }
 // over the ground, it dug no bed (the maintainer, 2026-12-10: before, it raised the ground under a sheet as a lake's
 // bed, 348 cells, and painted the land's colours over it). A lake dug by the Water tool, a mission's lake and a sheet
 // of a map read again give the land back as before.
-std::set<std::pair<int, std::pair<int, int>>> g_sheet_tiles;
+// A square (on the map) of the mission's flood sheet (TIDE): a tile of the flood's kind not changed in the editor, in a
+// square the Water tool never dug (no cell of it kept with its original: this session's strokes and <map>.lakes). Until
+// 2026-12-17 a set of the squares the flood laid, kept for the session (g_sheet_tiles): a load forgot it, and the eraser
+// made land up 5 levels over a reloaded map's sheet (F14 of the ground audit) - mission 15's own sheet too.
+bool sheet_square(int nvid, const std::pair<int, int>& square) {
+    const Flood& f = mission_flood();
+    if (!f.on || nvid != f.nvid) return false;
+    for (int cy = square.second * 16; cy < square.second * 16 + 16; ++cy)
+        for (int cx = square.first * 16; cx < square.first * 16 + 16; ++cx)
+            if (g_grid_original.count(rail::Cell{cx, cy})) return false;
+    return true;
+}
 
 struct GroundStroke {
     bool active = false, water = false, erase = false;
@@ -10242,6 +10256,12 @@ struct GroundStroke {
     std::set<std::pair<int, int>> held;      // Water: the squares left to another kind's water (not all of it gone over)
     unsigned replaced = 0;                   // Water: the other kinds' tiles it replaced
     std::map<int, int> levels;               // Water: each kind's level on the map at the start (its tiles' VID -> level, -1 none)
+    bool committed = false;                  // its step made (a water stroke's tiles are in the waters' model from then)
+    // Water: the water changed in the editor that the stroke paints into (its id, which its new tiles are marked with), its
+    // grid (a tile's middle at gx + 64 + 128 i, gy + 64 + 128 j); 0: today's stroke (the kind's level, the grid from 64)
+    int mark = 0;
+    double gx = 0, gy = 0;
+    bool marked_any = false;                 // Water: the map has waters changed in the editor (the model asked for them too)
     std::vector<uint8_t*> made;              // Water: the tiles made; the bed: the decals laid
     bool gravel = false, decals = false;     // the gravel bed's band; laid as decals (a campaign terrain)
     bool whole = false;                      // the bed: UNDER THE WHOLE TRACK, not a stroke
@@ -10486,9 +10506,17 @@ std::pair<int, int> tile_square(float sx, float sy, int level) {   // the tile o
 struct WaterSquares {
     std::map<int, int> levels;
     std::map<std::pair<int, int>, std::vector<int>> kinds;
+    // each kind's level from its tiles not changed in the editor (unmarked): the kind's own - a water changed in the editor
+    // has its own level, which is not the kind's (a new lake took a moved lake's 55, not the 50 the kind's rule gives;
+    // the test rig, 2026-12-17). The same as `levels` on a map without marks.
+    std::map<int, int> free_levels;
     int level(int nvid) const {
         const auto it = levels.find(nvid);
         return it == levels.end() ? -1 : it->second;
+    }
+    int free_level(int nvid) const {
+        const auto it = free_levels.find(nvid);
+        return it == free_levels.end() ? -1 : it->second;
     }
 };
 
@@ -10498,6 +10526,7 @@ WaterSquares water_squares() {
         if (removed(o) || !is_water_tile(nvid_of(o))) return;
         const int n = nvid_of(o);
         m.levels.emplace(n, static_cast<int>(std::lround(at<float>(o, O_Z))));
+        if (!water::object_mark(o)) m.free_levels.emplace(n, static_cast<int>(std::lround(at<float>(o, O_Z))));
         m.kinds[{static_cast<int>(std::floor(at<float>(o, O_X) / 128)), static_cast<int>(std::floor(at<float>(o, O_Y) / 128))}].push_back(n);
     });
     if (water::shadow_on()) water::shadow_squares(m.levels, m.kinds);   // test mode: the waters' model asked too
@@ -10510,7 +10539,7 @@ WaterSquares water_squares() {
 // came out below that bed, and around the brush the replaced squares showed their bed bare -,
 // elsewhere it lies k.below under the ground there. start_ground_stroke and the tool's preview.
 int water_stroke_level(const WaterKind& k, const WaterSquares& m) {
-    if (m.level(k.nvid) >= 0) return m.level(k.nvid);
+    if (m.free_level(k.nvid) >= 0) return m.free_level(k.nvid);
     float x, y, z;
     map_point(g_mouse, vid_by_number(VID_SEMAPHORE), x, y, z);
     const int cx = (std::max)(0, (std::min)(grid_width() - 1, static_cast<int>(x) / 8));
@@ -10523,11 +10552,22 @@ int water_stroke_level(const WaterKind& k, const WaterSquares& m) {
     // took for a mission's lake and raised to the land around - 176 GRID cells 7 levels up (the test rig's --clean seed
     // 11, 2026-12-11)
     int over = -1;
-    for (const WaterKind& other : WATER_KINDS) {
-        const int l = other.nvid == k.nvid ? -1 : m.level(other.nvid);
-        if (l <= over || !under_water(sx, sy, l, 0)) continue;
-        const auto at = m.kinds.find(tile_square(sx, sy, l));
-        if (at != m.kinds.end() && std::find(at->second.begin(), at->second.end(), other.nvid) != at->second.end()) over = l;
+    bool marked = false;
+    for (const water::Layer& l : water::held().all()) marked = marked || (l.touched && !l.from_region);
+    if (marked) {   // waters changed in the editor: the water there of another kind, at its own place and level (the model's)
+        // - by the kinds' squares lava begun in a moved light lake at 55 took 50, the other light lake's level (round d8)
+        for (const water::Layer* l : water::held().layers_at(sx, sy))
+            if (!l->from_region && l->nvid() != k.nvid && under_water(sx, sy, l->level, 0)) {
+                over = l->level;
+                break;
+            }
+    } else {
+        for (const WaterKind& other : WATER_KINDS) {
+            const int l = other.nvid == k.nvid ? -1 : m.free_level(other.nvid);
+            if (l <= over || !under_water(sx, sy, l, 0)) continue;
+            const auto at = m.kinds.find(tile_square(sx, sy, l));
+            if (at != m.kinds.end() && std::find(at->second.begin(), at->second.end(), other.nvid) != at->second.end()) over = l;
+        }
     }
     return over >= 0 ? over : (std::max)(3, ground_cell(cx, cy) - k.below);
 }
@@ -10611,17 +10651,25 @@ bool under_water_in(int i, int y0, int y1, int level) {
     return false;
 }
 
-// Whether all of the water a tile at (i, j, level) shows on the frame (the picture below its level, pixel by pixel: a
-// grid of 8 px missed a lake's last rows at a square's edge, and the tile went with them) lies under the brush of the kind `nvid` so far (its strokes', g_water_cover) or a dab at ex, ey of brush er (er 0: none).
+// What is left of a water is worth keeping a square for from 32 x 32 px of it seen (the measure of a hidden water,
+// WATER_HIDDEN_PX): a tile whose water the stroke has gone over but for less goes over to the stroke's, and the eraser
+// takes a tile showing less (the test rig, 2026-12-17: slivers 2 px wide of a light lake outside the lava's strokes held
+// every square of it; specks of a few px stayed after the eraser).
+constexpr int WATER_REST_PX = 1024;
+
+// Whether the water a tile at (i, j, level) shows on the frame (the picture below its level, pixel by pixel: a grid of 8 px
+// missed a lake's last rows at a square's edge, and the tile went with them) lies under the brush of the kind `nvid` so far
+// (its strokes', g_water_cover) or a dab at ex, ey of brush er (er 0: none) - all of it but less than WATER_REST_PX px.
 bool tile_gone_over(int i, int j, int level, int nvid, float ex, float ey, float er) {
     const auto it = g_water_cover.find(nvid);
     const std::vector<uint8_t>* cover = it == g_water_cover.end() ? nullptr : &it->second;
+    int left = 0;
     for (int b = 0; b < 128; ++b)
         for (int a = 0; a < 128; ++a) {
             const float x = 128.0f * i + a + 0.5f, y = 128.0f * j - level + b + 0.5f;
             if (!on_frame(x, y) || !under_water(x, y, level, 0)) continue;
             if ((er > 0 && std::hypot(x - ex, y - ey) < er) || covered(cover, x, y)) continue;
-            return false;
+            if (++left >= WATER_REST_PX) return false;
         }
     return true;
 }
@@ -10629,6 +10677,22 @@ bool tile_gone_over(int i, int j, int level, int nvid, float ex, float ey, float
 // The highest liquid over a screen point of the map as the stroke began: the level of each kind whose
 // tile covers the point (its 128 px square at the kind's level), -1 under none.
 int liquid_over(float sx, float sy) {
+    int top = -1;
+    for (const auto& k : g_gstroke.levels)
+        if (k.second > top && g_gstroke.liquid.count({k.first, tile_square(sx, sy, k.second)})) top = k.second;
+    if (g_gstroke.marked_any)   // the waters changed in the editor, at their own levels and grids (the model as the stroke began)
+        for (const water::Layer* l : water::held().layers_at(sx, sy))
+            if (l->touched && !l->from_region && l->level > top) {
+                top = l->level;
+                break;
+            }
+    return top;
+}
+// The liquid over a point whose ground the eraser may give back as land (start_land): the waters as the map was read
+// (unmarked) alone. Under a water changed in the editor the ground is the map's own - a RECTANGLE's sheet lies over it, a
+// moved lake's new place is ground it was moved onto: no land is made up there (F14 of the ground audit: the eraser drew
+// land 5 levels over a sheet). Its dug place, if any, is known as any lake's (land.known).
+int land_liquid_over(float sx, float sy) {
     int top = -1;
     for (const auto& k : g_gstroke.levels)
         if (k.second > top && g_gstroke.liquid.count({k.first, tile_square(sx, sy, k.second)})) top = k.second;
@@ -10648,7 +10712,7 @@ void start_land(float sx, float sy) {
     land = LandBack();
     for (const auto& t : g_gstroke.liquid) land.top = (std::max)(land.top, g_gstroke.levels[t.first]);
     if (land.top < 0) return;
-    land.water = liquid_over;
+    land.water = land_liquid_over;
     {   // the squares the Water tool dug in (its cells' originals kept), by the liquid's level - a mission's lake's are not
         auto dug = std::make_shared<std::map<int, std::set<std::pair<int, int>>>>();
         land.known = [dug](float x, float y, int level) {
@@ -10714,19 +10778,48 @@ void start_ground_stroke(bool water, bool erase = false) {
         g_gstroke.kind = g_water_kind;
         const WaterKind& k = WATER_KINDS[g_water_kind];
         const WaterSquares m = water_squares();
-        g_gstroke.level = water_stroke_level(k, m);
+        for (const water::Layer& l : water::held().all()) g_gstroke.marked_any = g_gstroke.marked_any || (l.touched && !l.from_region);
+        // begun on a water changed in the editor: into that water (its level, grid and mark); else today's stroke
+        const water::Layer* target = nullptr;
+        if (!g_gstroke.erase && g_gstroke.marked_any) {
+            float px, py;
+            mouse_on_map(px, py);
+            target = water::brush_target(water::held(), g_water_kind, px, py);
+        }
+        if (target) {
+            g_gstroke.mark = target->id;
+            g_gstroke.gx = target->ox;
+            g_gstroke.gy = target->oy;
+        }
+        g_gstroke.level = target ? target->level : water_stroke_level(k, m);
         g_gstroke.bed = (std::max)(0, g_gstroke.level - WATER_BED);
         // a water of another kind lower than this one would show through where its tiles reach:
         // the bed stays above its level (a tile is drawn wherever the picture is below its level)
         for (const WaterKind& other : WATER_KINDS) {
-            const int l = other.nvid == k.nvid ? -1 : m.level(other.nvid);
+            const int l = other.nvid == k.nvid ? -1 : m.free_level(other.nvid);
             if (l >= 0 && l < g_gstroke.level) g_gstroke.bed = (std::max)(g_gstroke.bed, (std::min)(l + 2, g_gstroke.level - 2));
         }
-        kind_squares(m, k.nvid, g_gstroke.tiles);
-        for (const WaterKind& other : WATER_KINDS) g_gstroke.levels[other.nvid] = other.nvid == k.nvid ? g_gstroke.level : m.level(other.nvid);
-        for (const auto& s : m.kinds)
-            for (int n : s.second)   // taking away: no land comes back under a sheet's tile (g_sheet_tiles)
-                if (!g_gstroke.erase || !g_sheet_tiles.count({n, s.first})) g_gstroke.liquid.insert({n, s.first});
+        if (target) {   // its own cells
+            for (const water::Tile& t : target->tiles)
+                if (t.on_grid) g_gstroke.tiles.insert({t.i, t.j});
+        } else {
+            kind_squares(m, k.nvid, g_gstroke.tiles);
+        }
+        // (the kinds' own levels: the waters changed in the editor are asked of the model, liquid_over)
+        for (const WaterKind& other : WATER_KINDS) g_gstroke.levels[other.nvid] = other.nvid == k.nvid ? g_gstroke.level : m.free_level(other.nvid);
+        if (!g_gstroke.marked_any) {
+            for (const auto& s : m.kinds)
+                for (int n : s.second)   // taking away: no land comes back under a sheet's tile (sheet_square)
+                    if (!g_gstroke.erase || !sheet_square(n, s.first)) g_gstroke.liquid.insert({n, s.first});
+        } else {   // the unmarked waters' squares at their kinds' levels; the marked ones are asked of the model (liquid_over)
+            for (const water::Layer& l : water::held().all()) {
+                if (l.touched || l.from_region) continue;
+                for (const water::Tile& t : l.tiles) {
+                    const std::pair<int, std::pair<int, int>> q{l.nvid(), {static_cast<int>(std::floor(t.x / 128)), static_cast<int>(std::floor(t.y / 128))}};
+                    if (!g_gstroke.erase || !sheet_square(q.first, q.second)) g_gstroke.liquid.insert(q);
+                }
+            }
+        }
     }
     ground_stroke_begin();
     if (water && g_gstroke.erase) {
@@ -10822,6 +10915,188 @@ void ground_step(bool first) {
     }
 }
 
+// A screen box's pixels on the frame under `level` somewhere (under_water_in's rule for any box).
+bool box_wet(const water::Box& b, int level) {
+    for (int y = static_cast<int>(std::floor(b.t)); y < static_cast<int>(std::ceil(b.b)); ++y)
+        for (int x = static_cast<int>(std::floor(b.l)); x < static_cast<int>(std::ceil(b.r)); ++x)
+            if (on_frame(x + 0.5f, y + 0.5f) && under_water(x + 0.5f, y + 0.5f, level, 0)) return true;
+    return false;
+}
+// The water a tile's box at `level` shows lies under the brush of the kind `nvid` so far, all of it but less than
+// WATER_REST_PX px (tile_gone_over's rule).
+bool box_gone_over(const water::Box& b, int level, int nvid) {
+    const auto it = g_water_cover.find(nvid);
+    const std::vector<uint8_t>* cover = it == g_water_cover.end() ? nullptr : &it->second;
+    int left = 0;
+    for (int y = static_cast<int>(std::floor(b.t)); y < static_cast<int>(std::ceil(b.b)); ++y)
+        for (int x = static_cast<int>(std::floor(b.l)); x < static_cast<int>(std::ceil(b.r)); ++x) {
+            const float px = x + 0.5f, py = y + 0.5f;
+            if (!on_frame(px, py) || !under_water(px, py, level, 0) || covered(cover, px, py)) continue;
+            if (++left >= WATER_REST_PX) return false;
+        }
+    return true;
+}
+// The pixels of water a box at `level` shows on the frame, counted up to `most`.
+int box_water_px(const water::Box& b, int level, int most) {
+    int n = 0;
+    for (int y = static_cast<int>(std::floor(b.t)); y < static_cast<int>(std::ceil(b.b)) && n < most; ++y)
+        for (int x = static_cast<int>(std::floor(b.l)); x < static_cast<int>(std::ceil(b.r)) && n < most; ++x)
+            if (on_frame(x + 0.5f, y + 0.5f) && under_water(x + 0.5f, y + 0.5f, level, 0)) ++n;
+    return n;
+}
+// A tile's square (its middle x, y on the map) whose every cell the Water tool lowered is back at its level before
+// (square_dug_back on any grid).
+bool box_dug_back(double x, double y) {
+    bool dug = false;
+    const int cx0 = static_cast<int>(std::floor((x - 64) / 8)), cy0 = static_cast<int>(std::floor((y - 64) / 8));
+    for (int cy = (std::max)(0, cy0); cy < cy0 + 16 && cy < ground_rows(); ++cy)
+        for (int cx = (std::max)(0, cx0); cx < cx0 + 16 && cx < grid_width(); ++cx) {
+            const auto o = g_grid_original.find(rail::Cell{cx, cy});
+            if (o == g_grid_original.end()) continue;
+            if (ground_cell(cx, cy) < o->second) return false;
+            dug = true;
+        }
+    return dug;
+}
+// A tile and the generators over its square taken (kept in the stroke for the history), by handle.
+void stroke_take(uint8_t* o) {
+    if (!o || removed(o)) return;
+    State s = state_of(o);
+    g_gstroke.taken.push_back({o, s});
+    s.present = false;
+    apply(o, s);
+}
+void stroke_take_tile(const water::Layer& l, const water::Tile& t) {
+    stroke_take(reinterpret_cast<uint8_t*>(t.handle));
+    for (uintptr_t e : l.effects) {
+        uint8_t* g = reinterpret_cast<uint8_t*>(e);
+        if (!removed(g) && std::fabs(at<float>(g, O_X) - t.x) < 64 && std::fabs(at<float>(g, O_Y) - t.y) < 64) stroke_take(g);
+    }
+}
+
+// The other waters' tiles of the model (as the stroke began: the stroke alone takes tiles, so removed() is the overlay) a
+// new tile's box at the stroke's level is drawn over - any kind, any level, the water `own` left out, only the marked ones
+// when `marked_only` (today's stroke weighs the unmarked on the kinds' grid, tile_overlaps). Each goes in `over` unless its
+// water shows elsewhere only (both stay); false when one of them shows water where they meet that the stroke has not gone
+// over (box_gone_over): the cell is held.
+using TileOf = std::pair<const water::Layer*, const water::Tile*>;
+bool model_overlaps(const water::Box& box, int own, int nvid, bool marked_only, std::vector<TileOf>& over) {
+    bool all = true;
+    for (const water::Layer* l : water::held().layers_in(box.l, box.t, box.r, box.b)) {
+        if (l->id == own || l->from_region || (marked_only && !l->touched)) continue;
+        for (const water::Tile& t : l->tiles) {
+            if (removed(reinterpret_cast<uint8_t*>(t.handle))) continue;
+            const water::Box b = water::tile_box(t.x, t.y, l->level);
+            if (!b.meets(box)) continue;
+            const water::Box in{(std::max)(b.l, box.l), (std::max)(b.t, box.t), (std::min)(b.r, box.r), (std::min)(b.b, box.b)};
+            const bool meets = box_wet(in, l->level);
+            if (!meets && box_wet(b, l->level)) continue;   // its water elsewhere: both stay
+            over.push_back({l, &t});
+            if (meets && !box_gone_over(b, l->level, nvid)) all = false;
+        }
+    }
+    return all;
+}
+
+// A dab into a water changed in the editor (g_gstroke.mark): the cells of its grid the brush's box reaches, at its level,
+// get its tile with its mark - where no tile of its is - and another water there (any kind, any level, of the model as the
+// stroke began: the waters' tiles are taken only by the stroke) goes over to it only when the stroke has gone over all of
+// the water its tile shows (box_gone_over, pixel by pixel on its own square), else the cell is held, as today's stroke
+// holds a square of another kind. A tile of the other water whose square is dry and meets this one is taken with it.
+void marked_dab(float sx, float sy, float r, const WaterKind& k) {
+    cover_dab(k.nvid, sx, sy, r);
+    const int level = g_gstroke.level;
+    const double w = grid_width() * 8.0, h = frame_tile_rows(level) * 128.0;
+    bool took = false;
+    auto lay = [&](int i, int j) {
+        const double x = g_gstroke.gx + 64 + 128.0 * i, y = g_gstroke.gy + 64 + 128.0 * j;
+        if (x < 0 || x >= w || y < 0 || y >= h || g_gstroke.tiles.count({i, j})) return;
+        const water::Box box = water::tile_box(x, y, level);
+        std::vector<TileOf> over;
+        const bool all = model_overlaps(box, g_gstroke.mark, k.nvid, false, over);
+        if (!all) {
+            g_gstroke.held.insert({i, j});
+            return;
+        }
+        for (const auto& o : over) {
+            stroke_take_tile(*o.first, *o.second);
+            ++g_gstroke.replaced;
+            took = true;
+        }
+        g_gstroke.held.erase({i, j});
+        if (uint8_t* t = create(k.nvid, static_cast<float>(x), static_cast<float>(y), static_cast<float>(level), 0, 0)) {
+            water::set_object_mark(t, g_gstroke.mark);
+            g_gstroke.made.push_back(t);
+            g_gstroke.tiles.insert({i, j});
+        }
+    };
+    for (const auto& c : water::brush_cells(sx, sy, r, level, g_gstroke.gx, g_gstroke.gy)) lay(c.first, c.second);
+    while (took) {   // a tile taken may free a held cell
+        took = false;
+        const std::set<std::pair<int, int>> held = g_gstroke.held;
+        for (const auto& q : held)
+            if (!g_gstroke.tiles.count(q)) lay(q.first, q.second);
+    }
+}
+
+// The tiles of a dab of the left button: into a water changed in the editor (marked_dab), else the kind's on its grid -
+// laid first, so that a square held for another water is known before the dab digs (ground_dab leaves it alone).
+void lay_dab(float sx, float sy, float r, const WaterKind& k) {
+    if (g_gstroke.mark) {   // into a water changed in the editor: its grid, its level, its mark
+        marked_dab(sx, sy, r, k);
+        return;
+    }
+    // the tiles of the kind over the brush, where missing; another kind's water there goes over to this one only when
+    // the stroke has gone over all of it (tile_overlaps, tile_gone_over), else the square is held
+    cover_dab(k.nvid, sx, sy, r);
+    bool took = false;
+    auto lay = [&](int i, int j) {
+        std::vector<std::pair<int, int>> over;   // (kind, row) of the other tiles it would be drawn over
+        bool all = true;
+        tile_overlaps(
+            i, j, g_gstroke.level, k.nvid, g_gstroke.levels, [](int n, int ii, int jj) { return g_gstroke.liquid.count({n, {ii, jj}}) > 0; },
+            [&](int n, int ii, int jj, int l, bool meets) {
+                // its water where they meet: all of it gone over, or the square held; a tile of it with no water at all
+                // (a dry square of a lake) goes with the square too
+                if (!meets && under_water_in(ii, 128 * jj - l, 128 * jj - l + 128, l)) return;
+                over.push_back({n, jj});
+                if (meets && !tile_gone_over(ii, jj, l, k.nvid, 0, 0, 0)) all = false;
+            });
+        // the waters changed in the editor there (their own grids and levels): by the model, the same rule
+        std::vector<TileOf> marked;
+        if (g_gstroke.marked_any && !model_overlaps(water::tile_box(64.0 + 128 * i, 64.0 + 128 * j, g_gstroke.level), 0, k.nvid, true, marked))
+            all = false;
+        if (!all) {
+            g_gstroke.held.insert({i, j});
+            return;
+        }
+        for (const auto& o : over) {
+            take_water_in_square(i, o.second, o.first);
+            g_gstroke.liquid.erase({o.first, {i, o.second}});
+            ++g_gstroke.replaced;
+            took = true;
+        }
+        for (const TileOf& o : marked) {
+            if (removed(reinterpret_cast<uint8_t*>(o.second->handle))) continue;
+            stroke_take_tile(*o.first, *o.second);
+            ++g_gstroke.replaced;
+            took = true;
+        }
+        g_gstroke.held.erase({i, j});
+        if (uint8_t* t = create(k.nvid, 64.0f + 128 * i, 64.0f + 128 * j, static_cast<float>(g_gstroke.level), 0, 0)) {
+            g_gstroke.made.push_back(t);
+            g_gstroke.tiles.insert({i, j});
+        }
+    };
+    water_dab_squares(sx, sy, r, g_gstroke.level, g_gstroke.tiles, lay);
+    while (took) {   // a tile taken may free a held square of another row (two levels)
+        took = false;
+        const std::set<std::pair<int, int>> held = g_gstroke.held;
+        for (const auto& q : held)
+            if (!g_gstroke.tiles.count(q)) lay(q.first, q.second);
+    }
+}
+
 void ground_dab(float sx, float sy, bool first) {
     const float r = static_cast<float>(g_paint_radius);
     g_gstroke.last_x = sx;
@@ -10853,97 +11128,97 @@ void ground_dab(float sx, float sy, bool first) {
         return;
     }
     const WaterKind& k = WATER_KINDS[g_gstroke.kind];
-    ground_lower(sx, sy, r, g_gstroke.bed, g_gstroke.erase ? -1 : k.bed_texture, g_gstroke.erase, g_gstroke.erase ? &g_gstroke.land : nullptr);
+    // the left button: its tiles first; a square held for another water is not dug, picture nor cells - nothing changes
+    // there until it is replaced (round d8, brush_24: a lava stroke whose squares were held dug the ground, and the light
+    // water there filled it - the lake grew a bump while lava was painted). A held square this dab frees gets the digging
+    // of the stroke's earlier dabs, within it (round d9, brush_26: the lava's arm ended in a straight edge there)
+    auto square_box = [](const std::pair<int, int>& q) {
+        const double x = (g_gstroke.mark ? g_gstroke.gx : 0) + 128.0 * q.first, y = (g_gstroke.mark ? g_gstroke.gy : 0) + 128.0 * q.second;
+        return water::Box{x, y - g_gstroke.level, x + 128, y - g_gstroke.level + 128};
+    };
+    std::vector<water::Box> held, freed;
+    if (!g_gstroke.erase) {
+        std::set<std::pair<int, int>> held_before;
+        for (const auto& q : g_gstroke.held)
+            if (!g_gstroke.tiles.count(q)) held_before.insert(q);
+        lay_dab(sx, sy, r, k);
+        for (const auto& q : g_gstroke.held)
+            if (!g_gstroke.tiles.count(q)) held.push_back(square_box(q));
+        for (const auto& q : held_before)
+            if (g_gstroke.tiles.count(q)) freed.push_back(square_box(q));
+    }
+    auto in = [](const std::vector<water::Box>& boxes, float x, float y) {
+        for (const water::Box& b : boxes)
+            if (b.contains(x, y)) return true;
+        return false;
+    };
     // the GRID cells whose ground shows in the brush (their screen place: y - z)
     static std::set<rail::Cell> track;
     if (first) track = track_cells();
-    const int cx0 = (std::max)(0, static_cast<int>((sx - r) / 8)), cx1 = (std::min)(grid_width() - 1, static_cast<int>((sx + r) / 8));
-    const int cy0 = (std::max)(0, static_cast<int>((sy - r) / 8)), cy1 = (std::min)(ground_rows() - 1, static_cast<int>((sy + r + 240) / 8));
     std::set<rail::Cell> back_now;   // the right button: the cells this dab gave back
-    for (int cy = cy0; cy <= cy1; ++cy)
-        for (int cx = cx0; cx <= cx1; ++cx) {
-            const rail::Cell c{cx, cy};
-            if (track.count(c)) continue;
-            const short now = ground_cell(cx, cy);
-            const short original = g_grid_original.count(c) ? g_grid_original[c] : now;
-            // the original under a liquid: the land comes back (start_land), on the cells whose ground
-            // shows in the brush once raised - the picture's pixels there are given the land's height
-            bool land = false;
-            if (g_gstroke.erase && g_gstroke.land.top >= 0 && original < g_gstroke.land.top) {
-                const int over = liquid_over(cx * 8 + 4.0f, cy * 8 + 4.0f - original);
-                // not in a square the Water tool dug in this session or <map>.lakes told about: its ground there is the
-                // original, however low (a valley under a new lake's level on a campaign terrain was raised, l05, 2026-12-11)
-                land = over >= 0 && original < over &&
-                       !(g_gstroke.land.known && g_gstroke.land.known(cx * 8 + 4.0f, cy * 8 + 4.0f - over, over));
+    // a dab's digging at dx, dy: the picture (ground_lower) and the cells; `only`: within those boxes alone (a freed square)
+    auto dig = [&](float dx, float dy, const std::vector<water::Box>* only) {
+        std::function<bool(float, float)> skip;
+        if (only) skip = [&](float x, float y) { return !in(*only, x, y) || in(held, x, y); };
+        else if (!held.empty()) skip = [&](float x, float y) { return in(held, x, y); };
+        ground_lower(dx, dy, r, g_gstroke.bed, g_gstroke.erase || !g_water_bed ? -1 : k.bed_texture, g_gstroke.erase,
+                     g_gstroke.erase ? &g_gstroke.land : nullptr, skip);
+        const int cx0 = (std::max)(0, static_cast<int>((dx - r) / 8)), cx1 = (std::min)(grid_width() - 1, static_cast<int>((dx + r) / 8));
+        const int cy0 = (std::max)(0, static_cast<int>((dy - r) / 8)), cy1 = (std::min)(ground_rows() - 1, static_cast<int>((dy + r + 240) / 8));
+        for (int cy = cy0; cy <= cy1; ++cy)
+            for (int cx = cx0; cx <= cx1; ++cx) {
+                const rail::Cell c{cx, cy};
+                if (track.count(c)) continue;
+                const short now = ground_cell(cx, cy);
+                const short original = g_grid_original.count(c) ? g_grid_original[c] : now;
+                // the original under a liquid: the land comes back (start_land), on the cells whose ground
+                // shows in the brush once raised - the picture's pixels there are given the land's height
+                bool land = false;
+                if (g_gstroke.erase && g_gstroke.land.top >= 0 && original < g_gstroke.land.top) {
+                    const int over = land_liquid_over(cx * 8 + 4.0f, cy * 8 + 4.0f - original);
+                    // not in a square the Water tool dug in this session or <map>.lakes told about: its ground there is the
+                    // original, however low (a valley under a new lake's level on a campaign terrain was raised, l05, 2026-12-11)
+                    land = over >= 0 && original < over &&
+                           !(g_gstroke.land.known && g_gstroke.land.known(cx * 8 + 4.0f, cy * 8 + 4.0f - over, over));
+                }
+                const float d = std::hypot(cx * 8 + 4 - dx, dy - (cy * 8 + 4.0f - (land ? g_gstroke.land.level : original))) / r;
+                if (d >= 1) continue;
+                if (skip && skip(cx * 8 + 4.0f, cy * 8 + 4.0f - original)) continue;   // a held square: not dug
+                short want = now;
+                if (land) want = static_cast<short>((std::max)(static_cast<int>(now), g_gstroke.land.level));
+                else if (g_gstroke.erase) want = original;
+                else want = static_cast<short>((std::min)(static_cast<int>(now), d < 0.55f ? g_gstroke.bed : rail::ramp(original, g_gstroke.bed)));
+                if (want == now) continue;
+                g_grid_original.emplace(c, now);
+                if (land) {
+                    g_grid_original[c] = want;   // the land given back is the ground the next water slopes from
+                    ground_shade_follow(cx, cy, want);   // and its picture is flat ground there, lit as such
+                }
+                g_gstroke.grid_before.emplace(c, now);
+                set_ground_cell(cx, cy, want);
+                if (g_gstroke.erase) back_now.insert(c);
             }
-            const float d = std::hypot(cx * 8 + 4 - sx, sy - (cy * 8 + 4.0f - (land ? g_gstroke.land.level : original))) / r;
-            if (d >= 1) continue;
-            short want = now;
-            if (land) want = static_cast<short>((std::max)(static_cast<int>(now), g_gstroke.land.level));
-            else if (g_gstroke.erase) want = original;
-            else want = static_cast<short>((std::min)(static_cast<int>(now), d < 0.55f ? g_gstroke.bed : rail::ramp(original, g_gstroke.bed)));
-            if (want == now) continue;
-            g_grid_original.emplace(c, now);
-            if (land) {
-                g_grid_original[c] = want;   // the land given back is the ground the next water slopes from
-                ground_shade_follow(cx, cy, want);   // and its picture is flat ground there, lit as such
-            }
-            g_gstroke.grid_before.emplace(c, now);
-            set_ground_cell(cx, cy, want);
-            if (g_gstroke.erase) back_now.insert(c);
+    };
+    dig(sx, sy, nullptr);
+    if (!freed.empty())   // the earlier dabs of this stroke (not across strokes), within the squares freed now
+        for (size_t n = 0; n + 1 < g_gstroke.dabs.size(); ++n) {
+            const auto& d = g_gstroke.dabs[n];
+            for (const water::Box& b : freed)
+                if (water::box_distance(b, d.first, d.second) < r) {
+                    dig(d.first, d.second, &freed);
+                    break;
+                }
         }
     // the right button or Shift: the picture's depth comes back with the cells (ground_depth_follow_cells); the tiles of
     // the squares left dry go when the stroke ends
     if (g_gstroke.erase) {
+        if (first) ground_erase_weights_reset();
+        // by the brush's weight, as it lowered it: the shore after the eraser as soft as after the brush (round d9)
         ground_depth_follow_cells(
             sx, sy, r,
             [](int cx, int cy) { return cx < 0 || cy < 0 || cx >= grid_width() || cy >= ground_rows() ? -1 : static_cast<int>(ground_cell(cx, cy)); },
-            [&](int cx, int cy) { return back_now.count({cx, cy}) > 0; });
+            [&](int cx, int cy) { return back_now.count({cx, cy}) > 0; }, false, EraseSoft::Dab);
         return;
-    }
-    // the tiles of the kind over the brush, where missing; another kind's water there goes over to this one only when
-    // the stroke has gone over all of it (tile_overlaps, tile_gone_over), else the square is held
-    cover_dab(k.nvid, sx, sy, r);
-    bool took = false;
-    auto lay = [&](int i, int j) {
-        std::vector<std::pair<int, int>> over;   // (kind, row) of the other tiles it would be drawn over
-        bool all = true;
-        tile_overlaps(
-            i, j, g_gstroke.level, k.nvid, g_gstroke.levels, [](int n, int ii, int jj) { return g_gstroke.liquid.count({n, {ii, jj}}) > 0; },
-            [&](int n, int ii, int jj, int l, bool meets) {
-                // its water where they meet: all of it gone over, or the square held; a tile of it with no water at all
-                // (a dry square of a lake) goes with the square too
-                if (!meets && under_water_in(ii, 128 * jj - l, 128 * jj - l + 128, l)) return;
-                over.push_back({n, jj});
-                if (meets && !tile_gone_over(ii, jj, l, k.nvid, 0, 0, 0)) all = false;
-            });
-        if (!all) {
-            g_gstroke.held.insert({i, j});
-            return;
-        }
-        for (const auto& o : over) {
-            take_water_in_square(i, o.second, o.first);
-            g_gstroke.liquid.erase({o.first, {i, o.second}});
-            ++g_gstroke.replaced;
-            took = true;
-        }
-        g_gstroke.held.erase({i, j});
-        if (uint8_t* t = create(k.nvid, 64.0f + 128 * i, 64.0f + 128 * j, static_cast<float>(g_gstroke.level), 0, 0)) {
-            g_gstroke.made.push_back(t);
-            g_gstroke.tiles.insert({i, j});
-        }
-    };
-    water_dab_squares(sx, sy, r, g_gstroke.level, g_gstroke.tiles, lay);
-    {   // a sheet's square the brush digs in is a lake's from now on (g_sheet_tiles)
-        const auto a = tile_square(sx - r, sy - r, g_gstroke.level), b = tile_square(sx + r, sy + r, g_gstroke.level);
-        for (int j = a.second; j <= b.second; ++j)
-            for (int i = a.first; i <= b.first; ++i) g_sheet_tiles.erase({k.nvid, {i, j}});
-    }
-    while (took) {   // a tile taken may free a held square of another row (two levels)
-        took = false;
-        const std::set<std::pair<int, int>> held = g_gstroke.held;
-        for (const auto& q : held)
-            if (!g_gstroke.tiles.count(q)) lay(q.first, q.second);
     }
 }
 
@@ -10990,13 +11265,18 @@ void erase_depth_to_cells() {
     // map was read got its original back over its cells - 599 px up to 4 levels over them (the test rig's random series,
     // seed 3: a rough and a ramp, the eraser over the whole map, a hill, the eraser again; 2026-12-11)
     const float cx = (g_gstroke.x0 + g_gstroke.x1) / 2, cy = (g_gstroke.y0 + g_gstroke.y1) / 2;
+    // (by the weights the dabs kept: a pixel the brush reached in part goes back in part, its cell given back or not - a
+    // pixel put back whole wherever its cell was back drew the shore in the cells' 8 px steps, round d9)
     ground_depth_follow_cells(cx, cy, std::hypot(g_gstroke.x1 - g_gstroke.x0, g_gstroke.y1 - g_gstroke.y0) / 2 + 8,
                               [](int x, int y) { return x >= 0 && y >= 0 && x < grid_width() && y < ground_rows() ? ground_cell(x, y) : -1; },
-                              [](int, int) { return false; }, true);
+                              [](int, int) { return false; }, true, EraseSoft::End);
     auto cell = [](float v) { return static_cast<int>(std::floor(v / 8)); };
     const int cx0 = cell(g_gstroke.x0), cx1 = cell(g_gstroke.x1);
     const int cy0 = cell(g_gstroke.y0), cy1 = cell(g_gstroke.y1 + static_cast<float>(MAX_Z));
-    const DepthTruth d = ground_depth_true(ground_rows_grid(), grid_width(), ground_rows(), cx0, cy0, cx1, cy1, 0, 0, 0, true, nullptr, 0.9f,
+    // (only where the brush went over whole: its soft edge and past it the picture stays as the dabs left it - the shore
+    // there; the stroke's end makes what is dry follow the cells, depth_follows_cells)
+    const DepthTruth d = ground_depth_true(ground_rows_grid(), grid_width(), ground_rows(), cx0, cy0, cx1, cy1, 0, 0, 0, true,
+                                           [](float x, float y) { return ground_erase_weight_at(x, y) < 1 ? 0 : -1; }, 0.9f,
                                            [&](int cx, int cy) {
                                                const auto o = g_grid_original.find(rail::Cell{cx, cy});
                                                return o == g_grid_original.end() || ground_cell(cx, cy) >= o->second;
@@ -11047,6 +11327,113 @@ void depth_follows_cells(Operation& op, const std::vector<bool>& touched, const 
     if (!n || !p || ground_stroke_lost()) return;
     op.paint = op.paint ? ground_merge_patches({op.paint, p}) : p;
     patch::log("edit: water: the picture's depth follows the cells at %d px (%d put up, %d down)", n, up, n - up);
+}
+
+// The eraser's stroke at its end: the tiles it takes, and the generators over their squares - every water near the stroke,
+// unmarked and marked alike, each tile by its own square at its own level (the model as the stroke began: the eraser takes
+// none on its way). A tile goes when the brush reached it and its square shows no water; or when its cells are all back and
+// none of the water it shows is the Water tool's lowering (what shows is the original ground's: a campaign terrain's valley
+// under the level, l05, 2026-12-11); a rest of under 32 x 32 px of water goes unless that water joins, across their common
+// side, the water of a tile of its own water that stays (the lake's own shore past a square's edge). Until 2026-12-17 a
+// tile stayed while one pixel of its square showed water and went when its cells were back whatever showed: the shore
+// after the eraser was cut straight along the squares, with crumbs beside (the test rig, round d9, brush_37). A sheet's
+// tile (sheet_square) goes where the brush went over its square, as before.
+std::vector<uint8_t*> erase_settle() {
+    struct T {
+        const water::Layer* l = nullptr;
+        const water::Tile* t = nullptr;
+        water::Box box;
+        int wet = 0, lowered = 0, keep = 1;
+        bool reached = false, by_stroke = false;
+        std::vector<char> top, bottom, left, right;   // its water along its sides
+    };
+    const float rr = static_cast<float>(g_paint_radius);
+    const water::Box reach{g_gstroke.x0 - rr, g_gstroke.y0 - rr, g_gstroke.x1 + rr, g_gstroke.y1 + rr};
+    std::vector<T> ts;
+    for (const water::Layer& l : water::held().all()) {
+        if (l.from_region || !l.box.meets(reach)) continue;
+        for (const water::Tile& t : l.tiles) {
+            if (removed(reinterpret_cast<uint8_t*>(t.handle))) continue;
+            T e;
+            e.l = &l, e.t = &t, e.box = water::tile_box(t.x, t.y, l.level);
+            e.by_stroke = e.box.meets(reach);
+            ts.push_back(e);
+        }
+    }
+    auto wet_at = [](float x, float y, int level) { return on_frame(x, y) && under_water(x, y, level, 0); };
+    for (T& e : ts) {
+        const int lv = e.l->level;
+        e.top.assign(128, 0), e.bottom.assign(128, 0), e.left.assign(128, 0), e.right.assign(128, 0);
+        const float l0 = static_cast<float>(e.box.l), t0 = static_cast<float>(e.box.t);
+        if (!e.by_stroke) {   // past the stroke: it stays; its sides alone, for the rests beside it
+            for (int k = 0; k < 128; ++k) {
+                e.top[k] = wet_at(l0 + k + 0.5f, t0 + 0.5f, lv), e.bottom[k] = wet_at(l0 + k + 0.5f, t0 + 127.5f, lv);
+                e.left[k] = wet_at(l0 + 0.5f, t0 + k + 0.5f, lv), e.right[k] = wet_at(l0 + 127.5f, t0 + k + 0.5f, lv);
+            }
+            continue;
+        }
+        for (const auto& d : g_gstroke.dabs) e.reached = e.reached || water::box_distance(e.box, d.first, d.second) < rr;
+        for (int b = 0; b < 128; ++b)
+            for (int a = 0; a < 128; ++a) {
+                const float x = l0 + a + 0.5f, y = t0 + b + 0.5f;
+                if (!wet_at(x, y, lv)) continue;
+                ++e.wet;
+                const int o = ground_original_height_at(x, y);
+                if (o >= 0 && ground_height_at(x, y) < o) ++e.lowered;
+                if (b == 0) e.top[a] = 1;
+                if (b == 127) e.bottom[a] = 1;
+                if (a == 0) e.left[b] = 1;
+                if (a == 127) e.right[b] = 1;
+            }
+        // its cells back where the Water tool dug; a water changed in the editor over ground never dug (a RECTANGLE's sheet,
+        // a lake moved onto dry ground) shows the map's own ground through it: it goes where the brush reached, as a sheet
+        bool dug = false;
+        const bool back = box_dug_back(e.t->x, e.t->y);
+        for (int cy = static_cast<int>(std::floor((e.t->y - 64) / 8)), n = 0; n < 16 && !dug; ++cy, ++n)
+            for (int cx = static_cast<int>(std::floor((e.t->x - 64) / 8)), m = 0; m < 16 && !dug; ++cx, ++m)
+                dug = g_grid_original.count(rail::Cell{cx, cy}) > 0;
+        const bool sheet = (e.l->touched && !dug && !e.lowered) || (!e.l->touched && sheet_square(e.l->nvid(), {static_cast<int>(std::floor(e.t->x / 128)), static_cast<int>(std::floor(e.t->y / 128))}));
+        if (sheet) e.keep = e.reached ? 0 : 1;
+        else if (!e.reached) e.keep = 1;
+        else if (!e.wet || (back && !e.lowered)) e.keep = 0;
+        else if (e.wet >= WATER_REST_PX && !(back && e.lowered < WATER_REST_PX)) e.keep = 1;
+        else e.keep = -1;   // a rest: it stays when its water joins a kept tile's
+    }
+    auto joins = [](const T& e, const T& f) {   // f beside e, of the same water: their water meets across the side
+        const double dx = f.t->x - e.t->x, dy = f.t->y - e.t->y;
+        auto any = [](const std::vector<char>& p, const std::vector<char>& q) {
+            for (size_t k = 0; k < p.size(); ++k)
+                if (p[k] && q[k]) return true;
+            return false;
+        };
+        if (std::fabs(dx) < 1 && std::fabs(dy - 128) < 1) return any(e.bottom, f.top);
+        if (std::fabs(dx) < 1 && std::fabs(dy + 128) < 1) return any(e.top, f.bottom);
+        if (std::fabs(dy) < 1 && std::fabs(dx - 128) < 1) return any(e.right, f.left);
+        if (std::fabs(dy) < 1 && std::fabs(dx + 128) < 1) return any(e.left, f.right);
+        return false;
+    };
+    for (bool changed = true; changed;) {
+        changed = false;
+        for (T& e : ts) {
+            if (e.keep >= 0) continue;
+            for (const T& f : ts)
+                if (f.keep == 1 && f.l == e.l && joins(e, f)) {
+                    e.keep = 1;
+                    changed = true;
+                    break;
+                }
+        }
+    }
+    std::vector<uint8_t*> out;
+    for (const T& e : ts) {
+        if (e.keep == 1) continue;
+        out.push_back(reinterpret_cast<uint8_t*>(e.t->handle));
+        for (uintptr_t g : e.l->effects) {
+            uint8_t* o = reinterpret_cast<uint8_t*>(g);
+            if (!removed(o) && std::fabs(at<float>(o, O_X) - e.t->x) < 64 && std::fabs(at<float>(o, O_Y) - e.t->y) < 64) out.push_back(o);
+        }
+    }
+    return out;
 }
 
 void end_ground_stroke() {
@@ -11116,7 +11503,9 @@ void end_ground_stroke() {
                 for (const auto& place : places) {
                     const float px = place.first, py = place.second;
                     if (!on_frame(px, py) || !under_water(px, py, level, 3)) continue;   // on the frame (the map's edges)
-                    if (!g_gstroke.tiles.count(tile_square(px, py, level))) continue;   // over its own water, not a square held
+                    // over its own water, not a square held (a marked water's: its own grid)
+                    if (!g_gstroke.tiles.count(g_gstroke.mark ? water::cell_under(px, py, level, g_gstroke.gx, g_gstroke.gy) : tile_square(px, py, level)))
+                        continue;
                     bool close_by = false;
                     for_each_object([&](uint8_t* o) {
                         if (!close_by && !removed(o) && nvid_of(o) == e.first &&
@@ -11130,13 +11519,21 @@ void end_ground_stroke() {
                     }
                 }
             }
-            // one region of the kind over the painted water: explosions there splash
+            // one region of the kind over the painted water: explosions there splash - a marked water's own (marked with its
+            // id, not over the whole map), made marked when it has none, at a level over it as the plans make it
             uint8_t* region = nullptr;
-            for_each_object([&](uint8_t* o) {
-                if (!region && !removed(o) && is_region(o) && nvid_of(o) == VID_REGION && region_splash(o) == k.splash &&
-                    std::fabs(at<float>(o, O_Z) - level) < 2)
-                    region = o;
-            });
+            if (g_gstroke.mark) {
+                for (const water::Region* rg : water::held().own_regions(g_gstroke.mark))
+                    if (!region && rg->mark == g_gstroke.mark && !rg->whole_map() && !removed(reinterpret_cast<uint8_t*>(rg->handle)))
+                        region = reinterpret_cast<uint8_t*>(rg->handle);
+            } else {
+                for_each_object([&](uint8_t* o) {
+                    // (not a water's own region: a water changed in the editor keeps it, and it would leave with that water)
+                    if (!region && !removed(o) && is_region(o) && nvid_of(o) == VID_REGION && region_splash(o) == k.splash && !water::object_mark(o) &&
+                        std::fabs(at<float>(o, O_Z) - level) < 2)
+                        region = o;
+                });
+            }
             float l = g_gstroke.x0, t = g_gstroke.y0, r = g_gstroke.x1, b = g_gstroke.y1;
             if (region) {
                 objects.push_back(region);
@@ -11155,51 +11552,24 @@ void end_ground_stroke() {
             b = (std::min)(grid_height() * 8.0f - 1, b);
             if (r < l) r = l;
             if (b < t) b = t;
+            const float rz = g_gstroke.mark ? (region ? at<float>(region, O_Z) : static_cast<float>(level + 1)) : static_cast<float>(level);
             if (region) {
-                reinterpret_cast<MoveTo_t>(OBJECT_MOVE_TO)(region, nullptr, (l + r) / 2, (t + b) / 2 + level, static_cast<float>(level));
-            } else if ((region = create(VID_REGION, (l + r) / 2, (t + b) / 2 + level, static_cast<float>(level), 0, 0)) != nullptr) {
+                reinterpret_cast<MoveTo_t>(OBJECT_MOVE_TO)(region, nullptr, (l + r) / 2, (t + b) / 2 + rz, rz);
+            } else if ((region = create(g_gstroke.mark ? water::splash_region_vid(g_gstroke.kind) : VID_REGION, (l + r) / 2, (t + b) / 2 + rz, rz, 0, 0)) !=
+                       nullptr) {
                 add(region);
                 set_region_splash(region, k.splash);
+                if (g_gstroke.mark) water::set_object_mark(region, g_gstroke.mark);
             }
             if (region) {
                 at<float>(region, RG_WIDTH) = r - l;
                 at<float>(region, RG_HEIGHT) = b - t;
             }
         } else {
-            // the right button or Shift takes the water of every kind: a square the stroke went over loses
-            // a kind's tiles (and its generators there) when no water of the kind is left in it - the
-            // ground is restored inside the brush's circle only, so a square the circle crossed keeps its
-            // tile while the bed beside the circle is still below the level (v0.2.9 took the tiles of every
-            // square the brush's box touched, and their lake bed showed as a bare 128 px square, issue #9)
-            std::set<std::pair<int, std::pair<int, int>>> wet;   // a kind's tiles by square: (VID, square)
-            for_each_object([&](uint8_t* o) {
-                if (!removed(o) && is_water_tile(nvid_of(o)))
-                    wet.insert({nvid_of(o), {static_cast<int>(std::floor(at<float>(o, O_X) / 128)), static_cast<int>(std::floor(at<float>(o, O_Y) / 128))}});
-            });
-            for (const WaterKind& w : WATER_KINDS) {
-                const int l = g_gstroke.levels.count(w.nvid) ? g_gstroke.levels[w.nvid] : -1;
-                if (l < 0) continue;
-                const auto a = tile_square(g_gstroke.x0, g_gstroke.y0, l), b = tile_square(g_gstroke.x1, g_gstroke.y1, l);
-                for (int j = (std::max)(0, a.second); j <= b.second && j * 128 < grid_height() * 8; ++j)
-                    for (int i = (std::max)(0, a.first); i <= b.first && i * 128 < grid_width() * 8; ++i) {
-                        if (!wet.count({w.nvid, {i, j}})) continue;
-                        auto reached = [&] {   // the brush went over the square
-                            for (const auto& d : g_gstroke.dabs) {
-                                const float nx = (std::max)(128.0f * i, (std::min)(d.first, 128.0f * i + 128));
-                                const float ny = (std::max)(128.0f * j - l, (std::min)(d.second, 128.0f * j - l + 128));
-                                if (std::hypot(d.first - nx, d.second - ny) < g_paint_radius) return true;
-                            }
-                            return false;
-                        };
-                        if (g_sheet_tiles.count({w.nvid, {i, j}})) {   // a sheet's tile: where the brush went over its square
-                            if (!reached()) continue;
-                        } else if (square_wet(i, j, l) && !(square_dug_back(i, j) && reached())) {
-                            continue;
-                        }
-                        for (uint8_t* o : water_in_square(i, j, [&](const WaterKind& v) { return v.nvid == w.nvid; }))
-                            if (!removed(o)) take(o);
-                    }
-            }
+            // the right button or Shift takes the water of every kind, by the waters' model (each tile at its own place
+            // and level): erase_settle - a tile goes when the water it shows is not worth keeping
+            for (uint8_t* o : erase_settle())
+                if (!removed(o)) take(o);   // (a generator over two squares: once)
             // the generators no longer over their water go: where the picture under them is not under the level any more,
             // or where no tile of a kind they belong to is left in their square at all - Ground height moves the objects on
             // the cells it changes, a liquid's generators too, and one lifted 18 levels by FLATTEN over a lava lake's bed
@@ -11236,6 +11606,20 @@ void end_ground_stroke() {
                 }
             });
             for (uint8_t* o : dry) take(o);
+        }
+        // a water changed in the editor left with no tile (the eraser took it, or another water's stroke went over it all):
+        // its own regions go too (one a walker stands in stays, their walking area: the plans' rule, regions_held)
+        if (g_gstroke.marked_any) {
+            const auto walkers = water::regions_held(water::held_objects());
+            for (const water::Layer& wl : water::held().all()) {
+                if (!wl.touched || wl.from_region) continue;
+                bool any = false;
+                for (const water::Tile& tt : wl.tiles) any = any || !removed(reinterpret_cast<uint8_t*>(tt.handle));
+                if (any) continue;
+                for (const water::Region* rg : water::held().own_regions(wl.id))
+                    if (rg->mark == wl.id && rg->own.size() == 1 && !walkers.count(rg->handle) && !removed(reinterpret_cast<uint8_t*>(rg->handle)))
+                        take(reinterpret_cast<uint8_t*>(rg->handle));
+            }
         }
         // a kind with no tile left on the map loses its splash region (the one the tool made at its level)
         for (const WaterKind& w : WATER_KINDS) {
@@ -11280,6 +11664,7 @@ void end_ground_stroke() {
            : g_gstroke.gravel ? UiText{"OpBed", "gravel bed"}
                            : UiText{"OpPaint", "paint"},
            objects, before);
+    g_gstroke.committed = true;
     Operation& op = g_undo.back();
     op.paint = paint;
     for (const auto& c : g_gstroke.grid_before)
@@ -11296,7 +11681,7 @@ void end_ground_stroke() {
         unsigned held = 0;
         for (const auto& q : g_gstroke.held) held += g_gstroke.tiles.count(q) == 0;
         if (held && !g_gstroke.erase)
-            MESSAGE("MsgWaterKept", "%s: %u squares keep the other water - paint over all of it in a square to change it",
+            MESSAGE("MsgWaterKept", "%s: %u squares keep the other water - paint over it until less than 32 x 32 px of it shows in a square to change it",
                     ui_text(WATER_KINDS[g_gstroke.kind].key, WATER_KINDS[g_gstroke.kind].english), held);
     }
     else if (g_gstroke.gravel)
@@ -11626,7 +12011,6 @@ void edit_flood_sheet(bool changed) {
         for (int i = 0; i < qw; ++i)
             if (!taken.count({i, j}))
                 if (uint8_t* o = create(k->nvid, 64.0f + 128 * i, 64.0f + 128 * j, static_cast<float>(f.from), 0, 0)) {
-                    g_sheet_tiles.insert({k->nvid, {i, j}});
                     objects.push_back(o);
                     State none = state_of(o);
                     none.present = false;
@@ -17737,6 +18121,9 @@ void draw_paint_tool() {
             // only when the dab, with the stroke so far, goes over all of their water; the others it meets stay (`kept`)
             const int level = stroke ? g_gstroke.level : water_stroke_level(k, water);
             std::set<std::pair<int, std::pair<int, int>>> shown;
+            // (a stroke into a water changed in the editor, or the cursor over one: its own grid and level - the kind's squares
+            // would be outlined where nothing is replaced)
+            if (!(stroke && g_gstroke.mark) && (stroke || !water::brush_target(water::held(), g_water_kind, sx, sy)))
             water_dab_squares(sx, sy, r, level, stroke ? g_gstroke.tiles : tiles, [&](int i, int j) {
                 if (!here) return;
                 std::vector<std::pair<int, std::pair<int, int>>> over;
@@ -17814,7 +18201,11 @@ void draw_paint_tool() {
         }
     } else {
         const WaterKind& k = WATER_KINDS[g_water_kind];
-        const int level = water.level(k.nvid);
+        float hx, hy;   // over a water changed in the editor (or a stroke into one): its own level
+        mouse_on_map(hx, hy);
+        const water::Layer* aim = g_gstroke.active && g_gstroke.water ? (g_gstroke.mark ? water::held().get(g_gstroke.mark) : nullptr)
+                                                                      : water::brush_target(water::held(), g_water_kind, hx, hy);
+        const int level = aim ? aim->level : water.free_level(k.nvid);
         std::snprintf(text, sizeof text, wheel_words(ui_format("StatusWater", "Water: %s (W), level %s, brush %d px (Ctrl+wheel, + -) - Shift takes it away")),
                       ui_text(k.key, k.english), level >= 0 ? std::to_string(level).c_str() : ui_text("WordNew", "new"), g_paint_radius);
         if (replaced) {
@@ -20524,7 +20915,15 @@ float rows_top() {
 // words - "SOFT", or "SIZE:>+" for the "+" after the label SIZE: (the first such) - on the interface's screen. So the
 // test's steps click a row's button wherever the row puts it (tools/ground_fuzz.py; its fixed places were off for SIZE and
 // STRENGTH, 2026-12-16).
+namespace {
+bool context_choice_middle(const std::string& label, const std::string& item, float& x, float& y);   // the open panel's (below)
+}
 bool edit_option_middle(const std::string& what, float& x, float& y) {
+    {   // the open object's or water's panel first: its choices by their English words ("KIND:>LAVA", "SPLIT")
+        const size_t gt = what.find('>');
+        if (context_choice_middle(gt == std::string::npos ? std::string() : what.substr(0, gt), gt == std::string::npos ? what : what.substr(gt + 1), x, y))
+            return true;
+    }
     const size_t gt = what.find('>');
     const std::string label = gt == std::string::npos ? std::string() : what.substr(0, gt);
     const std::string item = gt == std::string::npos ? what : what.substr(gt + 1);
@@ -22659,6 +23058,33 @@ void water_history() {
     });
 }
 
+// A step of the waters' left squares dry (water::left_dry: on the map, a level's step none): the picture's depth there
+// follows the cells, as the eraser's does (the F1 rule, "a change that leaves a pixel dry gives it its ground's depth").
+// Under a tile the brush keeps the picture over lowered cells where putting it down would show or hide the water (the F13
+// band); a lake dragged away left that band dry, and the next load put it down saying "an older version's levelling" (the
+// test rig, 2026-12-17). Its colours stay: the hollow stays where it was dug (decision 1 of 16.12), its bed with it - the
+// bed's colour given back where the depth went up drew a hard line of grass across the emptied hollow (round d8, bed_17).
+// The patch joins the step's.
+void water_left_dry(const water::DryMap& dry) {
+    if (dry.empty() || g_undo.empty() || !grid() || ground_in_stroke() || !ground_paintable(true)) return;
+    const int cx0 = (std::max)(0, static_cast<int>(std::floor(dry.all.l / 8)) - 2), cx1 = (std::min)(grid_width() - 1, static_cast<int>(std::floor(dry.all.r / 8)) + 2);
+    ground_stroke_begin();
+    int up = 0;
+    const water::Model& model = water::held();   // the waters after the step, each at its own level and grid
+    const int n = ground_depth_follow_stroke(
+        ground_rows_grid(), grid_width(), ground_rows(), cx0, cx1, [](size_t) { return false; }, [](int, int) { return false; },
+        [&model](float sx, float sy) {
+            const water::Layer* l = model.top_at(sx, sy);
+            return l ? l->level : -1;
+        },
+        [](uint8_t) { return false; }, false, up, nullptr, [&dry](float x, float y) { return dry.has(x, y); });
+    const std::shared_ptr<PaintPatch> p = ground_stroke_end();
+    if (!n || !p || ground_stroke_lost()) return;
+    Operation& op = g_undo.back();
+    op.paint = op.paint ? ground_merge_patches({op.paint, p}) : p;
+    patch::log("edit: water: the squares it left dry - the picture's depth follows the cells at %d px (%d put up, %d down)", n, up, n - up);
+}
+
 // A plan carried out as one step; the water stays selected (its id is the plan's) and its panel open on it.
 bool water_carry(const water::Plan& plan, const char* what) {
     if (!plan.ok) {
@@ -22668,9 +23094,13 @@ bool water_carry(const water::Plan& plan, const char* what) {
     const bool panel = context_water() != 0;
     end_strokes("a water changed");
     const size_t steps = g_undo.size();
+    const std::vector<water::Object> before = water::held_objects();
     const bool done = water::carry_out(plan, what);
     if (!done) return false;
-    if (g_undo.size() > steps) g_undo.back().water = plan.id;   // undo and redo select it again (water_keep_after)
+    if (g_undo.size() > steps) {
+        g_undo.back().water = plan.id;   // undo and redo select it again (water_keep_after)
+        water_left_dry(water::left_dry(before, plan, water::held()));
+    }
     // the plan's water by its mark (an erase's id is another water's now: nothing stays selected after it)
     const int after = water::water_after(water::held(), plan);
     g_water = water::ref_of(water::held(), after);
@@ -22733,53 +23163,75 @@ void water_keep_after(const WaterKeep& k, const Operation& op) {
     patch::log("edit: water %d selected again after the %s", best, k.id < 0 ? "step of a water" : "step");
 }
 
-// How much of a water shows: the share of points over its tiles (or its 750's area) where the ground seen there is under
-// its level - the water moved by dx, dy (a drag's place). 4 points a tile, of at most ~600 tiles (a stride over a bigger
-// one): a call is at most 2400 reads of the ground. A lake painted into flat ground and moved away lies under the
-// ground at its level: nothing is drawn (the bed stays where it was dug, decision 1 of 16.12), so it is said.
-constexpr float WATER_HIDDEN = 0.1f;   // under this share shown, a water is hidden
-float water_shown(const water::Layer& l, float dx, float dy) {
-    uint8_t* vid = vid_by_number(l.nvid());
+// The points a water is weighed at: 8 x 8 over each tile (16 px apart: a point stands for 256 px of its water) and over its
+// 750's area, at most ~24,000 of them (a stride over the tiles of a bigger water, each point then standing for more) -
+// `f(x, y, px)` with the water moved by dx, dy (a drag's place).
+constexpr int WATER_SAMPLES = 8;
+template <typename F> void water_samples(const water::Layer& l, float dx, float dy, F f) {
     std::vector<water::Box> boxes;
     for (const water::Tile& t : l.tiles) boxes.push_back(water::tile_box(t.x, t.y, l.level));
     if (l.from_region) boxes.insert(boxes.end(), l.off.begin(), l.off.end());
-    if (boxes.empty() || !grid()) return 1;
-    const size_t stride = (std::max)(size_t(1), boxes.size() / 600);
-    int seen = 0, all = 0;
+    if (boxes.empty()) return;
+    const size_t most = 24000 / (WATER_SAMPLES * WATER_SAMPLES), stride = (std::max)(size_t(1), (boxes.size() + most - 1) / most);
     for (size_t k = 0; k < boxes.size(); k += stride) {
         const water::Box& b = boxes[k];
-        for (const double fy : {0.25, 0.75})
-            for (const double fx : {0.25, 0.75}) {
-                const float x = static_cast<float>(b.l + (b.r - b.l) * fx) + dx, y = static_cast<float>(b.t + (b.b - b.t) * fy) + dy;
-                ++all;
-                seen += ground_seen_level(vid, x, y) < l.level;
-            }
+        const double area = (b.r - b.l) * (b.b - b.t) * static_cast<double>(stride) / (WATER_SAMPLES * WATER_SAMPLES);
+        for (int sy = 0; sy < WATER_SAMPLES; ++sy)
+            for (int sx = 0; sx < WATER_SAMPLES; ++sx)
+                f(static_cast<float>(b.l + (b.r - b.l) * (sx + 0.5) / WATER_SAMPLES) + dx,
+                  static_cast<float>(b.t + (b.b - b.t) * (sy + 0.5) / WATER_SAMPLES) + dy, area);
     }
-    return all ? static_cast<float>(seen) / all : 1.0f;
 }
 
-// The selected water's share shown, kept until the model, the history or the drag's place changes (the frame asks it
-// every frame).
-float water_shown_kept(int id, float dx, float dy) {
+// How much of a water shows: its points where the ground seen there is under its level - the share and the area (px). A
+// lake painted into flat ground and moved away lies under the ground at its level: nothing is drawn (the bed stays where it
+// was dug, decision 1 of 16.12), so it is said. Hidden means nearly nothing to see, whatever the share: a small lake in a
+// few squares shows a small share of them and is plainly seen (the test rig, 2026-12-17, a lake of ~140 x 70 px in 6
+// squares outlined as hidden).
+constexpr double WATER_HIDDEN_PX = 1024;   // under 32 x 32 px of it shown, a water is hidden
+struct Shown {
+    float share = 1;
+    double px = 1e30;
+    bool hidden() const { return px < WATER_HIDDEN_PX; }
+};
+Shown water_shown(const water::Layer& l, float dx, float dy) {
+    Shown s;
+    if (!grid()) return s;
+    uint8_t* vid = vid_by_number(l.nvid());
+    int seen = 0, all = 0;
+    double px = 0;
+    water_samples(l, dx, dy, [&](float x, float y, double area) {
+        ++all;
+        if (ground_seen_level(vid, x, y) < l.level) ++seen, px += area;
+    });
+    if (!all) return s;
+    s.share = static_cast<float>(seen) / all;
+    s.px = px;
+    return s;
+}
+
+// The selected water's, kept until the model, the history or the drag's place changes (the frame asks it every frame).
+Shown water_shown_kept(int id, float dx, float dy) {
     static unsigned generation = ~0u;
     static size_t steps = ~size_t(0);
     static int of = 0;
-    static float at_x = 0, at_y = 0, shown = 1;
+    static float at_x = 0, at_y = 0;
+    static Shown shown;
     const size_t now = g_undo.size() + (g_redo.size() << 16);
     if (generation == water::held_generation() && steps == now && of == id && at_x == dx && at_y == dy) return shown;
     generation = water::held_generation(), steps = now, of = id, at_x = dx, at_y = dy;
     const water::Layer* l = water::held().get(id);
-    return shown = l ? water_shown(*l, dx, dy) : 1.0f;
+    return shown = l ? water_shown(*l, dx, dy) : Shown();
 }
 
 // After a move, a paste, a copy or a level: a water the ground hides (all or nearly all of it) is said, with the way out.
 void water_hidden_said(int id) {
     const water::Layer* l = water::held().get(id);
     if (!l) return;
-    const float shown = water_shown_kept(id, 0, 0);
-    if (shown >= WATER_HIDDEN) return;
+    const Shown shown = water_shown_kept(id, 0, 0);
+    if (!shown.hidden()) return;
     MESSAGE("MsgWaterHidden", "%s %d lies under the ground here: %d%% of it shows at level %d - Home puts it just over the ground under its middle (PgUp / PgDn: its level)",
-            water_name(*l), id, static_cast<int>(std::lround(shown * 100)), l->level);
+            water_name(*l), id, static_cast<int>(std::lround(shown.share * 100)), l->level);
 }
 
 // The walkers whose region was kept, in the status line (after the step's own message).
@@ -22801,7 +23253,7 @@ void water_move(int id, float dx, float dy, const char* what) {
     water_hidden_said(water::water_after(water::held(), p));
 }
 
-// Where the tag stands on a water: of the points water_shown weighs (4 a tile), the one nearest its box's middle where the
+// Where the tag stands on a water: of the points water_shown weighs (water_samples), the one nearest its box's middle where the
 // water shows - its middle may lie on an island or an iceberg (l16's lake 1: "HIDDEN HERE" on a lake plainly seen,
 // 2026-12-17) -, else (the ground hides it all) the middle. Kept until the model or the history changes.
 void water_shown_point(const water::Layer& l, float& x, float& y) {
@@ -22818,20 +23270,12 @@ void water_shown_point(const water::Layer& l, float& x, float& y) {
     const float mx = static_cast<float>((l.box.l + l.box.r) / 2), my = static_cast<float>((l.box.t + l.box.b) / 2);
     kx = mx, ky = my;
     uint8_t* vid = vid_by_number(l.nvid());
-    std::vector<water::Box> boxes;
-    for (const water::Tile& t : l.tiles) boxes.push_back(water::tile_box(t.x, t.y, l.level));
-    if (l.from_region) boxes.insert(boxes.end(), l.off.begin(), l.off.end());
-    const size_t stride = (std::max)(size_t(1), boxes.size() / 600);
     float best = 1e30f;
-    for (size_t k = 0; grid() && k < boxes.size(); k += stride) {
-        const water::Box& b = boxes[k];
-        for (const double fy : {0.25, 0.75})
-            for (const double fx : {0.25, 0.75}) {
-                const float px = static_cast<float>(b.l + (b.r - b.l) * fx), py = static_cast<float>(b.t + (b.b - b.t) * fy);
-                const float d = (px - mx) * (px - mx) + (py - my) * (py - my);
-                if (d < best && ground_seen_level(vid, px, py) < l.level) best = d, kx = px, ky = py;
-            }
-    }
+    if (grid())
+        water_samples(l, 0, 0, [&](float px, float py, double) {
+            const float d = (px - mx) * (px - mx) + (py - my) * (py - my);
+            if (d < best && ground_seen_level(vid, px, py) < l.level) best = d, kx = px, ky = py;
+        });
     x = kx, y = ky;
 }
 
@@ -22922,23 +23366,56 @@ void water_fog(int id, const water::Fog& fog, const UiText& name) {
 // The parts of a water whose seen water does not meet (water::parts_of), read from the ground: two tiles side by side meet
 // where, every 4 px along their common side, the water shows 2 px into both; two at a corner where it shows 2 px into
 // both at the corner; a tile shows when one of 9 points over it does; tiles off the grid that overlap meet when both show.
-// Kept until the model or the history changes (the panel asks every frame).
-std::vector<std::vector<int>> water_parts_seen(const water::Layer& l) {
+// Kept until the model or the history changes (the panel asks every frame). `shared`: one tile's own seen water is two
+// patches or more (8 x 8 points, joined side by side) - two lakes sharing a square, which SPLIT cannot part: said in the row.
+struct PartsSeen {
+    std::vector<std::vector<int>> parts;
+    bool shared = false;
+};
+const PartsSeen& water_parts_seen(const water::Layer& l) {
     static unsigned generation = ~0u;
     static size_t steps = ~size_t(0);
     static int of = 0;
-    static std::vector<std::vector<int>> parts;
+    static PartsSeen out;
     const size_t now = g_undo.size() + (g_redo.size() << 16);
-    if (generation == water::held_generation() && steps == now && of == l.id) return parts;
+    if (generation == water::held_generation() && steps == now && of == l.id) return out;
     generation = water::held_generation(), steps = now, of = l.id;
+    out = PartsSeen();
     uint8_t* vid = vid_by_number(l.nvid());
     auto wet = [&](double x, double y) { return ground_seen_level(vid, static_cast<float>(x), static_cast<float>(y)) < l.level; };
     auto box = [&](int k) { return water::tile_box(l.tiles[static_cast<size_t>(k)].x, l.tiles[static_cast<size_t>(k)].y, l.level); };
     std::vector<char> shown(l.tiles.size(), 0);
+    constexpr int S = WATER_SAMPLES;
+    const bool fine = l.tiles.size() <= 600;   // (a sheet over the whole map: one point a tile's quarter is enough to know it shows)
     for (size_t k = 0; k < l.tiles.size(); ++k) {
         const water::Box b = box(static_cast<int>(k));
-        for (int sy = 1; sy <= 3 && !shown[k]; ++sy)
-            for (int sx = 1; sx <= 3 && !shown[k]; ++sx) shown[k] = wet(b.l + (b.r - b.l) * sx / 4, b.t + (b.b - b.t) * sy / 4);
+        if (!fine) {
+            for (int sy = 1; sy <= 3 && !shown[k]; ++sy)
+                for (int sx = 1; sx <= 3 && !shown[k]; ++sx) shown[k] = wet(b.l + (b.r - b.l) * sx / 4, b.t + (b.b - b.t) * sy / 4);
+            continue;
+        }
+        char g[S][S];
+        for (int sy = 0; sy < S; ++sy)
+            for (int sx = 0; sx < S; ++sx) {
+                g[sy][sx] = wet(b.l + (b.r - b.l) * (sx + 0.5) / S, b.t + (b.b - b.t) * (sy + 0.5) / S) ? 1 : 0;
+                shown[k] = shown[k] || g[sy][sx];
+            }
+        int patches = 0;   // its seen water's patches (4-connected), by a fill
+        for (int sy = 0; sy < S && patches < 2; ++sy)
+            for (int sx = 0; sx < S && patches < 2; ++sx) {
+                if (g[sy][sx] != 1) continue;
+                ++patches;
+                std::vector<std::pair<int, int>> todo{{sx, sy}};
+                g[sy][sx] = 2;
+                while (!todo.empty()) {
+                    const auto q = todo.back();
+                    todo.pop_back();
+                    const int nx[4] = {q.first - 1, q.first + 1, q.first, q.first}, ny[4] = {q.second, q.second, q.second - 1, q.second + 1};
+                    for (int d = 0; d < 4; ++d)
+                        if (nx[d] >= 0 && ny[d] >= 0 && nx[d] < S && ny[d] < S && g[ny[d]][nx[d]] == 1) g[ny[d]][nx[d]] = 2, todo.push_back({nx[d], ny[d]});
+                }
+            }
+        out.shared = out.shared || patches > 1;
     }
     auto meets = [&](int a, int c) {
         const water::Box A = box(a), C = box(c);
@@ -22964,8 +23441,8 @@ std::vector<std::vector<int>> water_parts_seen(const water::Layer& l) {
         }
         return shown[static_cast<size_t>(a)] && shown[static_cast<size_t>(c)];   // off the grid, overlapping
     };
-    parts = water::parts_of(l, meets, [&](int k) { return shown[static_cast<size_t>(k)] != 0; });
-    return parts;
+    out.parts = water::parts_of(l, meets, [&](int k) { return shown[static_cast<size_t>(k)] != 0; });
+    return out;
 }
 
 // The panel's SPLIT: each part a water of its own, by marks (water::plan_split).
@@ -22973,7 +23450,7 @@ void water_split(int id) {
     const water::Layer* l = water::held().get(id);
     if (!l) return;
     const std::string name = water_name(*l);
-    const std::vector<std::vector<int>> parts = water_parts_seen(*l);
+    const std::vector<std::vector<int>> parts = water_parts_seen(*l).parts;
     const water::Plan p = water::plan_split(water::held(), water::held_objects(), id, parts);
     if (!water_carry(p, "split")) return;
     MESSAGE("MsgWaterSplit", "%s %d split into %d waters, each its own now (one step of the history)", name.c_str(), id, p.waters);
@@ -23248,12 +23725,18 @@ std::vector<ContextRow> water_rows(int id) {
     if (splash.choices.empty()) splash.choices.push_back({{"CtxWaterSplashNone", "NONE"}, true, nullptr});
     rows.push_back(splash);
     if (!l->from_region) {   // lakes whose squares touch are one water: its parts whose seen water does not meet
-        const size_t parts = water_parts_seen(*l).size();
+        const PartsSeen& seen = water_parts_seen(*l);
+        const size_t parts = seen.parts.size();
         if (parts > 1)
             rows.push_back({{"CtxWaterParts", "PARTS:"},
                             {{{nullptr, kept_text(std::to_string(parts))}, true, nullptr}, {{"CtxSplit", "SPLIT"}, false, [id] { water_split(id); }}},
                             {"TipCtxWaterParts", "Parts: lakes of one kind whose squares touch are one water; SPLIT makes each part whose seen "
                                                  "water does not meet the others' a water of its own (its tiles stay where they are)"}});
+        else if (seen.shared)   // two lakes in one square: their water is one part there - said, with the way to part them
+            rows.push_back({{"CtxWaterParts", "PARTS:"},
+                            {{{"CtxPartsShared", "1 - TWO LAKES SHARE A SQUARE"}, true, nullptr}},
+                            {"TipCtxPartsShared", "Parts: lakes whose water shares a 128 px square are one part there; take that square away "
+                                                  "(Water and lava, RECTANGLE with Shift) or move a lake a square off, then SPLIT"}});
     }
     rows.push_back({{"CtxCopyRow", "COPY:"}, {{{"CtxDuplicate", "DUPLICATE (CTRL+D)"}, false, [id] { water_duplicate(id); }}},
                     {"TipCtxWaterCopy", "Copy: a copy of the water beside it, with its generators and its own region (Ctrl+C, Ctrl+V where the cursor is)"}});
@@ -23296,7 +23779,7 @@ void draw_water_selection(float cam_x, float cam_y) {
     constexpr uint32_t HIDDEN = 0xf0ff5030;
     if (g_wdrag.active && g_wdrag.moved) {
         const float dx = std::round(g_wdrag.dx), dy = std::round(g_wdrag.dy);
-        const bool hidden = water_shown_kept(id, dx, dy) < WATER_HIDDEN;
+        const bool hidden = water_shown_kept(id, dx, dy).hidden();
         if (hidden && !g_wdrag.hidden)
             MESSAGE("MsgWaterDragHidden", "%s %d would lie under the ground there - let go anyway and Home puts it just over the ground",
                     water_name(*l), id);
@@ -23304,7 +23787,7 @@ void draw_water_selection(float cam_x, float cam_y) {
         draw(0, 0, 0x70f0e080);
         draw(dx, dy, hidden ? HIDDEN : 0xf040d8ff);
     } else {
-        draw(0, 0, !g_wdrag.active && water_shown_kept(id, 0, 0) < WATER_HIDDEN ? HIDDEN : 0xf0f0e080);
+        draw(0, 0, !g_wdrag.active && water_shown_kept(id, 0, 0).hidden() ? HIDDEN : 0xf0f0e080);
     }
 }
 
@@ -23557,6 +24040,15 @@ void water_tool_groups(std::vector<OptionGroup>& groups) {
     if (!g_water_rect) {
         groups.push_back(option_number({"OptSize", "SIZE:"}, g_paint_radius, MIN_PAINT_RADIUS, MAX_PAINT_RADIUS, PAINT_STEP, "MsgBrushSize",
                                        "brush %d px"));
+        auto bed = [](bool on) {
+            g_water_bed = on;
+            MESSAGE("MsgWaterBed", "Water and lava: the bed's colour under the brush %s", on ? ui_text("WordOn", "on") : ui_text("WordOff", "off"));
+        };
+        OptionGroup b{option_label({"OptBed", "BED:"}), option_button({"OptOff", "OFF"}, !g_water_bed, [bed] { bed(false); }),
+                      option_button({"OptOn", "ON"}, g_water_bed, [bed] { bed(true); })};
+        b[1].tip = ui_text("TipWaterBedOff", "the lake's ground keeps its own colours under the water");
+        b[2].tip = ui_text("TipWaterBedOn", "the kind's bed painted under the brush: a lake bed, the swamp's mud, the lava's rock");
+        groups.push_back(b);
     } else {
         const int step = height_rule::step(height_rule::Target::SheetLevel, false, false);
         OptionGroup lv{option_label({"OptLevel", "LEVEL:"}), option_button({nullptr, "-"}, false, [step] { water_new_level(-1, step); })};
@@ -23860,6 +24352,24 @@ void open_context(uint8_t* o) {
         g_selection = group_of(o);
         patch::log("edit: context panel of VID %d", nvid_of(o));
     }
+}
+
+// Test mode (test_game.ps1's T<text>, edit_option_middle): the middle of a choice of the open panel by its English words,
+// after a label beginning with `label` when one is given - where the last frame drew it (g_context_hits).
+bool context_choice_middle(const std::string& label, const std::string& item, float& x, float& y) {
+    if (!g_context && g_context_line < 0) return false;
+    const std::vector<ContextRow> rows = open_rows();
+    for (const Hit& h : g_context_hits) {
+        if (h.row < 0 || h.row >= static_cast<int>(rows.size()) || h.choice < 0 || h.choice >= static_cast<int>(rows[h.row].choices.size())) continue;
+        const ContextRow& r = rows[h.row];
+        const char* words = r.choices[h.choice].text.english ? r.choices[h.choice].text.english : "";
+        const std::string lab = r.label.english ? r.label.english : "";
+        if (item != words || (!label.empty() && lab.compare(0, label.size(), label) != 0)) continue;
+        x = (h.l + h.r) / 2;
+        y = (h.t + h.b) / 2;
+        return true;
+    }
+    return false;
 }
 
 // A click while the panel is open: true when it was the panel's.
@@ -25590,7 +26100,6 @@ void edit_reset() {
     g_grid_original.clear();
     g_band = BandRows();   // the next level's rows past its GRID: from its file or its last row (edit_band_read)
     water_cover_forget();
-    g_sheet_tiles.clear();
     g_gstroke = GroundStroke();
     g_region_drag = false;
     g_entry_drag = EntryDrag();
@@ -26391,21 +26900,62 @@ static DepthRail depth_rail(const RailObject& o) {
 // The liquids' tiles: the highest level over a screen point whose tile covers it, -1 none (declared above, in
 // the file's own names, for Check the track and the Ground height tool's REPAIR MAP).
 namespace {
+std::function<int(float, float)> liquid_over_objects();
+// From the waters' model (2026-12-17: its shadow check found no difference from the objects' answer since the marked tiles
+// stand at their own place, millions of calls in the test rig's rounds and random series): the highest water over the
+// point that is laid of tiles (a 750 region's left out, as the objects' answer leaves it). While a water stroke's tiles are
+// not in the model yet - its end before its step is made: the rails put out of the ground - the objects' answer.
 std::function<int(float, float)> liquid_over_map() {
+    if (!water::held_built() || (g_gstroke.water && !g_gstroke.committed)) return liquid_over_objects();
+    std::function<int(float, float)> old = water::shadow_on() ? liquid_over_objects() : nullptr;
+    return [old](float sx, float sy) {
+        int top = -1;
+        for (const water::Layer* l : water::held().layers_at(sx, sy))
+            if (!l->from_region) {
+                top = l->level;
+                break;
+            }
+        if (old) water::shadow_liquid(sx, sy, old(sx, sy));   // test mode: still compared with the objects' answer
+        return top;
+    };
+}
+std::function<int(float, float)> liquid_over_objects() {
     const WaterSquares m = water_squares();
     // the squares by level, the highest first: a point asks one square a level. It went through every tile of the map
-    // until 2026-12-16 - REPAIR MAP took 18 to 25 s on mission 15's lakes (3.6 million px under 432 tiles' squares)
+    // until 2026-12-16 - REPAIR MAP took 18 to 25 s on mission 15's lakes (3.6 million px under 432 tiles' squares).
+    // The unmarked tiles on the kinds' grid at the kinds' levels; a water changed in the editor (marked) each tile at its
+    // own place and level, by 128 px of the screen - on the kind's grid at the kind's level a moved lake's shore was
+    // weighed 40 px off and 5 levels low (2026-12-17). Read from the objects, so a stroke's own new tiles count.
     std::map<int, std::set<std::pair<int, int>>, std::greater<int>> squares;
-    for (const auto& s : m.kinds)
-        for (int n : s.second) squares[m.level(n)].insert(s.first);
-    return [squares](float sx, float sy) {
+    auto marked = std::make_shared<std::unordered_map<int64_t, std::vector<std::pair<water::Box, int>>>>();
+    auto key = [](int64_t i, int64_t j) { return (i << 32) ^ (j & 0xffffffff); };
+    for_each_object([&](uint8_t* o) {
+        if (removed(o) || !is_water_tile(nvid_of(o))) return;
+        const float x = at<float>(o, O_X), y = at<float>(o, O_Y);
+        if (!water::object_mark(o)) {
+            squares[m.free_level(nvid_of(o))].insert({static_cast<int>(std::floor(x / 128)), static_cast<int>(std::floor(y / 128))});
+            return;
+        }
+        const int level = static_cast<int>(std::lround(at<float>(o, O_Z)));
+        const water::Box b = water::tile_box(x, y, level);
+        for (int64_t j = static_cast<int64_t>(std::floor(b.t / 128)); j <= static_cast<int64_t>(std::floor((b.b - 0.001) / 128)); ++j)
+            for (int64_t i = static_cast<int64_t>(std::floor(b.l / 128)); i <= static_cast<int64_t>(std::floor((b.r - 0.001) / 128)); ++i)
+                (*marked)[key(i, j)].push_back({b, level});
+    });
+    return [squares, marked, key](float sx, float sy) {
         int top = -1;
         for (const auto& s : squares)
             if (s.second.count(tile_square(sx, sy, s.first))) {
                 top = s.first;
                 break;
             }
-        return water::shadow_on() ? water::shadow_liquid(sx, sy, top) : top;   // test mode: the waters' model asked too
+        if (!marked->empty()) {
+            const auto it = marked->find(key(static_cast<int64_t>(std::floor(sx / 128)), static_cast<int64_t>(std::floor(sy / 128))));
+            if (it != marked->end())
+                for (const auto& t : it->second)
+                    if (t.second > top && t.first.contains(sx, sy)) top = t.second;
+        }
+        return top;
     };
 }
 }  // namespace

@@ -3560,7 +3560,9 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       again at the end, so a water just changed lies under the others there) - the higher does not hide the lower yet.
       Texts in the six packs, help page 55, the guide. Tested: `tools/test_water_layers.py` (the walkers' regions, a
       copy pasted after its original went, the outline; on 4096 x 3072 with 50 waters a plan of a water of 896 tiles
-      2.8 ms, its outline 0.01 ms, a click's queries 1 us); built, no new warning. Not seen in the game yet.
+      2.8 ms, its outline 0.01 ms, a click's queries 1 us); built, no new warning. Seen in the test rig 2026-12-17: l16's lakes
+      selected, dragged, raised, deleted, copied over each other, saved, opened, run and back; l11's dragon kept in its area;
+      l15's sheet of 430 tiles; a new map of 4096 x 3072.
   371. Editor, the waters as things of the map, three faults of 370 the test rig's first round found (2026-12-17): after
       an undo or a redo the water was no longer selected, so PgUp, Del or Ctrl+C right after Ctrl+Z did nothing - now it is
       found again by its objects still there (the step's, when it changed that water; the one most of them belong to) with
@@ -3570,7 +3572,8 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       still, as the objects' drag does since its own fix; PgUp / PgDn / Home pressed during the drag are kept to the drop, one
       step with the move. The kind's level (`water_level_of`, which the rows, the height tag and the drowning's WATER_Z read,
       some of them every frame) is read from the waters' model once a change instead of a scan of every object; the own
-      regions' set and the panel read only the model. Built, no new warning. Not seen in the game yet.
+      regions' set and the panel read only the model. Built, no new warning. Seen in the test rig 2026-12-17 (Del twice and its
+      undo, a drag while the map scrolls).
   372. Editor: liquids only in the Water tool, regions only in the Region tool (the maintainer's decision of 2026-12-16;
       the stage 3 plan's second delivery). The Water and lava tool's row has SHAPE: BRUSH (the lake with a shore, as
       before) / RECTANGLE (S): a drag lays the kind over the 128 squares of a rectangle, the surface only, as the missions'
@@ -3588,14 +3591,17 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       step of the history. Texts in the six packs (the water words de, hu, ru and cs had in English translated), help pages
       11, 32 and 55, the guide; `tools/ground_fuzz.py` picks the Water tool's kinds by their words and lays its sheets with
       RECTANGLE. Tested: `tools/test_water_layers.py` (plan_create, plan_add_cells, plan_remove_cells, plan_convert,
-      plan_set_fog with the invariants after each); built, no new warning. Not seen in the game yet.
+      plan_set_fog with the invariants after each); built, no new warning. Seen in the test rig 2026-12-17: RECTANGLE, growing,
+      cutting, THE WHOLE MAP, undo and redo, save and load, run and back; KIND LAVA, FOG UNDER WATER and DARKENS; the random
+      series (seeds 23, 24) with RECTANGLE's sheets, every way back 0 px.
   373. Editor, a water the ground hides is said (the test rig's pictures of 370, 2026-12-17): a lake dug into flat ground and
       dragged away lies under the ground at its level (its hollow stays where it was dug, decision 1 of 16.12), and nothing
       was drawn or said. After a move, a paste, a copy or a level change a water of which under a tenth shows (the ground
       seen over its tiles against its level, at most 2400 points a water) is said in the status line with the way out
       (Home: just over the ground under its middle), and its outline turns orange-red; while it is dragged the outline of
       where it would lie does so too, and the status line says it once. Help page 55 and the guide also say that lakes of
-      one kind whose squares touch are one water. Built, no new warning. Not seen in the game yet.
+      one kind whose squares touch are one water. Built, no new warning. Seen in the test rig 2026-12-17 (Home out of the
+      ground, THE WHOLE MAP said hidden).
   374. Editor: one rule for "wet" (the ground audit of 2026-12-17, F1): a point is wet only under a liquid tile's square at
       that tile's level, and a bed of the Water tool's is carried by Ground height (and by any step that moves the ground:
       track, buildings) only onto a wet point. Carried as any fine relief, ground raised beside a lake took its bed's depth
@@ -3614,20 +3620,111 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       unseen under it all) - now from the last new water's level, else from the ground at the view's middle; a new water
       the ground hides is said as a moved one is (373). The height tag said "HIDDEN HERE" on a lake plainly seen when its
       box's middle lay on an island - it now stands on the point nearest the middle where the water shows. Tested
-      (`tools/test_water_layers.py`: an erase frees its id, the other lake found again by its tiles); built.
+      (`tools/test_water_layers.py`: an erase frees its id, the other lake found again by its tiles); built. Seen in the test
+      rig 2026-12-17.
   376. Editor: a water's PARTS, SPLIT (the maintainer's wish of 2026-12-17: two lakes painted near each other count as one
       water, as their squares touch). The panel of a water whose seen water falls into parts that do not meet shows PARTS:
       n with SPLIT: each part becomes a water of its own by marks alone (`water::parts_of`, `water::plan_split`) - no tile
       moves; the largest keeps its id and its own regions, each other part gets a splash region of its own over its box;
       one step of the history. Two touching tiles' water meets where it shows 2 px into both, every 4 px along their common
       side (at a corner, at the corner); a tile whose water is all hidden joins the part it touches, never two parts into
-      one. Texts in the six packs, the guide. Tested (`tools/test_water_layers.py`); built. Not seen in the game yet.
+      one. Texts in the six packs, the guide. Tested (`tools/test_water_layers.py`); built. Seen in the test rig 2026-12-17:
+      SPLIT with undo, redo, save and load, each lake moving alone.
   377. Editor, the Water tool's NEW (the test rig, 2026-12-17): a rectangle of 1 px - the one LEVEL - + start from at the
       view's middle, and the preview's at a drag's start - or a thin one holds no cell's middle, so NEW was 2 on ground 70
       (LEVEL + went 3, 4, 5; "1 squares at level 2"). Now such a rectangle takes the ground seen at its middle (the front
       cell whose place holds it; past the map's edges the nearest), and a middle hidden by ground in front no longer counts
       (it is always lower than the cell hiding it, so a big rectangle's level is the same as before) -
       `water::new_water_level`, tested on a 1 px box, a thin one, one past the bottom edge and one on a hill's face; built.
+      Seen in the test rig 2026-12-17 (LEVEL 73 from NEW on ground 70).
+  378. Editor, the waters as things of the map, four things of the test rig's pictures (2026-12-17): a small lake plainly
+      seen was outlined as hidden (under a tenth of its squares showed) - a water is hidden now when under 32 x 32 px of it
+      shows, weighed at 8 x 8 points a tile (at most ~24,000 a water); SPLIT left the largest part its old region over both
+      lakes, so the other lake's place went on splashing after it moved - each part's own rectangle is trimmed to its part
+      (one over the whole map left alone); two lakes sharing a square showed no PARTS row - the row says so now ("1 - TWO
+      LAKES SHARE A SQUARE"), with the way to part them in its tip; a map with brush lakes moved away said at its next load
+      "the ground's depth put down ... where an older version's levelling left it" (90 and 465 px) - the brush keeps the
+      picture over lowered cells under a tile where putting it down would show or hide the water, and a lake moved, raised or
+      cut left that band in squares now dry: the squares a water's step leaves dry follow the cells now (the F1 rule's
+      other half), a part of the step. In test mode T<text> clicks the open panel's choices by their words too. Built, no
+      new warning.
+  379. Editor, the Water tool's brush and eraser on the waters' model (delivery 3's first part, PLAN-water-delivery3-brush):
+      a stroke begun on a water changed in the editor (marked) paints into that water - its level, its grid (a moved
+      water is off the missions' grid), its mark, so it stays one water apart from a lake of its kind it comes to touch -,
+      its generators and its own region (marked; made when it has none) grown over the stroke. Another water in a cell
+      there, of any kind and any level, goes over to it only when the stroke has gone over all of the water its tile shows
+      (judged pixel by pixel on that tile's own square at its own level), else the cell is held, as today's stroke holds
+      another kind's square. The eraser takes a marked water's tiles by the model, each by its own square at its own level
+      (one the brush reached whose square is dry or dug back), with the generators over it, and a marked water left with
+      no tile with its own regions; the land under a liquid comes back at the marked waters' levels too. A stroke begun on
+      an unmarked water or on none is today's stroke, byte for byte, and the eraser takes the unmarked waters as before:
+      an old map the brush paints is the same as before. BED: OFF / ON in the brush's row (the maintainer's decision 2 of
+      2026-12-16): the kind's bed texture under the brush only when on, off by default; `tools/ground_fuzz.py` presses
+      BED: ON at its brush steps, so its runs compare with the builds before (a build without the row clicks nothing
+      there). Texts in the six packs, the guide. Tested: `tools/test_water_layers.py` (the target, the cells of a moved
+      water's grid); built, no new warning. Seen in the test rig 2026-12-17 (painting into a moved lake at its level, two
+      waters counted, the eraser by tile, every undo exact, BED).
+  380. Editor, the waters, six faults of the test rig's seventh round (2026-12-17). (1) Lava at 58 painted over a light
+      water at 55 showed the light water's pale blue over it: the engine draws a layer list from its end, so the older tile,
+      first in the list, is drawn on top. After every step of the waters the tiles that meet one of another level are put
+      in order among their own slots, the highest first (`water::draw_order`; a map whose waters of different levels do
+      not overlap keeps its order, and a load changes nothing): the higher water is the one seen, in the editor and in the
+      game. (2) Today's stroke never weighed a water changed in the editor (marked, on its own grid and level) - the lava
+      laid its tiles beside the moved lake's; now it weighs them by the model as the marked stroke does, and both replace a
+      square when less than 32 x 32 px of the other water would still show there (slivers 2 px wide outside the strokes
+      held squares before; an old map's stroke changes too, where only such a rest held a square); the status line says
+      how many squares were held and why. (3, 6) The squares a step of the
+      waters leaves dry were judged on the screen at the water's level, so the top 20 px of a square on ground 70 under a
+      water at 50 were missed (the load then put 1039 px down as "an older version's levelling", and the hollow had a hard
+      notch where the follow stopped), and a level's step counted the whole water as left: each PgUp put a little of the
+      band the brush keeps over lowered cells down, and the raised water showed it as two thin hooks. Now they are judged
+      on the map, by the ground's point (`water::left_dry`, `ground_depth_follow_stroke`'s `gone_ground`), a tile laid
+      again in its place leaves none, and the water under a point is the model's at its own level and grid
+      (`liquid_over_map` too: it put a moved lake's tiles on the kind's grid at the kind's level). (4) A new lake took a
+      moved lake's level, 55, not the 50 the kind's rule gives: a kind's level is now its unmarked tiles' alone
+      (`WaterSquares::free_level`), and the old stroke no longer grows a marked water's own region for a lake of its own.
+      (5) The eraser takes a marked tile it reached that shows less than 32 x 32 px, and the rest of a water it reached
+      once all of it together shows less (specks of a few px stayed); a marked water left with no tile, by the eraser or
+      by another water's stroke, loses its own regions (one a walker stands in stays). Maps saved by the builds of
+      2026-12-17 after such a drag can still say the levelling once at their next load. Tested
+      (`tools/test_water_layers.py`: the drawing order, the dry squares of a move, a drag, a level's step, an erase);
+      built, no new warning. Seen in the test rig 2026-12-17 (the new lake at 50 with its own region, lava replacing the
+      squares, the eraser, every undo, no "older version" line after a drag).
+  381. Editor, the band at a lake's edge (the test rig's round d8, 2026-12-17): thin hooks at the ends of a lake moved and
+      raised, a strip of lava apart from its body along the upper edge, a hard line across a lake's hollow once the lake was
+      moved away. One cause: under a water the brush's hollow in the picture and the cells' (which shows 20-25 px lower on
+      the screen) differ, and the stroke's end made each pixel there follow the cells when both stood on one side of the
+      level at the time - a mix right for that level alone. Now one rule after every step of the waters: under a liquid's
+      tile the picture stays as dug (the water's shape at any level), a dry pixel follows the cells, and the squares a step
+      leaves dry keep their colours (the bed's colour was given back where the depth went up). Worked out in an offline
+      model of the band, which gives the hooks and the line with the rule before and neither with this one. A lava stroke
+      whose squares were held dug the ground, and the light water there filled it (the lake grew while lava was painted):
+      a dab lays its tiles first and does not dig a held square. The lava there was at 50, not 55: begun in a moved light
+      lake it took the light kind's other lake's level - a stroke begun in another kind's water takes that water's level
+      from the model while the map has waters changed in the editor. Maps made by the builds of 2026-12-17 keep hooks and
+      ridges their strokes made; brush strokes on any map now leave the picture under the water as dug. Built, no new
+      warning. Seen in the test rig 2026-12-17 (round d9: no hooks, the raised and grown lake smooth, the hollow soft with
+      its bed before and after a load, lava at 55 without a strip, no bump while held, every undo exact).
+  382. Editor, the Water tool's eraser and the last of the waters' stage 3 (the test rig's round d9, 2026-12-17). The
+      eraser's shore was cut in the cells' 8 px steps and straight along the squares, with crumbs beside - main's eraser
+      does the same: its dab gave a pixel its original depth whole inside a hard circle and on every cell it gave back past
+      it, its stroke's end did so wherever a cell was back, and a tile stayed while one pixel of its square showed water and
+      went once its cells were back whatever still showed. Now the depth goes back by the brush's weight, as the brush
+      lowered it (ground_depth_follow_cells's EraseSoft: each pixel's highest weight of the stroke kept, from where the
+      stroke found it, never past the original), the stroke's end leaves the soft edge alone, and the tiles are settled
+      by one rule for every water, from the model (erase_settle): a tile the brush reached goes when its square shows no
+      water, or none the Water tool lowered with its cells back; a rest under 32 x 32 px goes unless its water joins a
+      kept tile's of its water across their side. Worked out in the offline model of the band (main's eraser gives the
+      steps and the straight cut, this one a soft shore). A held square freed later in the same stroke gets the digging of
+      the stroke's earlier dabs within it (the lava's arm ended in a straight edge there). Stage 3: the flood sheet's
+      squares are derived (a tile of the flood's kind in a square the Water tool never dug, which <map>.lakes keeps over a
+      load) instead of a set kept for the session (g_sheet_tiles, gone) - the eraser no longer makes land up over a
+      reloaded map's sheet (F14 of the ground audit), mission 15's own too; nor under a water changed in the editor (a
+      RECTANGLE's sheet, a moved lake's new place: the map's own ground), and such a water over ground never dug goes where
+      the eraser reaches, as a sheet. liquid_over_map reads the waters' model (its shadow check found no difference since
+      the marked tiles stand at their own place; the objects while a water stroke's step is not made yet); water_squares and
+      water_in_square stay as they are (their shadow checks differ: the kinds' squares are not the model's waters). F15
+      stays open. Built, no new warning. Not seen in the game yet.
   Every fix checks the expected bytes; when something doesn't match, it skips the fix and
   writes the reason to `logs\LocoFix.log` of the game folder. The library works only with the exe
   from 2003-10-07 (date in the PE header).

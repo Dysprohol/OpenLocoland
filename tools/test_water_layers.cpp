@@ -471,6 +471,55 @@ int main() {
         const water::Plan bn = water::plan_set_fog(mb2, b2, mb.all()[0].id, water::Fog());
         expect(built(replay(b2, bn), 4096, 4096).regions().empty(), "... its fog taken away: that region with it");
     }
+    {   // the higher water wins: lava at 58 laid after a light water at 55 over the same square (the test rig, brush_24)
+        const std::vector<Object> t = {cell(LIGHT, 0, 0, 55), cell(LIGHT, 5, 0, 55), cell(LAVA, 0, 0, 58), cell(LAVA, 9, 0, 58)};
+        const auto d = water::draw_order(t);
+        expect(d.size() == 2 && d[0] == std::make_pair(size_t(0), size_t(2)) && d[1] == std::make_pair(size_t(2), size_t(0)),
+               "draw_order: the lava over the light water goes before it in the list (drawn last, on top); the others keep their slots");
+        expect(water::draw_order({t[2], t[1], t[0], t[3]}).empty(), "... in that order already: nothing");
+        expect(water::draw_order({cell(LIGHT, 0, 0, 55), cell(DARK, 0, 0, 55)}).empty(), "... two kinds at one level: the order kept");
+        expect(water::draw_order({cell(LIGHT, 0, 0, 55), cell(LAVA, 3, 0, 58)}).empty(), "... not over each other: the order kept");
+        // a tile 40 px off the grid at 55 meets the lava's square at 58 in part (the moved lake of the test rig)
+        const auto m = water::draw_order({tile(LIGHT, 104, 64, 55, 1), cell(LAVA, 1, 0, 58)});
+        expect(m.size() == 2 && m[0].second == 1, "... a moved lake's tile meeting the lava's in part: the lava first");
+    }
+    {   // the squares a step leaves dry: judged on the map, a level's step none (the test rig's hooks and 1039 px)
+        const std::vector<Object> o = {cell(LIGHT, 2, 2, 50), cell(LIGHT, 3, 2, 50), cell(LIGHT, 4, 2, 50)};
+        const water::Model m = built(o, 2048, 1536);
+        const int id = m.all()[0].id;
+        const water::Plan mv = water::plan_move(m, o, id, 40, 0);
+        const water::DryMap d = water::left_dry(o, mv, built(replay(o, mv), 2048, 1536));
+        expect(!d.empty() && d.has(256 + 10, 300) && d.has(256 + 39, 260) && !d.has(256 + 41, 300) && !d.has(600, 300),
+               "left_dry: a lake moved 40 px right leaves only the 40 px strip at its left");
+        expect(d.has(256 + 20, 256 + 5), "... the top of a square too (on the map: its top 20 px were missed on the screen at level 50)");
+        const water::Plan up = water::plan_set_level(m, o, id, 55);
+        expect(water::left_dry(o, up, built(replay(o, up), 2048, 1536)).empty(), "... a level's step: no square left dry");
+        const water::Plan down = water::plan_move(m, o, id, 0, 182);
+        const water::DryMap dd = water::left_dry(o, down, built(replay(o, down), 2048, 1536));
+        expect(dd.has(300, 260) && dd.has(300, 383) && !dd.has(300, 440) && !dd.has(100, 300), "... dragged 182 px down: the squares above its new place");
+        const water::Plan gone = water::plan_erase(m, o, id);
+        const water::DryMap dg = water::left_dry(o, gone, built(replay(o, gone), 2048, 1536));
+        expect(dg.has(256, 256) && dg.has(639, 383) && !dg.has(640, 300), "... erased: all of its squares");
+    }
+    {   // the brush's target and cells: a marked water moved off the missions' grid, an unmarked one beside it
+        std::vector<Object> o = {cell(DARK, 0, 0, 30), cell(DARK, 1, 0, 30), cell(DARK, 8, 0, 50), cell(LIGHT, 8, 0, 60)};
+        const water::Model m0 = built(o, 4096, 4096);
+        const int lake = m0.top_at(64, 64 - 30)->id;
+        // the first lake moved 40 px right and 10 down: marked, its grid from 40, 10
+        const water::Plan mv = water::plan_move(m0, o, lake, 40, 10);
+        const std::vector<Object> o2 = replay(o, mv);
+        const water::Model m = built(o2, 4096, 4096);
+        const water::Layer* t = water::brush_target(m, 1, 40 + 64, 10 + 64 - 30);
+        expect(t && t->id == lake && t->level == 30 && t->ox == 40 && t->oy == 10, "brush_target: the moved lake, marked - its level 30, its grid from 40,10");
+        expect(!water::brush_target(m, 1, 8 * 128 + 64, 64 - 50), "... on an unmarked dark water: none (painted as before)");
+        expect(!water::brush_target(m, 1, 8 * 128 + 64, 64 - 60 + 5) && !water::brush_target(m, 1, 3000, 3000), "... under the light water on top there, or on dry ground: none");
+        expect(!water::brush_target(m, 0, 40 + 64, 10 + 64 - 30), "... of another kind than the brush's: none");
+        const auto c = water::cell_under(40 + 128 + 5, 10 + 5 - 30, 30, 40, 10);
+        expect(c.first == 1 && c.second == 0, "cell_under: the cell of the lake's own grid");
+        const water::Cells cs = water::brush_cells(40 + 128, 10 + 64 - 30, 20, 30, 40, 10);
+        expect(cs.size() == 2 && cs[0] == std::make_pair(0, 0) && cs[1] == std::make_pair(1, 0), "brush_cells: a brush on the edge of two cells reaches both");
+        expect(water::box_distance({0, 0, 10, 10}, 5, 5) == 0 && water::box_distance({0, 0, 10, 10}, 13, 14) == 5, "box_distance");
+    }
     {   // NEW's level: ground 70 everywhere (128 x 146 cells: 96 rows and 50 past the last), a hill of 120 at cells 60-63, 40-43
         const int gw = 128, rows = 146;
         auto ground = [](int cx, int cy) { return cx >= 60 && cx <= 63 && cy >= 40 && cy <= 43 ? 120 : 70; };
@@ -500,6 +549,13 @@ int main() {
         expect(sp.ok && moved == 0 && m2.all().size() == 2 && m2.all()[0].touched && m2.all()[1].touched && m2.get(l.id) && m2.get(l.id)->tiles.size() == 2,
                "plan_split: two waters by marks alone, no tile laid again, the largest keeps its id");
         expect(m2.own_regions(m2.all()[0].id).size() == 1 && m2.own_regions(m2.all()[1].id).size() == 1, "... each with a splash region of its own");
+        {   // each region trimmed to its part: the old 512 x 256 over both lakes is now 256 x 128 over the first
+            const water::Region* r0 = m2.own_regions(l.id)[0];
+            const water::Layer* other = m2.all()[0].id == l.id ? &m2.all()[1] : &m2.all()[0];
+            const water::Region* r1 = m2.own_regions(other->id)[0];
+            expect(r0->w == 256 && r0->h == 128 && r0->x == 128 && r1->w == 256 && r1->h == 128 && r1->x == 384 && r1->y == 192,
+                   "... each region trimmed to its part's box (the old one spanned both lakes)");
+        }
         checked(m2, o2, "split");
         expect(!water::plan_split(m, o, l.id, {parts[0]}).ok, "... one part: refused");
         // a hidden tile between: joins the lake it touches with more tiles, never both into one
