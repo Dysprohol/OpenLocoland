@@ -104,6 +104,23 @@ void edit_message_saved(const std::string& map);
 void panel_saved(const std::string& file);   // editor_panel.cpp: the SAVED notice
 void panel_saved_lines(const std::string& mods, const std::string& warning);   // and the mods the map uses under it
 void edit_message_line(const std::string& text);
+std::string match_map_save_note(const std::string& map);   // lan.cpp: a match map after its save - in HOST GAME's list, or why not
+// A match map just saved: its script compiled as a network match compiles it (PVP: its match branch, compiled only
+// there), only compiled - "" when it compiles, else the compiler's first error for the SAVED notice (and the log).
+std::string match_script_note(const std::string& map) {
+    if (map.size() < 4) return "";
+    const std::string lgc = map.substr(0, map.size() - 4) + ".lgc";
+    const ScriptCheck check = script_check_match(lgc);
+    if (check.ok || check.missing) {
+        patch::log("editor: %s - the script compiles as a network match compiles it%s", map.c_str(), check.missing ? " (no script)" : "");
+        return "";
+    }
+    patch::log("editor: %s - the script does not compile in a network match: %s | %s", map.c_str(), check.line.c_str(),
+               check.near_text.c_str());
+    return ui_printf(ui_format("MatchMapNoCompile", "MATCH MAP: its script does not compile in a match (the match would "
+                                                    "not start): %s"),
+                     check.line.c_str());
+}
 const char* edit_wheel_words(const char* text);   // editor_edit.cpp: "Ctrl+wheel" as the Menu panel's WHEEL line has it
 void edit_message_size(const char* key, const char* english, int w, int h);
 void install_editor_edit();
@@ -926,6 +943,13 @@ bool save_map(const std::string& path, bool say = true) {
     if (!missing_line.empty()) note += " - " + missing_line;
     const std::string mission_note = mission_save_note();   // the wholes the map's own script works itself
     if (!mission_note.empty()) note += " - " + mission_note;
+    const std::string match_note = match_map_save_note(target);   // a match map: in HOST GAME's list, or why not (lan.cpp)
+    // and its script as a match compiles it: an error said first
+    const std::string compile_note = match_note.empty() ? std::string() : match_script_note(target);
+    if (!match_note.empty()) {
+        patch::log("editor: %s - %s", target.c_str(), match_note.c_str());   // the log says it too (tests)
+        note += " - " + (compile_note.empty() ? match_note : compile_note + " - " + match_note);
+    }
     if (mission_own_script())
         edit_message_line(ui_printf(ui_format("MsgSavedOwnScript", "saved as %s - its script as it was: the editor does not "
                                                                    "write it (Mission settings)"),
@@ -935,6 +959,8 @@ bool save_map(const std::string& path, bool say = true) {
     panel_saved(target);   // SAVED in the middle of the view
     panel_saved_lines(uses_line, missing_line);
     panel_saved_lines("", mission_note);
+    if (!compile_note.empty()) panel_saved_lines("", compile_note);
+    if (!match_note.empty()) panel_saved_lines("", match_note);
     return true;
 }
 
@@ -2191,10 +2217,17 @@ void editor_level_loaded(void* w) {
                 const std::string now = game_path(map);
                 std::string left;
                 if (custom_map_delete(folder, left)) {
-                    const std::string said =
+                    std::string said =
                         g_removal == Removal::Moved
                             ? ui_printf(ui_format("MsgSavedMoved", "saved as %s, the old folder maps\\%s is removed"), now.c_str(), folder.c_str())
                             : ui_printf(ui_format("MsgRenamed", "renamed: %s, the old folder maps\\%s is removed"), now.c_str(), folder.c_str());
+                    // a match map under its new name: in HOST GAME's list, or why not (a name with a space ...)
+                    const std::string match_note = match_map_save_note(now);
+                    if (!match_note.empty()) {
+                        patch::log("editor: %s - %s", now.c_str(), match_note.c_str());
+                        const std::string compile_note = match_script_note(now);   // said first
+                        said += " - " + (compile_note.empty() ? match_note : compile_note + " - " + match_note);
+                    }
                     edit_message_line(said);
                 } else {
                     // the new map is whole and open; what is left of the old folder is said, where it is

@@ -3619,6 +3619,38 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       lowest box above the state bar at every size, a line too wide for the picture - the hint, in every pack -
       wrapped at its spaces; the pause's rows are wrapped to their room too. The rig's sequence-depo-build.txt has
       each player build in their rebuilt factory.
+  363. Network match: a map of one's own in HOST GAME's list without editing a file (lockstep-design.md section 2,
+      "The maps"; the maintainer, 2026-12-17: "a more convenient way to add a map to multiplayer than only flagging
+      it in the editor"). The MAP row offers, after the lines of maps\pvp.lst (as they are), every installed map whose
+      own script says it is a match map - the editor's Mission settings > MULTIPLAYER > MATCH MAP, `#define PVP_MAP`
+      not 0 outside comments in the script's first 64 KB, read as bytes (`mp_maps.h marked`) -, found and titled as
+      the custom maps page does (never the scratch folders, the template, the campaign's or a players' campaign's
+      missions), sorted, no doubles, at most 200; read when the page opens and at each step of the row, so a map
+      switched off or removed is gone without a restart, and the map hosted is the one the row showed. The row steps
+      ten maps with Shift. The joining side looks the host's map up in its own list by the same rule, the same path but
+      for the case of its ASCII letters, its own entry taken (`mp_maps::find`: never "..", a drive, a path as sent; nothing of a map is ever sent or
+      downloaded), and says what is missing: the map, or its switch, and what to do. A map whose path cannot go on the
+      wire (a space, a letter outside ASCII, over 64 characters) is not carried but said: in the editor when MATCH MAP
+      is switched on and after the save - also a save under a new name and a rename, which move the map (otherwise the save says
+      "in HOST GAME's list"), on the MULTIPLAYER page's
+      lines and in LocoFix.log. Found by the test: a map made a match map in the editor did not compile in the match
+      (`Undeclared identifier 'ArrivalsTact'`, back to the menu) - the editor wrote its match function (PvpApply,
+      `<editor pvp>`) right below header.lgc's line, above the arrivals' block whose ArrivalsTact it calls (on a script
+      with no arrivals' runner it called it all the same); the block now goes below the arrivals' block (an earlier
+      save's block is moved there on the next save) and calls ArrivalsTact only when the script has the runner; the template's empty match block
+      (`game/maps.new/template/template.lgc`) stands below the arrivals' block too. After the save of a match map the
+      editor compiles its script as a match compiles it (PVP defined, only compiled: `script_check_match`) and the SAVED
+      notice says the first error. The note of the maps not offered stands on HOST GAME's page alone (LAN and internet:
+      LanText 23-27), not on the other pages of MULTIPLAYER. Found by the same test: a map saved twice gave another
+      script each time - the trains' orders (`order_*[]`, the enemy's `ATA_PATROLn`) were written in the order of the
+      objects' addresses, which differ at every load; they are written in the order of the trains' places now
+      (`edit_train_patrols`). Texts in the six packs, GUIDE.md and PRZEWODNIK.md. Tested: `tools/test_mp_maps.py`
+      (the mark - on, off, commented out, in a block comment, a big file, CR / LF / CRLF -, the path rule, the lookup
+      refusing "..", absolute, a map not listed; another case found as this game's own entry); built, no new warning. Checked in the test rig (two games over
+      127.0.0.1, the page by its keys): a map saved and switched in the editor is in the MAP row, hosted and joined, the
+      match ran with every step's hash the same on both sides (6241 steps), also with the joiner's folder and files
+      spelled in lower case (3105 steps); the joiner without the map, and with it switched off, is refused with what to
+      do; a map switched off leaves the host's row; a name with a space is said in the editor and on the page.
   365. Mods: a mod's script that seemed not to load the first time (mods.md "A mod's script"; a modder on Discord,
       2026-12-17: "I tested script with `Log` and there is nothing in the output", three hours later "it probably just
       didn't load first time"). Three ways it was silent: (1) the mods' scripts were read once a run, at the game's

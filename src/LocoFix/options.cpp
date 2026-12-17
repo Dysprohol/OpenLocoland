@@ -51,6 +51,7 @@ bool draw_layer_active(std::string* device);   // draw_layer.cpp: LocoFixDraw dr
 bool add_dgvoodoo_window(HWND owner, std::string* id);   // draw_voodoo.cpp: the launcher's "...Try dgVoodoo2..."
 
 bool mp_on();   // mp.cpp: the network mode - the scripts' PVP (maps\script\pvp.lgc opens as pvp_on.lgc)
+bool script_check_as_match();   // script_check.cpp: a match map's script compiled as a match compiles it
 
 namespace {
 
@@ -280,6 +281,7 @@ std::string option_file(const char* path) {
         const size_t n = std::strlen(o.file);
         if (!o.on || p.size() < n || _stricmp(p.c_str() + p.size() - n, o.file) != 0) continue;
         if (p.size() > n && p[p.size() - n - 1] != '\\') continue;
+        if (script_check_as_match()) return {};   // as in a match: the options' files not taken
         const bool match = mp_on();
         const std::string on_file = p.substr(0, p.size() - 4) + "_on" + p.substr(p.size() - 4);
         if (o.said != int(match)) {   // which file the scripts got: once, and again when a match begins
@@ -297,7 +299,7 @@ HANDLE WINAPI CreateFileA_options(LPCSTR name, DWORD access, DWORD share, LPSECU
                                   DWORD disposition, DWORD flags, HANDLE template_file) {
     std::string variant;
     if (disposition == OPEN_EXISTING) variant = option_file(name);
-    if (disposition == OPEN_EXISTING && variant.empty() && name && mp_on()) {
+    if (disposition == OPEN_EXISTING && variant.empty() && name && (mp_on() || script_check_as_match())) {
         const size_t n = std::strlen(name);
         if (n >= 7 && _stricmp(name + n - 7, "pvp.lgc") == 0 && (n == 7 || name[n - 8] == '\\' || name[n - 8] == '/'))
             variant = std::string(name, n - 4) + "_on.lgc";

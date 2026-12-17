@@ -192,8 +192,11 @@ What the game does about it, in layers:
    is finite and on the map, only the acts and train commands the input itself gives are allowed. A packet only for
    a turn the other machine can be at, at most 64 commands; a chat line 1-100 printable bytes; the strings of
    `Hello` cut at the end of their fields; the menu's lines at most 512 printable bytes, binary fields exact-length
-   hex, the seed, speed and money in their ranges, and the map's path only looked up in the local `maps\pvp.lst`,
-   never opened as given. Anything else ends the match or the connection.
+   hex, the seed, speed and money in their ranges, and the map's path only looked up in the local list of match maps
+   (`maps\pvp.lst` and the maps switched as match maps, lockstep-design.md section 2 "The maps"): an entry of the
+   same path but for the case of ASCII letters, this game's own entry taken, never `..` or a drive, never opened as
+   given; nothing of a map is ever sent or
+   downloaded (`mp_maps::find`, `tools/test_mp_maps.py`). Anything else ends the match or the connection.
 3. **DEP for the match's process** (`enable_dep` in `mp.cpp`: `SetProcessDEPPolicy`, with `--mp-host` / `--mp-join`,
    before the connection is made; it cannot be taken back). Data, heap and stack no longer run as code; LocoFix's
    code outside its image (trampolines, stubs) is on pages made executable. The menu's process gets it too when

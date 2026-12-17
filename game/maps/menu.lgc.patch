@@ -295,7 +295,7 @@
 -      if (k<j) Action(MenuCreate(468,j,X+xmaps[j],Y+ymaps[j],20),act_menudisable,0,0);
 +      if (k<j && !option_unlock_all) Action(MenuCreate(468,j,X+xmaps[j],Y+ymaps[j],20),act_menudisable,0,0);
        else 
-@@ -285,2 +505,1206 @@
+@@ -285,2 +505,1212 @@
    levelmenu_created=1;
 +}
 +KillCustomMenu()
@@ -1141,6 +1141,7 @@
 +  if(multi_page==MP_SERVER) s=s+itoa(multi_first)+"|";
 +  if(multi_page==MP_MODE && multi_net) s=s+itoa(multi_server)+"|"+LanText(103+10*(multi_server-1))+"|";
 +  s=s+LanText(10)+"|"+LanText(11)+"|"+LanText(12)+"|"+LanText(21)+"|"+LanText(22)+"|"+LanText(20);
++  if(multi_page==MP_HOST || multi_page==MP_NET) s=s+"|"+LanText(23)+"|"+LanText(24)+"|"+LanText(25)+"|"+LanText(26)+"|"+LanText(27);
 +  return s;
 +}
 +// The password and the code are forgotten when the page they were typed on is left: LanFocus(-n) clears field n in
@@ -1266,10 +1267,11 @@
 +  if(multi_page==MP_JOIN && multi_row==0 && !multi_net) LanFocus(3);
 +  if(multi_page==MP_JOIN && multi_row==0 && multi_net) LanFocus(4);
 +  if(multi_page==MP_JOIN && multi_row==1 && !multi_net) LanFocus(1);
-+  for(j=0;j<5;j++)   // the message: LanText 10-12, then 21-22
++  for(j=0;j<5;j++)   // the message: LanText 10-12, then 21-22; HOST GAME's page 23-27 (with the note of the maps not offered)
 +  {
 +    n=10+j;
 +    if(j>2) n=18+j;
++    if(multi_page==MP_HOST || multi_page==MP_NET) n=23+j;
 +    if(LanText(n)!="")
 +      multi_text[2*MP_ROWS+j]=PrintText(X+CUSTOM_X-12,Y+MP_MSG_Y+j*MP_MSG_DY+100,100,LanText(n),2);
 +  }
@@ -1314,6 +1316,8 @@
 +  multi_page=page;
 +  multi_row=-1;
 +  if(page==MP_HOST || page==MP_JOIN) multi_row=0;
++  // the maps of a match read anew as HOST GAME opens (LocoFix lan.cpp: pvp.lst and the maps switched as match maps)
++  if((page==MP_HOST || page==MP_NET) && (multi_map<1 || multi_map>LanMaps())) multi_map=1;
 +  if(page==MP_SERVER)   // the server chosen last is the row chosen, and shown
 +  {
 +    if(LanText(100+10*(multi_server-1))=="") multi_server=1;
@@ -1339,7 +1343,7 @@
 +// What row j does; d: -1 / 1 left / right on the map, the speed and the money, 0 a click or Enter.
 +MultiDo(int j,int d)
 +{
-+  int a,n;
++  int a,n,k;
 +  a=multi_act[j];
 +  if(a==MA_INFO) return 0;
 +  multi_row=j;
@@ -1360,8 +1364,10 @@
 +  {
 +    PlaySFX(24);
 +    n=LanMaps();
-+    if(d<0) multi_map--;
-+    else multi_map++;
++    k=1;
++    if(GetInputState()&INPUT_SHIFT) k=10;   // Shift: ten maps a step (a long list)
++    if(d<0) multi_map=multi_map-k;
++    else multi_map=multi_map+k;
 +    if(multi_map>n) multi_map=1;
 +    if(multi_map<1) multi_map=n;
 +  }
@@ -1502,20 +1508,20 @@
 +  }
 +  return 0;
  }
-@@ -373,2 +1797,4 @@
+@@ -373,2 +1803,4 @@
       DelReg("SOFTWARE\\Gromada\\steam\\Players","pstatebar"+itoa(num));
 +     for(i=CampaignCount();i>0;i--)   // the players' campaigns' progress
 +        DelReg(CAMP_PLAYERS,"c"+itoa(num)+"_"+CampaignFolder(i));
       if(num==GetReg("SOFTWARE\\Gromada\\steam\\Players","pd","-1"))
-@@ -414,2 +1840,3 @@
+@@ -414,2 +1846,3 @@
      Genocide(508);
 +    OptFieldsKill();
  
-@@ -440,2 +1867,3 @@
+@@ -440,2 +1873,3 @@
    MenuCreate(496,1,X+MENU_OPTIONS_SHIFT_X+72+99,Y+MENU_OPTIONS_SHIFT_Y+9,20);
 +  OptFieldsCreate(X,Y,20,300);
    optionsmenu_created=1;
-@@ -592,2 +2020,12 @@
+@@ -592,2 +2026,12 @@
        }
 +      for (i=0;i<OL_BUTTONS_N;i++){
 +        GetRCX(OL_BTN_X);GetRCY(BTN_Y+BTN_DY*i);
@@ -1528,7 +1534,7 @@
 +        custom_y=CUSTOM_Y;
 +      }
        GetRCX(BAR_X);GetRCY(BAR_Y);
-@@ -598,4 +2036,31 @@
+@@ -598,4 +2042,31 @@
        maps_def();
 +      custom_msg=CustomMapScriptError();   // a custom map's script failed: LocoFix brought the game back here
 +      custom_msg_long=custom_msg!="";
@@ -1561,7 +1567,7 @@
 +        }
 +        else if(custom_msg=="" && !GetReg("SOFTWARE\\Gromada\\steam\\Players","return","0")){
             EnableButtons(0);
-@@ -603,2 +2068,8 @@
+@@ -603,2 +2074,8 @@
             CreateUserMenu();
 +        }
 +        else if(custom_msg!="" || GetReg("SOFTWARE\\Gromada\\steam\\Players","return","0")=="2")
@@ -1570,7 +1576,7 @@
 +           SetMenuState(MENU_CUSTOM);
 +           CreateCustomMenu();
          }
-@@ -647,9 +2118,22 @@
+@@ -647,9 +2124,22 @@
        if (start){
 +        MultiTick();   // HOST GAME / JOIN GAME: a match agreed starts, the MULTIPLAYER page follows the hosting
          mvid=MenuVid(); i=MenuDir();
@@ -1594,12 +1600,12 @@
 +           if(i==MENU_CUSTOM || i==MENU_MODULE || i==MENU_CAMPAIGNS) i=MENU_EXIT+1;
 +           if(i==MENU_MODS) i=MENU_EXIT+2;
             do{
-@@ -657,3 +2141,3 @@
+@@ -657,3 +2147,3 @@
                 {
 -                  if (--i<0) i=MENU_EXIT;
 +                  if (--i<0) i=k;
                 }
-@@ -661,18 +2145,90 @@
+@@ -661,18 +2151,90 @@
                 {
 -                  if (++i>MENU_EXIT) i=0;
 +                  if (++i>k) i=0;
@@ -1700,7 +1706,7 @@
 +               else SetMenuState(menu_state);
 +            }
          }
-@@ -687,2 +2243,16 @@
+@@ -687,2 +2249,16 @@
              }
 +           else if(brief_exists && brief_state==-2 && CampaignMissionProblem(camp_open,camp_mission)!="")
 +           {
@@ -1717,7 +1723,7 @@
 +              CreateCustomMenu();
 +           }
             else
-@@ -708,3 +2278,31 @@
+@@ -708,3 +2284,31 @@
          //при нажатии на текст брифинга, при нажатии ' ' или Enter в брифинге
 -        if( mvid==467 ){
 +        if( mvid==OL_BUTTONS ){
@@ -1750,7 +1756,7 @@
 +        }
 +        else if( mvid==467 ){
            PlaySFX(24);
-@@ -715,2 +2313,8 @@
+@@ -715,2 +2319,8 @@
            KillLevelMenu();
 +          KillCustomMenu();
 +          KillHubMenu();
@@ -1759,7 +1765,7 @@
 +          MultiForget();   // MULTIPLAYER is left for another page of the menu
 +          KillMultiMenu();
            KillOptionsMenu();
-@@ -738,2 +2342,107 @@
+@@ -738,2 +2348,107 @@
            }
 +        }
 +        else if (menu_state==MENU_CUSTOM && !brief_exists){
@@ -1867,7 +1873,7 @@
 +          if((GetKey()==VK_RETURN || GetKey()==VK_SPACE) && hub_row>-1) k=hub_row;
 +          if(k>-1) HubSelect(k);
          }
-@@ -950,2 +2659,3 @@
+@@ -950,2 +2665,3 @@
           mvid=MenuVid(); i=MenuDir();
 +         OptFieldsClick(mvid);
           if(mvid==495)

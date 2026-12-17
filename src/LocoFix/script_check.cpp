@@ -106,6 +106,7 @@ std::vector<void*> g_open;
 bool g_failed = false;
 std::string g_line, g_near;
 
+bool g_as_match = false;   // script_check_match: the check's thread gets the files of a network match
 bool on_check() { return g_thread && GetCurrentThreadId() == g_thread; }
 
 // After an argument of a call the compiler takes a ',' if there is one and goes on until a ')': the
@@ -276,6 +277,17 @@ ScriptCheck check_file(const std::string& lgc) {
 }  // namespace
 
 ScriptCheck script_check(const std::string& lgc) { return check_file(lgc); }
+
+// As a network match compiles it: PVP defined (maps\script\pvp.lgc opened as pvp_on.lgc by options.cpp's CreateFileA
+// for the check's thread alone, script_check_as_match). Only compiled into the check's own Script, as script_check.
+ScriptCheck script_check_match(const std::string& lgc) {
+    g_as_match = true;
+    const ScriptCheck check = check_file(lgc);
+    g_as_match = false;
+    return check;
+}
+
+bool script_check_as_match() { return g_as_match && on_check(); }
 
 bool script_check_held(ScriptCheck& check) {
     if (g_held.ok) return false;

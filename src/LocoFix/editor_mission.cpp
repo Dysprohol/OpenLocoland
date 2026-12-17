@@ -60,6 +60,8 @@
 
 std::vector<TrainPatrol> edit_train_patrols();   // editor_edit.cpp: the trains' patrols of the held level
 void edit_message_text(const char* key, const char* english);   // editor_edit.cpp: a message of the status line
+void edit_message_line(const std::string& text);                // editor_edit.cpp: a line of the status line
+std::string match_map_switch_note(const std::string& map);       // lan.cpp: MATCH MAP switched on - HOST GAME and the name
 bool editor_unsaved_map(const std::string& map);   // editor.cpp: the editor's new map, not saved yet
 std::vector<UnitUnlock> edit_place_unlocks(std::vector<UnitUnlock>& unlocks);   // editor_edit.cpp: the factories' places now, the units to write
 std::string language_file(const std::string& path);   // language.cpp: the pack's copy of a file
@@ -3250,9 +3252,11 @@ const char PVP_TACT_CLOSE[] = "// </editor pvp tact>";
 // mode's step-0 union of the two armies' lists (mp.cpp share_build_lists) - with their limits for either
 // army (AddUnitLimit's limit first, its army last); then every frame the match rules and result (PvpTact)
 // with the game's tact and no enemy AI, as sandbox.lgc's match branch does. 1 in a match (main() returns
-// there), 0 otherwise; outside a match the body is compiled out.
-std::vector<std::string> pvp_runner() {
-    return {
+// there), 0 otherwise; outside a match the body is compiled out. ArrivalsTact (the arrivals' block, which comes
+// before this one: a function is known to the script only below its body) is called only when the script has the arrivals'
+// runner (arrivals.on: every map the editor writes has it, with or without arrivals to bring).
+std::vector<std::string> pvp_runner(bool arrivals) {
+    std::vector<std::string> lines = {
         "int pvp_added[]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};",
         "// The match map's one match function (Mission settings, MULTIPLAYER), called from the single line of main()'s pvp tact block.",
         "PvpApply()",
@@ -3303,6 +3307,8 @@ std::vector<std::string> pvp_runner() {
         "  return 0;",
         "}",
     };
+    if (!arrivals) lines.erase(std::find(lines.begin(), lines.end(), std::string("  ArrivalsTact();")));
+    return lines;
 }
 
 // A map without editor blocks (an author's own match script): the match settings that changed, written into
@@ -6037,6 +6043,11 @@ std::string mission_change(const MissionValues& values, std::string* english) {
         ui_english(was);
     }
     if (!error.empty()) return error;
+    // MATCH MAP switched on: where the map will stand with HOST GAME (lan.cpp - in its list once saved, or why not)
+    if (n.pvp.on && !g_mission.pvp.on) {
+        const std::string note = match_map_switch_note(g_map);
+        if (!note.empty()) edit_message_line(note);
+    }
     g_mission = n;
     return "";
 }
@@ -6626,14 +6637,23 @@ void mission_save(const std::string& map, const std::string& from) {
                                             indent + "#endif"};
         };
         bool missing = false;
-        if (b.pvp_open >= 0 && b.pvp_close > b.pvp_open) {
-            splices.push_back({b.pvp_open, b.pvp_close, on ? pvp_runner() : std::vector<std::string>{}});
+        // the block below the arrivals' one, whose ArrivalsTact it calls (a new arrivals' block goes in after header.lgc's
+        // line, pushed before this one); a block an earlier save put above the arrivals' block is moved below it
+        const bool arrivals_block = b.arrivals();
+        const int below = arrivals_block ? b.arrivals_close : b.header;
+        const bool above_arrivals = arrivals_block && b.pvp_open >= 0 && b.pvp_close > b.pvp_open && b.pvp_close < b.arrivals_open;
+        if (b.pvp_open >= 0 && b.pvp_close > b.pvp_open && !(on && arrivals.on && above_arrivals)) {
+            splices.push_back({b.pvp_open, b.pvp_close, on ? pvp_runner(arrivals.on) : std::vector<std::string>{}});
         } else if (on && b.header >= 0) {
+            if (b.pvp_open >= 0 && b.pvp_close > b.pvp_open) {
+                splices.push_back({b.pvp_open - 1, b.pvp_close + 1, {}});
+                patch::log("mission: %s - the match block moved below the arrivals' block", script.c_str());
+            }
             std::vector<std::string> block{PVP_OPEN};
-            const std::vector<std::string> body = pvp_runner();
+            const std::vector<std::string> body = pvp_runner(arrivals.on);
             block.insert(block.end(), body.begin(), body.end());
             block.push_back(PVP_CLOSE);
-            splices.push_back({b.header, b.header + 1, block});
+            splices.push_back({below, below + 1, block});
         } else if (on) {
             missing = true;
         }
@@ -6850,7 +6870,8 @@ bool mission_settings_from_file(const std::string& path) {
         {"end_destroy_all", IDC_END_DESTROY_ALL}, {"goal_destroy_all", IDC_GOAL_DESTROY_ALL},
         {"end_targets", IDC_END_TARGETS}, {"goal_targets", IDC_GOAL_TARGETS}, {"end_defend", IDC_END_DEFEND}, {"goal_defend", IDC_GOAL_DEFEND},
         {"end_capture", IDC_END_CAPTURE}, {"goal_capture", IDC_GOAL_CAPTURE},
-        {"pumpkins", IDC_PUMPKINS}, {"pumpkins_limit", IDC_PUMPKIN_LIMIT}};
+        {"pumpkins", IDC_PUMPKINS}, {"pumpkins_limit", IDC_PUMPKIN_LIMIT},
+        {"pvp", IDC_PVP}, {"pvp_money", IDC_PVP_MONEY}};   // MATCH MAP (1 / 0) and its START MONEY
     Fields fields = current_fields();
     std::map<int, bool> cleared;
     ArrivalsState arrivals = g_arrivals;
@@ -6979,6 +7000,13 @@ bool mission_settings_from_file(const std::string& path) {
     if (neutral_trains >= 0) n.factories.ai.neutral_trains = neutral_trains;
     if (peaceful >= 0) n.factories.ai.peaceful = peaceful;
     if (plans_given) n.factories.queue = plans;   // the factories are found by their places (edit_level_held, a save)
+    if (n.pvp.on && !g_mission.pvp.on) {   // MATCH MAP switched on, as the panel says it (mission_change)
+        const std::string note = match_map_switch_note(g_map);
+        if (!note.empty()) {
+            edit_message_line(note);
+            patch::log("mission test: %s", note.c_str());
+        }
+    }
     g_mission = n;
     g_arrivals = arrivals;
     if (own_script >= 0) g_own_script = own_script != 0;

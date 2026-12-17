@@ -1737,7 +1737,13 @@ stronę):
   Podaj je drugiemu graczowi. Samo hasło nigdy nie idzie przez sieć, a silne chroni wasz czat przed
   podsłuchem.
 - **PORT** - 7790. Zmień go tylko wtedy, gdy ten port zajmuje inny program.
-- **MAPA** - PERMAFROST albo CLIFFWOOD. (SANDBOX, też na liście, to goły poligon edytora.)
+- **MAPA** - PERMAFROST albo CLIFFWOOD (SANDBOX, też na liście, to goły poligon edytora), a także każda twoja
+  mapa zrobiona mapą meczu: w edytorze map Menu → **USTAWIENIA MISJI**, strona MULTIPLAYER, **MAPA MECZU** TAK, potem
+  zapisz mapę - zapis mówi wtedy, że jest na liście ZAŁÓŻ GRĘ. Strzałki w lewo i w prawo wybierają mapę, z Shiftem
+  po dziesięć. Nazwa mapy musi mieć angielskie litery i cyfry bez spacji (inaczej Menu → **ZMIEN NAZWE / USUN**; edytor i ta
+  strona o tym mówią). Drugi gracz potrzebuje tej samej mapy, tak samo przełączonej: daj mu ją (Menu → **EKSPORT
+  MAPY**), niech ją zaimportuje (Menu → **IMPORT MAPY**) albo włoży jej folder do `maps\`. Nic z mapy nie idzie przez
+  sieć; gdy dołączający jej nie ma, jego strona podaje mapę i mówi, co zrobić.
 - **TEMPO** - szybkość gry, od 0,5 do 2,0.
 - **PIENIĄDZE** - pieniądze każdej armii na start, po równo dla obu.
 

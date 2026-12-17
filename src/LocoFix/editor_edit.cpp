@@ -26330,6 +26330,11 @@ std::vector<TrainPatrol> edit_train_patrols() {
         for (uint8_t* k : train_of(first)) t.cars.push_back(nvid_of(k));
         out.push_back(t);
     }
+    // g_patrols is keyed by the objects' addresses, which differ at every load: in the order of the trains' places, so
+    // the script written (order_*[], the enemy's ATA_PATROLn) is the same at every save of the same map
+    std::stable_sort(out.begin(), out.end(), [](const TrainPatrol& a, const TrainPatrol& b) {
+        return std::tie(a.y, a.x, a.army, a.nvid) < std::tie(b.y, b.x, b.army, b.nvid);
+    });
     return out;
 }
 

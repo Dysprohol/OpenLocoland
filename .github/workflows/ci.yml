@@ -56,6 +56,9 @@ jobs:
       - name: Language packs' sections (LocoFix's texts in [Editor])
         run: python tools/test_lang_sections.py
 
+      - name: Match maps (the script's mark, the path rule, the joiner's lookup)
+        run: python tools/test_mp_maps.py
+
       - uses: actions/upload-artifact@v4
         with:
           name: LocoFix

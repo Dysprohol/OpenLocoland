@@ -188,8 +188,6 @@ int price_of[]={0};
 // start of a match and PVP_UNITS with pvp_vid[]/pvp_unit[] (the units a match's factories build) and
 // pvp_limit[] (at most that many of a unit, 0 none) - absent on a map that is no match map.
 #include "maps\script\header.lgc"
-// <editor pvp> the match map's rules (the MULTIPLAYER page) - written by the map editor when the map is saved
-// </editor pvp>
 // <editor arrivals> the trains that arrive (the Arrivals panel) - written by the map editor when the map is saved
 // ArrivalsTact() brings the trains of the arrays arrival_*[] (the settings' block above), once a
 // second: a wave comes when its time is there (the first after arrival_first s, the next ones
@@ -2309,6 +2307,8 @@ ArrivalsTact()
   return 1;
 }
 // </editor arrivals>
+// <editor pvp> the match map's rules (the MULTIPLAYER page) - written by the map editor when the map is saved
+// </editor pvp>
 
 int script_status=0;   // stage of the mission (for the mission's own code)
 int map_enemy=0;       // the enemy had units (the win waits for them)

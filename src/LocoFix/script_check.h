@@ -14,6 +14,11 @@ struct ScriptCheck {
 // Compiles `lgc` with the engine's compiler as Level_Load would, apart from the level: whether the
 // level's load would get its script or end the game.
 ScriptCheck script_check(const std::string& lgc);
+// The same as a network match compiles it (PVP defined): a match map's script, whose match branch is compiled
+// only then. Nothing of it runs and nothing of the level held changes.
+ScriptCheck script_check_match(const std::string& lgc);
+// True on the check's own thread while script_check_match compiles (options.cpp: pvp.lgc opens as pvp_on.lgc).
+bool script_check_as_match();
 
 // After a level's load in the editor: true, with why, when it is held without its script, which
 // does not compile (the editor's load of such a map closed the game before). Once a load.

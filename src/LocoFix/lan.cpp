@@ -66,6 +66,8 @@
 #include "game_loop.h"
 #include "lan_auth.h"
 #include "mp_files.h"
+#include "mp_maps.h"
+#include "custom_maps.h"
 #include "patch.h"
 #include "version_text.h"
 #include "cpace.h"
@@ -161,6 +163,8 @@ enum Text {
     TEXT_REPORT = 20,     // "1" when a refusal of files can be reported (the page's MAKE A PROBLEM REPORT, LanReport)
     TEXT_LINE4 = 21,      // the message's fourth and fifth lines (after TEXT_LINE's three)
     TEXT_LINE5 = 22,
+    TEXT_HOST_LINE = 23,  // 23-27: HOST GAME's page (LAN and internet) - the five lines, and when they have nothing else, the
+                          // note of the match maps not offered (a name with a space ...: not_offered_note); only there
     // The game servers of a match through the internet (wormhole.h server_list), 100 + 10 * place (from 0) + what:
     // 0 the name ("" no such place), 3 the relay's ping ("38 MS", "..." while it is measured, "---" when the relay
     // did not answer). Asking for a ping is what measures it (ping_text): the menu asks for the chosen server's only.
@@ -272,38 +276,120 @@ std::vector<std::string> words(const std::string& line, size_t max) {   // by sp
     return w;
 }
 
-// maps\pvp.lst: "<map> = <title>" a line (the title: the map's folder in capitals when there is none); only maps
-// that are there.
-std::vector<Map> read_maps() {
+// The maps of a match (docs/dev/lockstep-design.md section 2, "The maps"): the lines of maps\pvp.lst first - "<map> =
+// <title>" a line (the title: the map's folder in capitals when there is none), only maps that are there -, then every
+// installed map whose own script says it is a match map (mp_maps::marked: the editor's Mission settings > MULTIPLAYER >
+// MATCH MAP), as the custom maps page finds and titles them (custom_maps_found: never the editor's scratch folders,
+// the template, the campaign's missions or a players' campaign's, never a map that only pvp.lst names), sorted by
+// their titles. A map twice (in pvp.lst and switched) once, pvp.lst's. A path that cannot go on the wire or into the
+// menu's lines (mp_maps::path_problem: a space, not ASCII, over 64 characters) is not offered; such a switched map is
+// named in `not_offered` (folder: why), and the page says it. At most mp_maps::MAX_MAPS. Read from the disk each time:
+// a map saved, switched on or off, added or removed counts from the next read.
+struct MapsRead {
+    std::vector<std::string> not_offered;   // "<folder>" of a switched map whose name cannot be offered
+};
+std::vector<Map> read_maps(MapsRead* extra = nullptr) {
     std::vector<Map> list;
     const std::string game = patch::game_folder();
-    FILE* f = std::fopen((game + "maps\\pvp.lst").c_str(), "rb");
-    if (!f) return list;
-    char buf[512];
-    while (std::fgets(buf, sizeof buf, f) && list.size() < 64) {
-        const std::string line = trim(buf);
-        if (line.empty() || line[0] == ';' || line[0] == '#') continue;
-        const size_t eq = line.find('=');
-        Map m;
-        m.path = trim(line.substr(0, eq));
-        m.title = eq == std::string::npos ? "" : trim(line.substr(eq + 1));
-        if (m.path.size() > 64 || !printable(m.path) || m.path.find("..") != std::string::npos || m.path.find(' ') != std::string::npos)
-            continue;
-        if (GetFileAttributesA((game + m.path).c_str()) == INVALID_FILE_ATTRIBUTES) continue;
-        if (m.title.empty()) {
-            const size_t a = m.path.find('\\'), b = m.path.rfind('\\');
-            m.title = a != std::string::npos && b > a ? m.path.substr(a + 1, b - a - 1) : m.path;
-            for (char& c : m.title) if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
+    if (FILE* f = std::fopen((game + "maps\\pvp.lst").c_str(), "rb")) {
+        char buf[512];
+        while (std::fgets(buf, sizeof buf, f) && list.size() < mp_maps::MAX_MAPS) {
+            const std::string line = trim(buf);
+            if (line.empty() || line[0] == ';' || line[0] == '#') continue;
+            const size_t eq = line.find('=');
+            Map m;
+            m.path = trim(line.substr(0, eq));
+            m.title = eq == std::string::npos ? "" : trim(line.substr(eq + 1));
+            if (m.path.size() > 64 || !printable(m.path) || m.path.find("..") != std::string::npos || m.path.find(' ') != std::string::npos)
+                continue;
+            if (GetFileAttributesA((game + m.path).c_str()) == INVALID_FILE_ATTRIBUTES) continue;
+            if (m.title.empty()) {
+                const size_t a = m.path.find('\\'), b = m.path.rfind('\\');
+                m.title = a != std::string::npos && b > a ? m.path.substr(a + 1, b - a - 1) : m.path;
+                for (char& c : m.title) if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
+            }
+            list.push_back(m);
         }
-        list.push_back(m);
+        std::fclose(f);
     }
-    std::fclose(f);
+    // the switched maps, in the custom maps page's order (by title); the script's first part only, no engine call
+    for (const auto& found : custom_maps_found()) {
+        if (list.size() >= mp_maps::MAX_MAPS) break;
+        const std::string& folder = found.first;
+        const std::string path = "maps\\" + folder + "\\" + folder + ".map";
+        std::string head;
+        if (FILE* s = std::fopen((game + "maps\\" + folder + "\\" + folder + ".lgc").c_str(), "rb")) {
+            head.resize(mp_maps::MARK_BYTES);
+            head.resize(std::fread(&head[0], 1, head.size(), s));
+            std::fclose(s);
+        }
+        if (!mp_maps::marked(head)) continue;
+        if (*mp_maps::path_problem(path)) {
+            if (extra) extra->not_offered.push_back(folder);
+            continue;
+        }
+        bool listed = false;
+        for (const Map& m : list) listed |= lstrcmpiA(m.path.c_str(), path.c_str()) == 0;
+        if (!listed) list.push_back({path, found.second});
+    }
     return list;
 }
-int map_index(const std::vector<Map>& maps, const std::string& path) {
-    for (size_t i = 0; i < maps.size(); ++i)
-        if (lstrcmpiA(maps[i].path.c_str(), path.c_str()) == 0) return static_cast<int>(i);
-    return -1;
+
+// The list HOST GAME's MAP row shows (LanMaps reads it anew - when the page opens and at every step of the row -,
+// LanMap and LanHost take from it), so the map hosted is the one the row showed. The joining side reads afresh.
+std::mutex g_shown_mu;
+std::vector<Map> g_shown;
+std::vector<std::string> g_not_offered;
+std::vector<Map> shown_maps(bool fresh) {
+    std::lock_guard<std::mutex> l(g_shown_mu);
+    if (fresh || g_shown.empty()) {
+        MapsRead extra;
+        g_shown = read_maps(&extra);
+        if (extra.not_offered != g_not_offered && !extra.not_offered.empty()) {
+            std::string names;
+            for (const std::string& f : extra.not_offered) names += (names.empty() ? "" : ", ") + f;
+            patch::log("lan: switched as match maps but not offered - a name with a space, not ASCII or too long: %s", names.c_str());
+        }
+        g_not_offered = extra.not_offered;
+    }
+    return g_shown;
+}
+// A note for the page's lines while nothing else is said there: the first switched map HOST GAME cannot offer.
+std::string not_offered_note() {
+    std::lock_guard<std::mutex> l(g_shown_mu);
+    if (g_not_offered.empty()) return "";
+    return ui_printf(ui_format("LanMapNotOffered", "The match map %s is not offered: its name has a space or a letter with a "
+                                                   "mark, or is too long. Rename it in the editor."),
+                     g_not_offered[0].c_str());
+}
+
+
+std::vector<mp_maps::Map> lan_maps_of(const std::vector<Map>& maps) {
+    std::vector<mp_maps::Map> out;
+    for (const Map& m : maps) out.push_back({m.path, m.title});
+    return out;
+}
+
+// The joining side has not the host's map in its list: the map named (the host's text only shown, cut and printable,
+// never opened) and what to do. Whether a map of that path is installed here but not switched is told by this game's
+// own maps (custom_maps_found), not by the disk at the given path.
+std::string missing_map_words(const std::string& given) {
+    std::string shown;
+    for (char c : given) if (c >= 0x21 && c <= 0x7e && shown.size() < 64) shown += c;
+    if (shown.empty()) shown = "?";
+    bool here = false;
+    for (const auto& found : custom_maps_found())
+        here |= mp_maps::same_path("maps\\" + found.first + "\\" + found.first + ".map", shown);   // any case: one folder
+    patch::log("lan: the host's map %s is not in this game's list of match maps - %s", shown.c_str(),
+               here ? "installed here, not switched as a match map" : "not installed here");
+    if (here)
+        return ui_printf(ui_format("LanMapNotMatch", "You have the game's map %s, but it is not a match map here: open it in "
+                                                     "the editor and switch MATCH MAP on (Mission settings, MULTIPLAYER), or "
+                                                     "take the host's copy."),
+                         shown.c_str());
+    return ui_printf(ui_format("LanMapMissing", "You do not have the game's map %s: get it from the host and put its folder "
+                                                "in maps\\ (or File > Import map in the editor), then join again."),
+                     shown.c_str());
 }
 
 std::string speed_text(int tenths) { return std::to_string(tenths / 10) + "." + std::to_string(tenths % 10); }
@@ -778,7 +864,7 @@ void run_host(std::shared_ptr<Game> gp) {
         wipe(g.password);   // this thread has it now, and from here the joiners' handshakes (HostKeys)
     }
     WipeAtEnd wipe_password{password};
-    const std::vector<Map> maps = read_maps();
+    const std::vector<Map> maps = shown_maps(false);
     if (mi < 0 || mi >= static_cast<int>(maps.size())) { g.set(LAN_FAILED, ui_text("LanNoMap", "No such map.")); return; }
     int tries = 0;   // the port ours alone; a match just ended may still hold it a moment (lan_auth::listen_exclusive)
     const SOCKET ls = lan_auth::listen_exclusive(static_cast<unsigned short>(port), 8, 5000, &tries);
@@ -991,7 +1077,7 @@ void run_join(std::shared_ptr<Game> gp) {
     const long long seed = std::atoll(w[1].c_str());
     const int speed = std::atoi(w[2].c_str()), money = std::atoi(w[3].c_str());
     const std::vector<Map> maps = read_maps();
-    const int mi = map_index(maps, w[5]);
+    const int mi = mp_maps::find(lan_maps_of(maps), w[5]);   // only an entry of this game's own list (never the path as sent)
     if (seed < 1 || seed > 0x7fffffff || speed < 5 || speed > 20 || !money_ok(money) || w[2] != std::to_string(speed) ||
         w[3] != std::to_string(money)) {
         failed("LanNotGame", "Something answers there, but not a hosted OpenLocoland game.");
@@ -999,7 +1085,7 @@ void run_join(std::shared_ptr<Game> gp) {
     }
     if (mi < 0) {
         send_record(s, ch, "ERROR map");
-        failed("LanMissingMap", "You do not have the game's map: ", w[5].size() <= 64 ? w[5] : std::string("?"));
+        if (!g.closing) g.set(LAN_FAILED, missing_map_words(w[5]));
         return;
     }
     // the files (protocol 6): our summary, the host's back; where they differ - another copy of the map too - our
@@ -1094,7 +1180,7 @@ void run_host_net(std::shared_ptr<Game> gp) {
         std::lock_guard<std::mutex> l(g.mu);
         mi = g.map;
     }
-    const std::vector<Map> maps = read_maps();
+    const std::vector<Map> maps = shown_maps(false);
     if (mi < 0 || mi >= static_cast<int>(maps.size())) { g.set(LAN_FAILED, ui_text("LanNoMap", "No such map.")); return; }
     const Map& map = maps[mi];
     const MyFiles files = my_files(map.path);
@@ -1274,7 +1360,7 @@ void run_join_net(std::shared_ptr<Game> gp) {
     const long long seed = std::atoll(w[1].c_str());
     const int speed = std::atoi(w[2].c_str()), money = std::atoi(w[3].c_str());
     const std::vector<Map> maps = read_maps();
-    const int mi = map_index(maps, w[6]);
+    const int mi = mp_maps::find(lan_maps_of(maps), w[6]);   // only an entry of this game's own list (never the path as sent)
     if (seed < 1 || seed > 0x7fffffff || speed < 5 || speed > 20 || !money_ok(money) || w[2] != std::to_string(speed) ||
         w[3] != std::to_string(money) || !wormhole::valid_relay(w[5])) {
         failed(ui_text("LanNotGame", not_game));
@@ -1292,7 +1378,7 @@ void run_join_net(std::shared_ptr<Game> gp) {
     }
     if (mi < 0) {
         m->send("ERROR map");
-        failed(std::string(ui_text("LanMissingMap", "You do not have the game's map: ")) + (w[6].size() <= 64 ? w[6] : std::string("?")));
+        failed(missing_map_words(w[6]));
         return;
     }
     // the files: the host's summary (phase 1) against ours; where they differ, our summary and lists, its lists back
@@ -1429,7 +1515,7 @@ bool host(const std::string& password, const std::string& port_in, int map, int 
     const std::string port = internet || trim(port_in).empty() ? std::to_string(lan_auth::PORT) : trim(port_in);
     std::string why = internet ? "" : check_password(password);
     if (why.empty() && !valid_port(port)) why = ui_text("LanBadPort", "The port: a number 1-65535.");
-    const std::vector<Map> maps = read_maps();
+    const std::vector<Map> maps = shown_maps(false);
     if (why.empty() && (map < 0 || map >= static_cast<int>(maps.size()))) why = ui_text("LanNoMap", "No such map.");
     if (why.empty() && (speed < 5 || speed > 20 || !money_ok(money))) why = "speed 0.5-2.0, money 0-20000 by 50";
     wormhole::Server chosen;
@@ -1654,6 +1740,12 @@ std::string text_of(int what) {
         std::string m = text_of(TEXT_MESSAGE);
         if (m.empty()) m = result_text();
         return page_line(m, what == TEXT_LINE4 ? 3 : what == TEXT_LINE5 ? 4 : what - TEXT_LINE);
+    }
+    if (what >= TEXT_HOST_LINE && what < TEXT_HOST_LINE + 5) {
+        std::string m = text_of(TEXT_MESSAGE);
+        if (m.empty()) m = result_text();
+        if (m.empty()) m = not_offered_note();
+        return page_line(m, what - TEXT_HOST_LINE);
     }
     auto g = current();
     if (!g) return "";
@@ -1917,10 +2009,10 @@ bool lan_extern(uint8_t* world, int function) {
         }
         break;
     }
-    case EX_MAPS: sc.push_int(static_cast<int>(read_maps().size())); break;
+    case EX_MAPS: sc.push_int(static_cast<int>(shown_maps(true).size())); break;
     case EX_MAP: {
         const int n = sc.pop_int();
-        const std::vector<Map> maps = read_maps();
+        const std::vector<Map> maps = shown_maps(false);
         sc.push_string(n >= 1 && n <= static_cast<int>(maps.size()) ? maps[n - 1].title : "");
         break;
     }
@@ -1943,6 +2035,47 @@ bool lan_extern(uint8_t* world, int function) {
 }
 
 // mp.cpp: the switches that bring the game back to the MULTIPLAYER page after a match, with how it ended.
+// The editor, after a save (editor.cpp) and when MATCH MAP is switched on (editor_mission.cpp): where the map stands
+// with HOST GAME - in its list, or not offered for its name - in the pack's words; "" when it is no switched map of
+// its own (switched off, the game's folders: POLIGON is in pvp.lst, the scratch is never offered).
+bool editor_unsaved_map(const std::string& map);   // editor.cpp
+namespace {
+std::string folder_of_map(const std::string& map) {   // "maps\<folder>\<folder>.map" (any case of "maps\") -> <folder>
+    if (map.size() < 6 || lstrcmpiA(map.substr(0, 5).c_str(), "maps\\") != 0) return "";
+    const size_t slash = map.find('\\', 5);
+    return slash == std::string::npos ? "" : map.substr(5, slash - 5);
+}
+std::string cannot_offer(const std::string& map) {
+    return ui_printf(ui_format("MatchMapNotOffered", "MATCH MAP: HOST GAME cannot offer %s - its name has a space or a letter "
+                                                     "with a mark, or is too long. Rename the map (File > Rename or delete the "
+                                                     "map) to English letters and digits without spaces."),
+                     map.c_str());
+}
+}  // namespace
+
+std::string match_map_save_note(const std::string& map) {
+    const std::string folder = folder_of_map(map);
+    if (folder.empty() || game_map_folder(folder)) return "";
+    std::string head;
+    if (FILE* s = std::fopen((patch::game_folder() + "maps\\" + folder + "\\" + folder + ".lgc").c_str(), "rb")) {
+        head.resize(mp_maps::MARK_BYTES);
+        head.resize(std::fread(&head[0], 1, head.size(), s));
+        std::fclose(s);
+    }
+    if (!mp_maps::marked(head)) return "";
+    if (*mp_maps::path_problem("maps\\" + folder + "\\" + folder + ".map")) return cannot_offer(folder);
+    return ui_text("MatchMapListed", "in HOST GAME's list (MULTIPLAYER) - the other player needs the map too");
+}
+
+std::string match_map_switch_note(const std::string& map) {
+    const std::string folder = folder_of_map(map);
+    if (editor_unsaved_map(map) || folder.empty())
+        return ui_text("MatchMapSaveFirst", "MATCH MAP: save the map under a name of English letters and digits without "
+                                            "spaces - then it is in HOST GAME's list");
+    if (game_map_folder(folder)) return "";
+    if (*mp_maps::path_problem("maps\\" + folder + "\\" + folder + ".map")) return cannot_offer(folder);
+    return ui_text("MatchMapOnSave", "MATCH MAP: once saved, the map is in HOST GAME's list (MULTIPLAYER)");
+}
 std::string lan_back_args(const std::string& result) {
     std::string clean;
     for (char c : result) if (c >= 0x20 && c <= 0x7e && c != '"' && clean.size() < 200) clean += c;

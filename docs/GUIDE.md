@@ -1837,7 +1837,13 @@ wheel choose a row, left and right change it, Enter does it, Esc goes a page bac
   player. The password itself is never sent over the network, and a strong one keeps your chat from
   eavesdroppers.
 - **PORT** - 7790. Change it only if another program uses that port.
-- **MAP** - PERMAFROST or CLIFFWOOD. (SANDBOX, also in the list, is the editor's bare test ground.)
+- **MAP** - PERMAFROST or CLIFFWOOD (SANDBOX, also in the list, is the editor's bare test ground), and every map
+  of yours made a match map: in the map editor, Menu → **MISSION SETTINGS**, the MULTIPLAYER page, **MATCH MAP** YES,
+  then save the map - its save says "in HOST GAME's list". Left and right choose the map, with Shift ten at a time.
+  The map's name must be English letters and digits without spaces (Menu → **RENAME OR DELETE** otherwise; the editor
+  and this page say so). The other player needs the same map, switched the same: give them the map (Menu → **EXPORT
+  MAP**) and let them import it (Menu → **IMPORT MAP**) or put its folder into `maps\`. Nothing of a map is sent over the
+  network; when the joining player lacks it, their page names the map and says what to do.
 - **SPEED** - the game's speed, 0.5 to 2.0.
 - **START MONEY** - each army's money at the start, the same for both.
 

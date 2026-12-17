@@ -973,7 +973,16 @@ call more than 1023 ms after the last) and takes `t=(GetTime()-time_game_total)/
 the step before (at most 71) times the game's speed; in a network match every step is the same 16 ms of game time
 (lockstep-design.md section 4), so `GetTime`, `OneTimeInSecond`, the runner and the engine's own timers count steps
 and land on the same step on both machines - the runner needs nothing of its own for a match (checked 2026-12-10;
-the maps a match offers today, `maps\pvp.lst`, have no arrivals anyway).
+the built-in maps of `maps\pvp.lst` have no arrivals anyway). A map saved with MATCH MAP on is in HOST GAME's list by
+itself (lockstep-design.md section 2, "The maps"); the save says "in HOST GAME's list", or why not (a name with a
+space, a letter with a mark, too long), and so does switching MATCH MAP on. The match function (`PvpApply`, the block
+`// <editor pvp>`) stands below the arrivals' block, whose `ArrivalsTact` it calls only when the script has the arrivals' runner - every map the editor writes, with or
+without arrivals to bring (the
+script knows a function only below its body; a block an earlier version wrote above the arrivals' one is moved on the
+next save). After the save of a match map the editor compiles its script once more as a network match compiles it -
+`PVP` defined (`script_check_match`: `maps\script\pvp.lgc` opens as `pvp_on.lgc` for the check's thread alone), only
+compiled, nothing run and nothing of the level held changed - and the SAVED notice and LocoFix.log say the first error
+when the match branch does not compile, which otherwise only the match itself would show.
 
 An editor map made before keeps its reinforcement and its blocks until the panel's CONVERT: the new
 blocks are added at the next save (refused with the reason when `main()` has no `TrainsTact();` after

@@ -8,7 +8,8 @@ keep so that this stays true are in `docs/dev/determinism-rules.md`.
 - `src/LocoFix/mp.cpp` - the match: the deterministic mode, commands, turns, the network, the symmetric rules.
 - `src/LocoFix/determinism.cpp` - the machinery that makes the simulation deterministic and hashes it.
 - `src/LocoFix/lan.cpp`, `src/LocoFix/lan_auth.h` - the menu's HOST GAME / JOIN GAME and the password's proof.
-- `game/maps/menu.lgc.patch` - the MULTIPLAYER page; `game/maps/pvp.lst` - the maps a match can be played on.
+- `game/maps/menu.lgc.patch` - the MULTIPLAYER page; `game/maps/pvp.lst` and the maps switched as match maps - the
+  maps a match can be played on (`src/LocoFix/mp_maps.h`, section 2 "The maps").
 - `game/maps/script/pvp.lgc`, `pvp_on.lgc`, `pvp_tact.lgc` and the `PVP` parts of the scripts' patches - the match's
   rules in the scripts; `game/maps.new/permafrost` and `game/maps.new/cliffwood` - maps made for it (missions 17 and
   5, formats.md "A map made from a mission").
@@ -25,9 +26,37 @@ Transit Relay).
 **HOST GAME.** The host chooses:
 - a password, 10 to 32 printable characters;
 - a port, 7790 unless changed;
-- the map, from `maps\pvp.lst` (`<map> = <title>` a line; only maps that are there are offered);
+- the map, from the list of section 2's "The maps" below;
 - the speed, 0.5-2.0 in steps of 0.1;
 - each army's money at the start, 0-20000 in steps of 50.
+
+**The maps** (`lan.cpp read_maps`, the pure rules in `mp_maps.h`, tested by `tools/test_mp_maps.py`). The MAP row
+offers the lines of `maps\pvp.lst` first (`<map> = <title>` a line, only maps that are there; the built-in maps
+and any map without the switch), then every installed map whose own script says it is a match map - the line
+`#define PVP_MAP <n>`, n not 0, outside comments, in the first 64 KB of `maps\<folder>\<folder>.lgc` (the map
+editor's Mission settings > MULTIPLAYER > MATCH MAP writes it in its settings block, only when on). Those come as the
+custom maps page finds and titles them (`custom_maps_found`: never the editor's scratch folders `_new...`, `_run`,
+the template, the campaign's `lNN` or a players' campaign's missions, never a folder with `pvp_only.txt`), sorted by
+title; a map in both once, `pvp.lst`'s; at most 200. The script is read as bytes, no engine call, no compile. A map
+switched off, removed or renamed is gone from the next read: the list is read when HOST GAME's page opens and at
+every step of its MAP row (left / right one map, with Shift ten; the row wraps), and the map hosted is the one the
+row showed (the page's own copy of the list). A switched map whose path cannot go on the wire or into the menu's
+lines - a space (the lines are split at spaces), a letter outside ASCII, over 64 characters - is not offered: the
+page's lines name it while nothing else is said there, LocoFix.log too, and the editor says it when MATCH MAP is
+switched on and after the map is saved (otherwise its save says "in HOST GAME's list"). Such paths are not
+carried: the smaller safe way.
+
+The joining side looks the host's map up in its own list, read afresh by the same rule (`mp_maps::find`): an entry
+whose path is the host's but for the case of its ASCII letters (MyMatch and mymatch are one folder to Windows; the
+entry taken is this game's own, and its own spelling is what is opened, hashed and started - the Hello compares the
+map's name without case and the file lists in lower case, so such a match starts), and a path with `..`, a drive, a
+leading backslash or not of `maps\<folder>\<file>.map` is never taken; the host's text is only compared, cut and
+shown. Nothing of a map is ever sent or downloaded: adding a map stays the player's own act (its folder into
+`maps\`, or File > Import map). When it is not in the list the page says so, with the map's path and what to do:
+"You do not have the game's map ...: get it from the host and put its folder in maps\ (or File > Import map in the
+editor)", or, when this game has a map of that path that is not switched, "... it is not a match map here: switch
+MATCH MAP on ... or take the host's copy" (told by this game's own maps, never by the disk at the given path). The
+files of the map are then compared as before (section 13).
 
 HOST makes the game listen on that port on every IPv4 interface (`INADDR_ANY`, bound with `SO_EXCLUSIVEADDRUSE`).
 The page then shows the machine's addresses with the port, one a row, at most three, and a row "+ N OTHER
