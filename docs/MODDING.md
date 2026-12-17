@@ -599,6 +599,20 @@ the line of the script and the name that number had when the map was saved. Writ
 keep the number with the name in a comment right after it, `1306/*test-plants:sea_water*/`, which the game puts right
 as it opens the script.
 
+### Names at a glance
+
+You write plain names in your own mod; the game adds your mod's folder name itself. So two mods can both have a
+`white_flower`: they are `roses:white_flower` and `tulips:white_flower`.
+
+| You mean | In a mod's files (`.json`) | In a script |
+| --- | --- | --- |
+| your own mod's thing | `"white_flower"` | `GetModVid("white_flower")` in the mod's own script |
+| another mod's thing | `"roses:white_flower"`, with `roses` in `depends` | `GetModVid("roses:white_flower")` |
+| a thing of the game | `"game:145"` | its number, `145` |
+
+In a map's script always write the mod's name too. A plain name works there only while one mod in use has a thing of
+that name; with two of them `GetModVid` gives 0.
+
 ## Your mod's own script
 
 Some things need a little behaviour, not just values: lamps that light up at night, plants that glow, a building that
