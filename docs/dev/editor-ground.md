@@ -2561,7 +2561,9 @@ water that belongs to a region is the kind of its splashes whose level is the re
 which the Water tool finds a lake's region); `sheet_level_kind` lays that kind's tiles again at the new level as
 the Water tool's LEVEL - + does, the generators lying on the water (the kind's `effect` and `second`, a level above
 it) and the region are moved, all one step of the history - the region alone would leave the water behind (a
-first build knew only a sheet's region over the whole map, and a lake's region moved alone). A fog over the
+first build knew only a sheet's region over the whole map, and a lake's region moved alone). Since 2026-12-17 (a water
+as a thing of the map, below) the HEIGHT row moves the region alone: a water's own splash region has no frame and no panel
+of its own, and a water's level is the water's - the water half went from `region_level`. A fog over the
 region alone on flat ground is a rectangle
 of one tint with hard edges, while the missions' fogs lie over the whole map (l07, l13, l18) or in a
 hollow, a lake or river bed under a big region (l01, l05), where the fog takes the terrain's shape
@@ -2574,7 +2576,8 @@ the depth test, so a 750 at the ground's own level (as the palette placed it) wa
 ground, held or running, and the missions' lie over a lowered bed - l05's river is its 750 at level 40
 over a bed at 0-27 (the map has no water tiles), l01's dust region a 750 at 60 over a hollow down to
 10; lowered with the Ground height tool under it, its water shows at once in the held editor
-(`i2_lower`). The palette now places it above the ground (`lift_water_region`): over a light-water
+(`i2_lower`). Until 2026-12-17, when the 750 left the palette (a 750 on a map is a water, changed in the Select tool and
+the water's panel; the Water tool's RECTANGLE lays the flat sheets), the palette placed it above the ground (`lift_water_region`): over a light-water
 lake of the Water tool (a tile of VID 204 in its rectangle) at that water's level, one surface with it;
 elsewhere `WATER_SHEET` (2) levels above the highest ground under its rectangle, a flat sheet of water
 over the ground; the rectangle stays where it was put and the status line names the level and why
@@ -2663,7 +2666,8 @@ of a level; `test_missions.ps1` passed 20 of 20. The panel was seen in Polish an
 the panel, the row's hint whole in the status line); the other four packs' rows are at most 34 characters
 of choices, the panel's width, by count only.
 
-**Sheets of water and lava** (the Region tool's MAKES; `editor_edit.cpp` "sheets of water and lava";
+**Sheets of water and lava** (the Region tool's MAKES until 2026-12-17, the Water tool's RECTANGLE and THE WHOLE MAP
+since - "A water as a thing of the map", below -; `editor_edit.cpp` "sheets of water and lava", now the rising water's;
 issue #5, paulevsGitch: regions of water and lava like the vanilla maps', which can be raised and
 lowered). The vanilla water and lava are not regions - `objects.res` has three region VIDs, 750 light
 water, 751 empty and 752 empty with rain circles, and none of lava -: they are sheets of the kind's
@@ -2727,14 +2731,14 @@ truth in the format the game reads; this stage changes nothing a tool does, noth
 the tiles of one kind and one level that touch or overlap (8-connected, whatever 128 grid each lies on: its grid is the
 one most of its tiles are on, the others are counted off it), or a 750 region (the light water's picture over its
 rectangle - l01's and l05's water). A tile marked `{174, id, 0, "Watr"}` in its own stack belongs to layer `id` whatever it
-touches; the mark is only read, nothing writes it yet. 174 is an act of its own: LocoFix's marks are 170-173 (173 the
+touches; the editor writes it when a water is first changed as a thing of the map (below). 174 is an act of its own: LocoFix's marks are 170-173 (173 the
 targets'), export.lgc's acts end at 159 (then ACT_NONE 255), and 174 elsewhere in LocoFix is the script function FWrite's
 number, another table. The engine keeps such a command through a save
 and a load as it is (`Object_Action` 80 writes the whole stack, 81 reads it back and turns only the acts 0x20, 0x22, 0x4a
 and 0x96-0x98 into object pointers) and has no act 174 (`Object_Action`'s default writes "Action: have not this act" to
 error.log; an object takes a command from its stack when an animation ends, `Object_Update`), so in play a later stage must
 take the marks out of the stacks as the mirror's and the targets' are. The table of the kinds is `water_layers.h` KINDS,
-now the only one: the Water tool, the Region tool's MAKES, the rising water and Mission settings read it (a new kind is a
+now the only one: the Water tool, the rising water and Mission settings read it (a new kind is a
 row there and its picture in VID 944, `tools/patch_data.py` WATER_ICON_KINDS). Each layer has its id, kind, level, grid,
 tiles, box on the screen, the generators over it - each belongs to the water under its x, y whose level is nearest under
 it, of any kind: the missions' stand from 8 under their water (l12's lava fountains) to 35 over it (three of l09's), and
@@ -2768,14 +2772,183 @@ the lowest ids no mark has, so a water nothing touched keeps its id while marks 
 out of the stacks at the level's load and their ids kept in a table (`water_play.cpp`), and World_FindRegionAt leaves the
 marked water regions out for every walker (`water_regions.cpp`: a water's region does a water's work only); the editor
 carries a plan out on the held level (`water::carry_out`; the test step `W:move <id> <dx> <dy>`, `W:level <id> <l>`,
-`W:erase <id>`, `W:duplicate <id> <dx> <dy>`, `W:takeback <id>`), as a step of the history once the editor registers
-it. Checked without
+`W:erase <id>`, `W:duplicate <id> <dx> <dy>`, `W:takeback <id>`) as one step of the history (`water_history`, registered
+when a level is held). Checked without
 the game: `tools/test_water_layers.py` (grouping, marks, regions and generators, hundreds of layers, an empty map, tiles
 past the frame, `check()` against the plain scan; a 4096 x 3072 map full with 50 layers, 44,800 tiles: a rebuild 21 ms,
 a million `top_at` 38 ms) and the twin, `tools/water_layers.py table`, on the 20 missions and 25 players' maps: l06,
 l07, l08, l09, l11, l13, l15 and l17 one layer each (l15 a tile and l17 two off the grid, in the layer), l12 and l16 two,
 l01 and l05 a 750 each, no map with a kind at two levels, generators off the frame on three players' maps (which a load
 takes away). Not seen in the game yet.
+
+**A water as a thing of the map** (2026-12-17, the stage 3 plan's first delivery; `editor_edit.cpp` "the waters as
+things of the map", GUIDE.md, help page 55). The Select tool takes a water as one thing: a click where no object is, or
+inside a region (its frame and handle stay the region's), selects the water seen there (`top_at`), drawn round its outline
+(`water::outline`: the sides of its cells whose neighbour has no tile, joined into runs, and the four sides of a tile off its
+grid or of a 750's area - its shape, not a box a tile, made once a change of the model); a click again on that spot the
+next one under it (`layers_at`). A drag of the selected water moves it where the button is let go, its outline showing
+where it goes - nothing moves before, so a drag is one plan and one step whatever its length -, past the map's frame too
+(a drag begun on a water not selected is the select box, as from the ground before: a water moves only once selected) -
+its step the cursor's and the camera's (the map scrolled with the button held, by the middle button, the arrows or the edge,
+carries it along: `continue_water_drag`, also once a frame, as the objects' `drag_follow_camera`), and PgUp / PgDn / Home
+pressed meanwhile kept to the drop, one step with the move; Shift+arrows by 1 px or 8,
+a key held down one step (`merge_steps`); PgUp / PgDn / Shift+wheel its level by 1 (Shift with a key 4; height_rule's
+SheetLevel step), Home just over the ground under its middle, with the height tag (`tag_water`); Del, the Delete tool's
+click and a sweep that began on a water (with no filter) take it away, its ground's hollow staying (decision 1 of 16.12) -
+a sweep begun on an object or the ground leaves the waters it crosses, as before (`Sweep::waters`); Ctrl+C keeps a
+`water::Copy` (its objects as they were, so it is pasted after the original changed or went), Ctrl+V puts the copy's
+middle at the cursor, Ctrl+D beside the original a tile apart - in this editor only, not on the clipboard. Its panel (the
+right button; `water_rows`, a panel whose object is the water's first tile or its 750, the anchor): LEVEL, KIND (a water
+of tiles: `plan_convert`, its tiles laid again of the kind's VID where they are, each generator of the old kind the new
+kind's in its place - its second where the new one has a second -, its own regions' pairs the kind's), FOG (`plan_set_fog`:
+NONE; UNDER WATER, the authors' mist of l05 from 35 to 5 under its level, colour ff006478; MIST, DUST, HAZE, GLOW, the
+region panel's presets round its level; on its 750, else its own region alone with a fog, else one not over the whole map,
+else a 751 made over its box for it, marked - one fog a water, NONE takes it and a region made for a fog alone), FOG LOOK
+(flag 2), SPLASH (its
+own regions' count; a strayed one's TAKE BACK, `plan_take_back`; ALSO SPLASHED BY A REGION, which selects a region that
+splashes it in play and is not its own), COPY, DELETE; it closes and the frame goes when the selection does. The Water
+and lava tool's row WATERS lists every water, 8 a page: each its kind's picture and level, its words in the tip; a click
+selects it in the Select tool and centres the view on it. Each change is a plan (`water_layers.h`) carried out by
+`water::carry_out` through `water_history`: the touched objects' states before, the plan, the objects it made with a
+state of not there - one `commit`, under OpMove, OpNudge, OpSheetLevel, OpDelete, OpDuplicate, OpPaste, OpSheet,
+OpSheetAway, OpWaterKind or OpWaterFog, the step keeping the plan's id (`Operation::water`). `State` keeps an object's mark
+(`water_mark`), so undo and redo put the marks back with the tiles. The selection and its panel go through an undo or a
+redo (`water_keep_before` / `water_keep_after`): the water selected is found again after by the objects still there - the
+step's, when it changed that water (its tiles laid again: a move, a level), else its own -, the one most of them belong to
+(an unmarked water's id may be another's then), and a plan's step undone with none selected selects its water (an erase
+undone gives it back selected); they go only when nothing of it is left. Any other step that changes a water drops the
+selection. A water's own region has no frame or handle and is not picked (`water_own_region`, a set of handles made once a
+read of the model) - its fog is the water's panel's. The walker rule (section 3 of the plan, `water::regions_held`,
+`detail::keep_held`): a region of the water's own alone that a civilian or a creature stands in at the start - found as
+World_FindRegionAt finds it, layer 7 from its end, the marked regions left out as `water_regions.cpp` leaves them - is
+never taken over: it stays where it is, unmarked, its pairs cleared, as their walking area; the water gets a new region
+over its box on the map with the pairs and flags, marked; the status line names who was held (MsgWaterHeld). The old
+tools leave a changed water alone: the rising water's sheet (`sheet_tiles`) and the kind's level (`water_level_of`, which
+the rising water and the drowning's WATER_Z read) are the unmarked tiles' - a map with no changed water reads exactly as
+before; Mission settings' rising water puts the flood kind's changed waters at its start level with `plan_set_level`, in
+the same step (in play `ChangeZUnit` moves every tile of the kind anyway). `water_level_of` is read from the model once a read anew (`water::held_kind_level`: the first unmarked tile of the
+VID in the world's order, else the first marked one, as the scan took it) - the height tag and the rows asked every frame,
+and a scan of every object was a frame's work on a big map; in test mode the scan as well, a difference logged.
+
+The Water tool's SHAPE (`water_tool_groups`, `S`): BRUSH is the lake with a shore as before; RECTANGLE lays the kind's
+tiles over the 128 squares a drag's rectangle meets (`rect_lay`), the surface only, as the missions' sheets: begun on a
+water of the kind it grows it on its grid at its level (`plan_add_cells`: its tiles marked, its own region alone grown over
+the new box, one made when it has none), else a new water (`plan_create`, with its own splash region over its box - the
+kind's: a 752 over light water and swamp, a 751 over dark water and lava -, marked) at LEVEL: NEW is `WATER_SHEET` over the
+highest ground whose place is in the rectangle (`new_level_over`, kept for the rectangle and the history's size), or the row's
+- + (PgUp / PgDn / Shift+wheel; Home or NEW: back to NEW). A square any water's tile lies in is left out (`taken_squares`,
+made once a read of the model). Shift+drag or the right button takes the kind's tiles meeting the rectangle away
+(`plan_remove_cells`: the generators on those squares with them; a water left with tiles marked, so it stays one however
+it is cut; one left with none goes whole with its own regions alone). THE WHOLE MAP: a new water over every free square of
+the map and of the rows its level shows past the frame, at LEVEL or (NEW) 5 under the lowest ground, with a splash region
+flagged over the whole map as the missions' sheets. The squares are drawn while it is dragged (`draw_water_rect`; the
+tiles a Shift+drag takes red) and the status line says where they go. The Region tool makes regions only: its MAKES row
+with the liquids, the sheet's LEVEL - + over every tile of a kind, THE WHOLE MAP and their texts went (`lay_sheet`,
+`sheet_whole_map`); a region's HEIGHT moves the region alone. The 750 left the palette; one on a map is a water. The Water tool's brush over a changed water is stage 4's; until then it
+lays unmarked tiles at the kind's level as before. Where two waters overlap: World_DrawLayer draws a layer's list from its
+last object to its first, the tiles with the depth test and alpha, so where the ground's picture is below both levels
+both are drawn, the one earlier in layer 6's list last, over the other; where the ground is between them only the higher
+shows. A plan lays tiles again (new objects at the list's end), so a water just moved, raised or copied lies under the
+older ones where they overlap, and an undo puts the old tiles back at the end too; a 750 (layer 7) is drawn after every
+tile. Higher wins only with stage 5's drawing hook. Water shows only where the ground's picture is under its level, so a
+lake dug into flat ground and moved away lies under the ground there: `water_shown` (8 x 8 points a tile, `water_samples`,
+at most ~24,000 a water, each standing for its share of the area; where `ground_seen_level` is under the level) - under
+32 x 32 px of the water seen after a move, a paste, a copy or a level is said with the way out (Home), and the outline - the
+frame and a drag's - turns orange-red (`water_shown_kept`, kept until the model, the history or the drag's place changes).
+A share was judged first and a small lake plainly seen in 6 squares counted as hidden. The squares a water's step leaves
+(its tiles moved, laid again at another level, or taken) follow the cells afterwards (`water_left_dry`:
+`ground_depth_follow_stroke` with those squares as `gone`, the patch in the step): the brush keeps the picture over lowered
+cells under a tile where putting it down would show or hide the water, and left dry that band stood over its ground - the
+next load put it down as "an older version's levelling". SPLIT trims each part's own region to its part's box (a region
+over the whole map left alone); a tile whose seen water is two patches (two lakes sharing a square) is said in the PARTS
+row, which SPLIT cannot part.
+
+**The brush and the eraser on the model** (2026-12-17, delivery 3's first part; `editor_edit.cpp` `start_ground_stroke`,
+`marked_dab`, `end_ground_stroke`; PLAN-water-delivery3-brush.md). A stroke begun on a marked water (`water::brush_target`:
+of the waters at the press, the highest of the brush's kind, when marked) takes its id, level and grid (`g_gstroke.mark`,
+`gx`, `gy`; its own cells as `tiles`); `marked_dab` lays its tiles on that grid (`water::brush_cells`, `cell_under`) marked
+with its id. Another water's tile meeting a cell's square on the screen (any kind, any level, the model as the stroke began
+- the stroke alone takes tiles, so `removed()` is the overlay) is weighed as `tile_overlaps` weighs another kind's: its water
+where they meet (`box_wet`), all of it gone over by the kind's brush (`box_gone_over`, the stroke's and the kind's earlier
+`g_water_cover`) - taken with the generators over its square (`stroke_take_tile`), else the cell held. The stroke's end
+places the generators by the target's cells and grows its own marked region (a 751 / 752 of its kind made at its level + 1,
+marked, when it has none). The eraser's old loop leaves marked tiles alone; a marked water's tiles go by the model, each a
+tile the brush reached (`box_distance`) whose square is dry or dug back (`box_dug_back`), and a marked water left with none
+takes its marked regions alone. While the map has marked waters `liquid_over` and the land's top ask the model for them, and
+the eraser's squares of the unmarked come from the model's unmarked layers - the same set as `water_squares` gives on a map
+without marks. A stroke begun on an unmarked water or on none is the code of before - but for the rule of 2026-12-17 below
+(a square goes over when under 32 x 32 px of the other water still shows), which changes an old map's stroke only where
+such a rest held a square. BED (`g_water_bed`, off by default) decides whether `ground_lower` paints the kind's bed
+texture. Not yet: the sheet tiles' memory (`g_sheet_tiles`, F14), the old helpers moved onto the model, the preview's
+outlines of replaced cells in a marked stroke (none are drawn there).
+
+**The higher water wins** (2026-12-17). The engine draws a layer list from its last object to its first, so of two tiles
+over one place the one earlier in the list is on top - the older. `water::draw_order` sorts the water tiles that meet one of
+another level among their own slots, highest first; `water_layers.cpp` `order_for_drawing` writes it into the world's lists
+before the model is read anew after a step (not at a load). The model's own rule (`layers_at`: the highest first) and the
+picture now agree. A square of another water goes over to a stroke when what still shows of it is under `WATER_REST_PX`
+(32 x 32 px, `tile_gone_over`, `box_gone_over`); the old stroke weighs the marked waters by the model (`model_overlaps`),
+the marked one weighs every water so. The eraser takes a marked tile it reached showing less, and a reached water's rest
+when all of it shows less. A kind's level for a new stroke is its unmarked tiles' (`WaterSquares::free_level`);
+`liquid_over_map` puts a marked tile at its own place and level. The squares a step leaves dry are judged on the map
+(`water::left_dry`; `ground_depth_follow_stroke`'s `gone_ground` gets the ground's point) - on the screen at the water's
+level a square's top rows were missed and a level's step counted as leaving the whole water.
+
+**The band at a lake's edge** (2026-12-17, round d8). The brush lowers the picture in place, pixel by pixel in its circle
+on the screen; the cells it lowers (their screen place inside the circle) show their ground 20-25 px lower on the screen
+once lowered. Under a water the two hollows differ: along the upper edge the picture is lower than the cells, along the
+ends and the lower edge the cells are lower than the picture. Until this day the stroke's end made each pixel there follow
+the cells when both stood on one side of the stroke's level, and kept it where they did not - right for that level alone: a
+shelf of the cells' next to a ridge of the picture, which a level raised later showed as two thin hooks at a lake's ends,
+lava at another level as a strip apart along the upper edge, and a lake moved away (its band followed dry, the bed's colour
+given back where the depth went up) as a hard line across its hollow. The rule now, one for every step of the waters
+(`ground_depth_follow_stroke`, the stroke's end and `water_left_dry` after a plan): under a liquid's tile the picture stays
+as it is - the brush's hollow is the water's shape at any level -, a dry pixel follows the cells; a step's left squares keep
+their colours (the hollow and its bed stay where they were dug). The cells under a water may stand off the picture; the
+load's repair keeps such depth over a liquid. Worked out in an offline model of the band (the brush's lowering, its
+cells, `each_seen` and this follow): the rule before gives the rig's hooks and line, this one neither. A stroke's dab lays its tiles before it digs: a square held for another water is not dug (picture
+nor cells, `ground_lower`'s `skip`), so the other water does not fill new ground there; a stroke begun in another kind's
+water takes that water's level from the model when waters were changed in the editor.
+
+**The eraser's edge** (2026-12-17, round d9). The eraser gives the picture's depth back by the brush's weight, as the brush
+lowered it: `ground_depth_follow_cells` with `EraseSoft::Dab` keeps each pixel's highest weight of the stroke
+(`ground_erase_weight_at`) and puts the depth back from where the stroke found it toward the original by it, where the
+pixel's cell agrees; `EraseSoft::End` at the stroke's end does the same by the kept weights, and `ground_depth_true` there
+leaves every pixel the brush did not cover whole (its `liquid` answers for them). Before, a pixel got its original whole
+inside a hard circle and on every cell given back past it, and the stroke's end did so wherever a cell was back: the shore
+in 8 px steps. The tiles: `erase_settle`, one rule for unmarked and marked waters from the model - a tile the brush reached
+goes when its square shows no water, or none the Water tool lowered with its cells back (a terrain's own valley); a rest
+under `WATER_REST_PX` goes unless its water joins, across their side, a kept tile's of the same water; a sheet's tile
+(`sheet_square`: the mission's flood kind in a square never dug, or a water changed in the editor over ground never dug)
+goes where the brush reached. The land the eraser makes up under a liquid whose original is unknown (`start_land`) is made
+only under the waters as the map was read (`land_liquid_over`); `g_sheet_tiles` is gone (F14). `liquid_over_map` reads the
+model (`liquid_over_objects` while a water stroke's step is not made). A dab lays its tiles before it digs; a held square
+it frees gets the digging of the stroke's earlier dabs within it.
+
+Lakes of one kind and level whose squares touch are one water (the
+model's rule: 8-connected tiles); the guide and help page 55 say so. When their seen water does not meet, the panel shows
+PARTS: n and SPLIT (`water_parts_seen` reads the ground: two touching tiles meet where the water shows 2 px into both,
+every 4 px along their common side, or at their corner; `water::parts_of` joins them, a hidden tile goes to the part it
+touches; `water::plan_split` marks each part with an id of its own - the largest keeps the water's and its own regions,
+each other part gets a splash region over its box -, no tile laid again).
+
+What outlives a change of the model holds a water by its objects, never by its id (`water::WaterRef`, `water::water_of`;
+2026-12-17): an unmarked water's id is its place among the unmarked, so an erase frees it for another (Del on l16's lake 1
+left lake 2 selected as "water 1"). The selection, the drag, the nudge's step and the height tag keep a `WaterRef`, the
+panel its own object (`context_water`: the water that object belongs to now), and a plan's water after it is the plan's
+id only when that water carries the plan's mark (`water::water_after`; after an erase, none). The WATERS row and the
+panel's rows are built anew each frame, so their ids are the frame's.
+
+**One rule for "wet"** (the ground audit's F1, 2026-12-17; `water::wet_at`, `water::held_wet`): a point of the screen is wet
+when a liquid tile's 128 px square at that tile's level covers it - what the game draws and `liquid_over_map` answers (a
+750's area is no tile). `ground_relief` carries a texel's depth under its ground (`fine` < -1) that the Water tool lowered
+(`WATER_LOWERED`) only onto a wet point; elsewhere the point takes its ground's depth. Ground raised beside a lake took the
+bed's offset into the dry rows between two squares of two levels before (the audit's section 6a: seeds 42 and 43). The
+model is current whenever the relief is drawn (Ground height's strokes and the steps that move the ground change no
+water), and its reads are const, so the relief's worker threads ask it as they draw; with no model held a point counts as
+wet (as before). Timed without the game on 4096 x 3072 with 50 waters
+(`tools/test_water_layers.py`): a plan of a water of 896 tiles 2.8 ms (905 edits), its outline 0.01 ms, a click's
+`layers_at` and `top_at` about 1 us. Not seen in the game yet.
 
 **Shadows baked into the ground** (2026-12-02; the Select tool's **SHADOWS: INTO THE GROUND / LIVE**;
 `src/LocoFix/shadow_bake.cpp`, `editor_ground.cpp` and `editor_edit.cpp` "baked shadows"). A wish of the Discord:

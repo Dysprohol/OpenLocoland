@@ -185,14 +185,26 @@ bool ground_land_window(float x, float y, float reach, int level, int tolerance,
 // Lowers the picture in a circle to `bed` (a GRID level) with a sloping shore, painting the bed
 // with a texture (-1: none); `restore` puts the original heights and colours back - with `land`, the
 // land it describes where the original is under the liquid.
-void ground_lower(float x, float y, float radius, int bed, int texture, bool restore, const LandBack* land = nullptr);
+// `skip`: screen points left alone (a square the stroke holds for another water: nothing changes there until replaced).
+void ground_lower(float x, float y, float radius, int bed, int texture, bool restore, const LandBack* land = nullptr,
+                  const std::function<bool(float, float)>& skip = nullptr);
 // The Water tool's right button, after a dab gave the GRID cells back: a pixel whose original picture shows a cell that
 // stands now at the level it shows there (`level(cx, cy)`: the cell's level, -1 off the GRID) gets its original depth
 // whole - inside the brush's circle (x, y, radius), and near it where `given(cx, cy)` (the dab gave that cell back; its
 // colour too). The picture and the GRID come back together. The pixels changed.
 // water_only: only the pixels the Water tool lowered (or <map>.lakes gave back) - the eraser's stroke as a whole
+// `soft` (the Water tool's eraser since 2026-12-17): Dab - the brush's weight of each pixel in the circle kept for the
+// stroke (its highest), and the depth put back by it from where the stroke found it, never past the original; End - the
+// same by the weights kept, over the whole stroke; pixels it never reached are left. Off: the original whole, inside the
+// circle and on the cells `given` past it.
+enum class EraseSoft { Off, Dab, End };
 int ground_depth_follow_cells(float x, float y, float radius, const std::function<int(int, int)>& level,
-                              const std::function<bool(int, int)>& given, bool water_only = false);
+                              const std::function<bool(int, int)>& given, bool water_only = false, EraseSoft soft = EraseSoft::Off);
+// The eraser's weights: cleared at its stroke's start; a screen point's highest of the stroke so far (0 none, 1 full).
+void ground_erase_weights_reset();
+float ground_erase_weight_at(float x, float y);
+// The picture's depth as the map was read (its original) at a screen point, -1 off the picture.
+int ground_original_height_at(float x, float y);
 // The GRID cell cx, cy given back as land at `level` by the Water tool during a stroke (where the original
 // is under a liquid): the picture and the ground's own colours there are flat ground lit as such, and the
 // relief lights it from there (the picture's light cell is part of the stroke's step).
@@ -367,7 +379,10 @@ DepthTruth ground_depth_true(const short* grid, int gw, int gh, int cx0, int cy0
 int ground_depth_follow_stroke(const short* grid, int gw, int gh, int cx0, int cx1, const std::function<bool(size_t)>& own,
                                const std::function<bool(int, int)>& changed, const std::function<int(float, float)>& liquid,
                                const std::function<bool(uint8_t)>& bed, bool terrain, int& up,
-                               const std::function<bool(float, float)>& gone = nullptr);
+                               const std::function<bool(float, float)>& gone = nullptr,
+                               const std::function<bool(float, float)>& gone_ground = nullptr);
+// `gone_ground` (a ground point on the map, x and y, whose square a step of the waters left dry: water_left_dry) counts as
+// the stroke's own too - judged on the map, not on the screen at a tile's level.
 // The pixels the stroke under way changed the depth of (as it found them at ground_stroke_begin), empty with none under way.
 std::vector<bool> ground_stroke_touched();
 // The ground under the lakes, kept next to the map (editor_edit.cpp "the ground under the lakes, kept next to the map"):

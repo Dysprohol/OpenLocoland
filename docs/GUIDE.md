@@ -605,39 +605,70 @@ is saved with the map.
 ### 3. Water, swamp, lava
 
 Pick **Water and lava** in the strip. Its row has **KIND** (light water, dark water, swamp, swamp 2,
-lava; `W` cycles them) and **SIZE**. Drag to lay it: the tool lowers the ground into a basin with a
+lava; `W` cycles them), **SHAPE** (BRUSH or RECTANGLE, `S` switches) and, for the brush, **SIZE** and **BED**
+(ON paints the kind's bed - a lake bed, the swamp's mud, the lava's rock - under the brush; OFF, the default, leaves
+the ground's own colours under the water). With the brush, drag to lay it: the tool lowers the ground into a basin with a
 shore, lays the surface and adds its effects (circles on the water, bubbles, lava eruptions) and a
 region where explosions splash.
 The game draws water in 128 px squares, one kind to a square. Another kind's water in a square changes
-to the new kind only once you have painted over all of it there, in one stroke or several. Until then
-it stays as it was, and the status line says so. The squares that will change are outlined first.
+to the new kind once you have painted over it there, in one stroke or several, until less than about
+32 x 32 px of it still shows. Until then it stays as it was, and the status line says so. The squares
+that will change are outlined first. Where two waters lie over one place, the higher one is the one
+you see.
 
-The right button or Shift+drag takes any water away. It gives back the ground that was there before
-the lake, its height and its textures, also after the map was saved and loaded again: the editor keeps
+The right button or Shift+drag takes any water away, its edge as soft as the brush's. It gives back the
+ground that was there before the lake, its height and its textures, also after the map was saved and loaded again: the editor keeps
 that ground in a small file next to the map (`<name>.lakes`), which goes with the map when you export,
 rename or zip it. On a map saved by an older version, and on a mission's own lakes, it leaves dry
-ground as high as the land around, coloured like the ground nearby. A sheet you
-laid with the Region tool lies over the ground, so there it takes only the sheet's squares away and
-leaves the ground as it is.
+ground as high as the land around, coloured like the ground nearby. Water laid with RECTANGLE lies
+over the ground, so there it takes only those squares away and leaves the ground as it is.
 
-One kind of water has one level on a map, as in the missions. An infantry robot that walks into lava,
-where it covers the ground, dies there. Water harms nobody unless a map's script says so (missions 11,
-16 and 17 do).
+The brush lays a kind of water at one level on a map, as in the missions - but a stroke begun on a water you
+changed (moved, raised, pasted, split, or laid with RECTANGLE) paints into that water, at its own level, and keeps it
+one water apart from the others. The eraser takes such a water square by square as any other. An infantry robot that
+walks into lava, where it covers the ground, dies there. Water harms nobody unless a map's script says
+so (missions 11, 16 and 17 do).
 
-The second way is the **Region of light water** (All objects, theme **Effects**): a rectangle of water
-with straight edges, no shore and no effects. Use it for a pool, a flooded field, or more of a lake's
-surface. It lies 2 levels above the highest ground under it, so its water shows. Placed over a
-light-water lake of the Water tool, it takes that lake's level, as one surface. Its size goes in
-whole water tiles (128 px). So: a lake, a river or lava with a shore is the Water and lava tool; a
-flat sheet of light water is the region.
+**A water as one thing** (help page 55). With **Select**, click a lake, a lava pit or a sheet where no
+object stands: the whole water is selected - its surface, its effects and its splash region - and its
+outline is drawn. Click again on the same spot for the water under it. Lakes of one kind whose 128 px squares
+touch, even at a corner, are one water: selected, moved or deleted together. When the water you see of
+them does not meet, its panel has **PARTS** with **SPLIT**: each part becomes a water of its own (nothing
+moves; one undo step).
+- Drag the selected water to move it at its level (past the map's edge too); a drag that starts on a
+  water not selected draws a selection box, as before. Shift+arrows nudge it a pixel (Ctrl+Shift: 8).
+- `PgUp` / `PgDn` or Shift+wheel change its level by 1 (Shift+PgUp: 4); `Home` puts it just over the
+  ground under its middle. Water shows only where the ground is lower than its level: a lake dug into
+  flat ground and moved away lies under the ground there (the hollow stays where it was dug). Its outline
+  then turns red and the status line says so - `Home` brings it up.
+- `Del`, or a click of the Delete tool, deletes it; the hollow in the ground stays. A Delete drag that
+  starts on a water takes every water it passes over; one that starts elsewhere leaves them.
+- Ctrl+C / Ctrl+V / Ctrl+D copy it, in this editor.
+- The right button opens its panel: **LEVEL**, **KIND** (the same water made of another kind, its effects
+  and splashes with it), **FOG** (NONE, UNDER WATER - the mist of mission 5 under the surface -, MIST, DUST,
+  HAZE, GLOW, set around its level; **FOG LOOK** lightens or darkens), **SPLASH** (its splash region; one
+  that stands apart from it can be taken back), **COPY** and **DELETE**.
 
-The third way is the missions' own (help page 32). Pick the **Region** tool; its row's **MAKES** lays
-light water, dark water, swamp, swamp 2 or lava.
-- A drag lays a sheet of it over the rectangle, all at one level. A new sheet sits just over the
-  ground. Shift+drag takes it away.
-- **THE WHOLE MAP** lays it everywhere, under the ground.
-- **LEVEL** `-` `+` lower or raise the whole sheet; so do `PgUp` / `PgDn` and Shift+wheel, a level at a time
-  (`Shift+PgUp` 4).
+Every change is one undo step. The Water and lava tool's row lists the map's **WATERS**: click one to
+select it and look at it. A water you changed keeps its own level and stays apart from a lake of its
+kind beside it; the rising water's sheet leaves it alone. A map whose waters you do
+not touch is saved exactly as before. If people or creatures stand in a water's splash region, that
+region stays where it was as their walking area and the water gets a new region of its own - the
+status line says so. Where two waters overlap, both show where the ground is lower than both; the
+higher does not hide the lower yet.
+
+The second way is the missions' own (help page 32): **SHAPE: RECTANGLE** lays the kind as a flat sheet
+over the 128 px squares of a rectangle, with straight edges, no shore and no effects - for a pool, a
+flooded field or lava in a pit.
+- A drag begun on water of that kind grows that water, at its level; begun elsewhere, it makes a new
+  water just over the ground under it, or at the row's **LEVEL** `-` `+` (`PgUp` / `PgDn`, Shift+wheel;
+  `Home` or NEW: just over the ground again). The squares it lays are shown while you drag.
+- Shift+drag or the right button takes the kind's squares in the rectangle away.
+- **THE WHOLE MAP** lays it everywhere there is no water yet, under the ground (or at LEVEL).
+
+Until 2026-12-17 the **Region** tool's row MAKES laid such sheets, and All objects had a **Region of light
+water**; both are gone - the Region tool makes regions only. A region of light water already on a map is
+a water: select it as any other.
 
 The sheet only shows where the ground is lower than its level. For a lake or a lava pit, lower the
 ground under it with Ground height (keep the sheet 5 levels or more under the ground where it must
@@ -1339,9 +1370,8 @@ whole view, as in missions 7, 13 and 18, and turns a region's explosions into sp
 - **HEIGHT**: **RAISE** and **LOWER** move the region's level, and its fog with it, four levels a click
   (PgUp / PgDn or Shift+wheel on the selected region do the same); **ON THE GROUND** (Home) puts it back at the level
   of the ground under it. Use it when the fog lies too deep to be seen or floats too high. The rectangle
-  stays where it is on the screen. The region of water or lava - a lake made with the Water and lava tool
-  as much as a sheet - takes its water along, with the bubbles and smoke on it: this is how you raise or
-  lower a lake.
+  stays where it is on the screen. A water's own splash region has no frame of its own: it goes with its
+  water (select the water to raise or lower it: see 3. Water, swamp, lava).
 - **FOG LOOK**: **LIGHTENS** adds its colour (for dark ground; on snow or sand it cannot be seen).
   **DARKENS** takes light away, as the fogs of missions 1 and 7 do (for bright ground; the tint you see
   is then the opposite of the fog's colour, so a pink haze turns the snow green). Choosing **DUST** or
@@ -1352,9 +1382,7 @@ whole view, as in missions 7, 13 and 18, and turns a region's explosions into sp
   choose it); or **PULSES** (it swells and sinks as long as the map runs; **PULSE: SLOW, NORMAL, FAST**
   is once in 12, 6 or 3 seconds of game time).
 
-The **Effects** theme of All objects has the region of light water and the one with rain circles.
-Their water shows only where the ground under it is lower than the region, so the light water's region
-is placed above the ground (see 3. Water, swamp, lava).
+The **Effects** theme of All objects has the region and the one with rain circles.
 
 ### 9. Look at it working
 
@@ -1620,7 +1648,7 @@ It must not be the name of one of the game's own folders (`l01`-`l20`, `sandbox`
 
 | Key | Tool | |
 |---|---|---|
-| 1 | Select | select, drag, turn, army, panel |
+| 1 | Select | select, drag, turn, army, panel; a click where no object stands selects the water there |
 | 2 | Delete | a click deletes; a drag with the button held deletes all it passes over (one undo step); Shift+click on a rail deletes its section |
 | 3 | Track | lays rails (V kind, PgUp/PgDn or Ctrl+wheel ramp, B bed); PAINT BED paints the gravel bed along them |
 | 4 | Push line | a one-way line on the track |
@@ -1663,20 +1691,20 @@ arched bridge or a span onto it.
 | A / Ctrl+A | the activity of the selected car / of its whole train, as in the game |
 | T | semaphore red / green; on a line: pushing on / off |
 | L / Shift+L | a line at the selected semaphore that lets trains in / keeps them out |
-| Del / Shift+Del | delete / delete a whole train or section |
+| Del / Shift+Del | delete / delete a whole train or section; a selected water with its effects and splash region |
 | Ctrl+Z / Ctrl+Y | undo / redo |
 | C | at the selected car's end nearest the cursor: uncouple there, or couple the next train along the track; with a box of cars: cut them out |
 | `[` `]` | the next object of the row above the bar, or the next texture |
 | `<` `>` | the decals' spacing |
 | Ctrl+wheel, `+` `-` | the brush's size (Ground height, Decals, Paint, Water), the scatter's radius |
-| Shift+wheel | the height, as PgUp / PgDn (a notch: 4, a sheet's level 1); Paint, the gravel bed, Ground height: the brush's size |
+| Shift+wheel | the height, as PgUp / PgDn (a notch: 4, a water's level 1); Paint, the gravel bed, Ground height: the brush's size |
 | M | Ground height: the next mode (raise/lower, flatten, smooth, ramp, rough) |
 | H | show the ground's heights (contour lines) with any tool |
 | B | Track tool: the gravel bed of new track on / off; Push line tool: the selected line is its building's or no building's; Bridges: the bridge |
 | V | the kind of new rails |
-| PgUp / PgDn | the height of what the tool works on, by 4 (Shift: 16): the selected object; while placing: the object to place, the decals; Bridges: their height on top; Track tool: the next rail climbs / descends (Ctrl+wheel too); Region tool, a sheet of water or lava: its LEVEL, by 1 (Shift: 4). Whatever WHEEL: ZOOM / TOOL says |
-| Home | the selected object back on the ground; while placing: the object to place on the ground; Bridges: nothing on top |
-| Ctrl+C / Ctrl+V / Ctrl+D | copy the selected object / paste it under the pointer / duplicate it beside the original |
+| PgUp / PgDn | the height of what the tool works on, by 4 (Shift: 16): the selected object; while placing: the object to place, the decals; Bridges: their height on top; Track tool: the next rail climbs / descends (Ctrl+wheel too); a selected water: its level, by 1 (Shift: 4); Water and lava with RECTANGLE: the LEVEL of a new water, by 1 (Shift: 4). Whatever WHEEL: ZOOM / TOOL says |
+| Home | the selected object back on the ground; a selected water just over the ground under its middle; while placing: the object to place on the ground; Bridges: nothing on top |
+| Ctrl+C / Ctrl+V / Ctrl+D | copy the selected object / paste it under the pointer / duplicate it beside the original; a selected water too (in this editor) |
 | Ctrl+M / Ctrl+Shift+M | mirror what is selected left-right / top-bottom (with nothing selected: the copy, for Ctrl+V) |
 | Ctrl+G | place on a grid (its size in the row) |
 | N | place onto a nearby track's line |
@@ -1685,7 +1713,7 @@ arched bridge or a span onto it.
 | X | placing: one at a time or scattered by a drag (for the object chosen) |
 | G | Track tool: the ground under rising rails as it is / raised soft / raised hard |
 | W | water, swamp or lava |
-| S | the selected line's semaphores (Push line tool) |
+| S | the selected line's semaphores (Push line tool); Water and lava: SHAPE, brush or rectangle |
 | Shift (with a brush) | take away |
 | Esc, right button | back to Select; cancel a section of track you started; close a panel. Esc with nothing under way: the editor's menu |
 | middle button | drag the map; in the Track tool a click deletes the rail under the cursor (at a junction too) |

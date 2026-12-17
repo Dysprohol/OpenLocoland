@@ -1,8 +1,8 @@
 r"""Random runs of the editor's ground and liquid tools in the test rig, with checks after them.
 
 A seed gives a repeatable series of steps on a new 1024 x 768 map: Ground height in every mode (raise and lower, FLATTEN,
-SMOOTH, RAMP, ROUGH, REPAIR) with random size, strength and edge, the Water tool's kinds laid and taken away, the Region
-tool's sheets, Paint with random textures, size, strength and edge (left and right button), undo and redo, save and load,
+SMOOTH, RAMP, ROUGH, REPAIR) with random size, strength and edge, the Water tool's kinds laid and taken away, its
+RECTANGLE's sheets (the Region tool's MAKES until 2026-12-17), Paint with random textures, size, strength and edge (left and right button), undo and redo, save and load,
 and now and then the Water tool's eraser over the whole working area. At checkpoints the map is saved and exported, and the
 exports are checked offline:
 
@@ -25,7 +25,7 @@ exports are checked offline:
   whole     at the seed's end Ctrl+Z as far as the history goes gives the map at the history's start (the new map, or the
             last load: a load starts the history again) and Ctrl+Y all the way the map at the end, the same as `undo`
   reverse   a change and the tool's own way back (the Water eraser over a lake of this session, Paint's right button over
-            its trail, a Region sheet taken away with Shift+drag, FLATTEN back to the ground's level) against the map before the change:
+            its trail, a RECTANGLE's sheet taken away with Shift+drag, FLATTEN back to the ground's level) against the map before the change:
             colour px, depth px, GRID cells and objects that differ, into the run's table (reverse.md); a way back that
             should give the map back exactly (the eraser, the sheet, FLATTEN's GRID) fails when it does not
   relief    (--relief) on a map without liquids every pixel's depth within 2 levels of the GRID's ground it shows,
@@ -153,8 +153,26 @@ def mode_step(name):
 # with the brush): "repair" stays among the plans' choices where the mode was, so the plans' other steps are as before
 REPAIR_MAP = "k327:698@1,TREPAIR MAP@3"
 MODES_PLANNED = list(HEIGHT_MODES) + ["repair"]
-WATER_KINDS = {"light": 235, "dark": 390, "swamp": 518, "swamp2": 630, "lava": 745}
-SHEET_KINDS = {"light": 280, "dark": 435, "swamp": 583, "swamp2": 690, "lava": 815}   # MAKES: REGION, then the kinds
+# the Water tool's KIND, clicked by its words (T<label>:><words>): until 2026-12-17 by fixed places at y 659 (235, 390, 518,
+# 630, 745), which the row's other groups move (its rows are centred: WATERS on a map without water, SHAPE). The sheets
+# were the Region tool's MAKES (k450, then 280 ... 815); since the waters as things of the map they are the Water tool's
+# SHAPE: RECTANGLE, the Region tool makes regions only. Every brush step sets SHAPE: BRUSH first (WATER_TOOL).
+WATER_KINDS = {"light": "LIGHT WATER", "dark": "DARK WATER", "swamp": "SWAMP", "swamp2": "SWAMP 2", "lava": "LAVA"}
+SHEET_KINDS = WATER_KINDS
+
+
+def kind_step(kind):
+    """The rig's step that picks a kind of the Water tool."""
+    return f"TKIND:>{WATER_KINDS[kind]}@1"
+
+
+WATER_TOOL = "k409:698@1,TSHAPE:>BRUSH@1,TBED:>ON@1"   # the Water tool with its brush, the bed painted as before 2026-12-17
+# (BED: OFF by default since; a build without the row clicks nothing there, so old and new builds run alike)
+
+
+def sheet_tool(kind):
+    """The Water tool's RECTANGLE of a kind (the Region tool's sheet before)."""
+    return f"k409:698@1,{kind_step(kind)},TSHAPE:>RECTANGLE@1"
 # the brush's buttons of Ground height's and Paint's rows, clicked by their words (test_game.ps1's T<text>: the editor gives
 # the button's middle wherever its row puts it, editor_edit.cpp edit_option_middle). Until 2026-12-16 fixed places, of
 # which Ground height's SIZE - and + (600, 650) and Paint's STRENGTH - and + (609, 670) were off: Paint's "strength +"
@@ -409,7 +427,7 @@ def water_step(r, c):
     kind = r.choice(list(WATER_KINDS))
     seg = line(r) if r.random() < (0.85 if EDGE is None else 1 - EDGE) else edge_line(r)
     c.laid(seg)
-    return [(f"water {kind}", f"k{TOOLS['water']}:698@1,k{WATER_KINDS[kind]}:659@1,{drag('l', seg)}", None)]
+    return [(f"water {kind}", f"{WATER_TOOL},{kind_step(kind)},{drag('l', seg)}", None)]
 
 
 @step("rekind", 5)
@@ -418,8 +436,8 @@ def rekind_step(r, c):
     a, b = r.sample(list(WATER_KINDS), 2)
     seg = line(r)
     c.laid(seg)
-    w = f"k{TOOLS['water']}:698@1"
-    return [(f"rekind {a} -> {b}", f"{w},k{WATER_KINDS[a]}:659@1,{drag('l', seg)},k{WATER_KINDS[b]}:659@1,{drag('l', seg)}", None)]
+    w = f"{WATER_TOOL}"
+    return [(f"rekind {a} -> {b}", f"{w},{kind_step(a)},{drag('l', seg)},{kind_step(b)},{drag('l', seg)}", None)]
 
 
 @step("lakes", 4)
@@ -431,8 +449,8 @@ def lakes_step(r, c):
     s1, s2 = f"{x0:.0f}:{y0:.0f}-{x1:.0f}:{y1:.0f}", f"{x0:.0f}:{max(4, y0 - d):.0f}-{x1:.0f}:{max(4, y1 - d):.0f}"
     c.laid(s1)
     c.laid(s2)
-    w = f"k{TOOLS['water']}:698@1"
-    return [(f"lakes {a} + {b}", f"{w},k{WATER_KINDS[a]}:659@1,{drag('l', s1)},k{WATER_KINDS[b]}:659@1,{drag('l', s2)}", None)]
+    w = f"{WATER_TOOL}"
+    return [(f"lakes {a} + {b}", f"{w},{kind_step(a)},{drag('l', s1)},{kind_step(b)},{drag('l', s2)}", None)]
 
 
 @step("object", 6)
@@ -450,7 +468,7 @@ def object_step(r, c):
 
 @step("unwater", 8)
 def unwater_step(r, c):
-    return [("unwater", f"k{TOOLS['water']}:698@1,{drag('b', line(r))}", None)]
+    return [("unwater", f"{WATER_TOOL},{drag('b', line(r))}", None)]
 
 
 @step("sheet", 6)
@@ -459,7 +477,7 @@ def sheet_step(r, c):
     x0, y0 = point(r)
     x1, y1 = min(AREA[2], x0 + r.randint(60, 300)), min(AREA[3], y0 + r.randint(60, 200))
     c.spots.append(((x0 + x1) // 2, (y0 + y1) // 2))
-    return [(f"sheet {kind}", f"k{TOOLS['region']}:698@1,k{SHEET_KINDS[kind]}:659@1,{drag('l', f'{x0}:{y0}-{x1}:{y1}')}", None)]
+    return [(f"sheet {kind}", f"{sheet_tool(kind)},{drag('l', f'{x0}:{y0}-{x1}:{y1}')}", None)]
 
 
 def paint_stroke(r, c, button=None):
@@ -491,7 +509,7 @@ def paintwater_step(r, c):
     global AREA
     s, meta = paint_stroke(r, c, "l")
     kind = r.choice(list(WATER_KINDS))
-    w = f"k{TOOLS['water']}:698@1,k{WATER_KINDS[kind]}:659@1,{drag('l', meta['path'])}"
+    w = f"{WATER_TOOL},{kind_step(kind)},{drag('l', meta['path'])}"
     kept = AREA
     if (MAP_W, MAP_H) != (1024, 768):
         # the trail goes through a spot an earlier step laid (near_line), which on a bigger map can lie in another step's
@@ -520,8 +538,8 @@ def reverse_step(r, c):
     x0, y0, x1, y1 = segment(seg)
     if kind == "eraser":
         w = r.choice(list(WATER_KINDS))
-        do = f"k{TOOLS['water']}:698@1,k{WATER_KINDS[w]}:659@1,{drag('l', seg)}"
-        back = f"k{TOOLS['water']}:698@1,{drag('b', seg)}"
+        do = f"{WATER_TOOL},{kind_step(w)},{drag('l', seg)}"
+        back = f"{WATER_TOOL},{drag('b', seg)}"
         what = f"water {w}"
     elif kind == "right button":
         s, meta = paint_stroke(r, c, "l")
@@ -530,10 +548,10 @@ def reverse_step(r, c):
         w = r.choice(list(SHEET_KINDS))
         xa, ya = point(r)
         xb, yb = min(AREA[2], xa + r.randint(60, 260)), min(AREA[3], ya + r.randint(60, 180))
-        do = f"k{TOOLS['region']}:698@1,k{SHEET_KINDS[w]}:659@1,{drag('l', f'{xa}:{ya}-{xb}:{yb}')}"
+        do = f"{sheet_tool(w)},{drag('l', f'{xa}:{ya}-{xb}:{yb}')}"
         # Shift+drag over its rectangle takes the kind's tiles and, with the last of them, its region (the right
         # button opens the region's panel)
-        back = f"k{TOOLS['region']}:698@1,k{SHEET_KINDS[w]}:659@1,K16,{drag('l', f'{xa - 8}:{ya - 8}-{xb + 8}:{yb + 8}')},U16@1"
+        back = f"{sheet_tool(w)},K16,{drag('l', f'{xa - 8}:{ya - 8}-{xb + 8}:{yb + 8}')},U16@1"
         what = f"sheet {w}"
     else:
         x, y = point(r)
@@ -558,7 +576,7 @@ def undo_step(r, c):
     x, y = point(r)
     split = len(SPLIT_DRAGS)
     s = r.choice([[f"k{TOOLS['height']}:698@1", f"{mode_step('raise')}", at('k', x, y)],
-                  [f"k{TOOLS['water']}:698@1", f"k{r.choice(list(WATER_KINDS.values()))}:659@1", drag('l', line(r))],
+                  [f"{WATER_TOOL}", f"{kind_step(r.choice(list(WATER_KINDS)))}", drag('l', line(r))],
                   [f"k{TOOLS['paint']}:698@1", f"k{165 + 20 * r.randint(0, 23)}:659@1", drag('l', line(r))]])
     if len(SPLIT_DRAGS) > split:   # two strokes: one Ctrl+Z takes back the second alone
         raise PlanError("an undo's drag made in pieces (a map smaller than the window)")
@@ -578,7 +596,7 @@ def saveload_step(r, c):
 
 @step("eraseall", 3)
 def eraseall_step(r, c):
-    s = [f"k{TOOLS['water']}:698@1"] + ["107"] * 22   # the brush at its largest (200)
+    s = [f"{WATER_TOOL}"] + ["107"] * 22   # the brush at its largest (200)
     for y in range(AREA[1] - 60, AREA[3] + 100, 120):
         s.append(drag('b', f"{AREA[0] - 100}:{y}-{AREA[2] + 100}:{y}"))
     s += ["109"] * 20   # back to 40
@@ -649,7 +667,7 @@ def edge_tools_step(r, c):
     elif tool in ("smooth", "rough", "ramp"):
         s = f"{height},{mode_step(tool)},{brush},{drag('l', seg)}"
     elif tool in ("water", "unwater"):
-        s = f"k{TOOLS['water']}:698@1,k{WATER_KINDS[r.choice(list(WATER_KINDS))]}:659@1,{drag('l' if tool == 'water' else 'b', seg)}"
+        s = f"{WATER_TOOL},{kind_step(r.choice(list(WATER_KINDS)))},{drag('l' if tool == 'water' else 'b', seg)}"
     else:
         s = f"k{TOOLS['paint']}:698@1,k{165 + 20 * r.randint(0, 23)}:659@1,{drag(r.choice('lb'), seg)}"
     if tool in ("flatten", "smooth", "rough", "ramp"):
@@ -733,7 +751,7 @@ def lake_back_step(r, c):
     shape += [f"{mode_step('rough')}", drag("l", f"{max(8, x - 90)}:{y}-{min(MAP_W - 8, x + 90)}:{y}")]
     kind = r.choice(list(WATER_KINDS))
     seg = f"{max(8, x - 80)}:{max(16, y - 10)}-{min(MAP_W - 8, x + 80)}:{y + 10}"
-    w = f"k{TOOLS['water']}:698@1"
+    w = WATER_TOOL
     # half the time the map saved and loaded between: the eraser then has the ground from <map>.lakes (until 2026-12-16 a
     # pixel Ground height had shaped in the lake's squares came back as the session that saved had read it - 4,031 px up to
     # 15.7 levels over their ground in the test rig -, and on slopes the lake's bed stayed). The load starts the history
@@ -742,8 +760,8 @@ def lake_back_step(r, c):
     between = [("saved and loaded", f"{c.save},L{c.map}@8,{home_step()}", None), c.checkpoint("base")] if reload else []
     what = f"{kind} on shaped ground ({place}{', saved and loaded' if reload else ''})"
     return [(f"shaped ({place})", ",".join(shape), None), c.checkpoint("rev-base"),
-            (f"{kind} laid ({place})", f"{w},k{WATER_KINDS[kind]}:659@1,{drag('l', seg)}", None)] + between + [
-            ("taken away along it", f"{w},k{WATER_KINDS[kind]}:659@1,{drag('b', seg)}", None),
+            (f"{kind} laid ({place})", f"{w},{kind_step(kind)},{drag('l', seg)}", None)] + between + [
+            ("taken away along it", f"{w},{kind_step(kind)},{drag('b', seg)}", None),
             c.checkpoint("reverse " + json.dumps({"kind": "eraser", "what": what}))]
 
 
@@ -832,13 +850,13 @@ def plan_clean(seed, scribbles):
         what = r.choices(["water", "sheet", "height", "paint"], [3, 1, 3, 3])[0]
         if what == "water":
             kind, seg = r.choice(list(WATER_KINDS)), line(r, 240)
-            out.append((f"water {kind}", f"k{TOOLS['water']}:698@1,k{WATER_KINDS[kind]}:659@1,{drag('l', seg)}", None))
+            out.append((f"water {kind}", f"{WATER_TOOL},{kind_step(kind)},{drag('l', seg)}", None))
             done.append(("water " + kind, seg))
         elif what == "sheet":
             kind = r.choice(list(SHEET_KINDS))
             xa, ya = point(r)
             xb, yb = min(AREA[2], xa + r.randint(60, 240)), min(AREA[3], ya + r.randint(60, 160))
-            out.append((f"sheet {kind}", f"k{TOOLS['region']}:698@1,k{SHEET_KINDS[kind]}:659@1,{drag('l', f'{xa}:{ya}-{xb}:{yb}')}", None))
+            out.append((f"sheet {kind}", f"{sheet_tool(kind)},{drag('l', f'{xa}:{ya}-{xb}:{yb}')}", None))
             done.append(("sheet " + kind, f"{xa}:{ya}-{xb}:{yb}"))
         elif what == "height":
             x, y = point(r)
@@ -852,7 +870,7 @@ def plan_clean(seed, scribbles):
             done.append((f"texture {meta['texture']}", meta["path"]))
     out.append(c.checkpoint("scribbled"))
     ways = []
-    w_tool = f"k{TOOLS['water']}:698@1"
+    w_tool = f"{WATER_TOOL}"
     for what, seg in reversed(done):
         x0, y0, x1, y1 = segment(seg)
         if what.startswith("water"):
@@ -868,7 +886,7 @@ def plan_clean(seed, scribbles):
         elif what.startswith("sheet"):
             way = "Shift+drag over the sheet"
             kind = what.split()[1]
-            s = f"k{TOOLS['region']}:698@1,k{SHEET_KINDS[kind]}:659@1,K16,{drag('l', f'{x0 - 8:.0f}:{y0 - 8:.0f}-{x1 + 8:.0f}:{y1 + 8:.0f}')},U16@1"
+            s = f"{sheet_tool(kind)},K16,{drag('l', f'{x0 - 8:.0f}:{y0 - 8:.0f}-{x1 + 8:.0f}:{y1 + 8:.0f}')},U16@1"
         elif what in ("hill", "hollow"):
             way = r.choice(["FLATTEN at the ground's level", "FLATTEN, then REPAIR"])
             rows = sorted({min(BAR_TOP, max(20, y0 + dy)) for dy in range(-90, 91, 30)})   # drags above the bar
@@ -1023,27 +1041,27 @@ def plan_dense(seed, steps):
             clean = ("paint", seg, c.radius)   # at the cleaning: the brush back to this trail's size first
         elif what in ("water", "rekind", "two liquids"):
             ka, kb = r.sample(list(WATER_KINDS), 2)
-            w = f"k{TOOLS['water']}:698@1"
-            s = f"{w},k{WATER_KINDS[ka]}:659@1,{drag('l', seg)}"
+            w = f"{WATER_TOOL}"
+            s = f"{w},{kind_step(ka)},{drag('l', seg)}"
             if what == "rekind":
-                s += f",k{WATER_KINDS[kb]}:659@1,{drag('l', seg)}"
+                s += f",{kind_step(kb)},{drag('l', seg)}"
             elif what == "two liquids":   # another kind across it
                 cross = (f"{cl(px - n / 2 * math.sin(a), 16, 1040):.0f}:{cl(py + n / 2 * math.cos(a), 16, 784):.0f}-"
                          f"{cl(px + n / 2 * math.sin(a), 16, 1040):.0f}:{cl(py - n / 2 * math.cos(a), 16, 784):.0f}")
-                s += f",k{WATER_KINDS[kb]}:659@1,{drag('l', cross)}"
+                s += f",{kind_step(kb)},{drag('l', cross)}"
                 seg = f"{seg};{cross}"
             tool = "water" if what == "water" else what
             parts = seg.split(";")
             back = clean = f"{w},107,107,107,107," + ",".join(drag("b", p) for p in parts) + ",109,109,109,109"
         elif what == "eraser":
-            s = f"k{TOOLS['water']}:698@1,{drag('b', seg)}"
+            s = f"{WATER_TOOL},{drag('b', seg)}"
             tool, clean = "eraser", None
         else:   # a sheet
             kind = r.choice(list(SHEET_KINDS))
             xa, ya = min(px, x1 - 60), min(py, y1 - 60)
             xb, yb = min(x1, xa + r.randint(60, 200)), min(y1, ya + r.randint(60, 160))
-            s = f"k{TOOLS['region']}:698@1,k{SHEET_KINDS[kind]}:659@1,{drag('l', f'{xa}:{ya}-{xb}:{yb}')}"
-            back = clean = (f"k{TOOLS['region']}:698@1,k{SHEET_KINDS[kind]}:659@1,K16,"
+            s = f"{sheet_tool(kind)},{drag('l', f'{xa}:{ya}-{xb}:{yb}')}"
+            back = clean = (f"{sheet_tool(kind)},K16,"
                             f"{drag('l', f'{xa - 8}:{ya - 8}-{xb + 8}:{yb + 8}')},U16@1")
             tool = f"sheet {kind}"
         label = f"[{field}] {tool}"

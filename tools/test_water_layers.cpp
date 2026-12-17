@@ -318,6 +318,297 @@ int main() {
         const water::Model m3 = built(marked, 4096, 4096);
         expect(m3.own_regions(l.id).size() == 1, "a marked region far from its lake: still its own");
     }
+    {   // a walker in a lake's own region (the stage 3 plan, section 3): the region is never taken over - it stays where it
+        // is, unmarked, its pairs cleared, as the walker's area - and the water gets a region of its own, marked
+        auto walker = [](int nvid, double x, double y) {
+            Object w = tile(nvid, x, y, 30);
+            w.walker = true;
+            return w;
+        };
+        // a lake of 2 tiles at 30 (screen 0..256, -30..98), its own region over it and the shore round it (map 0..512, 0..256)
+        const std::vector<Object> o = {cell(DARK, 0, 0, 30), cell(DARK, 1, 0, 30), region(751, 256, 128, 30, 512, 256, 0, 1),
+                                       walker(72, 400, 100), walker(418, 100, 60)};
+        const water::Model m = built(o, 2048, 2048);
+        const water::Layer& l = m.all()[0];
+        const uintptr_t area = o[2].handle;
+        const auto held = water::regions_held(o);
+        expect(held.size() == 1 && held.count(area) && held.at(area).size() == 2, "regions_held: the civilian and the fish in the lake's region");
+        expect(m.own_regions(l.id).size() == 1, "... which is the lake's own by the rule");
+        // moved: the region stays as their area, the lake has a new one over its box where it went
+        const water::Plan mv = water::plan_move(m, o, l.id, 1024, 0);
+        const std::vector<Object> o2 = replay(o, mv);
+        const water::Model m2 = built(o2, 4096, 2048);
+        const Object* kept = nullptr;
+        const Object* own = nullptr;
+        for (const Object& x : o2)
+            if (x.nvid == 751) (x.handle == area ? kept : own) = &x;
+        expect(mv.ok && mv.held == std::vector<int>({72, 418}), "move: the plan names the walkers held (a civilian and a fish)");
+        expect(kept && kept->x == 256 && kept->y == 128 && kept->w == 512 && kept->splash == 0 && kept->mark == 0,
+               "... their region stays where it was, unmarked, its pairs cleared");
+        expect(own && own->mark == l.id && own->splash == 1 && own->x == 1024 + 128 && own->w == 256 && own->h == 128 && own->y == 64,
+               "... the lake has a region of its own over its box where it went, marked, with the pairs");
+        expect(m2.own_regions(l.id).size() == 1 && m2.own_regions(l.id)[0]->mark == l.id, "... and that one is its own");
+        const auto held2 = water::regions_held(o2);
+        expect(held2.size() == 1 && held2.count(area), "... the walkers still stand in their area (the marked one holds nobody)");
+        checked(m2, o2, "a walker's region kept (move)");
+        // a level up: the area stays, the new region at its level plus the change
+        const water::Plan lv = water::plan_set_level(m, o, l.id, 40);
+        bool lifted = false;
+        for (const water::Edit& e : lv.edits) lifted = lifted || (e.what == water::Edit::Create && e.object.nvid == 751 && e.object.z == 40);
+        expect(lv.ok && lv.held.size() == 2 && lifted, "set_level: the area stays, a region of its own at the new level");
+        checked(built(replay(o, lv), 2048, 2048), replay(o, lv), "a walker's region kept (level)");
+        // taken away: the area stays, pairs cleared; nothing new
+        const std::vector<Object> o4 = replay(o, water::plan_erase(m, o, l.id));
+        bool stays = false;
+        int regions = 0;
+        for (const Object& x : o4)
+            if (x.nvid == 751) ++regions, stays = x.handle == area && x.splash == 0;
+        expect(regions == 1 && stays, "erase: the area stays without its pairs, no region made");
+        // nobody in it: taken with the water as before
+        const std::vector<Object> free = {cell(DARK, 0, 0, 30), cell(DARK, 1, 0, 30), region(751, 256, 128, 30, 512, 256, 0, 1), walker(72, 900, 900)};
+        const water::Model mf = built(free, 2048, 2048);
+        const water::Plan fm = water::plan_move(mf, free, mf.all()[0].id, 128, 0);
+        bool taken = false;
+        for (const water::Edit& e : fm.edits) taken = taken || (e.handle == free[2].handle && e.what == water::Edit::Move && e.object.mark == mf.all()[0].id);
+        expect(fm.held.empty() && taken, "a walker elsewhere: the region taken with the water, marked");
+        // a marked region in front of an unmarked one: the walker is the unmarked one's (water_regions.cpp's rule)
+        std::vector<Object> two = {region(751, 100, 100, 0, 300, 300, 0, 0), region(751, 100, 100, 0, 100, 100, 0, 1), walker(72, 100, 100)};
+        two[1].mark = 3;
+        const auto h2 = water::regions_held(two);
+        expect(h2.size() == 1 && h2.count(two[0].handle), "a marked water's region before a walking area: the area holds");
+    }
+    {   // copied, then the original taken away: the copy is pasted as it was
+        const std::vector<Object> o = {cell(LIGHT, 0, 0, 40), cell(LIGHT, 1, 0, 40), region(751, 128, 104, 40, 256, 128, 0, 1), tile(504, 64, 64, 41)};
+        const water::Model m = built(o, 2048, 2048);
+        const int id = m.all()[0].id;
+        const water::Copy copy = water::copy_of(m, o, id);
+        expect(copy.objects.size() == 4 && copy.tiles == 2 && copy.level == 40, "copy_of: 2 tiles, its region and its circles");
+        const std::vector<Object> gone = replay(o, water::plan_erase(m, o, id));
+        const water::Model mg = built(gone, 2048, 2048);
+        const water::Plan p = water::plan_paste(mg, gone, copy, 512, 256);
+        const std::vector<Object> back = replay(gone, p);
+        const water::Model mb = built(back, 2048, 2048);
+        const water::Layer* l = mb.get(p.id);
+        expect(p.ok && l && l->tiles.size() == 2 && l->touched && l->effects.size() == 1 && mb.own_regions(p.id).size() == 1 &&
+                   l->tiles[0].x == 64 + 512 && l->tiles[0].y == 64 + 256,
+               "plan_paste: after the original went, a marked water of 2 tiles with its circles and region where it was put");
+        checked(mb, back, "paste");
+        expect(!water::plan_paste(mg, gone, water::Copy(), 0, 0).ok, "nothing copied: refused");
+    }
+    {   // RECTANGLE: a new water over cells, cells added, cells taken away; THE WHOLE MAP's region; KIND; FOG
+        std::vector<Object> o = {cell(LIGHT, 0, 0, 40), cell(LIGHT, 1, 0, 40), region(752, 128, 105, 41, 256, 128, 0, 1)};
+        const water::Model m = built(o, 4096, 4096);
+        // a new dark water of 2 x 2 at 30 far from it: marked, with its own 751 over its box
+        const water::Plan cp = water::plan_create(m, o, 1, 30, {{10, 10}, {11, 10}, {10, 11}, {11, 11}}, 0, 0, false);
+        const std::vector<Object> o2 = replay(o, cp);
+        const water::Model m2 = built(o2, 4096, 4096);
+        const water::Layer* n = m2.get(cp.id);
+        expect(cp.ok && cp.tiles == 4 && n && n->tiles.size() == 4 && n->level == 30 && n->touched && n->nvid() == DARK &&
+                   m2.own_regions(cp.id).size() == 1 && m2.own_regions(cp.id)[0]->nvid == 751 && m2.own_regions(cp.id)[0]->splash == 1,
+               "plan_create: a marked water of 4 tiles at 30 with its own 751 over its box");
+        expect(n && m2.own_regions(cp.id)[0]->screen().meets(n->box) && m2.all().size() == 2, "... the region over it on the screen, the other water as it was");
+        const water::Plan whole = water::plan_create(m, o, 4, 5, {{3, 3}}, 0, 0, true);
+        bool flagged = false;
+        for (const water::Edit& e : whole.edits) flagged = flagged || (e.object.nvid == 751 && (e.object.flags & water::REGION_WHOLE_MAP) && e.object.splash == 2);
+        expect(whole.ok && flagged, "plan_create over the whole map: lava with a small region flagged over the whole map");
+        checked(m2, o2, "create");
+        // two cells added to the light lake: one water of 4, marked, its region grown over them
+        const int id = m.all()[0].id;
+        const water::Plan ap = water::plan_add_cells(m, o, id, {{2, 0}, {3, 0}});
+        const std::vector<Object> o3 = replay(o, ap);
+        const water::Model m3 = built(o3, 4096, 4096);
+        const water::Layer* a = m3.get(id);
+        const water::Region* grown = a && !a->own_regions.empty() ? &m3.regions()[a->own_regions[0]] : nullptr;
+        expect(ap.ok && a && a->tiles.size() == 4 && a->touched && m3.all().size() == 1 && grown && grown->w == 512 && grown->mark == id,
+               "plan_add_cells: 2 cells on its grid at its level, the water marked, its region grown to 512 px");
+        checked(m3, o3, "add cells");
+        // cells taken away: the middle of a 4 x 1 lake - it stays one water, cut in two, marked
+        const water::Plan rp = water::plan_remove_cells(m3, o3, -1, water::cell_box(0, 0, 1, 0, 40));
+        const std::vector<Object> o4 = replay(o3, rp);
+        const water::Model m4 = built(o4, 4096, 4096);
+        expect(rp.ok && rp.tiles == 1 && rp.waters == 1 && m4.all().size() == 1 && m4.get(id) && m4.get(id)->tiles.size() == 3,
+               "plan_remove_cells: one square taken, the water cut in two stays one");
+        checked(m4, o4, "remove cells");
+        const water::Plan all = water::plan_remove_cells(m, o, -1, {-1000, -1000, 5000, 5000});
+        const std::vector<Object> o5 = replay(o, all);
+        expect(all.ok && all.tiles == 2 && built(o5, 4096, 4096).all().empty() && built(o5, 4096, 4096).regions().empty(),
+               "... every square of it: the water and its own region gone");
+        expect(!water::plan_remove_cells(m, o, 4, {-1000, -1000, 5000, 5000}).ok, "... of another kind: nothing taken");
+        // KIND: the light lake made lava - its tiles, its circles, its region's pairs
+        std::vector<Object> k = o;
+        k.push_back(tile(504, 64, 64, 41));
+        k.push_back(tile(510, 192, 64, 41));
+        const water::Model mk = built(k, 4096, 4096);
+        const water::Plan kp = water::plan_convert(mk, k, id, 4);
+        const std::vector<Object> k2 = replay(k, kp);
+        const water::Model mk2 = built(k2, 4096, 4096);
+        const water::Layer* lava = mk2.get(id);
+        int fountains = 0, bubbles = 0;
+        for (const Object& x : k2) fountains += x.nvid == 441, bubbles += x.nvid == 206;
+        expect(kp.ok && lava && lava->nvid() == LAVA && lava->tiles.size() == 2 && lava->effects.size() == 2 && fountains == 1 && bubbles == 1 &&
+                   mk2.own_regions(id).size() == 1 && mk2.own_regions(id)[0]->splash == 2,
+               "plan_convert: light water made lava - tiles, a fountain and bubbles for its circles, the region's pairs lava's");
+        expect(!water::plan_convert(mk, k, id, 0).ok, "... to its own kind: refused");
+        checked(mk2, k2, "convert");
+        // FOG: UNDER WATER on the lake - on its own region; then none
+        const water::Plan fp = water::plan_set_fog(m, o, id, {5, 35, 0xff006478u, false});
+        const std::vector<Object> f2 = replay(o, fp);
+        const water::Model mf = built(f2, 4096, 4096);
+        const water::Fog got = water::fog_of(mf, id);
+        expect(fp.ok && got.low == 5 && got.high == 35 && got.colour == 0xff006478u && mf.get(id)->touched && mf.regions().size() == 1,
+               "plan_set_fog: the fog on its own region, the water marked");
+        const water::Plan np = water::plan_set_fog(mf, f2, id, water::Fog());
+        expect(np.ok && water::fog_of(built(replay(f2, np), 4096, 4096), id).none(), "... none: the fog gone");
+        // a water without its own region: a 751 made for the fog
+        const std::vector<Object> bare = {cell(SWAMP, 0, 0, 20)};
+        const water::Model mb = built(bare, 4096, 4096);
+        const water::Plan bp = water::plan_set_fog(mb, bare, mb.all()[0].id, {0, 30, 0xff966400u, true});
+        const std::vector<Object> b2 = replay(bare, bp);
+        const water::Model mb2 = built(b2, 4096, 4096);
+        expect(bp.ok && mb2.regions().size() == 1 && mb2.regions()[0].nvid == 751 && (mb2.regions()[0].flags & 2u) &&
+                   water::fog_of(mb2, mb.all()[0].id).high == 30,
+               "... with no region of its own: a 751 over its box made for it, darkening");
+        const water::Plan bn = water::plan_set_fog(mb2, b2, mb.all()[0].id, water::Fog());
+        expect(built(replay(b2, bn), 4096, 4096).regions().empty(), "... its fog taken away: that region with it");
+    }
+    {   // the higher water wins: lava at 58 laid after a light water at 55 over the same square (the test rig, brush_24)
+        const std::vector<Object> t = {cell(LIGHT, 0, 0, 55), cell(LIGHT, 5, 0, 55), cell(LAVA, 0, 0, 58), cell(LAVA, 9, 0, 58)};
+        const auto d = water::draw_order(t);
+        expect(d.size() == 2 && d[0] == std::make_pair(size_t(0), size_t(2)) && d[1] == std::make_pair(size_t(2), size_t(0)),
+               "draw_order: the lava over the light water goes before it in the list (drawn last, on top); the others keep their slots");
+        expect(water::draw_order({t[2], t[1], t[0], t[3]}).empty(), "... in that order already: nothing");
+        expect(water::draw_order({cell(LIGHT, 0, 0, 55), cell(DARK, 0, 0, 55)}).empty(), "... two kinds at one level: the order kept");
+        expect(water::draw_order({cell(LIGHT, 0, 0, 55), cell(LAVA, 3, 0, 58)}).empty(), "... not over each other: the order kept");
+        // a tile 40 px off the grid at 55 meets the lava's square at 58 in part (the moved lake of the test rig)
+        const auto m = water::draw_order({tile(LIGHT, 104, 64, 55, 1), cell(LAVA, 1, 0, 58)});
+        expect(m.size() == 2 && m[0].second == 1, "... a moved lake's tile meeting the lava's in part: the lava first");
+    }
+    {   // the squares a step leaves dry: judged on the map, a level's step none (the test rig's hooks and 1039 px)
+        const std::vector<Object> o = {cell(LIGHT, 2, 2, 50), cell(LIGHT, 3, 2, 50), cell(LIGHT, 4, 2, 50)};
+        const water::Model m = built(o, 2048, 1536);
+        const int id = m.all()[0].id;
+        const water::Plan mv = water::plan_move(m, o, id, 40, 0);
+        const water::DryMap d = water::left_dry(o, mv, built(replay(o, mv), 2048, 1536));
+        expect(!d.empty() && d.has(256 + 10, 300) && d.has(256 + 39, 260) && !d.has(256 + 41, 300) && !d.has(600, 300),
+               "left_dry: a lake moved 40 px right leaves only the 40 px strip at its left");
+        expect(d.has(256 + 20, 256 + 5), "... the top of a square too (on the map: its top 20 px were missed on the screen at level 50)");
+        const water::Plan up = water::plan_set_level(m, o, id, 55);
+        expect(water::left_dry(o, up, built(replay(o, up), 2048, 1536)).empty(), "... a level's step: no square left dry");
+        const water::Plan down = water::plan_move(m, o, id, 0, 182);
+        const water::DryMap dd = water::left_dry(o, down, built(replay(o, down), 2048, 1536));
+        expect(dd.has(300, 260) && dd.has(300, 383) && !dd.has(300, 440) && !dd.has(100, 300), "... dragged 182 px down: the squares above its new place");
+        const water::Plan gone = water::plan_erase(m, o, id);
+        const water::DryMap dg = water::left_dry(o, gone, built(replay(o, gone), 2048, 1536));
+        expect(dg.has(256, 256) && dg.has(639, 383) && !dg.has(640, 300), "... erased: all of its squares");
+    }
+    {   // the brush's target and cells: a marked water moved off the missions' grid, an unmarked one beside it
+        std::vector<Object> o = {cell(DARK, 0, 0, 30), cell(DARK, 1, 0, 30), cell(DARK, 8, 0, 50), cell(LIGHT, 8, 0, 60)};
+        const water::Model m0 = built(o, 4096, 4096);
+        const int lake = m0.top_at(64, 64 - 30)->id;
+        // the first lake moved 40 px right and 10 down: marked, its grid from 40, 10
+        const water::Plan mv = water::plan_move(m0, o, lake, 40, 10);
+        const std::vector<Object> o2 = replay(o, mv);
+        const water::Model m = built(o2, 4096, 4096);
+        const water::Layer* t = water::brush_target(m, 1, 40 + 64, 10 + 64 - 30);
+        expect(t && t->id == lake && t->level == 30 && t->ox == 40 && t->oy == 10, "brush_target: the moved lake, marked - its level 30, its grid from 40,10");
+        expect(!water::brush_target(m, 1, 8 * 128 + 64, 64 - 50), "... on an unmarked dark water: none (painted as before)");
+        expect(!water::brush_target(m, 1, 8 * 128 + 64, 64 - 60 + 5) && !water::brush_target(m, 1, 3000, 3000), "... under the light water on top there, or on dry ground: none");
+        expect(!water::brush_target(m, 0, 40 + 64, 10 + 64 - 30), "... of another kind than the brush's: none");
+        const auto c = water::cell_under(40 + 128 + 5, 10 + 5 - 30, 30, 40, 10);
+        expect(c.first == 1 && c.second == 0, "cell_under: the cell of the lake's own grid");
+        const water::Cells cs = water::brush_cells(40 + 128, 10 + 64 - 30, 20, 30, 40, 10);
+        expect(cs.size() == 2 && cs[0] == std::make_pair(0, 0) && cs[1] == std::make_pair(1, 0), "brush_cells: a brush on the edge of two cells reaches both");
+        expect(water::box_distance({0, 0, 10, 10}, 5, 5) == 0 && water::box_distance({0, 0, 10, 10}, 13, 14) == 5, "box_distance");
+    }
+    {   // NEW's level: ground 70 everywhere (128 x 146 cells: 96 rows and 50 past the last), a hill of 120 at cells 60-63, 40-43
+        const int gw = 128, rows = 146;
+        auto ground = [](int cx, int cy) { return cx >= 60 && cx <= 63 && cy >= 40 && cy <= 43 ? 120 : 70; };
+        expect(water::new_water_level({500, 300, 501, 301}, gw, rows, ground, 2) == 72,
+               "new_water_level: a 1 px box (no cell's middle in it) - the ground seen there, 72 on ground 70 (was 2)");
+        expect(water::new_water_level({100, 300, 900, 302}, gw, rows, ground, 2) == 72, "... a thin box: 72");
+        expect(water::new_water_level({500, rows * 8.0 + 300, 501, rows * 8.0 + 301}, gw, rows, ground, 2) == 72,
+               "... a box past the map's bottom edge: the last row's ground, 72");
+        expect(water::new_water_level({0, 0, 1024, 700}, gw, rows, ground, 2) == 122, "... a box over the hill: over the hill, 122");
+        expect(water::new_water_level({490, 205, 491, 206}, gw, rows, ground, 2) == 122, "... a 1 px box on the hill's face: the hill's ground, 122");
+    }
+    {   // SPLIT: two lakes whose squares touch at a corner and whose water does not meet; a hidden tile between two lakes
+        const std::vector<Object> o = {cell(LIGHT, 0, 0, 30), cell(LIGHT, 1, 0, 30), cell(LIGHT, 2, 1, 30), cell(LIGHT, 3, 1, 30),
+                                       region(752, 256, 128, 31, 512, 256, 0, 1)};
+        const water::Model m = built(o, 4096, 4096);
+        const water::Layer& l = m.all()[0];
+        expect(m.all().size() == 1 && l.tiles.size() == 4, "two lakes whose squares touch at a corner: one water");
+        // tiles by y then x: 0 (0,0), 1 (1,0), 2 (2,1), 3 (3,1); the water meets within each lake, not across the corner
+        auto lake = [&](int k) { return l.tiles[static_cast<size_t>(k)].y < 128 ? 0 : 1; };
+        const auto parts = water::parts_of(l, [&](int a, int b) { return lake(a) == lake(b); }, [](int) { return true; });
+        expect(parts.size() == 2 && parts[0].size() == 2 && parts[1].size() == 2, "parts_of: two parts of 2");
+        const water::Plan sp = water::plan_split(m, o, l.id, parts);
+        const std::vector<Object> o2 = replay(o, sp);
+        const water::Model m2 = built(o2, 4096, 4096);
+        int moved = 0;
+        for (const water::Edit& e : sp.edits) moved += e.what == water::Edit::Move && water::kind_index(e.object.nvid) >= 0;
+        expect(sp.ok && moved == 0 && m2.all().size() == 2 && m2.all()[0].touched && m2.all()[1].touched && m2.get(l.id) && m2.get(l.id)->tiles.size() == 2,
+               "plan_split: two waters by marks alone, no tile laid again, the largest keeps its id");
+        expect(m2.own_regions(m2.all()[0].id).size() == 1 && m2.own_regions(m2.all()[1].id).size() == 1, "... each with a splash region of its own");
+        {   // each region trimmed to its part: the old 512 x 256 over both lakes is now 256 x 128 over the first
+            const water::Region* r0 = m2.own_regions(l.id)[0];
+            const water::Layer* other = m2.all()[0].id == l.id ? &m2.all()[1] : &m2.all()[0];
+            const water::Region* r1 = m2.own_regions(other->id)[0];
+            expect(r0->w == 256 && r0->h == 128 && r0->x == 128 && r1->w == 256 && r1->h == 128 && r1->x == 384 && r1->y == 192,
+                   "... each region trimmed to its part's box (the old one spanned both lakes)");
+        }
+        checked(m2, o2, "split");
+        expect(!water::plan_split(m, o, l.id, {parts[0]}).ok, "... one part: refused");
+        // a hidden tile between: joins the lake it touches with more tiles, never both into one
+        const std::vector<Object> h = {cell(DARK, 0, 0, 30), cell(DARK, 1, 0, 30), cell(DARK, 2, 0, 30), cell(DARK, 3, 0, 30), cell(DARK, 4, 0, 30)};
+        const water::Model mh = built(h, 4096, 4096);
+        const auto hp = water::parts_of(mh.all()[0], [](int a, int b) { return (a <= 1 && b <= 1) || (a >= 3 && b >= 3); }, [](int k) { return k != 2; });
+        expect(hp.size() == 2 && hp[0].size() + hp[1].size() == 5, "a hidden tile between two lakes: two parts still, the hidden one in one of them");
+        const auto none = water::parts_of(mh.all()[0], [](int, int) { return false; }, [](int) { return false; });
+        expect(none.size() == 1 && none[0].size() == 5, "no water seen at all: one part");
+    }
+    {   // a water held over a change of the model (the test rig, 2026-12-17: l16's lake 1 marked and erased, lake 2 then "water 1")
+        const std::vector<Object> o = {cell(LIGHT, 2, 2, 16), cell(LIGHT, 3, 2, 16), cell(LIGHT, 12, 12, 16), cell(LIGHT, 13, 12, 16)};
+        const water::Model m = built(o, 4096, 4096);
+        const water::WaterRef second = water::ref_of(m, 2);
+        const water::Plan lv = water::plan_set_level(m, o, 1, 20);   // lake 1 marked: its id 1 kept
+        const std::vector<Object> o2 = replay(o, lv);
+        const water::Model m2 = built(o2, 4096, 4096);
+        expect(water::water_after(m2, lv) == 1 && water::water_of(m2, second) == 2, "a level: the plan's water by its mark, the other by its tiles");
+        const water::Plan er = water::plan_erase(m2, o2, 1);
+        const std::vector<Object> o3 = replay(o2, er);
+        const water::Model m3 = built(o3, 4096, 4096);
+        expect(m3.get(er.id) && m3.get(er.id)->tiles[0].x == 64 + 128 * 12, "an erase frees its id: lake 2 is 'water 1' now");
+        expect(water::water_after(m3, er) == 0, "... so after an erase no water is the plan's");
+        expect(water::water_of(m3, second) == 1 && m3.get(water::water_of(m3, second))->tiles[0].x == 64 + 128 * 12,
+               "... and lake 2, held by its tiles, is found under its new id");
+        expect(water::water_of(m3, water::ref_of(m2, 1)) == 0, "... lake 1, held by its tiles, is none");
+    }
+    {   // wet: inside a tile's square at its level (an off-grid tile's own square too), not a 750's area, not between squares
+        const std::vector<Object> o = {cell(DARK, 6, 4, 50), cell(SWAMP, 6, 3, 54), tile(LAVA, 1000, 1000, 40),
+                                       region(750, 300, 300, 20, 256, 256, 0, 0)};
+        const water::Model m = built(o, 2048, 2048);
+        expect(water::wet_at(m, 800, 4 * 128 - 50) && water::wet_at(m, 800, 5 * 128 - 50 - 1) && !water::wet_at(m, 800, 4 * 128 - 50 - 1),
+               "wet_at: the dark square's rows at its level, not the row over it");
+        // the swamp square at 54 ends at screen row 4 * 128 - 54 = 458, the dark one begins at 462: rows 458-461 are dry
+        // (the audit's seed 43)
+        expect(!water::wet_at(m, 800, 459) && !water::wet_at(m, 800, 461) && water::wet_at(m, 800, 457), "... the rows between two squares of two levels dry");
+        expect(water::wet_at(m, 1000, 1000 - 40) && !water::wet_at(m, 300, 280), "... an off-grid tile's square wet, a 750's area not");
+    }
+    {   // the outline: an L of 3 tiles has 6 sides, 8 tiles long; a tile off the grid its own 4
+        const std::vector<Object> o = {cell(LIGHT, 0, 0, 40), cell(LIGHT, 1, 0, 40), cell(LIGHT, 0, 1, 40), tile(LIGHT, 1000, 1000, 40)};
+        const water::Model m = built(o, 2048, 2048);
+        const water::Layer* l = m.get(1);
+        const water::Layer* far = m.get(2);
+        const std::vector<water::Segment> s = l ? water::outline(*l) : std::vector<water::Segment>();
+        double length = 0;
+        bool on_tiles = true;
+        for (const water::Segment& g : s) {
+            length += std::fabs(g.x1 - g.x0) + std::fabs(g.y1 - g.y0);
+            on_tiles = on_tiles && g.x0 >= 0 && g.x1 <= 256 && g.y0 >= -40 && g.y1 <= 216;
+        }
+        expect(s.size() == 6 && length == 8 * 128 && on_tiles, "outline: an L of 3 tiles - 6 sides, 8 tiles long, on the screen at its level");
+        expect(far && water::outline(*far).size() == 4, "... a tile alone: its 4 sides");
+    }
 
     {   // 4096 x 3072 full with 50 layers (and the rows under its bottom edge): the time
         std::vector<Object> o;
@@ -354,6 +645,29 @@ int main() {
                     m.stats().tiles, rebuild, top, top * 1e6 / 1e6, sum, every, static_cast<unsigned>(all), check, c.points);
         expect(c.ok(), "... the invariants hold");
         expect(rebuild < 500 && top < 1000, "... a rebuild under 500 ms, a million point queries under a second");
+        // what the editor does a press of a key or a drop: a plan of one water of 896 tiles, its outline (once a change)
+        t0 = std::chrono::steady_clock::now();
+        const water::Plan mv = water::plan_move(m, o, 25, 128, 0);
+        const double move = ms_since(t0);
+        t0 = std::chrono::steady_clock::now();
+        const water::Plan lv = water::plan_set_level(m, o, 25, 100);
+        const double level = ms_since(t0);
+        t0 = std::chrono::steady_clock::now();
+        const water::Copy cp = water::copy_of(m, o, 25);
+        const double copy = ms_since(t0);
+        t0 = std::chrono::steady_clock::now();
+        const std::vector<water::Segment> edge = water::outline(*m.get(25));
+        const double frame = ms_since(t0);
+        t0 = std::chrono::steady_clock::now();
+        const water::Layer* picked = nullptr;
+        for (int k = 0; k < 1000; ++k) picked = m.layers_at(at[k].first, at[k].second).empty() ? picked : m.top_at(at[k].first, at[k].second);
+        const double pick = ms_since(t0);
+        std::printf("     water 25 (%u tiles): plan_move %.1f ms (%u edits), plan_set_level %.1f ms, copy_of %.1f ms, outline %.2f ms (%u sides), "
+                    "1000 clicks (layers_at + top_at) %.2f ms\n",
+                    static_cast<unsigned>(m.get(25)->tiles.size()), move, static_cast<unsigned>(mv.edits.size()), level, copy, frame,
+                    static_cast<unsigned>(edge.size()), pick);
+        expect(mv.ok && lv.ok && !cp.empty() && picked && move < 100 && level < 100 && copy < 100 && frame < 20,
+               "... a plan of a water on it under 100 ms, its outline under 20 ms");
     }
 
     std::printf(failures ? "FAILED: %d\n" : "all passed\n", failures);

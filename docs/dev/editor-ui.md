@@ -380,14 +380,14 @@ covers least - while the thing is in the view the plate is always shown (the tes
 object at the top, every place beside it met the status lines, the hint or the top plates and no plate was shown). While
 one raising goes on the plate keeps its place as long as that stays free and within 48 px of the thing
 (`height_tag::place_kept`): it does not jump about as the thing rises. When the thing is off the view, or a window is
-open, only the line shows. Where: an object at its point (its z over its x, y), a region at its handle, the Region tool's sheet (LEVEL - +,
-clicked on the rows) at the view's point nearest the cursor where its water shows - else the view's middle -, kept while
+open, only the line shows. Where: an object at its point (its z over its x, y), a region at its handle, a selected water (the waters as things of the map, editor-ground.md) at its box's middle, the
+rising water's sheet (until 2026-12-17 also the Region tool's sheet, LEVEL - + clicked on the rows) at the view's point nearest the cursor where its water shows - else the view's middle -, kept while
 the raising goes on; what is about to be placed at its preview, where it was last drawn when the cursor is on the rows.
 An object to place whose height the track decides (a fort, a factory, a semaphore, a crate: `own_height` false) takes no
 HEIGHT, so it gets no tag; PgUp / PgDn / Home say so and leave HEIGHT as it is (they set it and said "48 above the
 ground" while the preview stayed, the test rig's fort).
 It shows while the height changes - PgUp / PgDn / Home and Shift+wheel (One rule for height, below), the object's panel's LOWER /
-RAISE / ON THE GROUND (a region's HEIGHT too), LEVEL - + in the Region tool's rows, the placing's HEIGHT however it is set
+RAISE / ON THE GROUND (a region's HEIGHT too), a selected water's level (its panel's LOWER / RAISE, the keys, the wheel), the placing's HEIGHT however it is set
 (its value is looked at once a frame), undo and redo of such a step (`OpLift`, `OpSheetLevel`, a region's `OpRegion` that
 changed its level) - and 2 s (`LIFE_MS`) after the last change; the same things again within that time go on from the
 same start. A plain move shows nothing; the message at the top left stays as it was. One call for all of them,
@@ -406,8 +406,9 @@ cursor, beside a panel, and 20,000 things at random: never on the thing, the cur
 of 2026-12-17). Shift+wheel and PgUp / PgDn change the height of what the tool works on, whatever the Menu's WHEEL: ZOOM /
 TOOL says, and Home puts it back; Ctrl+wheel (or the plain wheel the other way round) stays the tool's own. What changes
 (`height_rule::target`): the Bridges tool's `g_bridge_lift`; the Track tool's ramp (`set_ramp`: the wheel a step at a time,
-a key toggles its way as before; Home nothing); the Region tool's sheet (MAKES water or lava): its LEVEL as LEVEL - +
-(`sheet_level`; Home says a sheet has no ground of its own); HEIGHT of the object to place and of the Decals brush (an
+a key toggles its way as before; Home nothing); a water selected in the Select tool: its level by 1, Shift with a key 4, Home just over the ground under its middle
+(`water_height`, before the rule); the Water tool with RECTANGLE: the LEVEL of a new water (`water_new_level`, Home: NEW)
+- the Region tool's sheet (MAKES water or lava, its LEVEL) went to these on 2026-12-17; HEIGHT of the object to place and of the Decals brush (an
 object whose height the track or the ground decides says so, `own_height`); else the selection (`lift`; a region its
 level). The Water tool says that a lake takes its level from the water there or the ground (`MsgWaterLevelNot`) and, in
 a stroke, nothing (Shift is its eraser); the Region tool making regions with nothing selected says to pick a sheet or a

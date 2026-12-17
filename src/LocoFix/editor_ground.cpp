@@ -62,6 +62,9 @@ bool write_ground_picture(const std::string& image, int w, int h, const std::vec
 bool read_sprite_frame(const std::string& image, int frame, int& w, int& h, std::vector<uint32_t>& argb);
 void edit_message_text(const char* key, const char* english);   // editor_edit.cpp: a line of the status strip
 void editor_baked_objects(std::vector<uint8_t*>& out);           // editor_edit.cpp: the objects whose shadows are baked
+namespace water {
+bool held_wet(double sx, double sy);   // water_layers.h: a point of the screen under a liquid tile's square (the one rule for "wet")
+}
 
 namespace {
 
@@ -2114,12 +2117,14 @@ bool ground_land_window(float x, float y, float reach, int level, int tolerance,
     return nearest >= 0;
 }
 
-void ground_lower(float x, float y, float radius, int bed, int texture, bool restore, const LandBack* land) {
+void ground_lower(float x, float y, float radius, int bed, int texture, bool restore, const LandBack* land,
+                  const std::function<bool(float, float)>& skip) {
     read_textures();
     if (!g_ready) return;
     const bool tex = texture >= 0 && texture < static_cast<int>(g_textures.size()) && g_textures[texture].sampled;
     const float bed_height = picture_height(bed);
     each_pixel(x, y, radius, [&](int px, int py, size_t i, float w) {
+        if (skip && skip(px + g_left + 0.5f, py + g_top + 0.5f)) return;   // a square held for another water: not dug
         // the original under a liquid (the bed of a map loaded again, a mission's lake): the land is the
         // original from now on - before 2026-11-29 the original was given back here too, so the bed stayed
         // below the liquid and its tiles with it (issue #20, 14); so is it for a pixel this session had not
@@ -2202,9 +2207,28 @@ void ground_lower(float x, float y, float radius, int bed, int texture, bool res
 // drawn and taken away along the same line: the colours and the GRID exactly as before, 16,066 px of the depth not; a
 // Discord report, "the terrain editor can leave incorrect pixels"). A pixel's ground is the cell its original picture
 // shows (the point x, y + its original level); when that cell is back at its original level, so is the pixel's depth.
+// The eraser's weights of the stroke under way, a pixel's highest (0-255; ground_depth_follow_cells's EraseSoft).
+std::vector<uint8_t> g_erase_weight;
+
+void ground_erase_weights_reset() { g_erase_weight.assign(g_ready ? g_heights.size() : 0, 0); }
+
+float ground_erase_weight_at(float x, float y) {
+    int px, py;
+    if (!g_ready || g_erase_weight.size() != g_heights.size() || !to_picture(x, y, px, py)) return 0;
+    return g_erase_weight[static_cast<size_t>(py) * g_w + px] / 255.0f;
+}
+
+int ground_original_height_at(float x, float y) {
+    int px, py;
+    if (!g_ready || g_original_heights.size() != g_heights.size() || !to_picture(x, y, px, py)) return -1;
+    return g_original_heights[static_cast<size_t>(py) * g_w + px];
+}
+
 int ground_depth_follow_cells(float x, float y, float radius, const std::function<int(int, int)>& level,
-                              const std::function<bool(int, int)>& given, bool water_only) {
+                              const std::function<bool(int, int)>& given, bool water_only, EraseSoft soft) {
     if (!g_ready || g_original_heights.size() != g_heights.size()) return 0;
+    if (soft != EraseSoft::Off && g_erase_weight.size() != g_heights.size()) g_erase_weight.assign(g_heights.size(), 0);
+    const bool started = g_stroke_heights.size() == g_heights.size();
     int cx, cy;
     to_picture(x, y, cx, cy);
     const int r = static_cast<int>(std::ceil(radius)) + 12;   // a cell's pixels reach 8 px past its middle, and its slope's
@@ -2220,6 +2244,11 @@ int ground_depth_follow_cells(float x, float y, float radius, const std::functio
             // read - a hill's point, which the original's cell (flat ground below the hill, back at its level) does not
             // tell about; put down to it, the hill's picture stood up to 15 levels under its GRID (the test rig's random
             // series, seed 1: a hill, then the Water tool's eraser over it, 2026-12-10)
+            const bool in_circle = (px - cx) * (px - cx) + (py - cy) * (py - cy) <= radius * radius;
+            if (soft == EraseSoft::Dab && in_circle) {   // the brush's weight here, kept for the stroke's end
+                const float w = weight(std::hypot(static_cast<float>(px - cx), static_cast<float>(py - cy)), radius, px, py);
+                g_erase_weight[i] = (std::max)(g_erase_weight[i], static_cast<uint8_t>(std::lround(w * 255)));
+            }
             if (g_heights[i] >= o) continue;
             const bool flags = g_water_lowered.size() == g_heights.size();
             if (flags && (g_water_lowered[i] & WATER_KEPT)) continue;   // given back as it was before the water (ground_lower)
@@ -2260,7 +2289,24 @@ int ground_depth_follow_cells(float x, float y, float radius, const std::functio
             const bool as_read = land && gx >= 0 && gy >= 0 && gx < g_land_gw && gy < g_land_gh &&
                                  now == g_land_grid[static_cast<size_t>(gy) * g_land_gw + gx];
             if (now < 0 || ground < 0 || (std::fabs(ground - shown) > DEPTH_AGREE && !as_read)) continue;
-            const bool inside = (px - cx) * (px - cx) + (py - cy) * (py - cy) <= radius * radius;
+            const bool inside = in_circle;
+            if (soft != EraseSoft::Off) {
+                // the eraser's soft edge: the depth goes back by the brush's weight, from where the stroke found it, as the
+                // brush lowered it - a whole cell given back past the circle, or a pixel put back whole inside it, drew the
+                // shore after the eraser in 8 px steps (the test rig, round d9, brush_37)
+                const float w = g_erase_weight[i] / 255.0f;
+                if (w <= 0) continue;
+                const float from = started ? g_stroke_heights[i] : g_heights[i];
+                const uint16_t to = static_cast<uint16_t>((std::min)(static_cast<float>(o), std::ceil(from + (o - from) * w)));
+                if (to <= g_heights[i]) continue;
+                g_heights[i] = to;
+                ++n;
+                px0 = (std::min)(px0, px);
+                py0 = (std::min)(py0, py);
+                px1 = (std::max)(px1, px);
+                py1 = (std::max)(py1, py);
+                continue;
+            }
             if (!inside && !given(gx, gy)) continue;   // not this dab's: the water beside the brush stays as it is
             g_heights[i] = o;
             if (!inside) {   // the brush gave its colour back where it reached; past it, the cell's own
@@ -2495,7 +2541,16 @@ void ground_relief(const short* from, const short* to, int gw, int gh, int cx0, 
                             // went back - a hill raised and flattened at 70 again left 256 px of its depth an
                             // eighth of a level off, in a grain (the maintainer's "scribble, then clean it with the
                             // tools", 2026-12-11)
-                            const float fine = g_stroke_heights[src] - (1026 + 8 * zs);
+                            float fine = g_stroke_heights[src] - (1026 + 8 * zs);
+                            // A bed of the Water tool's (a texel it lowered under its ground) is carried only onto a wet
+                            // point - one rule for "wet": a liquid tile's square at its level covers it (water_layers.h
+                            // wet_at, the ground audit's F1 of 2026-12-17). Carried as any fine relief, ground raised
+                            // beside a lake took its bed's depth into the dry rows between two squares of two levels (the
+                            // test rig, --relief seeds 42 and 43: 1-24 px up to ~26 levels under their ground, an object
+                            // standing there cut). A mission's own relief under its ground has no water bit: kept as before.
+                            if (fine < -1.0f && g_water_lowered.size() == g_heights.size() && (g_water_lowered[src] & WATER_LOWERED) &&
+                                !water::held_wet(x, r))
+                                fine = 0;
                             height = round_int(1026 + 8 * zt + (std::fabs(fine) <= 1.0f ? 0.0f : fine));
                         } else {
                             // hidden there (behind ground in front that the stroke brought down): the texel
@@ -3656,7 +3711,7 @@ std::vector<bool> ground_stroke_touched() {
 int ground_depth_follow_stroke(const short* grid, int gw, int gh, int cx0, int cx1, const std::function<bool(size_t)>& own_pixel,
                                const std::function<bool(int, int)>& changed, const std::function<int(float, float)>& liquid,
                                const std::function<bool(uint8_t)>& bed, bool terrain, int& up,
-                               const std::function<bool(float, float)>& gone) {
+                               const std::function<bool(float, float)>& gone, const std::function<bool(float, float)>& gone_ground) {
     up = 0;
     if (!g_ready || !grid) return 0;
     cx0 = (std::max)(0, cx0);
@@ -3677,7 +3732,8 @@ int ground_depth_follow_stroke(const short* grid, int gw, int gh, int cx0, int c
         const float level = 1026 + 8 * z, off = (g_heights[i] - level) / 8;
         if (std::fabs(off) <= DEPTH_AGREE) return;
         // the stroke changed its depth, or took the liquid's tile over it (`gone`)
-        const bool own = (own_pixel && own_pixel(i)) || (gone && gone(static_cast<float>(gx), static_cast<float>(r)));
+        const bool own = (own_pixel && own_pixel(i)) || (gone && gone(static_cast<float>(gx), static_cast<float>(r))) ||
+                         (gone_ground && gone_ground(gx + 0.5f, gy));
         bool mine = own;
         const int ax = floor_int(gx / 8.0f - 0.5f), ay = floor_int(gy / 8 - 0.5f);
         for (int k = 0; k < 4 && !mine; ++k) mine = changed(ax + (k & 1), ay + (k >> 1));
@@ -3685,8 +3741,15 @@ int ground_depth_follow_stroke(const short* grid, int gw, int gh, int cx0, int c
         const size_t q = static_cast<size_t>(py / 128) * sw + px / 128;
         if (terrain && !own && agree[q] < seen[q] * 0.9) return;   // a terrain's own relief the stroke did not touch
         const uint16_t to = static_cast<uint16_t>((std::max)(0L, (std::min)(65535L, std::lround(level))));
+        // under a liquid's tile the picture stays as it is: the hollow the brush dug in it is the water's shape at any level.
+        // Until 2026-12-17 a pixel there followed the cells when both stood on one side of the level at the time - the
+        // cells' hollow shows 20-25 px lower on the screen than the brush's (lowered ground shows lower), so the two shapes
+        // were mixed pixel by pixel for that level alone: a shelf of the cells' beside a ridge of the picture, which a level
+        // raised later showed as thin hooks at a lake's ends, lava at another level as a strip apart along its upper edge,
+        // and a lake moved away as a hard line across its hollow (the test rig's round d8, and an offline model of the band).
+        // Dry pixels follow the cells, as before.
         const int l = liquid ? liquid(static_cast<float>(gx), static_cast<float>(r)) : -1;
-        if (l >= 0 && (g_heights[i] < 1026 + 8 * l) != (to < 1026 + 8 * l)) return;   // the water shown there stays
+        if (l >= 0) return;
         if (to > g_heights[i]) {
             ++up;
             // outside every tile: a liquid's bed painted there goes with it (a rim of bed on dry ground otherwise)
