@@ -3556,6 +3556,11 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       off their ground with nothing said (the audit, F3). The six packs have the line. editor-ground.md said in one place
       that a load puts nothing down; it puts down what stands over the ground in squares agreeing at 95 % and under
       rails (F10). Seen in the test rig on two old maps.
+  393. Editor: the history's oldest steps dropped for memory are said in the status line (how many gone, how many kept),
+      after the message of the step that dropped them and once in a run of such steps, and Ctrl+Z at the start of a
+      history trimmed so says that the older steps were dropped instead of "nothing to undo" (`trim_history`,
+      `MsgHistoryTrimmed`, `MsgUndoTrimmed` in the six packs). Before, only LocoFix.log had it, once a level. A stroke's
+      picture patch now counts toward the 256 MB as it is made, not at the next step. Built. Seen in the test rig on a 4096 x 3072 map.
   Every fix checks the expected bytes; when something doesn't match, it skips the fix and
   writes the reason to `logs\LocoFix.log` of the game folder. The library works only with the exe
   from 2003-10-07 (date in the PE header).

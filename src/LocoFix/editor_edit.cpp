@@ -960,7 +960,18 @@ void water_follow(const Operation& op, const char* why) {
 // before and after (12 bytes a pixel - a stroke across a big map tens of MB), and the game runs in
 // 2 GB. At most HISTORY_STEPS steps and HISTORY_BYTES of them are kept, the oldest going first.
 constexpr size_t HISTORY_STEPS = 500, HISTORY_BYTES = 256u << 20;
-bool g_history_full = false;   // the oldest steps have gone (logged once a level)
+// The oldest steps gone are said in the status line - once a run of steps that each drop some (a full history drops one
+// at every new step), so not at every step - and Ctrl+Z at the history's end says why there is no more (until 2026-12-17
+// only LocoFix.log had it, once a level, and Ctrl+Z said "nothing to undo": a REPAIR MAP on 4096 x 3072 took 70 MB, and
+// two of them left the damage before them out of reach - the test rig's a-4096-relief).
+size_t g_history_dropped = 0;   // steps gone since the level began
+bool g_trim_run = false;        // the last new step dropped some
+// The trim's line waiting for the message of the step that made it (the step's own comes after trim_history): appended
+// to it, so that message is not lost under the trim's; until the status line is drawn next (draw_interface) or an undo.
+struct TrimNote {
+    bool pending = false;
+    unsigned gone = 0, kept = 0, mb = 0;
+} g_trim_note;
 
 size_t op_bytes(const Operation& op) {
     size_t n = sizeof op + op.changes.size() * sizeof(Change) + op.grid.size() * sizeof(GridChange);
@@ -977,36 +988,61 @@ size_t op_bytes(const Operation& op) {
     return n;
 }
 
-// After a step was added: the oldest steps of undo go while there are too many or they are too big.
-void trim_history() {
-    if (!g_undo.empty()) water_follow(g_undo.back(), "a step");
+std::vector<uint8_t*> g_selection;   // the selected object and its group (a fort's guns)
+std::string g_message;               // shown in the status line for a while
+DWORD g_message_time = 0;
+
+std::string trim_note_text() {
+    return ui_printf(ui_format("MsgHistoryTrimmed", "the history is full: its oldest %u steps dropped for memory (%u MB), the last %u kept"),
+                     g_trim_note.gone, g_trim_note.mb, g_trim_note.kept);
+}
+
+// A message of the status line for a while, in the pack's language; LocoFix.log gets it in English
+// (tests read it): `build` makes the text twice, the second time with the texts in English. A trim of the history the
+// same step made (g_trim_note) goes after it.
+template <typename F> void message_by(F build) {
+    auto text = [&] {
+        std::string s = build();   // copied first: trim_note_text's ui_printf may use the same buffer
+        if (g_trim_note.pending) s += " - " + trim_note_text();
+        return s;
+    };
+    g_message = text();
+    g_message_time = GetTickCount();
+    const bool was = ui_english(true);
+    const std::string english = text();
+    ui_english(was);
+    patch::log("edit: %s", english.c_str());
+}
+#define MESSAGE(key, english, ...) message_by([&] { return ui_printf(ui_format(key, english), __VA_ARGS__); })
+
+// The oldest steps of undo go while there are too many or they are too big. `new_step`: a step was just added (a run of
+// trims ends at one that drops nothing); false: the last step grew (its picture's patch, step_paint).
+void trim_steps(bool new_step) {
     size_t bytes = 0;
     for (const Operation& op : g_undo) bytes += op_bytes(op);
     size_t drop = 0;
     while (drop + 1 < g_undo.size() && (g_undo.size() - drop > HISTORY_STEPS || bytes > HISTORY_BYTES))
         bytes -= op_bytes(g_undo[drop++]);
-    if (!drop) return;
+    if (!drop) {
+        if (new_step) g_trim_run = false;
+        return;
+    }
     g_undo.erase(g_undo.begin(), g_undo.begin() + static_cast<std::ptrdiff_t>(drop));
-    if (g_history_full) return;
-    g_history_full = true;
+    g_history_dropped += drop;
+    if (g_trim_run) return;   // said at the run's first trim
+    g_trim_run = true;
     patch::log("edit: the history keeps the last %u steps (%u KB); the oldest %u gone",
                static_cast<unsigned>(g_undo.size()), static_cast<unsigned>(bytes >> 10), static_cast<unsigned>(drop));
+    g_trim_note = {false, static_cast<unsigned>(drop), static_cast<unsigned>(g_undo.size()), static_cast<unsigned>(bytes >> 20)};
+    message_by([] { return trim_note_text(); });   // alone, when the step says nothing of its own
+    g_trim_note.pending = true;
 }
-std::vector<uint8_t*> g_selection;   // the selected object and its group (a fort's guns)
-std::string g_message;               // shown in the status line for a while
-DWORD g_message_time = 0;
 
-// A message of the status line for a while, in the pack's language; LocoFix.log gets it in English
-// (tests read it): `build` makes the text twice, the second time with the texts in English.
-template <typename F> void message_by(F build) {
-    g_message = build();
-    g_message_time = GetTickCount();
-    const bool was = ui_english(true);
-    const std::string english = build();
-    ui_english(was);
-    patch::log("edit: %s", english.c_str());
+// After a step was added: the waters' model follows it, and the history is trimmed.
+void trim_history() {
+    if (!g_undo.empty()) water_follow(g_undo.back(), "a step");
+    trim_steps(true);
 }
-#define MESSAGE(key, english, ...) message_by([&] { return ui_printf(ui_format(key, english), __VA_ARGS__); })
 
 // ---- baked shadows ----
 //
@@ -1187,8 +1223,12 @@ void undo(bool redo) {
     bake_follow_flush();   // the last step complete, with its baked shadows
     auto& from = redo ? g_redo : g_undo;
     auto& to = redo ? g_undo : g_redo;
+    g_trim_note.pending = false;
     if (from.empty()) {
         if (redo) MESSAGE("MsgNothingToRedo", "nothing to redo");
+        else if (g_history_dropped)   // the history's start is not the level's: its oldest steps went (trim_steps)
+            MESSAGE("MsgUndoTrimmed", "nothing more to undo - the %u oldest steps were dropped for memory",
+                    static_cast<unsigned>(g_history_dropped));
         else MESSAGE("MsgNothingToUndo", "nothing to undo");
         return;
     }
@@ -9835,6 +9875,8 @@ void step_paint(std::shared_ptr<PaintPatch> patch) {
         return;
     }
     g_undo.back().paint = std::move(patch);
+    // its patch counted now: until 2026-12-17 a stroke's patch came after commit's trim and counted only at the next step
+    trim_steps(false);
 }
 
 // A building's footprint flattened at the height under its middle (ground.h), as grid changes.
@@ -23664,6 +23706,7 @@ void draw_interface() {
                   static_cast<unsigned>(g_undo.size()), static_cast<unsigned>(g_redo.size()),
                   saved_zoom.c_str(),
                   GetTickCount() - g_message_time < 6000 ? g_message.c_str() : "");
+    g_trim_note.pending = false;   // the step that trimmed the history has said what it says: later messages are others'
     SoftwareLock locked(vid_by_number(FONT_TIPS) != nullptr);   // the status lines are text only: one lock for all of them (above); not for the GDI text without the font
     if (!ui_in_window()) draw_mine_labels();   // the mines' labels in the same lock (draw_mines)
     status_line(v.l, v.t, status);
@@ -24549,7 +24592,9 @@ void edit_reset() {
     g_undo.clear();
     g_redo.clear();
     g_part_host.clear();   // the level's objects are new
-    g_history_full = false;
+    g_history_dropped = 0;
+    g_trim_run = false;
+    g_trim_note = TrimNote();
     g_selection.clear();
     g_several.clear();
     g_several_with.clear();
