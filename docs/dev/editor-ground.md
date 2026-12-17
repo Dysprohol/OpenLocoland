@@ -2925,7 +2925,18 @@ under `WATER_REST_PX` goes unless its water joins, across their side, a kept til
 goes where the brush reached. The land the eraser makes up under a liquid whose original is unknown (`start_land`) is made
 only under the waters as the map was read (`land_liquid_over`); `g_sheet_tiles` is gone (F14). `liquid_over_map` reads the
 model (`liquid_over_objects` while a water stroke's step is not made). A dab lays its tiles before it digs; a held square
-it frees gets the digging of the stroke's earlier dabs within it.
+it frees gets the digging of the stroke's earlier dabs within it. The eraser's way back is not exact in depth on shaped
+ground: at its soft edge a pixel the brush reached in part ends up to `DEPTH_AGREE` (2) levels under the ground it shows -
+the stroke's end makes only pixels more than that off follow the cells. Left so on purpose (the random series of
+2026-12-17, --relief seeds 42 and 43: 130, 586 and 3062 px, every one 0-2 levels under, none over): a pixel under its
+ground hides nothing - an object's or a rail's foot stands over it - and with no water left over it no liquid is drawn
+there; `tools/ground_fuzz.py` counts the eraser's way back by its own 2 levels for that reason.
+
+A texel `ground_relief` carries from a wet point (under a tile, where the brush's band is kept as dug) onto a dry one keeps
+no relief of its own, whichever side of its ground it stands (the F1 line, widened 2026-12-17: FLATTEN beside two squares
+of two levels lifted the band of a lake's lower edge, over its cells, into the dry rows between them - 15 px up to 8.5
+levels over their ground, --relief seed 43). The waves' generators of a water the Ground height tool hides stay with its
+tiles: the tiles stay too (open, below the decision).
 
 Lakes of one kind and level whose squares touch are one water (the
 model's rule: 8-connected tiles); the guide and help page 55 say so. When their seen water does not meet, the panel shows

@@ -3858,7 +3858,17 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       dry now, up to 16 levels off their ground - lay past the dark stroke's columns, which alone its end walked: 75 px
       kept to the end). The stroke's end walks the columns of every tile it took too, each by its own square at its level
       (a moved water's off the 128 grid). Reproduced in the offline model of the band first (75 px, none with the fix).
-      Not the eraser's: waters9 has it as well. Built, no new warning. Seen in the test rig (the same series: none).
+      Not the eraser's: waters9 has it as well. Built, no new warning. Seen in the random series 2026-12-17 (w10-relief:
+      the 75 px gone, and the depth lines between lakes).
+  384. Editor, Ground height beside a water (the random series, --relief seed 43, 2026-12-17): FLATTEN next to two squares
+      of two levels left 15 px up to 8.5 levels over their ground in the dry rows between them, kept to the end. The
+      relief carried there texels of the lower lake's band, which stands over its cells under the water (the brush's
+      cells reach past its pixels; kept as dug since 381); the F1 line dropped only a bed texel under its ground. A texel
+      carried from a wet point onto a dry one now keeps no relief of its own, whichever side. The eraser's way back on
+      shaped ground differs in depth from before the lake at its soft edge, 0-2 levels under the ground every pixel (seeds
+      42 and 43: 130, 586, 3062 px): left so and written in editor-ground.md; `tools/ground_fuzz.py` counts the eraser's
+      way back by its own 2 levels and leaves a remaining liquid's squares out, as its depth check does. Built, no new
+      warning. Seen in the test rig (w11-relief2).
   390. Editor, Ground height: FLATTEN and SMOOTH reach their aim at the soft edge (editor-ground.md "The brush"). A step
       goes its share toward the aim from the cell's exact height - its level and the part of a level the stroke's steps
       left it, kept per cell as RAISE keeps its parts. Before, each step started from the level and was rounded, so a
