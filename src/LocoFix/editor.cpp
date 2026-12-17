@@ -2089,6 +2089,40 @@ const char* editor_level_redirect(const char* map) {
     return name;
 }
 
+// The mods' scripts in the status line (mods_scripts.cpp; logs\mods.txt has the same in full). A held level runs no
+// script, so a modder who opened a map and looked for his script's Log() lines found none, and a quick test of a map
+// that uses none of the mod's objects ran no mod's script without a word: back from Run the level, what the run did
+// with them; a map opened, the scripts it joins (they run when it runs) or the mods whose objects it holds without
+// its <map>.mods (a map of a version before 0.2.14: they run once it is saved).
+static void say_mod_scripts() {
+    ModScriptsState s;
+    mods_scripts_state(s);
+    if (g_run_back) {
+        if (!s.before.empty() && s.before_started)
+            edit_message_line(ui_printf(ui_format("MsgModScriptsRan", "the quick test ran the mods' scripts: %s - their Log() lines are in "
+                                                                      "the logs folder's newest error log (logs\\mods.txt names it)"),
+                                        s.before.c_str()));
+        else if (!s.before.empty())
+            edit_message_line(ui_printf(ui_format("MsgModScriptsNotRun", "the quick test ended before its first step of play: the mods' "
+                                                                         "scripts did not start (%s)"),
+                                        s.before.c_str()));
+        else if (!s.before_unused.empty())
+            edit_message_line(ui_printf(ui_format("MsgModScriptsUnused", "the quick test ran no script of %s: the map uses none of "
+                                                                         "their objects - place one on it"),
+                                        s.before_unused.c_str()));
+        return;
+    }
+    if (!s.no_table.empty())
+        edit_message_line(ui_printf(ui_format("MsgModScriptsNoTable", "this map holds objects of %s, but was saved without its list "
+                                                                      "of mods (a version before 0.2.14): their scripts run on it once "
+                                                                      "it is saved"),
+                                    s.no_table.c_str()));
+    else if (!s.joined.empty())
+        edit_message_line(ui_printf(ui_format("MsgModScriptsHeld", "mods' scripts on this map: %s - they run when the level runs "
+                                                                   "(quick test, Ctrl+R), not while it is edited"),
+                                    s.joined.c_str()));
+}
+
 void editor_level_loaded(void* w) {
     auto* world = static_cast<uint8_t*>(w);
     const char* map = *reinterpret_cast<const char**>(world + WORLD_LEVEL_FILE);
@@ -2102,6 +2136,7 @@ void editor_level_loaded(void* w) {
         mission_load(game_path(map));
         hold_level(world, true);
         mission_pvp_defaults();   // an author's own match map's units (its factories of army 0, held now)
+        say_mod_scripts();        // first: a message below that matters more follows it
         if (mission_own_script() && !g_run_back)   // once when it is loaded; a message below may follow it
             edit_message_line(ui_text("MsgOwnScript", "this map's script is the author's own: the editor does not write it "
                                                       "(Mission settings)"));

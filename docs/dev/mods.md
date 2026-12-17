@@ -767,8 +767,17 @@ carry `scripts\*.lgc`: ordinary script text with two optional entry functions of
   uses that is not in use (switched off, gone, not loaded) and has a `scripts` folder gets a line ("uses x, which is
   not in use - its script does not run"). An original mission uses no mod (no `.mods`, no tags in its scripts), so
   nothing is joined and its bytecode is what it was.
-- *Checks: no compile error of a mod reaches a level.* Once a run, at the first level load, each mod's script is
-  compiled with the map template's script (`maps\template\template.lgc`, a whole mission) and the scripts it builds
+- *Read again when changed* (`mods_scripts.cpp` `read_again`, `scripts_now`). At every level load each mod's scripts
+  as they are on the disk now - its manifest's `"scripts"` list and every `scripts\*.lgc`, name and bytes - are compared
+  with what was read; when any differ, every mod's scripts are read, renamed and checked again (check 1 below) and
+  `mods.txt` says "the scripts of x changed since they were read - read and checked again". Before 2026-12-17 they were
+  read once a run, at its first level load (the intro or the main menu, as the game starts): a script written or changed while the game ran was not
+  seen before the next start, in silence (a modder on Discord, 2026-12-17: "I tested script with `Log` and there is
+  nothing in the output", later "it probably just didn't load first time"). Only the contents count, never a time, so
+  the same files read the same on every computer. Not in a network match (`mp_on()`): both games run what they compared.
+  The mods in use, their objects, `requires=` and `optional` stay those of the start (objects.res is read once).
+- *Checks: no compile error of a mod reaches a level.* At the first level load of a run (and after a change, above),
+  each mod's script is compiled with the map template's script (`maps\template\template.lgc`, a whole mission) and the scripts it builds
   on, with the engine's compiler on a thread of its own (`script_check.cpp`); a mod whose script fails is left out
   alone - its objects stay, maps hold them -, and so is every mod that builds on it. Before every level that joins
   scripts, the map's own script is compiled with the level's file; when that fails, the map's script is compiled
@@ -783,14 +792,33 @@ carry `scripts\*.lgc`: ordinary script text with two optional entry functions of
   night-lamps: scripts\lamps.lgc - MapInit, MapLoop; compiles (344 bytes of code)
   bad-compile: its script is left out - LOGIC 'bad-compile's scripts\b.lgc' line 4: 0 Undeclared identifier 'undeclared_thing' (the rest of the mod loads)
   maps\mslamps1\mslamps1.map: mods' scripts: night-lamps
-  maps\mslamps1\mslamps1.map: mods' scripts started (0.0 s of play)
+  maps\mslamps1\mslamps1.map: mods' scripts started (0.0 s of play) - their Log() lines are in logs\error2026-12-17 01h05m33.log (logs\error.log once the game is closed)
   maps\mslamps1\mslamps1.map uses night-lamps, which is not in use - its script does not run
+  maps\l01\l01.map: the scripts of night-lamps do not run here - the map uses none of their objects (an object of the mod placed on it and the map saved, or named in its script, makes the mod one it uses)
+  maps\old\old.map: it holds objects of night-lamps but has no old.mods (saved by a version before 0.2.14, or copied without it), so it is not known to use them - their scripts do not run here; open the map in the editor and save it once
+  maps\mslamps1\mslamps1.map: the mods' scripts (night-lamps) did not start - the level ended before its first step of play
   ```
+
+  Every way a mod's script is left out has a line (2026-12-17; before, the three below were silent): a mod in use with a
+  ready script that the map does not use (said once a run for each map, not for `logo.map` and `menu.map`); among
+  those, a mod whose objects the map file holds by this game's numbers while it has no `<map>.mods`
+  (`mods.cpp` `mods_of_map_without_table`: the numbers only choose the words - which mods a level joins comes from the
+  table and the scripts alone, so nothing of it depends on the computer); a level that joined scripts and was left
+  before `ModScriptsStarted()` came (not for a level the editor held). The "started" line names the error log of this
+  run (`g_log`'s path, `Log.path` +0x0c), where the scripts' `Log()` writes, each line flushed (`Log_Write` calls
+  `fflush`): the game renames it to `logs\error.log` only as it ends, so while it runs `logs\error.log` is the run
+  before's - the likeliest reason for "nothing in the output". The "mods' scripts:" line of a level loaded to be held
+  in the editor adds "(the level is held in the editor, where they do not run ...)".
 
   A map whose script does not include `maps\script\header.lgc` (an author's own) has no `GameTact()`: "its script does
   not include maps\script\header.lgc - the mods' scripts do not run". The editor's SAVED box and status line add
   "(its script)" or "(its script left out - logs\mods.txt)" after each mod of "uses mods" (`ModScriptRuns`,
-  `ModScriptLeftOut` of `[Editor]`, every pack); the held level compiles the level's file and runs none of it.
+  `ModScriptLeftOut` of `[Editor]`, every pack); the held level compiles the level's file and runs none of it. The
+  status line also says, as a map is opened (`editor.cpp` `say_mod_scripts`, before the messages that matter more): the
+  mods whose scripts it joins and that they run when the level runs (`MsgModScriptsHeld`), or the mods whose objects it
+  holds without its `.mods` (`MsgModScriptsNoTable`); back from the quick test, whether the run's mods' scripts started
+  (`MsgModScriptsRan`, naming the newest error log, `MsgModScriptsNotRun`) or that it ran none because the map uses none
+  of their objects (`MsgModScriptsUnused`), every pack.
 - *The tick and lockstep.* `MapLoop` runs once in each call of `main()` that reaches `GameTact()`: one step of the
   game's world, after the day and night and the weather (`EnvironmentTact`) and the wholes of the same step, before the
   map's `TrainsTact()`, never while the briefing, the Esc menu or the end screen is up. Its length is the game's step,
@@ -963,7 +991,9 @@ box with the picked row in full:
   state (in use; in use with N warnings, dark yellow - the report's "warning: " lines; off, grey; not loaded, red)
   and where from (the mods folder; "from gear-car.zip, at this start" when `mods_zips.h` took it in at this start;
   "came with the map X" for a mod a map brings along). The box: the report's line first (the reason a mod was not
-  loaded) and its warnings, then its folder, its description last.
+  loaded) and its warnings, then, for a mod in use with `scripts\*.lgc`, a line naming them with when they are read and
+  that they run only on the maps that use the mod (`modlist_scripts`: the launcher comes before any level, so no map's
+  line can be there yet; 2026-12-17), then its folder, its description last.
 - **Custom maps**: the maps the page lists, in its order (`custom_maps_found`, which only looks - a folder whose
   files carry another name is renamed by the page, not here), with the mods each one needs (its `<map>.mods` table,
   "The mods a map uses") and its state: ready, "missing: ghost-car" (a needed mod not in use, red) or "cannot be
@@ -1103,7 +1133,7 @@ behave has bit 0 (`beh_aggressive`, from the gun's weapon as the car is made, `U
 type numbers this code asks for are 35 (the airship cart), 45 (the arsenal), 82, 85, 97, 104 and 351 - no gun car or
 gun; the scripts have no events of 25 or 26 (`F25_...`, `F26_...`). The refills too go by the data: the arsenal car
 (`Engine_UpdateArsenal` 0x407e00) and the repair point (ACT_REPAIR: the gun's weapon's `ammo`) fill whichever car
-misses the most. Measured in the rig (`build` of `claude/round6`, the sandbox's terrain and rails, 1920 x 1080; a
+misses the most. Measured in the rig (a build of 2026-12-06, the sandbox's terrain and rails, 1920 x 1080; a
 target of a test mod that never fires back, 30000 hit points, army 1; the shots counted by the sound log,
 `LOCOFIX_SOUND_LOG`: VID 26 plays 9 at a shot, the example's gun 52), a train of an engine and the game's mortar car
 (VID 25) beside one of an engine and the example's mortar car, each against its own target:

@@ -665,8 +665,8 @@ leave your script out, with a line saying which and where:
 - a name of your own beginning with `mod_` or `MOD_` (the game uses those for the mods' prefixes).
 
 **When something is wrong.** A script with a mistake never stops the game. Each script is compiled when the game
-loads its first level, and again with each map before the map starts; one that does not compile is left out - only
-the script, your things stay - and `logs\mods.txt` says why, with your file and line:
+loads its first level, again whenever you have changed it, and with each map before the map starts; one that does not
+compile is left out - only the script, your things stay - and `logs\mods.txt` says why, with your file and line:
 
 ```
 night-lamps: scripts\lamps.lgc - MapInit, MapLoop; compiles (344 bytes of code)
@@ -679,6 +679,43 @@ The editor says it too when you save a map: after each mod the map uses, "(its s
 A script that loops for ever - a `while (1)` that never ends - is stopped after a million steps of work in one step
 of the game; `mods.txt` names the mod and the function, that mod's `MapLoop` does not run again on that level, and the
 map plays on.
+
+**Seeing that your script runs.** The quickest check is a line written to the game's log:
+
+```
+MapInit()
+{
+  Log("my-mod: MapInit ran");
+}
+```
+
+Then, step by step:
+
+1. Put one of your mod's things on a map and save the map, or name one in the map's script. Your script runs only on
+   maps that use your mod: on any other map it does nothing. A map saved by a version older than 0.2.14 has no list
+   of its mods yet, so save it once in the editor even if your things are on it already.
+2. Play the map, or run it from the editor with QUICK TEST (Ctrl+R). While the editor holds a map for editing, no
+   script runs. `MapInit` runs once the briefing is closed and play begins.
+3. Look in the right file. `Log()` writes to the game's error log of this run, `logs\error<date> <time>.log`, and
+   each line is there at once. The game renames that file to `logs\error.log` only when it is closed, so while the game
+   runs, `logs\error.log` is still the previous run's file and your line is not in it.
+
+`logs\mods.txt` (and `logs\LocoFix.log`) say what happened to your script on each map:
+
+```
+maps\flowers\flowers.map: mods' scripts: my-mod
+maps\flowers\flowers.map: mods' scripts started (0.4 s of play) - their Log() lines are in logs\error2026-12-17 01h05m33.log (logs\error.log once the game is closed)
+maps\other\other.map: the scripts of my-mod do not run here - the map uses none of their objects (...)
+```
+
+and the editor's status line says it too: when you open a map, which mods' scripts run on it, and when you come back
+from QUICK TEST, whether they ran.
+
+You don't have to restart the game while you work on a script. Save the `.lgc` file and load the map again (or run
+QUICK TEST again): the game sees that your script changed, reads and checks it again, and `mods.txt` says "the scripts
+of my-mod changed since they were read - read and checked again" (not in a network match: both games keep the scripts
+they compared before it). A new mod, or new things in `objects.tsv`, still need a restart: the game reads the mods'
+objects only when it starts.
 
 ## Mods that build on other mods
 

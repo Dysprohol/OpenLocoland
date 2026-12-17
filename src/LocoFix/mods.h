@@ -93,3 +93,13 @@ void mods_report_add(const std::string& line);
 // on the maps that use the mod; or left out, and why ("" when it runs or the mod has none).
 bool mods_script_ready(const std::string& id);
 std::string mods_script_left_out(const std::string& id);
+// The mods' scripts of the level just loaded and of the level before, for the editor's status line ("a, b" each, "" none).
+struct ModScriptsState {
+    std::string joined;          // the mods whose scripts the level joins
+    std::string unused;          // the mods in use with a script ready that its map does not use
+    std::string no_table;        // of those, the ones whose objects the map holds without a <map>.mods table
+    std::string before;          // the level before: the mods whose scripts it joined
+    bool before_started = false; // ... and whether they started (its first step of play came)
+    std::string before_unused;   // the level before: its mods with a script it did not use
+};
+void mods_scripts_state(ModScriptsState& state);
