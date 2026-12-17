@@ -11294,7 +11294,15 @@ std::function<int(float, float)> liquid_over_map();   // the liquids' tiles over
 // 2026-12-16: plain seeds 22, 23, --relief 42, 43, 44).
 void depth_follows_cells(Operation& op, const std::vector<bool>& touched, const std::vector<std::array<int, 3>>& gone) {
     if (g_gstroke.x1 < g_gstroke.x0) return;
-    const int cx0 = static_cast<int>(std::floor(g_gstroke.x0 / 8)) - 2, cx1 = static_cast<int>(std::floor(g_gstroke.x1 / 8)) + 2;
+    int cx0 = static_cast<int>(std::floor(g_gstroke.x0 / 8)) - 2, cx1 = static_cast<int>(std::floor(g_gstroke.x1 / 8)) + 2;
+    // and the columns of the tiles it took: a square another water's stroke replaced reaches past the stroke, and where the
+    // new tile (at its own level) does not cover it the old water's band stood dry over its ground - the test rig's random
+    // series, --relief seed 42: lava's square replaced by a dark lake 8 levels lower, 75 px up to 16 levels off past the
+    // dark stroke's columns, kept to the end (the band model gives the same 75 px, and none with these columns walked)
+    for (const auto& g : gone) {
+        cx0 = (std::min)(cx0, static_cast<int>(std::floor((g[0] - 64) / 8.0)) - 2);
+        cx1 = (std::max)(cx1, static_cast<int>(std::floor((g[0] + 64) / 8.0)) + 2);
+    }
     // a campaign terrain's picture (REPAIR MAP's source: a mission's, or not told) keeps its own relief where the stroke
     // did not reach; the editor's own picture has none - asked once a map (the comparison reads the missions' pictures)
     static std::string terrain_of;
@@ -11317,10 +11325,10 @@ void depth_follows_cells(Operation& op, const std::vector<bool>& touched, const 
             return false;
         },
         terrain, up,
-        // the squares of the tiles the stroke took (square x, square y, level): their pixels follow too
+        // the squares of the tiles the stroke took (each its own, on the screen at its level): their pixels follow too
         [&gone](float sx, float sy) {
             for (const auto& g : gone)
-                if (tile_square(sx, sy, g[2]) == std::make_pair(g[0], g[1])) return true;
+                if (std::fabs(sx - g[0]) <= 64 && std::fabs(sy - (g[1] - g[2])) <= 64) return true;
             return false;
         });
     const std::shared_ptr<PaintPatch> p = ground_stroke_end();
@@ -11462,9 +11470,10 @@ void end_ground_stroke() {
         before.push_back(t.second);
     }
     unsigned effects = 0, gone = g_gstroke.water ? static_cast<unsigned>(g_gstroke.taken.size()) : 0;   // the tiles and generators the dabs took
-    // the squares of the liquids' tiles the stroke took, the dabs' and the stroke's end's (depth_follows_cells)
+    // the liquids' tiles the stroke took, the dabs' and the stroke's end's (depth_follows_cells): each tile's middle on the
+    // map and its level - its own square, a moved water's off the 128 grid too
     const auto square_of_tile = [](uint8_t* o) {
-        return std::array<int, 3>{static_cast<int>(std::floor(at<float>(o, O_X) / 128)), static_cast<int>(std::floor(at<float>(o, O_Y) / 128)),
+        return std::array<int, 3>{static_cast<int>(std::lround(at<float>(o, O_X))), static_cast<int>(std::lround(at<float>(o, O_Y))),
                                   static_cast<int>(std::lround(at<float>(o, O_Z)))};
     };
     std::vector<std::array<int, 3>> gone_squares;
