@@ -3630,7 +3630,21 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       before 0.2.14 with no `.mods`), a level held in the editor, a level left before its first step of play - each now
       has a line in `logs\mods.txt` and `LocoFix.log`, and the editor's status line says which mods' scripts a map
       opened runs, and, back from the quick test, whether they started (5 new texts, every pack). MODDING.md "Seeing
-      that your script runs". Built, no new warning; `tools/test_mods.py` 102 of 102; not yet seen in the test rig.
+      that your script runs". Built, no new warning; `tools/test_mods.py` 102 of 102; seen in the test rig.
+  380. Editor: a height changed while an object is dragged stays (editor-objects.md "Several objects at once", the
+      height during a drag; the Discord report of 2026-12-13 "Dragging object will reset its height"). PgUp / PgDn /
+      Home or Shift+wheel with the left button held lifted the object at once as a step of its own, and the next move
+      of the mouse put it back at the height it was dragged with; undo then put it half-way along the drag. Now the
+      change is kept with the drag and drawn at once (the height tag with it), and at the drop it is made as those keys
+      make it on the selection after the drop - an object with its guns and pieces that far above the ground where it
+      lies, what the track puts at its height (a factory, a fort, a post) from the track's height there, a selection
+      of several each by the same step -, in one step of the history with the move. A car dragged alone says it cannot
+      be lifted, as before; with rails in a selection of several nothing is drawn higher until the drop. Two new
+      messages in the six packs. Built, no new warning; seen in the test rig.
+  381. Editor: objects dragged while the map scrolls follow the cursor (the Discord report of 2026-12-13, "Incorrect
+      behaviour of objects when holding them and moving around the map"): the drag's step is the cursor's point of the
+      map, so with the middle button held the object no longer goes the other way, and with the arrows or the edge it
+      moves with the view instead of staying (`continue_drag`, `drag_follow_camera` once a frame). Built; seen in the test rig.
   Every fix checks the expected bytes; when something doesn't match, it skips the fix and
   writes the reason to `logs\LocoFix.log` of the game folder. The library works only with the exe
   from 2003-10-07 (date in the PE header).

@@ -242,6 +242,19 @@ z-tested. So a light brightens the ground and the sprites in front of the light'
 low and near its middle, and the P8 and the 16-bit texture give it 256 and 32 levels of grey: with an odd
 number of light calls a frame, each light changes texture from one frame to the next and its brightness
 steps by a few levels with it (invisible in motion; it shows in pixel comparisons of a held frame).
+The light's colour (`ColorVid_Draw` 0x44e980): with VID flag 0x800 (`P_Gamma`, OWN_COLOURS) the frame's colour shifted
+by the object's own shift (or its army's) and the VID's, not by the map's light; without it the map's light (Graphics
++0xba0) is applied to it too, so such a light is dimmed at night as well. `P_DblLight` (0x800000) sets texture stage 0's
+COLOROP to MODULATE2X (0x44e9bd): the light texture doubled, the screen times up to 1 + 2 x the light. Since the blend
+multiplies the picture under the light, a light brightens only what still has colour: at night the map's light takes
+nearly all of it from the ground and from every picture without its own colours (the template's GAMMA3 0x715131: red
+-226, green -162, blue -98), so a light over the ground fades with the evening and is gone at night - the glow 311, the
+lights of the missions alike, in the original game as in ours (the Discord report of 2026-12-10, "If time is set to
+night in editor some lights may disappear"; seen in the rig on 2026-12-10 in play: 311 placed alone and a mod's linked
+light shine by day, faint in the evening, gone at night; the editor shows it since it shows the time of day, changes
+346). What stays lit at night is a picture with its own colours (the street lamp 158, which `daynight.lgc`'s
+`ChangeFonarState` swaps with 157 by the light's strength; the glowing plant 216) and what a light falls on of such
+pictures.
 Its cost under dgVoodoo was mostly not the fill but the reuse of the two textures: one locked again while
 the GPU still draws it makes the next draw wait for the GPU and upload it (LocoFix fixes 54 and 55 in
 `changes.md`).

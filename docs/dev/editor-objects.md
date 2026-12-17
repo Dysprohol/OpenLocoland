@@ -334,6 +334,23 @@ and a bush by Ctrl+click, dragged together (+40,+20, one undo), a box over the p
 Ctrl+C and Ctrl+V of the three, Ctrl+D beside them, Del of the pasted ones, Ctrl+click taking one out, each undone.
 Not checked: a paste of several into another game's editor (the clipboard's format did not change).
 
+**The height during a drag** (`drag_height`, `end_drag`, `place_dragged`; the Discord report of 2026-12-13, "Dragging
+object will reset its height"). PgUp / PgDn / Home or Shift+wheel while the left button holds a drag - one object or
+several - do not lift at once: the change is kept with the drag (`Drag::raise`, `to_ground`), each liftable object is
+drawn at the height it will have (its root's change, its guns and pieces riding on it; the height tag shows it), and
+when the button is let go the drop is made as without it and then the change as the keys make it on the selection
+after the drop (`lift`, `lift_several`): an object that far above the ground where it lies, what the track puts at
+its height (a factory, a fort, a post, a mine) from the track's height there, a region its level; the drop and the
+change are one step of the history (`merge_steps`, "move"; without a move "object height"). Esc or the right button
+cancel the change with the drag. A car dragged alone says at once that it cannot be lifted; with rails in a selection
+of several nothing is drawn higher until the drop (the block is laid again there). Before, the keys lifted the object
+as a step of its own in the middle of the drag and the next move of the mouse put it back at the height it had been
+dragged with (`continue_drag` places each object at the ground there plus its height above the ground at the start).
+The step of a drag is the cursor's point of the map (`continue_drag` adds the camera's move since the press,
+`drag_follow_camera` once a frame): the map scrolled with the middle button, the arrows or the edge while the button
+is held, the objects stay under the cursor (the Discord report of 2026-12-13, "Incorrect behaviour of objects when
+holding them and moving around the map": they went the other way with the middle button and stayed with the arrows).
+
 **The picture of a drag** (`editor_edit.cpp` "the picture of a drag", `drag_show_begin`, `drag_show_update`,
 `DragShowScene`, `edit_drag_hides`; the maintainer's test of 2026-12-03 with BOX TAKES: WITH RAILS: "wasn't dragging
 WITH RAILS supposed to show everything as it moves?" - the free objects went with the cursor, the rails, the trains and
