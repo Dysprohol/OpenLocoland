@@ -50,6 +50,7 @@
 #include <limits>
 #include <map>
 #include <new>
+#include <tuple>
 #include <unordered_map>
 
 #pragma comment(lib, "windowscodecs.lib")   // the GUIDs of WIC (the player's own textures); the DLL is COM's to load
@@ -72,18 +73,6 @@ namespace {
 
 // GroundVid (re/types.txt): its tiles, texture count and Texture objects; a Texture's surface
 constexpr float DEPTH_AGREE = 2;   // levels the picture's depth may stand off the ground it shows (ground_depth_repair)
-// A pixel in a liquid tile's drawn square is the water's - the water seen, its bed or its shore - only where that water's
-// level (`liquid`: the highest it reaches, a mission's rising sheet its top) is not far under it: its ground or its depth
-// within LIQUID_REACH levels over that level (the Water tool's shore stands up to some 10 over its lowered ground). Ground
-// far above a water hidden under it is dry ground, which REPAIR MAP and Check the track see. Until 2026-12-17 the square
-// alone decided: on the maintainer's map a ridge of 4-8 levels along the GRID's last row, over a dark-water sheet
-// at 25 (rising to 55) under ground at 79, was left by REPAIR MAP and not counted by the track's check.
-constexpr float LIQUID_REACH = 16;
-bool liquid_owns(const std::function<int(float, float)>& liquid, int gx, int r, float z, uint16_t height) {
-    if (!liquid) return false;
-    const int l = liquid(static_cast<float>(gx), static_cast<float>(r));
-    return l >= 0 && (z <= l + LIQUID_REACH || (height - 1026) / 8.0f <= l + LIQUID_REACH);
-}
 constexpr size_t GV_TILES = 0x41c, GV_TEXTURE_COUNT = 0x420, GV_TEXTURES = 0x424, V_IMAGE_FLAGS = 0x2a0;
 constexpr size_t TEXTURE_SURFACE = 0x4;
 constexpr int PATCH = 128;   // a texture's sample
@@ -3046,6 +3035,74 @@ template <typename F> void each_seen(const Grid& t, int x0, int x1, int w, int h
     }
 }
 
+// A pixel in a liquid tile's drawn square is the water's - the water seen, its bed or its shore - unless the square is
+// buried: every point of the ground it shows on the screen (the tile at level L drawn over the map's rows shifted up by L)
+// stands more than BURIED_OVER levels over the highest level the water reaches (its level, a mission's rising water its
+// top). The tile's own square (`LiquidTiles`): its place and the level it is drawn at - a rising water's is drawn at its
+// level now, judged against its top; a water moved off the 128 grid has its squares where its tiles are. A point under
+// several tiles is the liquid's when any of them is not buried. The rows past the GRID count with both grounds that can show there: their own and the GRID's last row
+// carried on. A square showing a single point within that keeps all its pixels - a dug lake's bed and its banks at any
+// height; the margin is the Water tool's: its shore stands up to some 10 levels over the water, and a tile of a lake's edge
+// whose square shows only that shore (a light water at 50 showing ground from 59.9 up, the rig's --waters seed 1) is the
+// lake's - judged at the level alone, 5 to 51 of a run's checkpoints counted that shore again. REPAIR MAP,
+// Check the track, the count at a load and the strict count judge by this one rule (tools/ground_fuzz.py border_check by
+// the same). Until 2026-12-17 the square alone decided: on the maintainer's map a ridge of 4-8 levels along the GRID's
+// last row, over a dark-water sheet at 25 (rising to 55) buried under ground at 79, was left by REPAIR MAP and not counted
+// by the track's check. For a day after that a pixel was the water's only within 16 levels of that level, which took the
+// banks from a lake dug 20 levels into a new map's ground: Check the track counted them and REPAIR MAP lowered them (the
+// test rig's random series on the combined build).
+constexpr float BURIED_OVER = 12;
+class LiquidOwner {
+public:
+    // `tiles`: every liquid tile over a point, each judged in its own drawn square; none given, `liquid` alone decides (a
+    // point is the liquid's where it gives a level - the eraser's stroke passes its own reach so)
+    LiquidOwner(const std::function<int(float, float)>& liquid, const LiquidTiles& tiles, const Grid& t, int grid_rows)
+        : liquid_(liquid), tiles_(tiles), t_(t), rows_((std::max)(1, (std::min)(t.h, grid_rows))) {}
+    // the screen point (the map's x, the screen row) a liquid's: under a liquid's tile whose square is not buried - any of
+    // the tiles over it, not only the highest
+    bool owns(int gx, int r) {
+        if (!tiles_) return liquid_ && liquid_(static_cast<float>(gx), static_cast<float>(r)) >= 0;
+        tiles_(gx + 0.5f, static_cast<float>(r), over_);
+        for (const LiquidTile& q : over_) {
+            const std::tuple<int, int, int, int> key{round_int(q.l), round_int(q.t), round_int(q.r), q.reach};
+            auto it = buried_.find(key);
+            if (it == buried_.end()) it = buried_.emplace(key, buried(q)).first;
+            if (!it->second) return true;
+        }
+        return false;
+    }
+
+private:
+    bool buried(const LiquidTile& q) {
+        const int x0 = (std::max)(0, floor_int(q.l)), x1 = (std::min)(t_.w * 8, static_cast<int>(std::ceil(q.r)));
+        const float top = q.reach + BURIED_OVER;
+        bool low = false;
+        const auto look = [&](const Grid& g) {
+            each_seen(g, x0, x1, 1 << 30, 1 << 30, 0.0f, -1.0e6f, [&](int, int, int, int r, float, float z) {
+                if (r >= q.t && r < q.b && z <= top) low = true;
+            });
+        };
+        look(t_);
+        if (!low && t_.h > rows_) {   // the rows past the GRID as its last row carried on
+            if (carried_.empty()) {
+                carried_.assign(t_.z, t_.z + static_cast<size_t>(t_.w) * t_.h);
+                for (int cy = rows_; cy < t_.h; ++cy)
+                    std::copy(t_.z + static_cast<size_t>(rows_ - 1) * t_.w, t_.z + static_cast<size_t>(rows_) * t_.w,
+                              carried_.begin() + static_cast<size_t>(cy) * t_.w);
+            }
+            look(Grid{carried_.data(), t_.w, t_.h});
+        }
+        return !low;
+    }
+    std::function<int(float, float)> liquid_;
+    LiquidTiles tiles_;
+    Grid t_;
+    int rows_;
+    std::vector<short> carried_;
+    std::vector<LiquidTile> over_;
+    std::map<std::tuple<int, int, int, int>, bool> buried_;
+};
+
 // The colours of the rows between the GRID's last row and the first row past it (the ground points within 4 px of the
 // GRID's edge `edge`, map y) made again where their depth changed since the stroke began (REPAIR MAP, a stroke's redraw)
 // and stood more than 2 levels off its ground before (`before`: the GRID then) - a ridge's rows; nowhere else, so a map
@@ -3439,7 +3496,7 @@ DepthSource ground_depth_source(const std::function<bool(int, std::vector<short>
 
 DepthRepair ground_depth_repair(const std::string& image, float x, float y, const short* grid, int gw, int gh, int map_rows,
                                 const std::vector<DepthRail>& rails, const std::function<int(float, float)>& liquid, bool fix,
-                                const DepthSource* whole) {
+                                const DepthSource* whole, const LiquidTiles& tiles) {
     DepthRepair d;
     if (!grid) return d;
     if (whole) {   // REPAIR MAP: the whole map, the rows past the last one too, on the picture in memory
@@ -3481,6 +3538,7 @@ DepthRepair ground_depth_repair(const std::string& image, float x, float y, cons
             return nearest;
         };
         int px0 = g_w, py0 = g_h, px1 = -1, py1 = -1;
+        LiquidOwner owner(liquid, tiles, t, map_rows);
         each_seen(t, 0, gw * 8, g_w, g_h, g_left, g_top, [&](int px, int py, int gx, int r, float gy, float z) {
             const size_t i = static_cast<size_t>(py) * g_w + px;
             ++d.seen;
@@ -3495,7 +3553,7 @@ DepthRepair ground_depth_repair(const std::string& image, float x, float y, cons
             // and those showing a cell lowered under a lake (lake_cell): the eraser takes a square's tile away when no water
             // is left in it, and its lake's shore and bed beside it then lay in a dry square - 128 px up to 10 levels over
             // their ground that REPAIR MAP left and the check counted (the test rig's random series, seed 21)
-            if (liquid_owns(liquid, gx, r, z, g_heights[i])) {
+            if (owner.owns(gx, r)) {
                 ++d.by_liquid;
                 return;
             }
@@ -3629,6 +3687,12 @@ DepthRepair ground_depth_repair(const std::string& image, float x, float y, cons
         if (rail_hit[n]) ++d.rails_over;
     }
     int px0 = w, py0 = h, px1 = -1, py1 = -1;
+    // the bed and banks of a water changed in the editor (moved, its level, copied, a RECTANGLE: its tiles marked, `tiles`
+    // gives those only): its own picture, drawn by the Water tool and carried with it, in a square of its that is not
+    // buried. A water moved off the grid has its banks in squares that agree with the ground around, and the load put them
+    // down - 579 px of a lake moved by 50, 30 px, saved and loaded, "an older version's levelling" and the map changed
+    // (the test rig, 2026-12-17). A water no tool changed is left to the rules above, as before (no older map has one).
+    LiquidOwner changed(nullptr, tiles, Grid{grid, gw, gh}, own);
     each_seen(t, 0, gw * 8, w, h, left, top, [&](int px, int py, int gx, int r, float, float z) {
         const size_t i = static_cast<size_t>(py) * w + px, q = static_cast<size_t>(py / 128) * sw + px / 128;
         if (!past.empty() && past[i]) return;   // it shows the rows past the GRID: left
@@ -3637,6 +3701,10 @@ DepthRepair ground_depth_repair(const std::string& image, float x, float y, cons
         if (over <= DEPTH_AGREE && !rail) return;
         if (!good[q] && !rail) {
             ++d.left;
+            return;
+        }
+        if (!rail && tiles && changed.owns(gx, r)) {
+            ++d.by_changed_water;
             return;
         }
         // a liquid over this point: the pixel stays over its surface (the liquid shows where the picture
@@ -3793,7 +3861,7 @@ DepthRepair ground_rails_put_down(const short* grid, int gw, int gh, const std::
 
 DepthTruth ground_depth_true(const short* grid, int gw, int gh, int cx0, int cy0, int cx1, int cy1, float x, float y, float radius,
                              bool fix, const std::function<int(float, float)>& liquid, float square_agree,
-                             const std::function<bool(int, int)>& cell) {
+                             const std::function<bool(int, int)>& cell, const LiquidTiles& tiles) {
     DepthTruth d;
     if (!g_ready || !grid) return d;
     cx0 = (std::max)(0, cx0);
@@ -3822,6 +3890,7 @@ DepthTruth ground_depth_true(const short* grid, int gw, int gh, int cx0, int cy0
         for (size_t q = 0; q < seen.size(); ++q) good[q] = seen[q] && agree[q] >= seen[q] * square_agree;
     }
     int px0 = g_w, py0 = g_h, px1 = -1, py1 = -1;
+    LiquidOwner owner(liquid, tiles, t, gh > past_rows::ROWS ? gh - past_rows::ROWS : gh);   // (gh: the GRID's rows and the ones past it)
     each_seen(t, cx0 * 8, (cx1 + 1) * 8, g_w, g_h, g_left, g_top, [&](int px, int py, int gx, int r, float gy, float z) {
         if (!inside(gx, r, gy)) return;
         ++d.seen;
@@ -3832,7 +3901,7 @@ DepthTruth ground_depth_true(const short* grid, int gw, int gh, int cx0, int cy0
             ++d.by_square;
             return;
         }
-        if (liquid_owns(liquid, gx, r, z, g_heights[i])) {   // a lake's shore as the Water tool draws it (by its level)
+        if (owner.owns(gx, r)) {   // a lake's shore as the Water tool draws it (by its level)
             ++d.by_liquid;
             return;
         }
@@ -3861,8 +3930,8 @@ DepthTruth ground_depth_true(const short* grid, int gw, int gh, int cx0, int cy0
 // agreeing under `square_agree` left; on the file's picture when the picture is not in memory (a load: the tools have not
 // read it), read and given back here - the load's repair reads it so too (ground_depth_repair).
 DepthTruth ground_depth_count(const std::string& image, float x, float y, const short* grid, int gw, int gh,
-                              const std::function<int(float, float)>& liquid, float square_agree) {
-    if (g_ready) return ground_depth_true(grid, gw, gh, 0, 0, gw - 1, gh - 1, 0, 0, 0, false, liquid, square_agree);
+                              const std::function<int(float, float)>& liquid, float square_agree, const LiquidTiles& tiles) {
+    if (g_ready) return ground_depth_true(grid, gw, gh, 0, 0, gw - 1, gh - 1, 0, 0, 0, false, liquid, square_agree, nullptr, tiles);
     DepthTruth d;
     if (!grid || gw <= 0 || gh <= 0) return d;
     int w = 0, h = 0;
@@ -3889,6 +3958,7 @@ DepthTruth ground_depth_count(const std::string& image, float x, float y, const 
         good.assign(seen.size(), 0);
         for (size_t q = 0; q < seen.size(); ++q) good[q] = seen[q] && agree[q] >= seen[q] * square_agree;
     }
+    LiquidOwner owner(liquid, tiles, t, gh > past_rows::ROWS ? gh - past_rows::ROWS : gh);
     each_seen(t, 0, gw * 8, w, h, left, top, [&](int px, int py, int gx, int r, float gy, float z) {
         if (!inside(gy)) return;
         ++d.seen;
@@ -3898,7 +3968,7 @@ DepthTruth ground_depth_count(const std::string& image, float x, float y, const 
             ++d.by_square;
             return;
         }
-        if (liquid_owns(liquid, gx, r, z, heights[static_cast<size_t>(py) * w + px])) {
+        if (owner.owns(gx, r)) {
             ++d.by_liquid;
             return;
         }

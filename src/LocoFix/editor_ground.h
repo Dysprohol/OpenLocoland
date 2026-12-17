@@ -287,6 +287,7 @@ struct DepthRepair {
     int seen = 0, agree = 0, above = 0;
     int squares = 0, in_squares = 0, left_squares = 0, left = 0, rails_over = 0, under_rails = 0, by_liquid = 0;
     int put_under = 0, by_source = 0, doubtful = 0;   // REPAIR MAP's (`whole`): put up; left as its source's relief, or doubtful
+    int by_changed_water = 0;   // the load's: left as the bed and banks of a water changed in the editor (`tiles`)
 };
 // What REPAIR MAP tells a picture's own relief by (ground_depth_source): the mission whose picture the map's ground came
 // from - the map's image is that mission's, or the picture is its copy (its pixels the mission's where the editor did not
@@ -314,9 +315,19 @@ DepthSource ground_depth_source(const std::function<bool(int, std::vector<short>
 // liquid's tile over that point: `by_liquid`, the rule Check the track counts by), one whose offset from
 // its ground is the offset the source mission's picture has at the same ground point (`by_source`; another is put back to its ground with that offset), and every one when
 // the source is doubtful or the mission's picture shows nothing at that point (`doubtful`). `rails` are the load's only.
+// `tiles`: REPAIR MAP's the liquids' tiles (LiquidOwner); the load's the tiles of the waters changed in the editor only -
+// a pixel in such a tile's square that is not buried is left (`by_changed_water`), unless a rail stands on it.
+// A liquid's tile over a point of the screen: its drawn square (the map's x l..r, the screen's rows t..b: the tile's own
+// place and the level it is drawn at, off the 128 grid where its water was moved) and the highest level its water reaches
+// (its level; a mission's rising water the level it rises to). `LiquidTiles` gives every tile over the point (x, row).
+struct LiquidTile {
+    float l, t, r, b;
+    int reach;
+};
+using LiquidTiles = std::function<void(float, float, std::vector<LiquidTile>&)>;
 DepthRepair ground_depth_repair(const std::string& image, float x, float y, const short* grid, int gw, int gh, int map_rows,
                                 const std::vector<DepthRail>& rails, const std::function<int(float, float)>& liquid, bool fix,
-                                const DepthSource* whole = nullptr);
+                                const DepthSource* whole = nullptr, const LiquidTiles& tiles = nullptr);
 // Test mode (editor.cpp TEST_DAMAGE, tools/ground_fuzz.py "damage"): damage put into the picture's depth on purpose, as the
 // faults REPAIR MAP is for look - `kind` "blob x y r dz" (the old wall bug's patch: the pixels within r of the screen
 // point x, y dz levels deeper or higher), "streaks x0 x1 n dz" (n columns between x0 and x1 whose pixels showing the rows
@@ -357,11 +368,11 @@ struct DepthTruth {
 // Check the track's count (ground_depth_true over every row of `grid`, nothing fixed) at a load, before any tool has read
 // the picture: from the image file `image` (its ground object at x, y) when the picture is not in memory, else from memory.
 DepthTruth ground_depth_count(const std::string& image, float x, float y, const short* grid, int gw, int gh,
-                              const std::function<int(float, float)>& liquid, float square_agree);
+                              const std::function<int(float, float)>& liquid, float square_agree, const LiquidTiles& tiles = nullptr);
 // `cell`, when given: only the pixels whose ground point lies in a GRID cell it says yes to (the cells a stroke gave back).
 DepthTruth ground_depth_true(const short* grid, int gw, int gh, int cx0, int cy0, int cx1, int cy1, float x, float y, float radius,
                              bool fix, const std::function<int(float, float)>& liquid = nullptr, float square_agree = 0,
-                             const std::function<bool(int, int)>& cell = nullptr);
+                             const std::function<bool(int, int)>& cell = nullptr, const LiquidTiles& tiles = nullptr);
 // The picture's depth follows the cells under a stroke of the Water tool (both buttons), at its end: the cells are what the
 // game stands objects and units on, so the picture goes to them, on a map saved before as on a new one. In the columns
 // cx0..cx1 every pixel more than DEPTH_AGREE levels off the ground it shows (the GRID and the rows past it, as the relief

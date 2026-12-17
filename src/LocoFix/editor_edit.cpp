@@ -11482,6 +11482,8 @@ void erase_depth_to_cells() {
 
 std::function<int(float, float)> liquid_over_map();   // the liquids' tiles over a screen point (below)
 std::function<int(float, float)> liquid_reach_over_map();   // the highest level they reach (a rising water's top; below)
+LiquidTiles liquid_tiles_over_map();   // the tiles over a screen point, each its own square and its water's reach (below)
+LiquidTiles liquid_tiles_of_objects(bool marked);   // the same from the objects, all or those of waters changed (below)
 bool ground_is_terrain();   // the picture a mission's terrain (below)
 // The cells and the picture never part (both buttons of the Water tool, at the stroke's end, its tiles settled): the depth
 // of what the stroke touched follows the cells (ground_depth_follow_stroke), a part of the stroke's step. The eraser gave
@@ -17476,7 +17478,7 @@ void check_ground_depth() {
     if (!map || !grid() || !ground_ready() || !ground_own()) return;
     const double began = ground_clock();
     const DepthTruth d = ground_depth_true(ground_rows_grid(), grid_width(), ground_rows(), 0, 0, grid_width() - 1, ground_rows() - 1, 0, 0, 0, false,
-                                           liquid_reach_over_map(), CHECK_DEPTH_SQUARES);
+                                           liquid_reach_over_map(), CHECK_DEPTH_SQUARES, nullptr, liquid_tiles_over_map());
     patch::log("edit: check the track: the ground's depth - %d px seen, %d over the ground, %d under it, the farthest %.1f levels at %d,%d; "
                "left: %d px off at a liquid's shore, %d in squares of a relief of the picture's own (%.0f ms)",
                d.seen, d.over, d.under, d.worst, d.x, d.y, d.by_liquid, d.by_square, ground_clock() - began);
@@ -17486,7 +17488,7 @@ void check_ground_depth() {
     // LocoFix.log only; tools/ground_fuzz.py reads it.
     if (g_test) {
         const DepthTruth s = ground_depth_true(ground_rows_grid(), grid_width(), ground_rows(), 0, 0, grid_width() - 1, ground_rows() - 1, 0, 0, 0,
-                                               false, liquid_reach_over_map(), 0);
+                                               false, liquid_reach_over_map(), 0, nullptr, liquid_tiles_over_map());
         patch::log("edit test: check the track strict: %d px seen, %d over the ground, %d under it, the farthest %.1f levels at %d,%d; "
                    "%d px in a liquid's tile squares left out",
                    s.seen, s.over, s.under, s.worst, s.x, s.y, s.by_liquid);
@@ -27128,7 +27130,7 @@ std::function<int(float, float)> liquid_over_map() {
     };
 }
 // The highest level the liquid over a screen point reaches (for the depth's counts and REPAIR MAP, which leave a liquid's
-// own pixels - liquid_owns): its level; a water of the kind of the mission's rising water (Mission settings, the flood)
+// own pixels - LiquidOwner, editor_ground.cpp): its level; a water of the kind of the mission's rising water (Mission settings, the flood)
 // the highest level the flood takes it to. A water not in the model yet: its level.
 std::function<int(float, float)> liquid_reach_over_map() {
     const std::function<int(float, float)> base = liquid_over_map();
@@ -27141,6 +27143,70 @@ std::function<int(float, float)> liquid_reach_over_map() {
         for (const water::Layer* w : water::held().layers_at(sx, sy))
             if (!w->from_region && w->nvid() == f.nvid) return top;
         return l;
+    };
+}
+// The liquids' tiles over a screen point (LiquidOwner, editor_ground.cpp: a buried tile's square is dry ground): each tile's
+// own drawn square - where a water moved by the Select tool stands off the 128 grid, there - and the highest level its
+// water reaches (a water of the kind of the mission's rising water: the level it rises to). From the waters' model, the
+// tiles of each layer over the point (its grid's cell and its tiles off the grid); without the model or during a water
+// stroke not made yet, from the objects as liquid_over_objects reads them (a tile not changed in the editor on its kind's
+// grid at its kind's level, a changed one at its own place and level) - the same tiles, the model being read from them.
+LiquidTiles liquid_tiles_over_map() {
+    const Flood f = mission_flood();
+    const int top = f.on ? (std::max)(f.from, f.to) : -1;
+    const auto reach = [f, top](int nvid, int level) { return f.on && nvid == f.nvid && level < top ? top : level; };
+    const auto put = [](std::vector<LiquidTile>& out, const water::Box& b, int r) {
+        out.push_back({static_cast<float>(b.l), static_cast<float>(b.t), static_cast<float>(b.r), static_cast<float>(b.b), r});
+    };
+    if (water::held_built() && !(g_gstroke.water && !g_gstroke.committed))
+        return [reach, put](float sx, float sy, std::vector<LiquidTile>& out) {
+            out.clear();
+            for (const water::Layer* l : water::held().layers_at(sx, sy)) {
+                if (l->from_region) continue;
+                const int r = reach(l->nvid(), l->level);
+                if (l->cw > 0) {
+                    const int i = static_cast<int>(std::floor((sx - l->ox) / water::TILE)), j = static_cast<int>(std::floor((sy + l->level - l->oy) / water::TILE));
+                    if (l->cell(i, j))
+                        put(out, water::tile_box(l->ox + water::TILE / 2 + water::TILE * i, l->oy + water::TILE / 2 + water::TILE * j, l->level), r);
+                }
+                for (const water::Box& b : l->off)
+                    if (b.contains(sx, sy)) put(out, b, r);
+            }
+        };
+    return liquid_tiles_of_objects(false);
+}
+// The liquids' tiles over a screen point from the objects (liquid_tiles_over_map's way without the model); `marked`: only
+// the tiles of waters changed in the editor (water::object_mark) - the load's repair leaves their beds and banks.
+LiquidTiles liquid_tiles_of_objects(bool marked) {
+    const Flood f = mission_flood();
+    const int top = f.on ? (std::max)(f.from, f.to) : -1;
+    const auto reach = [f, top](int nvid, int level) { return f.on && nvid == f.nvid && level < top ? top : level; };
+    const WaterSquares m = water_squares();
+    auto boxes = std::make_shared<std::unordered_map<int64_t, std::vector<LiquidTile>>>();
+    const auto key = [](int64_t i, int64_t j) { return (i << 32) ^ (j & 0xffffffff); };
+    for_each_object([&](uint8_t* o) {
+        if (removed(o) || !is_water_tile(nvid_of(o)) || (marked && !water::object_mark(o))) return;
+        const float x = at<float>(o, O_X), y = at<float>(o, O_Y);
+        water::Box b;
+        int level;
+        if (!water::object_mark(o)) {
+            level = m.free_level(nvid_of(o));
+            b = water::tile_box(std::floor(x / 128) * 128 + 64, std::floor(y / 128) * 128 + 64, level);
+        } else {
+            level = static_cast<int>(std::lround(at<float>(o, O_Z)));
+            b = water::tile_box(x, y, level);
+        }
+        const LiquidTile q{static_cast<float>(b.l), static_cast<float>(b.t), static_cast<float>(b.r), static_cast<float>(b.b), reach(nvid_of(o), level)};
+        for (int64_t j = static_cast<int64_t>(std::floor(b.t / 128)); j <= static_cast<int64_t>(std::floor((b.b - 0.001) / 128)); ++j)
+            for (int64_t i = static_cast<int64_t>(std::floor(b.l / 128)); i <= static_cast<int64_t>(std::floor((b.r - 0.001) / 128)); ++i)
+                (*boxes)[key(i, j)].push_back(q);
+    });
+    return [boxes, key](float sx, float sy, std::vector<LiquidTile>& out) {
+        out.clear();
+        const auto it = boxes->find(key(static_cast<int64_t>(std::floor(sx / 128)), static_cast<int64_t>(std::floor(sy / 128))));
+        if (it == boxes->end()) return;
+        for (const LiquidTile& q : it->second)
+            if (sx >= q.l && sx < q.r && sy >= q.t && sy < q.b) out.push_back(q);
     };
 }
 std::function<int(float, float)> liquid_over_objects() {
@@ -27255,7 +27321,12 @@ void edit_repair_depth() {
     for (const RailObject& o : map_rails()) rails.push_back(depth_rail(o));
     const float gx = at<float>(ground, O_X), gy = at<float>(ground, O_Y);
     const double began = ground_clock();
-    const DepthRepair d = ground_depth_repair(image, gx, gy, ground_rows_grid(), grid_width(), ground_rows(), grid_height(), rails, liquid, false);
+    // a water changed in the editor (marked): its bed and banks are its own, left (LiquidOwner over its tiles only); a map
+    // with none loads as before
+    const LiquidTiles changed = liquid_tiles_of_objects(true);
+    const DepthRepair d = ground_depth_repair(image, gx, gy, ground_rows_grid(), grid_width(), ground_rows(), grid_height(), rails, liquid, false,
+                                              nullptr, changed);
+    if (d.by_changed_water) patch::log("edit: the ground's depth: %d px left as the beds and banks of waters changed in the editor", d.by_changed_water);
     patch::log("edit: the ground's depth against its ground: %d px seen, %d agree, %d above it; to put down: %d px in %d squares that "
                "agree with their ground, %d px under rails (%d of %d rails hidden by it), %d px kept over a "
                "liquid; left: %d px in %d squares that do not agree (%.0f ms)",
@@ -27264,7 +27335,7 @@ void edit_repair_depth() {
     if (!d.in_squares && !d.under_rails) return;
     if (!ground_paintable(true)) return;
     ground_stroke_begin();
-    ground_depth_repair(image, gx, gy, ground_rows_grid(), grid_width(), ground_rows(), grid_height(), rails, liquid, true);
+    ground_depth_repair(image, gx, gy, ground_rows_grid(), grid_width(), ground_rows(), grid_height(), rails, liquid, true, nullptr, changed);
     if (std::shared_ptr<PaintPatch> p = ground_stroke_end()) {
         Operation op{{"OpDepthRepaired", "the ground's depth repaired"}, {}, {}, false, {}, {}};
         op.paint = p;
@@ -27298,7 +27369,8 @@ void edit_depth_off_said() {
     if (!ground) return;
     const double began = ground_clock();
     const DepthTruth d = ground_depth_count(image, at<float>(ground, O_X), at<float>(ground, O_Y), ground_rows_grid(), grid_width(),
-                                            ground_rows(), liquid_reach_over_map(), CHECK_DEPTH_SQUARES);
+                                            ground_rows(), liquid_reach_over_map(), CHECK_DEPTH_SQUARES, liquid_tiles_over_map());
+    patch::log("edit: the map loaded - the liquids' tiles from %s", water::held_built() ? "the waters' model" : "the objects");
     patch::log("edit: the map loaded - the ground's picture against its ground as Check the track counts it: %d px seen, %d over, %d "
                "under, the farthest %.1f levels at %d,%d; left: %d px of liquids, %d in squares of a relief of the picture's own (%.0f ms)",
                d.seen, d.over, d.under, d.worst, d.x, d.y, d.by_liquid, d.by_square, ground_clock() - began);
@@ -27345,7 +27417,7 @@ void repair_map() {
     DepthSource source = ground_depth_source(campaign_map_ground);
     ground_stroke_begin();
     const DepthRepair d = ground_depth_repair("", 0, 0, ground_rows_grid(), grid_width(), ground_rows(), grid_height(), {}, liquid_reach_over_map(),
-                                              true, &source);
+                                              true, &source, liquid_tiles_over_map());
     const std::shared_ptr<PaintPatch> p = ground_stroke_end();
     SetCursor(cursor);
     const int put = d.in_squares + d.put_under;

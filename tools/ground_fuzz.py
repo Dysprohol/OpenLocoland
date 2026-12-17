@@ -535,6 +535,7 @@ def paintwater_step(r, c):
 def reverse_step(r, c):
     # a change and the tool's own way back, against the map before the change (reverse_check, the run's reverse.md)
     kind = r.choice(["eraser", "right button", "sheet away", "flatten"])
+    rect = None
     seg = line(r, 220)
     x0, y0, x1, y1 = segment(seg)
     if kind == "eraser":
@@ -554,6 +555,7 @@ def reverse_step(r, c):
         # button opens the region's panel)
         back = f"{sheet_tool(w)},K16,{drag('l', f'{xa - 8}:{ya - 8}-{xb + 8}:{yb + 8}')},U16@1"
         what = f"sheet {w}"
+        rect = [xa - 8, ya - 8, xb + 8, yb + 8]
     else:
         x, y = point(r)
         do = f"k{TOOLS['height']}:698@1,{mode_step('raise')}," + ",".join([at('k', x, y)] * r.randint(1, 3))
@@ -568,7 +570,7 @@ def reverse_step(r, c):
         what = "hill"
     c.laid(seg)
     return [c.checkpoint("rev-base"), (f"{what} ({kind} back)", do, None), (f"{kind}", back, None),
-            c.checkpoint("reverse " + json.dumps({"kind": kind, "what": what}))]
+            c.checkpoint("reverse " + json.dumps(dict({"kind": kind, "what": what}, **({"rect": rect} if rect else {}))))]
 
 
 @step("undo", 6)
@@ -905,7 +907,10 @@ def wpanel_step(r, c):
     else:
         do = "TDELETE (DEL):>DELETE@1"
         c.waters.remove(w)
-    return water_steps(c, f"water panel {choice}", f"{SELECT_TOOL},{at('p', mx, my)},{do},27@0.5", f"panel {choice}")
+    # the panel's DELETE closes the panel with its water: an Esc after it opened the Editor menu over the map, and the steps
+    # after it went to the menu (until 2026-12-17: wat2-5to6, seed 5 step 59's undo and redo, all of seed 6)
+    close = "" if choice == "delete" else ",27@0.5"
+    return water_steps(c, f"water panel {choice}", f"{SELECT_TOOL},{at('p', mx, my)},{do}{close}", f"panel {choice}")
 
 
 @step("wcopy", 0)
@@ -1634,8 +1639,7 @@ BORDER_OFF = 16   # px: the border rows' pixels off their ground a map may have 
 def border_check(st):
     """The rows between the GRID's last row and the first row past it (the ground points within 4 px of the GRID's edge,
     from the last row's middle to the first band row's): every pixel's depth within 2 levels of the ground it shows - also
-    in the square of a liquid hidden far under that ground (a pixel is the liquid's only within 16 levels of its level, as
-    the editor's liquid_owns judges it). The maintainer's map (2026-12-17) had a ridge of 4-8 levels there along
+    under a liquid's tile buried under that ground (liquid_owned: the editor's LiquidOwner). The maintainer's map (2026-12-17) had a ridge of 4-8 levels there along
     700 px, over a dark-water sheet at 25 under ground at 79, which the game's count left as a liquid's shore and the
     series never looked at."""
     if np is None or depth_off(st) is None or TERRAIN:
@@ -1647,17 +1651,7 @@ def border_check(st):
     on = ~np.isnan(D) & ~np.isnan(Y) & (np.abs(np.nan_to_num(Y) - edge) <= 4)
     off = on & (np.abs(np.nan_to_num(D)) > DEPTH_OFF)
     H = np.frombuffer(st.H, dtype=np.uint16).reshape(st.h, st.w).astype(np.float64)
-    owned = np.zeros_like(off)
-    for n, x, y, z in tiles_of(st):   # a liquid's own pixels: in its tile's square, ground or depth within 16 of its level
-        l = int(round(z))
-        x0, x1 = int(max(0, x - 64)), int(min(st.w, x + 64))
-        y0, y1 = int(max(0, y - l - 64)), int(min(st.h, y - l + 64))
-        if x1 <= x0 or y1 <= y0:
-            continue
-        sub = off[y0:y1, x0:x1]
-        ground = (H[y0:y1, x0:x1] - 1026) / 8 - np.nan_to_num(D[y0:y1, x0:x1])
-        mine = sub & ((ground <= l + 16) | ((H[y0:y1, x0:x1] - 1026) / 8 <= l + 16))
-        owned[y0:y1, x0:x1] |= mine
+    owned = off & liquid_owned(st)   # a liquid's own pixels: under a tile of its not buried
     off &= ~owned
     out = border_colour_faults(st, D, Y, H, edge, owned)
     n = int(off.sum())
@@ -2071,6 +2065,42 @@ def liquid_squares(st):
             if rows.size and cols.size:
                 wet[rows[0]:rows[-1] + 1, cols[0]:cols[-1] + 1] = True
     return wet
+
+
+BURIED_OVER = 12   # editor_ground.cpp BURIED_OVER
+
+
+def liquid_owned(st, reach=None):
+    """The pixels a liquid owns (editor_ground.cpp LiquidOwner): those under a liquid tile - its own drawn square, its own
+    place and level (a water moved off the 128 grid has its squares there) - that is not buried; a tile is buried when every
+    point of the ground its square shows, over the GRID and the rows past it and with the GRID's last row carried on there,
+    stands more than BURIED_OVER levels over the level its water reaches (`reach`: {VID: level} for a mission's rising
+    water, which the export does not hold; else the tile's level). Under several tiles a pixel is owned when any is not."""
+    out = np.zeros((st.h, st.w), dtype=bool)
+    if depth_off(st) is None:
+        return out
+    reach = reach or {}
+    D = st.depth_map
+    H = np.frombuffer(st.H, dtype=np.uint16).reshape(st.h, st.w).astype(np.float64)
+    shown = [((H - 1026) / 8 - np.nan_to_num(D), ~np.isnan(D))]
+    rows = ground_rows(st)
+    gh = len(st.grid)
+    if len(rows) > gh:   # the rows past the GRID as its last row carried on
+        s2 = State()
+        s2.grid, s2.w, s2.h, s2.H = st.grid, st.w, st.h, st.H
+        s2.rows = rows[:gh] + [rows[gh - 1]] * (len(rows) - gh)
+        depth_off_arrays(s2)
+        shown.append(((H - 1026) / 8 - np.nan_to_num(s2.depth_map), ~np.isnan(s2.depth_map)))
+    for n, x, y, z in set(tiles_of(st)):
+        l = int(round(z))
+        top = max(l, reach.get(n, -1)) + BURIED_OVER
+        x0, x1 = max(0, math.floor(x - 64)), min(st.w, math.ceil(x + 64))
+        y0, y1 = max(0, math.floor(y - l - 64)), min(st.h, math.ceil(y - l + 64))
+        if x1 <= x0 or y1 <= y0:
+            continue
+        if any(((zz[y0:y1, x0:x1] <= top) & s[y0:y1, x0:x1]).any() for zz, s in shown):
+            out[y0:y1, x0:x1] = True
+    return out
 
 
 def dry(st):
@@ -2670,13 +2700,13 @@ def dump_faults(tag, what):
             rl, rt = g["x"] - g["w"] / 2, g["y"] - g["z"] - g["h"] / 2
             rr, rb = g["x"] + g["w"] / 2, g["y"] - g["z"] + g["h"] / 2
             bl, bt, br, bb = l["box"]
-            # a brush lake's own region covers its stroke, not its tiles' whole 128 px squares (the box): it must hold the
-            # water's middle and lie within its squares grown by 64 px (until 2026-12-17 it had to cover the squares - the
-            # rig's wat-1to4 seeds 3 and 4, a lake's region over its stroke)
-            mx, my = (bl + br) / 2, (bt + bb) / 2
-            if not (rl - 2 <= mx <= rr + 2 and rt - 2 <= my <= rb + 2) or rl < bl - 64 or rt < bt - 64 or rr > br + 64 or rb > bb + 64:
-                out.append(f"water ({what}): water {l['id']}'s own region {i} ({rl:.0f},{rt:.0f}-{rr:.0f},{rb:.0f}) does not hold its middle "
-                           f"or stands off it ({bl:.0f},{bt:.0f}-{br:.0f},{bb:.0f})")
+            # a water's own region need not match its tiles' 128 px squares (the box): a brush lake's covers its stroke, a
+            # rectangle's the rectangle dragged (squares of another water in it get no tile: one water a square), a part
+            # split off keeps the region it had. It must meet the squares (until 2026-12-17 it had to cover them, then hold
+            # their middle within 64 px of them - the rig's wat-1to4 seeds 3 and 4, wat2 seed 1 step 57, seed 5 step 49)
+            if rr < bl - 2 or rl > br + 2 or rb < bt - 2 or rt > bb + 2:
+                out.append(f"water ({what}): water {l['id']}'s own region {i} ({rl:.0f},{rt:.0f}-{rr:.0f},{rb:.0f}) stands apart from "
+                           f"its squares ({bl:.0f},{bt:.0f}-{br:.0f},{bb:.0f})")
     return out
 
 
@@ -2863,6 +2893,20 @@ def reverse_check(st):
             Hb = np.frombuffer(Hb, dtype=np.uint16).reshape(st.h, st.w)
             moved = Ha != Hb
             d = (d[0], int((moved & (np.abs(np.nan_to_num(dm)) > DEPTH_OFF) & ~liquid_squares(st)).sum()), d[2], d[3])
+    # Shift+drag takes every tile of the kind its rectangle meets: an older water's of that kind under it go too (the tool's
+    # rule, not the sheet's way back) - left out of the objects, said (until 2026-12-17 a fault: wat-1to4 seed 1 step 39,
+    # two squares of an older lava under the rectangle)
+    if meta["kind"] == "sheet away" and meta.get("rect") and d[3]:
+        _, ob, _, _, _ = state_of(base, st)
+        _, oa, _, _, _ = state_of(st.zip, st)
+        from collections import Counter
+        gone, made = Counter(ob) - Counter(oa), Counter(oa) - Counter(ob)
+        x0, y0, x1, y1 = meta["rect"]
+        vid = {"light": 204, "dark": 199, "swamp": 205, "swamp2": 229, "lava": 293}.get(meta["what"].split()[-1])
+        under = [o for o in gone.elements() if o[0] == vid and o[1] + 64 > x0 and o[1] - 64 < x1 and o[2] - o[3] + 64 > y0 and o[2] - o[3] - 64 < y1]
+        if under:
+            NOT_CHECKED.append((st.seed, st.step, f"{len(under)} tiles of an older {meta['what'][6:]} under the Shift+drag taken with the sheet"))
+            d = d[:3] + (sum(gone.values()) - len(under) + sum(made.values()),)
     REVERSED.append((st.seed, st.step, meta["what"], meta["kind"]) + d)
     # exact by design: the eraser over a lake of this session (the ground under it given back), a sheet taken away, the
     # right button over its trail (one pass gives the original back, since 2026-12-11), the GRID after FLATTEN at the

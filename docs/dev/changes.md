@@ -3926,8 +3926,20 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       ground hid a ridge from REPAIR MAP: the map's picture stood 4-8 levels over its ground along those rows, and a rising
       water's sheet far under the ground there had its drawn squares over them - REPAIR MAP and Check the track left every
       pixel in a liquid's square as its bed and shore, and every stroke carried the ridge on as a picture's own relief. Now a
-      pixel in a liquid's square is the liquid's only within 16 levels of the highest level that water reaches (a rising
-      water: the level it rises to; `liquid_owns`, `liquid_reach_over_map`); on the editor's own ground (as REPAIR MAP tells
+      pixel under a liquid's tile is left out only where that tile is not buried: a tile is buried when every point of the
+      ground its own drawn square shows on the screen (its place and the level it is drawn at - a water moved off the 128
+      grid has its squares there; the rows past the GRID with both grounds that can show there) stands more than 12 levels
+      over the highest level its water reaches (a rising water: the level it rises to); a pixel under several tiles is the
+      liquid's when any of them is not buried. Any other keeps all its pixels as before - a dug lake's bed and banks at any
+      height, the Water tool's shore up to some 10 levels over the water (`LiquidOwner` with `liquid_tiles_over_map`: the
+      tiles from the waters' model, or at a load before the model is read from the objects, the same tiles; one rule for
+      REPAIR MAP, Check the track, the count at a load and the test build's strict count). The first form of this fix (a pixel the liquid's only within 16 levels of that level) took
+      the banks of lakes dug into a new map's ground and counted them over their ground, and REPAIR MAP lowered them (the
+      test rig's random series on the combined build, before it was published); on the earlier runs' 777 checkpoints the
+      count by the buried rule is the one before this change. A map's load no longer puts down the bed and banks of a water
+      changed in the editor (moved, copied, its level, a RECTANGLE) in a square of its not buried, except under a rail: a
+      lake moved off the grid, saved and loaded, had 579 px of its bank put down as "an older version's levelling" (a map
+      with no such water loads as before). On the editor's own ground (as REPAIR MAP tells
       it from a mission's picture) the rows between the last GRID row's middle and the first band row's follow the cells in
       a stroke's redraw (`ground_relief_border`) and Paint lights them by the GRID; and where REPAIR MAP or a stroke moves
       the depth of such a ridge and its rows show a line (their grain 1.3 times the rows around's), their colours are made
