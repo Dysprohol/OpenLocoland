@@ -2907,7 +2907,9 @@ as it is - the brush's hollow is the water's shape at any level -, a dry pixel f
 their colours (the hollow and its bed stay where they were dug). The cells under a water may stand off the picture; the
 load's repair keeps such depth over a liquid. Worked out in an offline model of the band (the brush's lowering, its
 cells, `each_seen` and this follow): the rule before gives the rig's hooks and line, this one neither. A stroke's dab lays its tiles before it digs: a square held for another water is not dug (picture
-nor cells, `ground_lower`'s `skip`), so the other water does not fill new ground there; a stroke begun in another kind's
+nor cells, `ground_lower`'s `skip`), so the other water does not fill new ground there - the stroke's water and its
+bed end in a straight line along that square (one water a square), which stays so until the square is replaced (the
+maintainer's decision of 2026-12-17, after the random series' seed 23 found the straight edge); a stroke begun in another kind's
 water takes that water's level from the model when waters were changed in the editor.
 
 **The eraser's edge** (2026-12-17, round d9). The eraser gives the picture's depth back by the brush's weight, as the brush

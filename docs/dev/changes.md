@@ -3820,6 +3820,13 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       the marked tiles stand at their own place; the objects while a water stroke's step is not made yet); water_squares and
       water_in_square stay as they are (their shadow checks differ: the kinds' squares are not the model's waters). F15
       stays open. Built, no new warning. Not seen in the game yet.
+  383. Editor, the Water tool: a stroke that replaces another water's square makes that square's dry pixels follow the
+      cells wherever the square reaches (the test rig's random series, --relief seed 42: a dark lake at 50 replaced a
+      lava square at 58; its tile, 8 levels lower, begins 8 rows lower on the screen, and those rows of the lava's band -
+      dry now, up to 16 levels off their ground - lay past the dark stroke's columns, which alone its end walked: 75 px
+      kept to the end). The stroke's end walks the columns of every tile it took too, each by its own square at its level
+      (a moved water's off the 128 grid). Reproduced in the offline model of the band first (75 px, none with the fix).
+      Not the eraser's: waters9 has it as well. Built, no new warning. Not seen in the game yet.
   390. Editor, Ground height: FLATTEN and SMOOTH reach their aim at the soft edge (editor-ground.md "The brush"). A step
       goes its share toward the aim from the cell's exact height - its level and the part of a level the stroke's steps
       left it, kept per cell as RAISE keeps its parts. Before, each step started from the level and was rounded, so a
@@ -3859,6 +3866,7 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       behaviour of objects when holding them and moving around the map"): the drag's step is the cursor's point of the
       map, so with the middle button held the object no longer goes the other way, and with the arrows or the edge it
       moves with the view instead of staying (`continue_drag`, `drag_follow_camera` once a frame). Built; seen in the test rig.
+      stays open. Built, no new warning. Seen in the test rig 2026-12-17 (round d10).
   Every fix checks the expected bytes; when something doesn't match, it skips the fix and
   writes the reason to `logs\LocoFix.log` of the game folder. The library works only with the exe
   from 2003-10-07 (date in the PE header).

@@ -612,7 +612,9 @@ shore, lays the surface and adds its effects (circles on the water, bubbles, lav
 region where explosions splash.
 The game draws water in 128 px squares, one kind to a square. Another kind's water in a square changes
 to the new kind once you have painted over it there, in one stroke or several, until less than about
-32 x 32 px of it still shows. Until then it stays as it was, and the status line says so. The squares
+32 x 32 px of it still shows. Until then it stays as it was, and the status line says so: nothing changes
+in that square - the ground there is not dug and your water ends at the square's straight edge - until you
+have painted over enough of the other water there. The squares
 that will change are outlined first. Where two waters lie over one place, the higher one is the one
 you see.
 
