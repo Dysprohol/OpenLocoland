@@ -5755,6 +5755,7 @@ uint8_t* fit_gun(uint8_t* host, const Socket& s, int nvid, int army) {
 }
 
 std::vector<GridChange> flatten_under(uint8_t* o);   // the ground, below
+void relief_border_for(int cy1);   // the border rows' rule for ground_relief (below)
 std::shared_ptr<PaintPatch> relief_for(const std::vector<GridChange>& changes, const float* rails = nullptr);   // the ground's picture, below
 // The box (map x0, y0, x1, y1) round the rails among `objects`, 40 px more each way; false: no rail among them.
 bool rails_box(const std::vector<uint8_t*>& objects, float box[4]) {
@@ -9583,7 +9584,10 @@ std::shared_ptr<PaintPatch> relief_for(const std::vector<GridChange>& changes, c
         cy1 = (std::max)(cy1, c.cy);
     }
     ground_stroke_begin();
-    if (!changes.empty()) ground_relief(from.data(), to.data(), w, h, cx0, cy0, cx1, cy1, 1 << 20, -(1 << 20));
+    if (!changes.empty()) {
+        relief_border_for(cy1);
+        ground_relief(from.data(), to.data(), w, h, cx0, cy0, cx1, cy1, 1 << 20, -(1 << 20));
+    }
     if (rails) rails_out_of_ground(rails[0], rails[1], rails[2], rails[3]);
     if (!changes.empty()) rails_out_of_ground(cx0 * 8.0f, cy0 * 8.0f, (cx1 + 1) * 8.0f, (cy1 + 1) * 8.0f);
     return ground_stroke_end();
@@ -9764,11 +9768,32 @@ void apply_heights(const std::vector<std::pair<rail::Cell, short>>& heights) {
     }
 }
 
+// Whether the map's picture is a mission's terrain (REPAIR MAP's source: a mission's, or not told) - its own relief kept -
+// or the editor's own ground; asked once a map (the comparison reads the missions' pictures).
+bool ground_is_terrain() {
+    static std::string terrain_of;
+    static bool terrain = false;
+    const char* map = at<const char*>(world(), W_LEVEL_FILE);
+    const std::string key = std::string(map ? map : "") + "|" + std::to_string(grid_width()) + "x" + std::to_string(grid_height());
+    if (key != terrain_of) {
+        const DepthSource s = ground_depth_source(campaign_map_ground);
+        terrain = s.mission != 0 || s.doubtful;
+        terrain_of = key;
+    }
+    return terrain;
+}
+
+// The rows between the GRID's last row and the first row past it follow the cells on the editor's own ground
+// (ground_relief_border) - asked only when the changed cells reach the GRID's last rows, so a stroke elsewhere does not
+// make the editor read the missions' pictures.
+void relief_border_for(int cy1) { ground_relief_border(grid() && cy1 >= grid_height() - 3 && !ground_is_terrain()); }
+
 // The picture drawn for the steps since the last frame (before the frame, and when the stroke ends).
 void relief_flush() {
     if (!g_stroke.active || !g_stroke.relief || !g_stroke.dirty || !grid()) return;
     g_stroke.dirty = false;
     const bool rows = static_cast<int>(g_stroke.rows_lo.size()) == grid_width();
+    relief_border_for(g_stroke.dy1);
     ground_relief(g_stroke.grid_from.data(), ground_rows_grid(), grid_width(), ground_rows(), g_stroke.dx0, g_stroke.dy0, g_stroke.dx1,
                   g_stroke.dy1, g_stroke.dz_lo, g_stroke.dz_hi, rows ? g_stroke.rows_lo.data() : nullptr,
                   rows ? g_stroke.rows_hi.data() : nullptr);
@@ -11291,6 +11316,8 @@ void ground_dab(float sx, float sy, bool first) {
             const short* all = ground_rows_grid();
             rows.assign(all, all + static_cast<size_t>(grid_width()) * ground_rows());
         }
+        // the border rows' light by the GRID on the editor's own ground (ground_relief_border; asked near the bottom only)
+        ground_relief_border(grid() && sy + r + 400 >= grid_height() * 8.0f && !ground_is_terrain());
         ground_paint(sx, sy, r, g_texture, erase, erase ? 1.0f : g_paint_strength / static_cast<float>(MAX_STRENGTH),
                      erase || g_paint_hard, rows.data(), grid_width(), ground_rows());
         return;
@@ -11444,7 +11471,7 @@ void erase_depth_to_cells() {
     // (only where the brush went over whole: its soft edge and past it the picture stays as the dabs left it - the shore
     // there; the stroke's end makes what is dry follow the cells, depth_follows_cells)
     const DepthTruth d = ground_depth_true(ground_rows_grid(), grid_width(), ground_rows(), cx0, cy0, cx1, cy1, 0, 0, 0, true,
-                                           [](float x, float y) { return ground_erase_weight_at(x, y) < 1 ? 0 : -1; }, 0.9f,
+                                           [](float x, float y) { return ground_erase_weight_at(x, y) < 1 ? 400 : -1; }, 0.9f,
                                            [&](int cx, int cy) {
                                                const auto o = g_grid_original.find(rail::Cell{cx, cy});
                                                return o == g_grid_original.end() || ground_cell(cx, cy) >= o->second;
@@ -11454,6 +11481,8 @@ void erase_depth_to_cells() {
 }
 
 std::function<int(float, float)> liquid_over_map();   // the liquids' tiles over a screen point (below)
+std::function<int(float, float)> liquid_reach_over_map();   // the highest level they reach (a rising water's top; below)
+bool ground_is_terrain();   // the picture a mission's terrain (below)
 // The cells and the picture never part (both buttons of the Water tool, at the stroke's end, its tiles settled): the depth
 // of what the stroke touched follows the cells (ground_depth_follow_stroke), a part of the stroke's step. The eraser gave
 // the land back to the picture where it did not raise the cells (a FLATTEN pit under a sheet, saved and loaded: 21,119 px
@@ -11472,16 +11501,8 @@ void depth_follows_cells(Operation& op, const std::vector<bool>& touched, const 
         cx1 = (std::max)(cx1, static_cast<int>(std::floor((g[0] + 64) / 8.0)) + 2);
     }
     // a campaign terrain's picture (REPAIR MAP's source: a mission's, or not told) keeps its own relief where the stroke
-    // did not reach; the editor's own picture has none - asked once a map (the comparison reads the missions' pictures)
-    static std::string terrain_of;
-    static bool terrain = false;
-    const char* map = at<const char*>(world(), W_LEVEL_FILE);
-    const std::string key = std::string(map ? map : "") + "|" + std::to_string(grid_width()) + "x" + std::to_string(grid_height());
-    if (key != terrain_of) {
-        const DepthSource s = ground_depth_source(campaign_map_ground);
-        terrain = s.mission != 0 || s.doubtful;
-        terrain_of = key;
-    }
+    // did not reach; the editor's own picture has none
+    const bool terrain = ground_is_terrain();
     ground_stroke_begin();
     int up = 0;
     const int n = ground_depth_follow_stroke(
@@ -17455,7 +17476,7 @@ void check_ground_depth() {
     if (!map || !grid() || !ground_ready() || !ground_own()) return;
     const double began = ground_clock();
     const DepthTruth d = ground_depth_true(ground_rows_grid(), grid_width(), ground_rows(), 0, 0, grid_width() - 1, ground_rows() - 1, 0, 0, 0, false,
-                                           liquid_over_map(), CHECK_DEPTH_SQUARES);
+                                           liquid_reach_over_map(), CHECK_DEPTH_SQUARES);
     patch::log("edit: check the track: the ground's depth - %d px seen, %d over the ground, %d under it, the farthest %.1f levels at %d,%d; "
                "left: %d px off at a liquid's shore, %d in squares of a relief of the picture's own (%.0f ms)",
                d.seen, d.over, d.under, d.worst, d.x, d.y, d.by_liquid, d.by_square, ground_clock() - began);
@@ -17465,7 +17486,7 @@ void check_ground_depth() {
     // LocoFix.log only; tools/ground_fuzz.py reads it.
     if (g_test) {
         const DepthTruth s = ground_depth_true(ground_rows_grid(), grid_width(), ground_rows(), 0, 0, grid_width() - 1, ground_rows() - 1, 0, 0, 0,
-                                               false, liquid_over_map(), 0);
+                                               false, liquid_reach_over_map(), 0);
         patch::log("edit test: check the track strict: %d px seen, %d over the ground, %d under it, the farthest %.1f levels at %d,%d; "
                    "%d px in a liquid's tile squares left out",
                    s.seen, s.over, s.under, s.worst, s.x, s.y, s.by_liquid);
@@ -27106,6 +27127,22 @@ std::function<int(float, float)> liquid_over_map() {
         return top;
     };
 }
+// The highest level the liquid over a screen point reaches (for the depth's counts and REPAIR MAP, which leave a liquid's
+// own pixels - liquid_owns): its level; a water of the kind of the mission's rising water (Mission settings, the flood)
+// the highest level the flood takes it to. A water not in the model yet: its level.
+std::function<int(float, float)> liquid_reach_over_map() {
+    const std::function<int(float, float)> base = liquid_over_map();
+    const Flood f = mission_flood();
+    if (!f.on) return base;
+    const int top = (std::max)(f.from, f.to);
+    return [base, f, top](float sx, float sy) {
+        const int l = base(sx, sy);
+        if (l < 0 || l >= top) return l;
+        for (const water::Layer* w : water::held().layers_at(sx, sy))
+            if (!w->from_region && w->nvid() == f.nvid) return top;
+        return l;
+    };
+}
 std::function<int(float, float)> liquid_over_objects() {
     const WaterSquares m = water_squares();
     // the squares by level, the highest first: a point asks one square a level. It went through every tile of the map
@@ -27261,7 +27298,7 @@ void edit_depth_off_said() {
     if (!ground) return;
     const double began = ground_clock();
     const DepthTruth d = ground_depth_count(image, at<float>(ground, O_X), at<float>(ground, O_Y), ground_rows_grid(), grid_width(),
-                                            ground_rows(), liquid_over_map(), CHECK_DEPTH_SQUARES);
+                                            ground_rows(), liquid_reach_over_map(), CHECK_DEPTH_SQUARES);
     patch::log("edit: the map loaded - the ground's picture against its ground as Check the track counts it: %d px seen, %d over, %d "
                "under, the farthest %.1f levels at %d,%d; left: %d px of liquids, %d in squares of a relief of the picture's own (%.0f ms)",
                d.seen, d.over, d.under, d.worst, d.x, d.y, d.by_liquid, d.by_square, ground_clock() - began);
@@ -27307,7 +27344,7 @@ void repair_map() {
     HCURSOR cursor = SetCursor(LoadCursor(nullptr, IDC_WAIT));
     DepthSource source = ground_depth_source(campaign_map_ground);
     ground_stroke_begin();
-    const DepthRepair d = ground_depth_repair("", 0, 0, ground_rows_grid(), grid_width(), ground_rows(), grid_height(), {}, liquid_over_map(),
+    const DepthRepair d = ground_depth_repair("", 0, 0, ground_rows_grid(), grid_width(), ground_rows(), grid_height(), {}, liquid_reach_over_map(),
                                               true, &source);
     const std::shared_ptr<PaintPatch> p = ground_stroke_end();
     SetCursor(cursor);

@@ -33,6 +33,7 @@
 #include "rail_rules.h"
 #include "mods.h"
 #include "thread_pool.h"
+#include "ground_rows.h"
 
 #include <ddraw.h>
 #include <wincodec.h>
@@ -66,10 +67,23 @@ namespace water {
 bool held_wet(double sx, double sy);   // water_layers.h: a point of the screen under a liquid tile's square (the one rule for "wet")
 }
 
+bool g_border_follows = false;   // ground_relief_border: the border rows of the editor's own ground (below)
 namespace {
 
 // GroundVid (re/types.txt): its tiles, texture count and Texture objects; a Texture's surface
 constexpr float DEPTH_AGREE = 2;   // levels the picture's depth may stand off the ground it shows (ground_depth_repair)
+// A pixel in a liquid tile's drawn square is the water's - the water seen, its bed or its shore - only where that water's
+// level (`liquid`: the highest it reaches, a mission's rising sheet its top) is not far under it: its ground or its depth
+// within LIQUID_REACH levels over that level (the Water tool's shore stands up to some 10 over its lowered ground). Ground
+// far above a water hidden under it is dry ground, which REPAIR MAP and Check the track see. Until 2026-12-17 the square
+// alone decided: on the maintainer's map a ridge of 4-8 levels along the GRID's last row, over a dark-water sheet
+// at 25 (rising to 55) under ground at 79, was left by REPAIR MAP and not counted by the track's check.
+constexpr float LIQUID_REACH = 16;
+bool liquid_owns(const std::function<int(float, float)>& liquid, int gx, int r, float z, uint16_t height) {
+    if (!liquid) return false;
+    const int l = liquid(static_cast<float>(gx), static_cast<float>(r));
+    return l >= 0 && (z <= l + LIQUID_REACH || (height - 1026) / 8.0f <= l + LIQUID_REACH);
+}
 constexpr size_t GV_TILES = 0x41c, GV_TEXTURE_COUNT = 0x420, GV_TEXTURES = 0x424, V_IMAGE_FLAGS = 0x2a0;
 constexpr size_t TEXTURE_SURFACE = 0x4;
 constexpr int PATCH = 128;   // a texture's sample
@@ -1723,7 +1737,11 @@ void ground_paint(float x, float y, float radius, int texture, bool restore, flo
             // ground there or not). Elsewhere, as before
             const float pz = (g_heights[i] - 1026) / 8.0f;
             const float gx = px + g_left + 0.5f, gy = py + g_top + pz;
-            const bool off = grid && !restore && std::fabs(pz - ground.at(gx, gy)) > PICTURE_RELIEF;
+            // (the rows between the GRID's last row and the first past it on the editor's own ground - ground_relief_border -
+            // have no relief of the picture's own: a depth off there is a fault, and Paint lights them by the GRID; until
+            // 2026-12-17 a ridge there lent its light to the grass painted over it, the maintainer's map)
+            const bool border = g_border_follows && gh > past_rows::ROWS && std::fabs(gy - (gh - past_rows::ROWS) * 8.0f) <= 8;
+            const bool off = grid && !restore && !border && std::fabs(pz - ground.at(gx, gy)) > PICTURE_RELIEF;
             const bool shore = grid && !restore && (off || off_nearby(px, py, ground)) &&
                                shore_pixel(px, py, i, pz, grid, gw, gh, gx, gy);
             const bool relief = off || shore;
@@ -2328,8 +2346,20 @@ int ground_depth_follow_cells(float x, float y, float radius, const std::functio
     return n;
 }
 
+// The rows between the GRID's last row and the first row past it (map y within 4 px of the GRID's edge, from the last
+// row's middle to the first band row's): there a picture's offset from its ground is carried as its own relief only when
+// the picture is a mission's (ground_relief_border, asked by the editor where a change reaches the GRID's last rows); on
+// the editor's own ground those rows follow the cells. Until 2026-12-17 an offset there was carried by every stroke, so a
+// ridge along the border - 4-8 levels on the maintainer's map, its origin not found - moved with each RAISE,
+// FLATTEN and SMOOTH and was never taken away.
+void ground_relief_border(bool follows) { g_border_follows = follows; }
+namespace {
+int border_colours(const Grid& t, const Grid& before, float edge, int cx0, int cx1);   // below
+}
+
 void ground_relief(const short* from, const short* to, int gw, int gh, int cx0, int cy0, int cx1, int cy1, int z_lo,
                    int z_hi, const int* rows_lo, const int* rows_hi) {
+    const float border_y = (gh - past_rows::ROWS) * 8.0f;   // the GRID's edge on the map (gh: the GRID's rows and the band's)
     if (!g_ready || !g_stroke || g_stroke_pixels.size() != g_pixels.size() || !from || !to) return;
     const double began = ground_clock();
     const Grid f{from, gw, gh}, t{to, gw, gh};
@@ -2557,6 +2587,7 @@ void ground_relief(const short* from, const short* to, int gw, int gh, int cx0, 
                                 ((fine < 0 && g_water_lowered.size() == g_heights.size() && (g_water_lowered[src] & WATER_LOWERED)) ||
                                  water::held_wet(x, static_cast<float>(row))))
                                 fine = 0;
+                            if (g_border_follows && gh > past_rows::ROWS && y >= border_y - 4 && y <= border_y + 4) fine = 0;
                             height = round_int(1026 + 8 * zt + (std::fabs(fine) <= 1.0f ? 0.0f : fine));
                         } else {
                             // hidden there (behind ground in front that the stroke brought down): the texel
@@ -2580,7 +2611,13 @@ void ground_relief(const short* from, const short* to, int gw, int gh, int cx0, 
                         // of its crest's pixels along its old outline (lit from the sun, the crest's far side is the
                         // darkest of the hill: dark dots that a flattening kept). The Water tool's bed, which only a
                         // kept pixel holds, is lower than its point, never higher.
-                        const bool kept = seen && std::fabs(zt - zf) < 0.01f && g_stroke_heights[src] <= 1026 + 8 * zt + 16;
+                        // (and only a point whose light stays: one whose height stayed while the ground beside it moved - the
+                        // middle of a cell row FLATTEN left at its aim between rows it moved - kept its old pixel, lit for the old
+                        // slope and drawn stretched on it: a row of stale light across the stroke, one pixel high, until
+                        // 2026-12-17 - the faint line at a map's bottom edge after RAISE and FLATTEN there, the maintainer's
+                        // map; a moved point's light goes through the land as every other's)
+                        const bool still = std::fabs(zt - zf) < 0.01f && std::fabs(T.light(y) - F.light(y)) < 0.004f;
+                        const bool kept = seen && still && g_stroke_heights[src] <= 1026 + 8 * zt + 16;
                         long long j = -1;
                         if (land && !kept) {   // land_index, down the column
                             const int land_row = floor_int(y - LG.at(y) - g_top + 0.5f);
@@ -2594,7 +2631,7 @@ void ground_relief(const short* from, const short* to, int gw, int gh, int cx0, 
                         else {
                             // the texel relit by the new slope against the slope the shown point had (worked out only here,
                             // where it is used): seen and moved, or hidden; seen and left where it was, as it is
-                            const float light = beyond || (seen && std::fabs(zt - zf) < 0.01f) ? 1.0f : T.light(y) / F.light(shown_y);
+                            const float light = beyond || (seen && still) ? 1.0f : T.light(y) / F.light(shown_y);
                             g_pixels[i] = lit(g_stroke_pixels[src], (std::max)(0.55f, (std::min)(1.4f, light)));
                         }
                         if (g_shaded.size() == g_pixels.size())
@@ -2628,6 +2665,8 @@ void ground_relief(const short* from, const short* to, int gw, int gh, int cx0, 
     touch(px0, py0);
     touch(px1, py1);
     upload(px0, py0, px1 + 1, py1 + 1);
+    // the border rows' colours on the editor's own ground, where this redraw moved their depth (border_colours)
+    if (g_border_follows && gh > past_rows::ROWS) border_colours(t, f, border_y, cx0, cx1);
 }
 
 void ground_band_unseen(const short* grid, int gw, int gh, short* out, int rows) {
@@ -3007,6 +3046,170 @@ template <typename F> void each_seen(const Grid& t, int x0, int x1, int w, int h
     }
 }
 
+// The colours of the rows between the GRID's last row and the first row past it (the ground points within 4 px of the
+// GRID's edge `edge`, map y) made again where their depth changed since the stroke began (REPAIR MAP, a stroke's redraw)
+// and stood more than 2 levels off its ground before (`before`: the GRID then) - a ridge's rows; nowhere else, so a map
+// whose border was right is drawn as any other row. A texture this session painted: its texel, lit by the ground. Any
+// other pixel keeps its colour with the ridge's light taken out - its row's brightness against the rows 10-25 px above
+// and below in the same columns (over 25 px along the row), held to 0.7-1.4 -, or where the ridge tore the texture (a
+// texel repeated down 3 rows or more) a grain of the rows 10-25 px above, at an x that varies. A baked shadow kept; the
+// land given the colour too (a later stroke draws from it). The maintainer's map (2026-12-17): a ridge 4-8 levels
+// over its ground there had its light and a torn texture baked into those rows - the line of coarse pixels 70 px from
+// the bottom - which REPAIR MAP's depth and a stroke's redraw left in the colours.
+int border_colours(const Grid& t, const Grid& before, float edge, int cx0, int cx1) {
+    if (!g_ready || g_stroke_heights.size() != g_heights.size()) return 0;
+    const int x0 = (std::max)(0, cx0) * 8, x1 = (std::min)(t.w - 1, cx1) * 8 + 8;
+    if (x1 <= x0) return 0;
+    const int cols = x1 - x0;
+    std::vector<float> ys(static_cast<size_t>(cols) * g_h, std::numeric_limits<float>::quiet_NaN());
+    std::vector<int> pxs(static_cast<size_t>(cols), -1);
+    each_seen(t, x0, x1, g_w, g_h, g_left, g_top, [&](int px, int py, int gx, int, float gy, float) {
+        const int c = gx - x0;
+        if (c < 0 || c >= cols) return;
+        pxs[static_cast<size_t>(c)] = px;
+        ys[static_cast<size_t>(c) * g_h + py] = gy;
+    });
+    auto lum = [](uint16_t c) { return 2.0f * (c >> 11) + ((c >> 5) & 63) + 2.0f * (c & 31); };
+    auto plain = [&](size_t j) { return g_shaded.size() > j && g_shaded[j] ? unlit(g_pixels[j], BAKED_SHADE) : g_pixels[j]; };
+    // which pixels to make again, and the runs' rows per picture column
+    struct Run {
+        int px, ra, rb, c;
+    };
+    std::vector<Run> runs;
+    std::vector<uint8_t> remake(static_cast<size_t>(g_w) * g_h, 0);
+    for (int c = 0; c < cols; ++c) {
+        const int px = pxs[static_cast<size_t>(c)];
+        if (px < 0) continue;
+        const float* y = &ys[static_cast<size_t>(c) * g_h];
+        int ra = -1, rb = -1;
+        for (int r = 0; r < g_h; ++r)
+            if (!std::isnan(y[r]) && std::fabs(y[r] - edge) <= 4) {
+                if (ra < 0) ra = r;
+                rb = r;
+            }
+        if (ra < 0) continue;
+        bool any = false;
+        const float gx = x0 + c + 0.5f;
+        for (int r = ra; r <= rb; ++r) {
+            const size_t i = static_cast<size_t>(r) * g_w + px;
+            if (g_heights[i] == g_stroke_heights[i]) continue;   // its depth not changed by this step
+            const float old_level = (g_stroke_heights[i] - 1026) / 8.0f, old_y = r + g_top + old_level;
+            if (std::fabs(old_level - before.at(gx, old_y)) <= DEPTH_AGREE) continue;   // it was right
+            remake[i] = 1;
+            any = true;
+        }
+        if (any) runs.push_back({px, ra, rb, c});
+    }
+    if (runs.empty()) return 0;
+    // the rows' brightness against the rows around, per column (before anything is written)
+    std::vector<float> ratio(static_cast<size_t>(g_w) * 16, 1.0f);   // [k * g_w + px] for the run's row ra + k
+    std::vector<float> calm(static_cast<size_t>(g_w) * 16, 1.0f);    // the grain of the rows around over the row's, 0.4-1
+    std::vector<uint8_t> seen_line(static_cast<size_t>(g_w), 0);     // the column's rows show a line: their grain 1.3 times
+    for (const Run& u : runs) {
+        // the rows 10-25 px above and below (over 25 px along x): their brightness each side, their grain
+        float above = 0, below = 0, around_grain = 0;
+        int nu = 0, nd = 0, ng = 0;
+        for (int d = 10; d <= 25; ++d)
+            for (int side = 0; side < 2; ++side) {
+                const int r = side ? u.rb + d : u.ra - d;
+                if (r < 0 || r >= g_h) continue;
+                for (int x = (std::max)(0, u.px - 12); x <= (std::min)(g_w - 1, u.px + 12); ++x) {
+                    const size_t j = static_cast<size_t>(r) * g_w + x;
+                    (side ? below : above) += lum(plain(j));
+                    ++(side ? nd : nu);
+                    if (x + 1 < g_w) {
+                        around_grain += std::fabs(lum(plain(j + 1)) - lum(plain(j)));
+                        ++ng;
+                    }
+                }
+            }
+        if (!nu && !nd) continue;
+        above = nu ? above / nu : below / nd;
+        below = nd ? below / nd : above;
+        around_grain /= (std::max)(1, ng);
+        float worst = 0;
+        for (int r = u.ra; r <= u.rb && r - u.ra < 16; ++r) {
+            float s = 0, gs = 0;
+            int n = 0, m = 0;
+            for (int x = (std::max)(0, u.px - 12); x <= (std::min)(g_w - 1, u.px + 12); ++x) {
+                const size_t j = static_cast<size_t>(r) * g_w + x;
+                s += lum(plain(j));
+                ++n;
+                if (x + 1 < g_w) {
+                    gs += std::fabs(lum(plain(j + 1)) - lum(plain(j)));
+                    ++m;
+                }
+            }
+            const size_t k = static_cast<size_t>(r - u.ra) * g_w + u.px;
+            // the light's target between the rows above and below by the row's place (on a lit slope they differ)
+            const float f = (r - (u.ra - 17.5f)) / ((u.rb + 17.5f) - (u.ra - 17.5f));
+            const float target = above + (below - above) * (std::max)(0.0f, (std::min)(1.0f, f));
+            ratio[k] = n && target > 0 ? (std::max)(0.7f, (std::min)(1.4f, (s / n) / target)) : 1.0f;
+            const float row_grain = m ? gs / m : 0;
+            calm[k] = row_grain > 0 ? (std::max)(0.4f, (std::min)(1.0f, around_grain / row_grain)) : 1.0f;
+            if (around_grain > 0) worst = (std::max)(worst, row_grain / around_grain);
+        }
+        seen_line[static_cast<size_t>(u.px)] = worst >= 1.3f;
+    }
+    const std::vector<uint16_t> snapshot(g_pixels);   // the colours read as they were (a written pixel lends nothing)
+    auto snap_plain = [&](size_t j) { return g_shaded.size() > j && g_shaded[j] ? unlit(snapshot[j], BAKED_SHADE) : snapshot[j]; };
+    const bool land = land_on();
+    int n = 0;
+    for (const Run& u : runs) {
+        const float* y = &ys[static_cast<size_t>(u.c) * g_h];
+        const float gx = x0 + u.c + 0.5f;
+        for (int r = u.ra; r <= u.rb; ++r) {
+            const size_t i = static_cast<size_t>(r) * g_w + u.px;
+            if (!remake[i] || std::isnan(y[r]) || !seen_line[static_cast<size_t>(u.px)]) continue;   // no line seen: only the depth moves
+            const float light = t.light(gx, y[r]);
+            uint16_t base;
+            const uint8_t painted = i < g_textures_of.size() ? g_textures_of[i] : NO_TEXTURE;
+            if (painted < g_textures.size() && g_textures[painted].sampled) {
+                base = lit(sample(g_textures[painted], u.px, r), (std::max)(0.55f, (std::min)(1.4f, light)));
+            } else {
+                // torn: the same texel down 3 rows or more around this one
+                const uint16_t own = snap_plain(i);
+                int same = 1;
+                for (int k = 1; k <= 2 && r - k >= 0 && snap_plain(i - static_cast<size_t>(k) * g_w) == own; ++k) ++same;
+                for (int k = 1; k <= 2 && r + k < g_h && snap_plain(i + static_cast<size_t>(k) * g_w) == own; ++k) ++same;
+                if (same >= 3) {
+                    const int rs = u.ra - 10 - static_cast<int>((static_cast<unsigned>(r) * 7u + static_cast<unsigned>(u.px) * 3u) % 16u);
+                    const int xs = (std::max)(0, (std::min)(g_w - 1, u.px + static_cast<int>((static_cast<unsigned>(r) * 5u + static_cast<unsigned>(u.px)) % 9u) - 4));
+                    base = rs >= 0 ? snap_plain(static_cast<size_t>(rs) * g_w + xs) : own;
+                } else {
+                    // the ridge's light out (the row's brightness against the rows around), and its grain brought to the
+                    // rows around's: each channel's step from the mean of the 9 px around it along the row, scaled by `calm`
+                    const size_t k = static_cast<size_t>((std::min)(15, r - u.ra)) * g_w + u.px;
+                    const float f = 1.0f / ratio[k], q = calm[k];
+                    float mr = 0, mg = 0, mb = 0;
+                    int mn = 0;
+                    for (int x = (std::max)(0, u.px - 4); x <= (std::min)(g_w - 1, u.px + 4); ++x) {
+                        const uint16_t c = snap_plain(static_cast<size_t>(r) * g_w + x);
+                        mr += c >> 11;
+                        mg += (c >> 5) & 63;
+                        mb += c & 31;
+                        ++mn;
+                    }
+                    mr /= mn;
+                    mg /= mn;
+                    mb /= mn;
+                    auto ch = [&](float v, float mean, int top) {
+                        return static_cast<uint16_t>((std::max)(0L, (std::min)(static_cast<long>(top), std::lround((mean + (v - mean) * q) * f))));
+                    };
+                    base = static_cast<uint16_t>((ch(static_cast<float>(own >> 11), mr, 31) << 11) | (ch(static_cast<float>((own >> 5) & 63), mg, 63) << 5) |
+                                                 ch(static_cast<float>(own & 31), mb, 31));
+                }
+            }
+            if (land) land_paint(u.px, r, i, lit(base, (std::max)(0.55f, (std::min)(1.4f, land_light().light(gx, y[r]) / light))), 1.0f);
+            g_pixels[i] = g_shaded.size() > i && g_shaded[i] ? lit(base, BAKED_SHADE) : base;
+            touch(u.px, r);
+            ++n;
+        }
+    }
+    if (n) upload(0, 0, g_w, g_h);
+    return n;
+}
+
 // The rows past a map's last row as a picture (pw x ph, its top left corner at left, top on the map's screen;
 // `height(px, py)`: its height texel, < 0 none) shows them: each column's rows from the frame up give the ground points
 // they show (the point x, y at level z is at the screen row y - z, so a row shows y = its screen row + z), a cell's
@@ -3292,7 +3495,7 @@ DepthRepair ground_depth_repair(const std::string& image, float x, float y, cons
             // and those showing a cell lowered under a lake (lake_cell): the eraser takes a square's tile away when no water
             // is left in it, and its lake's shore and bed beside it then lay in a dry square - 128 px up to 10 levels over
             // their ground that REPAIR MAP left and the check counted (the test rig's random series, seed 21)
-            if (liquid && liquid(static_cast<float>(gx), static_cast<float>(r)) >= 0) {
+            if (liquid_owns(liquid, gx, r, z, g_heights[i])) {
                 ++d.by_liquid;
                 return;
             }
@@ -3335,6 +3538,9 @@ DepthRepair ground_depth_repair(const std::string& image, float x, float y, cons
             touch(px0, py0);
             touch(px1, py1);
             upload(px0, py0, px1 + 1, py1 + 1);
+            // the rows between the GRID's last row and the first past it whose depth it put right: their colours too, on
+            // the editor's own ground (a mission's picture keeps its own)
+            if (!s.mission && !s.doubtful && map_rows > 0) border_colours(t, t, map_rows * 8.0f, 0, gw - 1);
         }
         return d;
     }
@@ -3626,7 +3832,7 @@ DepthTruth ground_depth_true(const short* grid, int gw, int gh, int cx0, int cy0
             ++d.by_square;
             return;
         }
-        if (liquid && liquid(static_cast<float>(gx), static_cast<float>(r)) >= 0) {   // a lake's shore as the Water tool draws it
+        if (liquid_owns(liquid, gx, r, z, g_heights[i])) {   // a lake's shore as the Water tool draws it (by its level)
             ++d.by_liquid;
             return;
         }
@@ -3692,7 +3898,7 @@ DepthTruth ground_depth_count(const std::string& image, float x, float y, const 
             ++d.by_square;
             return;
         }
-        if (liquid && liquid(static_cast<float>(gx), static_cast<float>(r)) >= 0) {
+        if (liquid_owns(liquid, gx, r, z, heights[static_cast<size_t>(py) * w + px])) {
             ++d.by_liquid;
             return;
         }

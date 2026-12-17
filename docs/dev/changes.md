@@ -3916,6 +3916,26 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       behaviour of objects when holding them and moving around the map"): the drag's step is the cursor's point of the
       map, so with the middle button held the object no longer goes the other way, and with the arrows or the edge it
       moves with the view instead of staying (`continue_drag`, `drag_follow_camera` once a frame). Built; seen in the test rig.
+  396. Editor: a line along a map's bottom edge, where the GRID's last row meets the editor's rows past it (the
+      maintainer's map, 2026-12-17: "a horizontal line of odd coarse pixels 70 px from the bottom" that painting did not take
+      away and REPAIR MAP did not see). Two causes. (1) Stale light of rows a stroke left: a point whose height a stroke left
+      while the ground beside it moved - the middle of a cell row FLATTEN found at its aim between rows it moved - kept its
+      old pixel unrelit, lit for the old slope and drawn stretched on it: a row of other light across the stroke, one pixel
+      high (a new map: RAISE along the bottom, then FLATTEN). Now a pixel is kept only where its point's height and its light
+      both stay; any other goes through the land and is relit like every row (`ground_relief`). (2) A water buried under the
+      ground hid a ridge from REPAIR MAP: the map's picture stood 4-8 levels over its ground along those rows, and a rising
+      water's sheet far under the ground there had its drawn squares over them - REPAIR MAP and Check the track left every
+      pixel in a liquid's square as its bed and shore, and every stroke carried the ridge on as a picture's own relief. Now a
+      pixel in a liquid's square is the liquid's only within 16 levels of the highest level that water reaches (a rising
+      water: the level it rises to; `liquid_owns`, `liquid_reach_over_map`); on the editor's own ground (as REPAIR MAP tells
+      it from a mission's picture) the rows between the last GRID row's middle and the first band row's follow the cells in
+      a stroke's redraw (`ground_relief_border`) and Paint lights them by the GRID; and where REPAIR MAP or a stroke moves
+      the depth of such a ridge and its rows show a line (their grain 1.3 times the rows around's), their colours are made
+      again - the ridge's light taken out against the rows above and below, the grain brought to theirs, a texture painted
+      this session its own texel (`border_colours`); elsewhere only the depth moves. A stroke over a ridge REPAIR MAP has
+      not taken away may leave faint marks, which Paint clears; REPAIR MAP first is the way. The random series checks those
+      rows (`tools/ground_fuzz.py` border_check: the depth, also in buried waters' squares, and the colours' grain and light
+      against the rows around). Built; seen in the test rig on a new map and on two copies of the map.
   Every fix checks the expected bytes; when something doesn't match, it skips the fix and
   writes the reason to `logs\LocoFix.log` of the game folder. The library works only with the exe
   from 2003-10-07 (date in the PE header).

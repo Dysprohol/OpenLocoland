@@ -2457,8 +2457,12 @@ and how many were left and why, or "nothing to repair". It is the load's repair 
 one function and one rule for "this pixel is off": the load weighs the GRID's own rows, puts down only pixels over their
 ground and only in 128 px squares agreeing 95 % with it or under a rail, as before; the button weighs everything and
 tells a picture's own relief from damage by evidence:
-- a liquid's bed and shore stay: a pixel in the square of a liquid's tile over it (`liquid_over_map`) - the rule Check
-  the track counts by, so after the button it counts 0. Until 2026-12-16 also a pixel a Water tool stroke had gone over
+- a liquid's bed and shore stay: a pixel in the square of a liquid's tile over it (`liquid_over_map`) whose ground or
+  depth is within 16 levels of the highest level that water reaches (`liquid_owns`; since 2026-12-17 - ground far above a
+  water hidden under it is dry ground) - the rule Check the track counts by, so after the button it counts 0.
+  On the editor's own ground the button also makes the colours of the rows between the last GRID row and the first row past
+  it again where it moves their depth and they show a line (`border_colours`); a ground stroke over such a ridge before the
+  button may leave faint marks there, which Paint clears - REPAIR MAP first is the way (changes.md 396). Until 2026-12-16 also a pixel a Water tool stroke had gone over
   (WATER_WET) and one showing a cell lowered under a lake (`g_grid_original`): when the eraser takes a square's tile away
   (no water left in it) the lake's shore and bed beside it lie in a dry square, and the button left 128 px there up to
   10 levels over their ground, which the check counted (the test rig's random series, seed 21);
