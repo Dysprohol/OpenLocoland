@@ -1692,6 +1692,28 @@ mods_window::Content window_content() {
         size_t shown = 0;
         for (const std::string& n : m.notes)
             if (n.compare(0, 9, "warning: ") == 0 && ++shown <= 20) d += nl + utf8(n);
+        // its script: the launcher comes before any level, so it says when the script is read and where it runs
+        // (mods_scripts.cpp; logs\mods.txt has each map's line once the game has loaded it)
+        if (m.applied) {
+            std::vector<std::string> lgc;
+            WIN32_FIND_DATAA fd;
+            HANDLE h = FindFirstFileA((g_folder + m.rel + "\\scripts\\*.lgc").c_str(), &fd);
+            if (h != INVALID_HANDLE_VALUE) {
+                do {
+                    const std::string f = fd.cFileName;
+                    if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && f.size() > 4 && lower_path(f.substr(f.size() - 4)) == ".lgc")
+                        lgc.push_back(f);
+                } while (FindNextFileA(h, &fd));
+                FindClose(h);
+            }
+            std::sort(lgc.begin(), lgc.end());
+            std::string files;
+            for (const std::string& f : lgc) files += (files.empty() ? "scripts\\" : ", scripts\\") + f;
+            if (!files.empty())
+                d += nl + filled("modlist_scripts", L"its script (%1): read as a level loads, again when it has changed; it runs only on "
+                                                    L"the maps that use this mod - logs\\mods.txt says it for each map",
+                                 utf8(files));
+        }
         d += nl + utf8(m.rel) + L" (" + from + L")";
         const std::wstring description = key("description");
         if (!description.empty()) d += nl + description;
@@ -1882,6 +1904,26 @@ void mods_map_saved(const std::string& map) {
     std::fwrite(text.data(), 1, text.size(), f);
     std::fclose(f);
     patch::log("mods: %s - %u objects of mods (%s)", table_of_map(rel).c_str(), static_cast<unsigned>(held.size()), text.c_str() + text.find('\n') + 1);
+}
+
+// mods_scripts.cpp, for a map that has no <map>.mods (saved before the table existed, or copied without it): the mods in
+// use whose objects its file holds by this game's numbers, in the order of their ids - only to say why their scripts do
+// not run there (which mods a level joins comes from the table and the scripts alone, never from these numbers).
+std::vector<std::string> mods_of_map_without_table(const std::string& map) {
+    std::vector<std::string> out;
+    const std::string rel = relative_of(map.c_str());
+    if (!in_use() || rel.empty() || !ends_with_map(rel)) return out;
+    if (GetFileAttributesA((g_folder + table_of_map(rel)).c_str()) != INVALID_FILE_ATTRIBUTES) return out;
+    std::string data;
+    if (!mods_merge::read_file(g_folder + rel, data)) return out;
+    std::set<std::string> ids;
+    map_numbers(data, [&](int& nvid) {
+        const auto n = g_names.find(nvid);
+        if (n != g_names.end()) ids.insert(n->second.id.substr(0, n->second.id.find(':')));
+        return false;
+    });
+    out.assign(ids.begin(), ids.end());
+    return out;
 }
 
 // The script functions of dokeys.lgc's build mode: ModVehicle(int n) (extern 220) the number of the n-th vehicle of the

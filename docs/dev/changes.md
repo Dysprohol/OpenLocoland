@@ -3536,6 +3536,18 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       place and sized the Water and Decals brushes. The height tag now also shows for the Decals brush, the bridges'
       height (also their row's - +) and the Track tool's ramp (also its row and Ctrl+wheel). The status lines, hints, a
       tip, three new messages, help pages 4, 23, 30 and 32 in the six packs and the guide name the keys. The rule tested (`tools/test_height_rule.py`); built. Seen in the test rig with both settings of the wheel.
+  365. Mods: a mod's script that seemed not to load the first time (mods.md "A mod's script"; a modder on Discord,
+      2026-12-17: "I tested script with `Log` and there is nothing in the output", three hours later "it probably just
+      didn't load first time"). Three ways it was silent: (1) the mods' scripts were read once a run, at the game's
+      first level load, so a script written or changed while the game ran was not seen before the next start - now
+      each level load compares them with the disk (contents only) and reads, renames and checks them again when they
+      changed (not in a network match); (2) the scripts' `Log()` writes to this run's dated error log, which becomes
+      `logs\error.log` only when the game closes - the line "mods' scripts started" now names that file; (3) a mod with a
+      ready script that the map does not use (no object of it on the map, placed and not saved, a map of a version
+      before 0.2.14 with no `.mods`), a level held in the editor, a level left before its first step of play - each now
+      has a line in `logs\mods.txt` and `LocoFix.log`, and the editor's status line says which mods' scripts a map
+      opened runs, and, back from the quick test, whether they started (5 new texts, every pack). MODDING.md "Seeing
+      that your script runs". Built, no new warning; `tools/test_mods.py` 102 of 102; not yet seen in the test rig.
   Every fix checks the expected bytes; when something doesn't match, it skips the fix and
   writes the reason to `logs\LocoFix.log` of the game folder. The library works only with the exe
   from 2003-10-07 (date in the PE header).
