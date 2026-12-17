@@ -131,6 +131,19 @@ language - from `[textures_readme]` of that pack's `language.ini`, else English;
 "Updating"); nothing else of a build ever goes into `mods\`, so no build, update or clean-up takes
 anything else from it.
 
+A list of ours that a player may add lines to by hand - `maps\pvp.lst`, the maps of a network match (a map of their
+own: "<map> = <title>") - is merged, not copied (`PLAYER_LISTS`, `merge_player_list`; `build.py` `copy_list` when it
+builds into a game folder, Setup in its work folder before it puts the files in, `installer.py` `commit` ->
+`build.merge_player_lists`): ours as we ship it, a line of
+ours with the title the player gave that map instead (a title no version of ours had), then every line of theirs whose
+map is not among ours; their line ends and bytes stay. A file still byte for byte one of the versions we shipped
+(their SHA-256 in `PLAYER_LISTS`; a change of the list adds its own, `tools/test_player_lists.py` checks it) is simply
+replaced, so is one equal to ours, and a second update writes nothing. Before this an update overwrote the list and a
+player's line was lost (changes.md 398). The other files a player might touch: `maps\custom.lst` is LocoFix's (written
+from the folders of `maps\`, never by a build), the high scores are never overwritten, `Locoland.cfg` (the original's
+settings file, which the game reads and our launcher does not use) is ours and an update overwrites a change to it,
+the mods' folder and the players' own maps and campaigns are never written.
+
 The Steam copy has to be the original. `build.py` (and so Setup) stops when `Steam.exe` is not
 the exe of 2003-10-07 that LocoFix is made for (its SHA-256 in `build.py`; the same exe for every
 language) and asks to restore it in Steam (Properties > Installed Files > Verify integrity of

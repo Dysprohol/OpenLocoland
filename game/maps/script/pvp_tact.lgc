@@ -23,8 +23,9 @@ PvpInit()
   int i,money;
   money=MatchMoney();
   if( money<0 ) money=PVP_MONEY;
-  SetMoney(0,money);
-  SetMoney(1,money);
+  for( i=0; i<ARMIES; i++ )   // each player's army (armies.lgc)
+    if( ArmyIsPlayer(i) )
+      SetMoney(i,money);
   for( i=0; i<255 && DIFF_NVID_ARRAY[i]; i++ )
   {
     SetHpCoeff(DIFF_NVID_ARRAY[i],0,DIFF_HARD_ARMY0);

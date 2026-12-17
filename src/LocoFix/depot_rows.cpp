@@ -368,9 +368,9 @@ std::vector<Later> later_units(uint8_t* depot) {
 }
 
 // The unit's limit for the player's army as Player_CanBuild counts it: `used` the army's units of the VID
-// on the map and the VID in the queues of the factories (of army 0, as the engine counts them), against the
-// army's limit (Vid.maxUnitArmy) or the total one (Vid.maxUnit, every army's units); with both, the one
-// with fewer left. False when the VID has neither.
+// on the map and the VID in the queues of the army's own factories (the engine counted army 0's for every
+// army, unit_limit.cpp), against the army's limit (Vid.maxUnitArmy) or the total one (Vid.maxUnit, every
+// army's units); with both, the one with fewer left. False when the VID has neither.
 bool unit_limit(void* player, uint8_t* vid, int& used, int& max) {
     const int army = at<int>(player, 0x0c) & 3;
     const int per_army = at<int>(vid, 0x348 + 4 * army), total = at<int>(vid, 0x344);
@@ -381,7 +381,7 @@ bool unit_limit(void* player, uint8_t* vid, int& used, int& max) {
         uint8_t** units = at<uint8_t**>(map, 0x40);
         for (int i = at<int>(map, 0x38) - 1; units && i >= 0; --i) {
             uint8_t* o = units[i];
-            if (!o || at<int>(at<uint8_t*>(o, 0x1c), 0x10) != B_DEPO || (at<uint32_t>(o, 0x28) & 0xc00)) continue;
+            if (!o || at<int>(at<uint8_t*>(o, 0x1c), 0x10) != B_DEPO || static_cast<int>((at<uint32_t>(o, 0x28) >> 10) & 3) != army) continue;
             const int in_queue = at<int>(o, 0x494);
             const uint16_t* queue = reinterpret_cast<const uint16_t*>(o + 0xa4);
             for (int k = 0; k < 10 && k < in_queue; ++k) queued += queue[k] == nvid;

@@ -3948,6 +3948,32 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       not taken away may leave faint marks, which Paint clears; REPAIR MAP first is the way. The random series checks those
       rows (`tools/ground_fuzz.py` border_check: the depth, also in buried waters' squares, and the colours' grain and light
       against the rows around). Built; seen in the test rig on a new map and on two copies of the map.
+  397. Network match: the red side earns as the green does (a player's report: red got nothing from a captured mine
+      nor from clicking the flying creatures). The cause: the game's scripts give that money to army 0 by number - a
+      mine's income (`SetMoney(0, GetMoney(0) + GetVid(165, VID_COUNT0))`), the creatures' and polar bears' coin
+      (`AddDengu`), the map's money and unit limits - whoever holds the mine or clicked. Now one place says what each
+      army is in the level (armies.md: `army_roles.cpp`, its controller - a player, the computer or nobody -, the
+      computer's way, whom it fires at on its own, whom its click attacks, its allies; the original rules the default,
+      a match's players, `FACTIONS` / `FACTIONS_PEACEFUL`; the same on both machines, never the local player), with
+      script functions 193-195 (`maps\script\armies.lgc`), and every place of money asks it, for any army 0-3: the
+      mines pay each player's army by the mines it holds, a creature's coin goes to the army whose player clicked it
+      (the match notes the army of each salute command as it runs it, at the same step on both machines; the script's
+      handler runs later, in the unit's update), the crate, the map's money and limits, a match's start money, the
+      enemy's endless money, the editor runner's "THE PLAYER PAYS" (the arriving army when it is a player's) and the
+      money cheat key. The single game, the missions and maps saved before give the same as before (the default roles).
+      Also the factory panel of a player of another army: its limits counted the queues of army 0's factories
+      (Player_CanBuild, depot_rows.cpp), so a red player's entries were greyed by green's queues; now its own army's
+      (view only). A build of the old and the new does not start a match together (the handshake compares LocoFix.dll
+      and the scripts the level includes). `LOCOFIX_MONEYTEST` (test mode) takes a mine and clicks a creature for an army
+      at a step; `tools/test_army_roles.py` checks the roles and that no script gives money by an army's number.
+  398. Setup: an update keeps the player's own lines of `maps\pvp.lst` (the maintainer's copy lost the line of a map of
+      his own at an update). The installer copied the list as any file of ours. Now it is merged (setup.md, `build.py`
+      `PLAYER_LISTS`, `merge_player_list`; Setup merges it in its work folder before it puts the files in,
+      `installer.py` `commit`): ours as we ship it, a line of ours with the title the player gave that map
+      kept, then every line of theirs whose map is not among ours; their line ends and bytes stay as they are. A list
+      still one of the versions we shipped is simply replaced, and an update over its own result writes nothing.
+      `maps\custom.lst` was never written by an update (LocoFix makes it); `Locoland.cfg` is still ours and overwritten.
+      `tools/test_player_lists.py` checks the merge.
   Every fix checks the expected bytes; when something doesn't match, it skips the fix and
   writes the reason to `logs\LocoFix.log` of the game folder. The library works only with the exe
   from 2003-10-07 (date in the PE header).

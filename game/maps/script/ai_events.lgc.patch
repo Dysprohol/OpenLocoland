@@ -6,6 +6,16 @@
 +   return;   // a match: army 1 is a player, no AI builds in its factories
 +#endif
     string depo_free;
+@@ -15,3 +18,3 @@
+    depo_free="Depo Free.. ";
+-   if(Action(depo,act_getarmy,0,0)==1 && !ai_nd)
++   if(ArmyIsFullAI(Action(depo,act_getarmy,0,0)) && !ai_nd)
+    //если депо - вражье 
+@@ -20,3 +23,3 @@
+       depo_free=depo_free+" Army..";
+-      iff(1) SetMoney(1,999999);
++      iff(1) SetMoney(Action(depo,act_getarmy,0,0),999999);   // the computer's enemy: endless money
+       if(depo_task>-1)
 @@ -246,2 +249,5 @@
     dTrainCreated(train);
 +#ifdef PVP

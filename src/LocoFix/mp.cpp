@@ -972,6 +972,28 @@ bool log_left_out() {
     return g_left_out <= LEFT_OUT_LOGGED;
 }
 
+// The salutes the players' commands gave (ACT 9: a click on a unit - a creature's coin, ai_default_event.lgc's
+// AddDenguOf asks SaluteArmy, army_roles.cpp): the unit, its creation time (an address used again is another object)
+// and the army whose command it was. Written as the command runs, at the same step on both machines; the script's
+// handler runs later, in the unit's update. The newest SALUTES_KEPT are kept.
+struct Salute {
+    void* unit;
+    uint32_t created;
+    uint32_t army;
+};
+std::vector<Salute> g_salutes;
+constexpr size_t SALUTES_KEPT = 256, O_CREATE_TIME = 0x18;
+void note_salute(void* unit, uint32_t army) {
+    const uint32_t created = at<uint32_t>(unit, O_CREATE_TIME);
+    for (size_t i = 0; i < g_salutes.size(); ++i)
+        if (g_salutes[i].unit == unit) {
+            g_salutes.erase(g_salutes.begin() + static_cast<std::ptrdiff_t>(i));
+            break;
+        }
+    if (g_salutes.size() >= SALUTES_KEPT) g_salutes.erase(g_salutes.begin());
+    g_salutes.push_back({unit, created, army});
+}
+
 void execute(const Command& c, unsigned step) {
     // not a command of this protocol (a broken or changed packet); C_SPEED is no longer one (the match's speed is the
     // host's, from the handshake) - it used to skip the decoding of its object, and owned() then read through 0
@@ -991,7 +1013,10 @@ void execute(const Command& c, unsigned step) {
     void* t = reinterpret_cast<void*>(self);
     g_executing = true;
     switch (c.type) {
-    case C_ACTION: if (F4 f = action_of(t)) f(t, nullptr, a[0], a[1], a[2], a[3]); break;
+    case C_ACTION:
+        if (a[0] == 9) note_salute(t, c.army);   // whose click it was (owned(): a unit, alive)
+        if (F4 f = action_of(t)) f(t, nullptr, a[0], a[1], a[2], a[3]);
+        break;
     case C_MOVE: o_move(t, nullptr, a[0], a[1], a[2], a[3], a[4]); break;
     case C_SETCMD: o_setcmd(t, nullptr, a[0], a[1], a[2], a[3]); break;
     case C_DETACH: o_detach(t, nullptr, a[0]); break;
@@ -3320,6 +3345,7 @@ void mp_level_start() {
     g_match_over = false;
     g_over_turn = 0;
     g_left_out = 0;
+    g_salutes.clear();   // an earlier level's units are gone (an address and a time may come again)
     // the pause's rules from the start
     g_pause = mp_pause::State();
     g_pause.players = 2;   // a match of two (the rules count per player)
@@ -3485,6 +3511,27 @@ bool mp_on() { return g_on; }
 bool mp_net() { return g_on && g_net; }
 bool mp_chat_typing() { return g_on && g_net && g_typing; }   // controls_card.cpp: K goes into the chat's line
 int mp_match_money() { return g_on ? g_match_money : -1; }
+// The match's players (army_roles.cpp): a player's number -> the army it plays, -1 for no such player. The host is
+// player 0 with army 0, the joiner player 1 with army 1 (the handshake: g_army).
+int mp_player_army(int player) {
+    constexpr int MATCH_ARMIES[] = {0, 1};
+    if (!g_on || player < 0 || player >= static_cast<int>(sizeof MATCH_ARMIES / sizeof MATCH_ARMIES[0])) return -1;
+    return MATCH_ARMIES[player];
+}
+// Tests (money_test.cpp): this machine's player clicks the unit - its salute goes as a click's does. False when the
+// match is off or the army is another machine's.
+bool mp_test_salute(void* unit, int army) {
+    if (!g_on || !unit || army != g_army) return false;
+    enqueue(C_ACTION, unit, {9, 0, 0, 0});
+    return true;
+}
+// The army whose command made the unit salute last, -1 when none did (army_roles.cpp, SaluteArmy).
+int mp_salute_army(void* unit) {
+    if (!g_on || !unit) return -1;
+    for (const Salute& s : g_salutes)
+        if (s.unit == unit && s.created == at<uint32_t>(unit, O_CREATE_TIME)) return static_cast<int>(s.army);
+    return -1;
+}
 
 void ui_dark_box(HDC dc, int x, int y, int w, int h);   // controls_card.cpp: black at 150 of 255 over the picture
 
