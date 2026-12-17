@@ -41,6 +41,8 @@
 #include <cstdlib>
 #include <cstring>
 
+bool mp_world_held();   // mp.cpp: a network match is paused (its world held)
+
 namespace {
 
 constexpr uintptr_t G_GRAPHICS = 0x4a9a14;
@@ -65,7 +67,7 @@ bool g_squall_moved = false;    // the squall's update after the scene, not in i
 
 void __fastcall scene_then_logic(void* g, void* edx, int draw) {
     reinterpret_cast<DrawScene_t>(g_scene)(g, edx, draw);
-    if (g_squall_moved) {
+    if (g_squall_moved && !mp_world_held()) {   // a network match held (mp.cpp, its pause): the wind stands too
         if (void* graphics = *reinterpret_cast<void**>(G_GRAPHICS))
             reinterpret_cast<UpdateSquall_t>(UPDATE_SQUALL)(graphics, nullptr);
     }

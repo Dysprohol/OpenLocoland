@@ -28,6 +28,8 @@
 
 int __cdecl draw_rand();   // draw_random.cpp: the drawing's own random numbers
 
+bool mp_world_held();   // mp.cpp: a network match is paused (its world held)
+
 namespace {
 
 constexpr uintptr_t DRAW_RAIN = 0x410e20;
@@ -80,7 +82,7 @@ void __fastcall draw_rain(uint8_t* g, void*) {
         return;
     }
     uint8_t* world = global<uint8_t*>(G_WORLD);
-    if ((at<uint32_t>(g, G_FLAGS) & 0x20) || (at<uint32_t>(world, 4) & 0x10)) return;
+    if ((at<uint32_t>(g, G_FLAGS) & 0x20) || (at<uint32_t>(world, 4) & 0x10) || mp_world_held()) return;   // paused, or a match held
 
     const float* view = &at<float>(g, G_VIEW);   // left, right, top, bottom
     const float view_w = view[1] - view[0], view_h = view[3] - view[2];

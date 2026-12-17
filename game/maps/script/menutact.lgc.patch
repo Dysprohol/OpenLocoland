@@ -157,19 +157,36 @@
    MenuCreate(496,1,X+MENU_OPTIONS_SHIFT_X+72+99,Y+MENU_OPTIONS_SHIFT_Y+9,2220);
 +  OptFieldsCreate(X,Y,2220,2300);
    optionsmenu_created=1;
-@@ -381,3 +500,5 @@
+@@ -351,4 +470,8 @@
+    if(!menu_loading_time){
++#ifndef PVP
++      // the menu's darker light - not in a network match: the map's light is the simulation's (daynight.lgc
++      // reads it back with GetGamma, the lamps by it), and one machine's menu would change it there alone
+       menu_temp_gamma=GetGamma();
+       SetGamma(MENU_GAMMA);
++#endif
+       time_pause2=GetTime();
+@@ -381,3 +504,5 @@
     {
 +#ifndef PVP
        Pause(1);
 +#endif
        ScrollLock(1);
-@@ -426,3 +547,5 @@
+@@ -396,4 +521,6 @@
+    if(!menu_loading_time){
+-      menu_temp_gamma=GetGamma();
++#ifndef PVP
++      menu_temp_gamma=GetGamma();   // as in MenuLoading
+       SetGamma(MENU_GAMMA);
++#endif
+       time_pause2=GetTime();
+@@ -426,3 +553,5 @@
     {
 +#ifndef PVP
        Pause(1);
 +#endif
        ScrollLock(1);
-@@ -468,3 +591,13 @@
+@@ -468,3 +597,13 @@
          while (Action(MenuFind(467,i),ACT_GET_ANIMATION)==act_menudisable)
 +#ifdef PVP
 +        if(mdir==1)   // RESTART MISSION is off in a network match: Tab goes past it
@@ -183,7 +200,7 @@
 +     if(mvid==471 && mdir==1) mvid=0;   // RESTART MISSION: nothing in a network match
 +#endif
  
-@@ -477,4 +610,20 @@
+@@ -477,4 +616,22 @@
       {
 -         if(GetCountFromList(load_list)-1>curr_page){ curr_page++;PlaySFX(24);}
 +         if((menu_state==0 && menu_brief_pages-1>curr_page) || (menu_state!=0 && GetCountFromList(load_list)-1>curr_page)){ curr_page++;PlaySFX(24);}
@@ -197,7 +214,9 @@
 +           menu_editor_hold=1;
 +           ScrollLock(0);
 +           MENU_STATE=MENU_UNLOADING;
-+           Pause(0);
++#ifndef PVP
++           Pause(0);   // as in MenuUnloading
++#endif
 +           return;
 +        }
 +        PlaySFX(24);
@@ -205,7 +224,14 @@
 +        BackToEditor();
 +        return;
       }
-@@ -491,4 +640,11 @@
+@@ -486,3 +643,5 @@
+            MENU_STATE=MENU_UNLOADING;
+-           Pause(0);
++#ifndef PVP
++           Pause(0);   // as in MenuUnloading
++#endif
+            return;
+@@ -491,4 +650,11 @@
          {
 +#ifdef PVP
 +           return;   // never a restart of the map in a network match (its page cannot be opened anyway)
@@ -217,15 +243,32 @@
             Load(GetString("strings","MapsPath")+"maps\\l"+sprintf("%02i",LEVEL+1)+"\\l"+sprintf("%02i",LEVEL+1)+".map");
 +#endif
             return;
-@@ -535,2 +691,3 @@
+@@ -531,3 +697,5 @@
+          MENU_STATE=MENU_UNLOADING;
+-         Pause(0);
++#ifndef PVP
++         Pause(0);   // as in MenuUnloading
++#endif
+          return;
+@@ -535,2 +703,3 @@
       }
 +     OptFieldsClick(mvid);
       if(mvid==495)
-@@ -616,2 +773,3 @@
+@@ -616,2 +785,3 @@
     if(menu_start_text){Destroy(menu_start_text);menu_start_text=0;}
 +   KillEditorRow();
     KillLevelMenu();
-@@ -626,2 +784,3 @@
+@@ -622,6 +792,13 @@
+    MENU_STATE=MENU_DISABLE;
++#ifndef PVP
+    SetGamma(menu_temp_gamma);
++#endif
+    if(GetRegStateBar()) SetStateBar(1);
++#ifndef PVP
++   // a network match's menu never paused (MenuLoading), and one machine's Pause(0) would let its game run on
++   // alone when the match is paused for both
+    Pause(0);
++#endif
     ScrollLock(0);
 +   if(menu_editor_hold){ menu_editor_hold=0; BackToEditor(); }
  }

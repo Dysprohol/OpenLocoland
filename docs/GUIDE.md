@@ -1869,8 +1869,17 @@ named in `logs\LocoFix.log`. How to run such a server of your own: [MULTIPLAYER-
 
 **In the match** you play as in a mission, with a few differences:
 - The side that has no units and no factories left loses; both at once is a draw.
-- The Esc menu does not pause the game - the other player plays on - and there is no restart and no
-  cheat keys.
+- Your Esc menu does not pause the game - the other player plays on and sees "The other player is in
+  the menu" - and there is no restart and no cheat keys. When both of you have the menu open, the game
+  stops for both, with **PAUSE** at the bottom, and goes on as soon as one of you closes it. In a match the
+  menu does not darken the map.
+- **P** asks for a pause: the other player sees "The other player asks for a pause - P: agree". When
+  they press P too, the game stops for both at the same moment; when they do not within 15 seconds, the
+  question goes, and you can ask again after a short while. P again withdraws your question. In the
+  pause either of you presses P to go on, and the game counts 3, 2, 1 on both screens first. In a pause
+  you can look around - move and zoom the view, use the minimap, select your trains, read the hints,
+  write in the chat, open the Esc menu - but give no orders. A pause has no time limit, and either of
+  you can leave the match from the Esc menu at any time. In the chat's line P is just a letter.
 - **Tab** opens a chat line at the bottom: type, **Enter** sends it, **Esc** or Tab closes it. A line
   holds up to 100 characters, plain letters without accents.
 - At the start of the match the table of the keys shows at the top of the screen for 12 seconds;

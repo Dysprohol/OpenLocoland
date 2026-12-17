@@ -3536,6 +3536,89 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       place and sized the Water and Decals brushes. The height tag now also shows for the Decals brush, the bridges'
       height (also their row's - +) and the Track tool's ramp (also its row and Ctrl+wheel). The status lines, hints, a
       tip, three new messages, help pages 4, 23, 30 and 32 in the six packs and the guide name the keys. The rule tested (`tools/test_height_rule.py`); built. Seen in the test rig with both settings of the wheel.
+  358. Network match: the Esc menu no longer ends a match in a DESYNC (four host reports of 2026-12-17, v0.2.15-beta.2:
+      steps 1968, 25244, 33152, 61088; lockstep-design.md section 8, determinism-rules.md rules 15-16). (1) The
+      OPTIONS page's processor cores row (`opt_cores`, `opt_cores_name`, `opt_cores_value`, `optfields.lgc`) and the
+      briefing's editor row (`menu_editor_dark1`-`4`, `menu_editor_plate`) were missing from `LOCOFIX_DET_SVSKIP`:
+      the page opened on one machine made interface objects whose numbers went into the script variables' hash
+      ("sv") - in the reports the host's dump has them 0, the joiner had opened the settings. Now skipped; nothing
+      outside the menu's files names them. `tools/test_script_view_vars.py` (CI) fails on a global of our scripts
+      that is neither skipped nor named as shared with a reason; with `--game` it follows the call graphs of the PvP
+      levels: a hashed variable the menu or the end screen writes, a skipped one the simulation reads, an `iff` that
+      only the menu runs. (2) The menu darkened the map's light (`SetGamma(MENU_GAMMA)`) and put back the light it
+      had found when it closed; `daynight.lgc` reads the light (`GetGamma`) when the rain or the night comes and
+      turns the street lamps (157 / 158) by it - so one machine's menu changed its own world alone, possibly minutes
+      later. Under `PVP` the menu leaves the light alone (it is not darkened in a match). (3) Its `Pause(0)` (on
+      closing) is left out under `PVP`: the menu never paused a match, and once the match is paused for both one
+      machine's `Pause(0)` would let its game run on. The rest of what opening, using and closing the menu does was
+      followed and reaches nothing the simulation reads: its objects are B_Frame / B_Text (outside the hash, no
+      random draw), `Effect`, `PlaySFX` / `StopSFX`, `ScrollLock` and `SetStateBar` are the drawing's, the sound's
+      and the view's (none calls the simulation's `rand()`), the settings go to the registry and to LocoFix's
+      drawing, minimap and worker pool (whose results are the same for any number of threads), functions' local
+      variables are not hashed, and MenuTact's one `iff` runs at the first step on both. Built; the single game's
+      scripts are the same but for comments; seen in matches of two games in the test rig.
+  359. Network match: every destroyed factory comes back with its own build list (lockstep-design.md section 8; 326
+      gave each army's last destroyed one's). Under `PVP`, `dDepoDestroy` keeps a factory's list and orders by its
+      place and `dDepoBirth` gives them to the factory that comes back there (`depo_keep[]`, `DepoKeepSlot` in
+      `ai_default_event_inherit.lgc.patch`), whatever its army: two factories of one army no longer both come back
+      with the one destroyed last, and a captured, neutral or pirate factory gets its own. A place with nothing kept
+      falls back to 326's lists. The queue is not carried over: a reborn factory starts with an empty queue and no
+      entry being built (its `Depo_Action` releases a unit only for one), so nothing is built free after 336's
+      refund. Not changed, as in the single game: a map rule that adds a unit to a factory at a time while it lies in
+      ruins finds no factory. The single game's script is the same. Built; seen in matches of two games in the test rig. The rig's hook
+      `LOCOFIX_MP_DEPOTEST` (test mode only: factories destroyed, captured, given a unit at given steps, every
+      factory's list in mp.txt) shows it.
+  360. Network match: the pause (lockstep-design.md section 14; the maintainer's wish of 2026-12-17). Both players'
+      Esc menus open hold the match for both at the same step, with PAUSE at the bottom; it goes on when one of them
+      closes. P asks for a pause ("The other player asks for a pause - P: agree"); the other's P agrees and the
+      match is held at the same step on both; P again withdraws; an ask not answered lapses after 15 s, and the same
+      player asks again only after 10 s more; in the pause either P counts 3, 2, 1 on both screens and the match
+      goes on. All of it travels as a command of the turns (`C_PAUSE`, protocol 11), its rules kept per player
+      (`mp_pause.h`: "every active player asked", "every active player's menu open" - more players need no other
+      rules; where the code still assumes two is listed in the design). In a hold the turns, the chat and the hash's
+      comparison go on and the picture with them; the world does not move: the objects' updates and the map's logic
+      are left out (the engine's own paused branch at 0x423afb taken, the script's main running only MenuEnd and
+      MenuTact), the clock is World_Pause's and is put back at the end with every object's time, the wind and the
+      rain's drops stand, the sounds stop. The camera, the zoom, the minimap, the selection, the hints, the chat, F1
+      and the Esc menu work; any other order becomes none ("No orders during the pause"), and one sent before the hold
+      began runs at its end. A connection lost in a hold is made again as ever, leaving ends the match for both, the
+      60 s limit is never met (the packets go every turn), no hold begins after the result. In a match the P key is
+      the pause's (in the chat's line a letter); the single game is unchanged. Texts in the six packs, the keys' card has the row, GUIDE.md and PRZEWODNIK.md say it. Tested:
+      `tools/test_mp_pause.py` (133 567 checks: the rules, the fates of commands, three players, two machines
+      deciding alike over random commands); built, no new warning. Run in the test rig: sequence-pause.txt.
+  361. Every player's options stay their own (lockstep-design.md section 15; the maintainer, 2026-12-17: "all options
+      on each individual's side, built so that it scales"). The table of every option - the settings pages, the
+      launcher, the engine's registry values, the keys - with where it is kept, who reads it and where it ends:
+      view, sound or input, or compared / set aside in a match; none reaches the simulation, the hash or a message.
+      No new exception found (the cores row and the menu's light were 358's; the difficulty answers 2 in a match;
+      the worker pool's only users are the editor's). The mouse swap: only which physical button is the engine's
+      first; a command carries no button, so both make the same command. The menus take the physical left button
+      whatever the swap - after a swap the SWAP MOUSE BUTTONS row switches back with the left button, not the right
+      (as in the single game). Kept so for later options without a list to remember: `tools/test_player_options.py`
+      (CI) finds the options by their names (the pages' SetReg, LocoFix's registry names) and fails on a place in
+      LocoFix that names one without a reviewed reason; `tools/test_script_view_vars.py --game` now reads the
+      scripts as a match compiles them (`#ifdef PVP`, code after a first return left out) and fails on a simulation
+      function calling a script function that reads this machine's state (GetReg, the input, the screen ...) without
+      a reviewed reason. A prefix rule for the OPTIONS page's variables (`opt_` skipped by its name) is proposed in
+      the design, not made.
+  362. Network match: its texts in the player's language (the test rig's first pause match, 2026-12-17: a Polish
+      game showed the pause, the lost connection's window and the chat in English). (1) The Polish pack had MpLost*,
+      MpConnecting - and with them 360's MpPause* - under a second [MouseTips] header of strings.override.ini, where
+      LocoFix's lookup in [Editor] does not find them: moved into [Editor]. `tools/test_lang_sections.py` (CI) now
+      fails on a key LocoFix reads from [Editor] that a pack has under another section. (2) The chat's names (Say,
+      You, Opponent) and the hint at the match's start were English in the code: now the packs' MpChatSay,
+      MpChatYou, MpChatOpponent, MpChatHint (the log keeps the English hint). (3) The pause's lines go above the
+      chat's lines, however many and with the line being written; the chat's lowest row stands above the state bar
+      at every interface size (it was placed for size 1). (4) The menu's darkening as a picture (360) is taken out:
+      the objects turned green while the ground kept its colours; a match's menu does not darken the map. (5) A
+      C_PAUSE gets its X line in mp.txt as any command that ran, and the reasons of REJECT / KEEP go on a line of
+      their own, so mp-test's summary matches them.
+      (6) While this machine's Esc menu is open the pause stands at the picture's very bottom (the state bar is hidden),
+      clear of the menu's CONTINUE button (it covered it at 800x600), the chat's lines above it.
+      (7) The chat is drawn at the interface's size as the pause is (at size 2 it stayed small beside the rest), its
+      lowest box above the state bar at every size, a line too wide for the picture - the hint, in every pack -
+      wrapped at its spaces; the pause's rows are wrapped to their room too. The rig's sequence-depo-build.txt has
+      each player build in their rebuilt factory.
   Every fix checks the expected bytes; when something doesn't match, it skips the fix and
   writes the reason to `logs\LocoFix.log` of the game folder. The library works only with the exe
   from 2003-10-07 (date in the PE header).
