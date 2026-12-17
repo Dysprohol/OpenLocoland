@@ -51,7 +51,11 @@ check names the seed, the step and the steps up to it, and keeps the exports bef
 `minimise` cuts a failing seed's steps down to a shorter series that still fails (each try a rig run).
 The game is never started on this computer: the rig runs it in Windows Sandbox.
 """
-import argparse, glob, hashlib, json, math, os, random, re, subprocess, sys, tempfile, zipfile
+import argparse, array, glob, hashlib, json, math, os, random, re, subprocess, sys, tempfile, zipfile
+try:   # the whole-picture walks in arrays when numpy is there (a 4096 x 3072 map: seconds, not minutes, a checkpoint)
+    import numpy as np
+except ImportError:
+    np = None
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
@@ -60,6 +64,77 @@ RIG = os.path.join(HERE, "rig", "rig.ps1")
 GUEST = os.path.join(HERE, "rig", "guest", "editor_steps.ps1")
 
 AREA = (160, 130, 860, 520)          # the working area on the screen at camera 0, 0 (1024 x 768, the map at level 70)
+AREA0 = AREA
+# --size: the new map's size (File > New: 512 to 4096 a side, 256 a step, the area up to 4096 x 3072). The plan's points
+# are the picture's (the map's screen at the view 0, 0); drag() and at() pick the view that shows them. On a map bigger
+# than the default each step's working area is moved (`where_of`): the middle, along the four edges and into the four
+# corners - the whole map, not its top left corner
+MAP_W, MAP_H = 1024, 768
+# --terrain N: the seed's map made on mission N's terrain (File > New's "the terrain of mission N", its size: editor_newmap.cpp
+# CAMPAIGN), a ground with relief of its own - the depth's checks count what the tools add to it (terrain_check)
+TERRAIN = 0
+PROBE_FIRST = True   # run(): a seed's probe as a job of its own before the long one (--no-probe-first: not)
+PROBE_ONLY = False   # --probe-only: the probe job alone (a new size or terrain tried, the long job not run)
+TERRAIN_SIZES = {1: (1024, 768), 2: (2048, 1536), 3: (2048, 1536), 4: (2048, 1536), 5: (2048, 1536), 6: (2048, 1536),
+                 7: (2048, 1536), 8: (3072, 2304), 9: (3072, 2304), 10: (2048, 1536), 11: (3072, 2304), 12: (2048, 1536),
+                 13: (3072, 2304), 14: (3072, 2304), 15: (3072, 2304), 16: (3072, 2304), 17: (3072, 2304), 18: (3072, 2304),
+                 19: (2048, 1536), 20: (3072, 2304)}
+
+
+def home():
+    """The view the plan's steps start and end in: 0, 0 (a map smaller than the window shows whole there: window())."""
+    return 0, 0
+
+
+def window():
+    """How the map's screen lies in the 1024 x 768 window: (s, left, top, own w, own h). A map smaller than the window on an
+    axis has a logical screen of its own size on that axis, stretched s times into the window, centred (zoom_view.cpp
+    "A small map", own_stretch); the mouse is mapped back to it. The camera then goes 300 px of the window past the map,
+    300 / s of the map (camera.cpp). Until 2026-12-17 the plan took the window as the map's screen at any size.
+    THE EDGE SCROLLING. The mouse is mapped to the logical screen (screen_scaling.cpp to_logical), so a click on a row's
+    button beside the picture (the black bars of a small map: Ground height's RAISE/LOWER at the window's 127, 658 on
+    512 x 512, left of the picture's 128; on 4096 x 512 the rows and the bar under the picture's bottom at 640) is the
+    cursor at the logical screen's edge or past it: the engine scrolls the view as long as it rests there, to the
+    camera's limit. So on such a map every click and drag on the map sets its view first (V puts the cursor in the
+    middle, editor.cpp TEST_VIEW), and its points keep 7 px of the logical screen from the picture's sides (the engine's
+    edge zone is 5, World_UpdateScroll; SAFE keeps 12 at the window's own). The rig's a-512 (V -256, -128) and a-512b_probe (V 0, 0): each probe after the RAISE/LOWER
+    click landed at the picture's x 56 - the camera at -200, the left limit (a-512b's screenshots: the map's left edge
+    at the window's 128 before the click, 428 after) - and at its y as V set it (a-512: cells 7,39 / 7,23 at the levels
+    200 / 70; a-512b: 7,55)."""
+    if MAP_W >= 1024 and MAP_H >= 768:
+        return 1.0, 0.0, 0.0, 1024, 768
+    lw, lh = min(MAP_W, 1024), min(MAP_H, 768)
+    s = min(1024 / lw, 768 / lh)
+    return s, (1024 - lw * s) / 2, (768 - lh * s) / 2, lw, lh
+
+
+def plain():
+    """Whether the window shows the map's screen as it is (a map as big as the window or bigger)."""
+    return window()[:3] == (1.0, 0.0, 0.0)
+
+
+def picture_box():
+    """Where a point of the map may be in the window: SAFE, and 7 px of the logical screen in from the picture's sides
+    (World_UpdateScroll 0x41c830 scrolls with the cursor at 5 px from the logical screen's side or nearer)."""
+    s, left, top, lw, lh = window()
+    e = 7 * s   # whole window pixels: a point rounded to the step's pixel stays inside
+    return (max(SAFE[0], math.ceil(left + e)), max(SAFE[1], math.ceil(top + e)), min(SAFE[2], math.floor(left + lw * s - e)),
+            min(SAFE[3], math.floor(top + lh * s - e)))
+
+
+def view_margin():
+    """How far past the map's sides the plan lets the view's top left go, in map px (the camera's 300 of the window)."""
+    return VIEW_MAX / window()[0]
+
+
+def to_window(x, y, v):
+    """A point of the picture as the window shows it with the view's top left at v."""
+    s, left, top, _, _ = window()
+    return left + s * (x - v[0]), top + s * (y - v[1])
+
+
+def home_step():
+    return "V%d:%d@2" % home()
 TILES = {199: "dark water", 204: "light water", 205: "swamp", 229: "swamp 2", 293: "lava"}
 SHEETS = {750}                       # the Region tool's own (light water region)
 MARKS = {504, 510, 206, 337, 441}    # the liquids' effect marks (generators), a level over their liquid
@@ -123,12 +198,16 @@ def edge_line(r):
     """A drag (the picture's pixels) from a point of the area over the map's right or bottom edge or its corner. The
     mouse at the screen's edge scrolls the view, so such a drag is made with the view at EDGE_VIEW, EDGE_VIEW, where
     those edges are inside the screen (drag())."""
-    x0, y0 = r.randint(300, AREA[2]), r.randint(260, AREA[3])
-    x1, y1 = r.choice([(1040, r.randint(260, 760)), (r.randint(300, 1010), 784), (1040, 784)])
+    x0, y0 = r.randint(max(16, MAP_W - 724), MAP_W - 164), r.randint(max(16, MAP_H - 508), MAP_H - 248)
+    x1, y1 = r.choice([(MAP_W + 16, r.randint(max(16, MAP_H - 508), MAP_H - 8)), (r.randint(max(16, MAP_W - 724), MAP_W - 14), MAP_H + 16),
+                       (MAP_W + 16, MAP_H + 16)])
     return f"{x0}:{y0}-{x1}:{y1}" if r.random() < 0.5 else f"{x1}:{y1}-{x0}:{y0}"
 
 
-def drag(button, seg, wait=2):
+SPLIT_DRAGS = []   # drag(): the drags made in pieces on a map smaller than the window
+
+
+def drag(button, seg, wait=2, depth=0):
     """A drag's rig steps (`seg`: its two points on the picture, i.e. the screen's at the view 0, 0): as it is when the
     screen's map area shows all of it, else in the view nearest to 0, 0 that does (view_for) and the view back. Until
     2026-12-16 a drag past the screen went to the view 200, 200 whatever it was: a drag at the map's top or left went
@@ -136,12 +215,21 @@ def drag(button, seg, wait=2):
     top right."""
     x0, y0, x1, y1 = segment(seg)
     v = view_for([(x0 + (x1 - x0) * k / 16, y0 + (y1 - y0) * k / 16) for k in range(17)])
+    if v is None and not plain() and depth < 3 and math.hypot(x1 - x0, y1 - y0) > 64:
+        # a map smaller than the window shows less of itself than a drag across it (512 x 512: 498 x 384 of it away from
+        # the edge zone): the drag in two halves, each in its view - two strokes (SPLIT_DRAGS: the plans check that no
+        # undo or redo takes one of them back alone)
+        xm, ym = (x0 + x1) / 2, (y0 + y1) / 2
+        SPLIT_DRAGS.append(seg)
+        return (drag(button, f"{x0:.0f}:{y0:.0f}-{xm:.0f}:{ym:.0f}", wait, depth + 1) + "," +
+                drag(button, f"{xm:.0f}:{ym:.0f}-{x1:.0f}:{y1:.0f}", wait, depth + 1))
     if v is None:
         raise PlanError(f"no view shows the drag {seg}")
-    if v == (0, 0):
+    if v == (0, 0) and plain():
         return f"{button}{seg}@{wait}"
+    (a, b), (c, d) = to_window(x0, y0, v), to_window(x1, y1, v)
     vx, vy = v
-    return f"V{vx}:{vy}@2,{button}{x0 - vx:.0f}:{y0 - vy:.0f}-{x1 - vx:.0f}:{y1 - vy:.0f}@{wait},V0:0@2"
+    return f"V{vx}:{vy}@2,{button}{a:.0f}:{b:.0f}-{c:.0f}:{d:.0f}@{wait}" + ("" if v == home() else f",{home_step()}")
 
 
 # Where a step may point on the screen (1024 x 768, test_game.ps1's mouse): the map's view, 12 px in from the window's
@@ -159,25 +247,31 @@ class PlanError(Exception):
 
 
 def on_screen(x, y):
-    return SAFE[0] <= x <= SAFE[2] and SAFE[1] <= y <= SAFE[3] and not (x > PLATES[0] and y < PLATES[1])
+    x_lo, y_lo, x_hi, y_hi = picture_box()
+    return x_lo <= x <= x_hi and y_lo <= y <= y_hi and not (x > PLATES[0] and y < PLATES[1])
 
 
 def view_for(points):
     """The view (vx, vy) that shows every point (the picture's, i.e. the screen's at the view 0, 0) on the screen's map
     area - (0, 0) when it does, else the nearest one -, None when none does."""
     xs, ys = [p[0] for p in points], [p[1] for p in points]
-    lox, hix = max(max(xs) - SAFE[2], -VIEW_MAX), min(min(xs) - SAFE[0], VIEW_MAX)
-    loy, hiy = max(max(ys) - SAFE[3], -VIEW_MAX), min(min(ys) - SAFE[1], VIEW_MAX)
+    s, left, top, lw, lh = window()
+    m = view_margin()
+    # a point's window x is left + s (x - vx): inside SAFE and the picture's part of the window
+    x_lo, y_lo, x_hi, y_hi = picture_box()
+    lox, hix = max(max(xs) - (x_hi - left) / s, -m), min(min(xs) - (x_lo - left) / s, MAP_W - lw + m)
+    loy, hiy = max(max(ys) - (y_hi - top) / s, -m), min(min(ys) - (y_lo - top) / s, MAP_H - lh + m)
     if lox > hix or loy > hiy:
         return None
-    near = lambda lo, hi: int(math.ceil(lo)) if lo > 0 else int(math.floor(hi)) if hi < 0 else 0
-    vx0, vy0 = near(lox, hix), near(loy, hiy)
-    ok = lambda vx, vy: all(on_screen(x - vx, y - vy) for x, y in points)
+    hx, hy = home()
+    near = lambda lo, hi, h: int(math.ceil(lo)) if lo > h else int(math.floor(hi)) if hi < h else h
+    vx0, vy0 = near(lox, hix, hx), near(loy, hiy, hy)
+    ok = lambda vx, vy: all(on_screen(*to_window(x, y, (vx, vy))) for x, y in points)
     if ok(vx0, vy0):
         return vx0, vy0
     # under the plates: the points moved down (a smaller vy) or left (a bigger vx), the least first
     tries = sorted({(vx, vy) for vx in range(int(math.ceil(lox)), int(math.floor(hix)) + 1, 8)
-                    for vy in range(int(math.ceil(loy)), int(math.floor(hiy)) + 1, 8)}, key=lambda v: abs(v[0]) + abs(v[1]))
+                    for vy in range(int(math.ceil(loy)), int(math.floor(hiy)) + 1, 8)}, key=lambda v: abs(v[0] - hx) + abs(v[1] - hy))
     for vx, vy in tries:
         if ok(vx, vy):
             return vx, vy
@@ -186,13 +280,15 @@ def view_for(points):
 
 def check_steps(text):
     """The places a step string points at that are not on the screen's map area (with the views it sets), [] when none."""
-    bad, view = [], (0, 0)
+    bad, view = [], home()
     for tok in text.split(","):
         body = tok.split("@", 1)[0]
         m = re.fullmatch(r"V(-?\d+):(-?\d+)", body)
         if m:
             view = (int(m.group(1)), int(m.group(2)))
-            if abs(view[0]) > VIEW_MAX or abs(view[1]) > VIEW_MAX:
+            _, _, _, lw, lh = window()
+            m = view_margin()
+            if not (-m <= view[0] <= MAP_W - lw + m and -m <= view[1] <= MAP_H - lh + m):
                 bad.append(f"{tok} (a view past the camera's reach)")
             continue
         m = re.fullmatch(r"([lbdg])(-?\d+(?:\.\d+)?):(-?\d+(?:\.\d+)?)-(-?\d+(?:\.\d+)?):(-?\d+(?:\.\d+)?)(?::.*)?", body)
@@ -204,7 +300,7 @@ def check_steps(text):
         m = re.fullmatch(r"([kpjJms])(-?\d+):(-?\d+)(?::-?\d+)*", body)
         if m:
             x, y = int(m.group(2)), int(m.group(3))
-            if view == (0, 0) and y in UI_ROWS and 0 <= x < 1024:
+            if view == home() and y in UI_ROWS and 0 <= x < 1024:
                 continue   # a button of the tool's rows or the bar
             if not on_screen(x, y):
                 bad.append(f"{tok} (view {view[0]}:{view[1]})")
@@ -278,7 +374,7 @@ class Context:
         x0, y0 = int(x - n / 2 * math.cos(a)), int(y - n / 2 * math.sin(a))
         x1, y1 = int(x + n / 2 * math.cos(a)), int(y + n / 2 * math.sin(a))
         cl = lambda v, lo, hi: max(lo, min(hi, v))
-        return f"{cl(x0, 16, 1000)}:{cl(y0, 16, AREA[3] + 60)}-{cl(x1, 16, 1000)}:{cl(y1, 16, AREA[3] + 60)}"
+        return f"{cl(x0, 16, MAP_W - 24)}:{cl(y0, 16, AREA[3] + 60)}-{cl(x1, 16, MAP_W - 24)}:{cl(y1, 16, AREA[3] + 60)}"
 
     def laid(self, seg):
         (x0, y0), (x1, y1) = [map(int, e.split(":")) for e in seg.split("-")]
@@ -297,7 +393,7 @@ def height_step(r, c):
     how = r.random()
     if how < 0.4:
         x, y = point(r)
-        s += [f"k{x}:{y}@1"] * r.randint(1, 4)
+        s += [at("k", x, y)] * r.randint(1, 4)
         c.spots.append((x, y))
     else:
         seg = line(r) if r.random() < (0.85 if EDGE is None else 1 - EDGE) else edge_line(r)
@@ -346,7 +442,7 @@ def object_step(r, c):
     x, y = c.spot(r)
     what = r.choice(["footbridge", "turret", "track"])
     if what == "track":
-        s = f"51@1,{drag('l', f'{max(4, x - 90)}:{y}-{min(1019, x + 90)}:{max(4, y + r.randint(-40, 40))}')},27@1"
+        s = f"51@1,{drag('l', f'{max(4, x - 90)}:{y}-{min(MAP_W - 5, x + 90)}:{max(4, y + r.randint(-40, 40))}')},27@1"
     else:
         s = f"P{184 if what == 'footbridge' else 110}:0@1,{at('k', x, y, 2)},27@1"
     return [(f"object {what}", s, None)]
@@ -392,10 +488,26 @@ def paint_step(r, c):
 @step("paintwater", 4)
 def paintwater_step(r, c):
     # a trail painted, a liquid laid over it and everything erased: the painted ground comes back (the same session)
+    global AREA
     s, meta = paint_stroke(r, c, "l")
     kind = r.choice(list(WATER_KINDS))
     w = f"k{TOOLS['water']}:698@1,k{WATER_KINDS[kind]}:659@1,{drag('l', meta['path'])}"
-    erase = eraseall_step(r, c)[0]
+    kept = AREA
+    if (MAP_W, MAP_H) != (1024, 768):
+        # the trail goes through a spot an earlier step laid (near_line), which on a bigger map can lie in another step's
+        # area: the eraser goes over the area round the trail's middle (until 2026-12-17 over this step's area: the rig's
+        # a-4096-relief seed 61 step 14, the liquid laid at the picture's 534, 196 and the eraser at 2717 - 3617, "0 cells
+        # of ground, 0 taken away", and "the ground under the trail did not come back")
+        x0, y0, x1, y1 = segment(meta["path"])
+        bx0, by0 = min(AREA0[0], MAP_W // 5), min(AREA0[1], MAP_H // 5)
+        bx1, by1 = min(AREA0[2], MAP_W - MAP_W // 5), min(AREA0[3], MAP_H - MAP_H // 4)
+        ox = max(0, min(max(0, MAP_W - 1024), int((x0 + x1) / 2 - (bx0 + bx1) / 2)))
+        oy = max(0, min(max(0, MAP_H - 768), int((y0 + y1) / 2 - (by0 + by1) / 2)))
+        AREA = (bx0 + ox, by0 + oy, bx1 + ox, by1 + oy)
+    try:
+        erase = eraseall_step(r, c)[0]
+    finally:
+        AREA = kept
     return [c.checkpoint(), ("paint", s, None), c.checkpoint("painted " + json.dumps(meta)), (f"water {kind}", w, None),
             erase, c.checkpoint("restored")]
 
@@ -426,8 +538,13 @@ def reverse_step(r, c):
     else:
         x, y = point(r)
         do = f"k{TOOLS['height']}:698@1,{mode_step('raise')}," + ",".join([at('k', x, y)] * r.randint(1, 3))
-        # FLATTEN at the new map's level (70): Alt+click on ground no stroke has touched (the area's corner), then over it
-        back = (f"{mode_step('flatten')},K18,k{AREA[0] - 120}:{AREA[1] - 90}@1,U18@1," +
+        # FLATTEN at the new map's level (70): Alt+click on ground no stroke has touched (the area's corner), then over it in
+        # rows 30 px apart - with a brush that reaches every cell between them at full share (radius 3, a hard edge, full
+        # strength: each cell within it goes to the level in one step). Until 2026-12-17 the brush was whatever the seed had
+        # left (at the editor's start radius 2, soft, strength 2): a row 30 px from the drags got two soft dabs in all
+        # (shares 0.64 and 0.17) and stayed a level or two off - the check expected more than the strokes do (--relief
+        # seed 41 step 23, a cell 202 for 200, in a model of the strokes with the rig's 10-move drag too)
+        back = (f"{mode_step('flatten')},{height_brush(3, True)},K18,{at('k', AREA[0] - 120, AREA[1] - 90)},U18@1," +
                 ",".join(drag('l', f"{x - 90}:{min(BAR_TOP, y + dy)}-{x + 90}:{min(BAR_TOP, y + dy)}") for dy in (-60, -30, 0, 30, 60)))
         what = "hill"
     c.laid(seg)
@@ -439,9 +556,12 @@ def reverse_step(r, c):
 def undo_step(r, c):
     # a step that surely changes the map, then Ctrl+Z: the map of the checkpoint before it
     x, y = point(r)
+    split = len(SPLIT_DRAGS)
     s = r.choice([[f"k{TOOLS['height']}:698@1", f"{mode_step('raise')}", at('k', x, y)],
                   [f"k{TOOLS['water']}:698@1", f"k{r.choice(list(WATER_KINDS.values()))}:659@1", drag('l', line(r))],
                   [f"k{TOOLS['paint']}:698@1", f"k{165 + 20 * r.randint(0, 23)}:659@1", drag('l', line(r))]])
+    if len(SPLIT_DRAGS) > split:   # two strokes: one Ctrl+Z takes back the second alone
+        raise PlanError("an undo's drag made in pieces (a map smaller than the window)")
     return [c.checkpoint(), ("undo", ",".join(s + ["^90@2"]), None), c.checkpoint("undo")]
 
 
@@ -463,7 +583,7 @@ def eraseall_step(r, c):
         s.append(drag('b', f"{AREA[0] - 100}:{y}-{AREA[2] + 100}:{y}"))
     s += ["109"] * 20   # back to 40
     c.radius = 40
-    return [("eraseall", ",".join(s), None), c.checkpoint("erased")]
+    return [("eraseall", ",".join(s), None), c.checkpoint("erased" if AREA == AREA0 else "erased " + json.dumps(AREA))]
 
 
 RELIEF = False   # --relief: the pit and edge steps below in the plan (weights RELIEF_PIT and RELIEF_EDGE unless --weights
@@ -484,16 +604,16 @@ def pitfill_step(r, c):
     size, clicks = r.randint(2, 8), r.randint(4, 14)
     bottom = r.random() < 0.3
     x = r.randint(AREA[0] + 80, AREA[2] - 80)
-    y = r.randint(686, 700) if bottom else r.randint(AREA[1] + 110, AREA[3] - 110)   # the last row's ground: 694
+    y = r.randint(MAP_H - 82, MAP_H - 68) if bottom else r.randint(AREA[1] + 110, AREA[3] - 110)   # the last row's ground: 694
     toward = r.random() < 0.5
     span = 8 * size + 40
-    ya, yb = max(16, y - span), min(760, y + span)   # inside the frame (768): a stroke begun past it is refused
+    ya, yb = max(16, y - span), min(MAP_H - 8, y + span)   # inside the frame (768): a stroke begun past it is refused
     if not toward:
         ya, yb = yb, ya
     dig = (f"k{TOOLS['height']}:698@1,{mode_step('raise')},{height_brush(size, r.random() < 0.5)}," +
            ",".join([at("p", x, y)] * clicks))
     # FLATTEN at the level Alt+click takes on ground no other step of this kind touches (the area's corner)
-    fill = f"{mode_step('flatten')},K18,k{AREA[0] - 120}:{AREA[1] - 90}@1,U18@1," + drag("l", f"{x}:{ya}-{x}:{yb}")
+    fill = f"{mode_step('flatten')},K18,{at('k', AREA[0] - 120, AREA[1] - 90)},U18@1," + drag("l", f"{x}:{ya}-{x}:{yb}")
     c.spots.append((x, y))
     where = " at the bottom edge" if bottom else ""
     return [(f"pit of {clicks} clicks, size {size}{where}", dig, None),
@@ -505,9 +625,9 @@ def edge_tools_step(r, c):
     """A ground tool across the map's old edge - the GRID's last rows and the rows past it, shown between the last row's
     ground and the frame -, where every tool works as anywhere since 2026-12-16 (raise and lower, FLATTEN, SMOOTH, ROUGH,
     RAMP, REPAIR, Water laid and taken away, Paint); now and then taken back at once (undo)."""
-    y_last = 768 - 4 - c.level   # the last row's ground on the screen at view 0, 0
+    y_last = MAP_H - 4 - c.level   # the last row's ground on the screen at view 0, 0
     x = r.randint(AREA[0] + 80, AREA[2] - 80)
-    ya, yb = r.randint(max(40, y_last - 60), y_last), r.randint(y_last + 8, 762)   # from the map over its old edge
+    ya, yb = r.randint(max(40, y_last - 60), y_last), r.randint(y_last + 8, MAP_H - 6)   # from the map over its old edge
     if r.random() < 0.5:
         ya, yb = yb, ya
     seg = f"{x - r.randint(0, 120)}:{ya}-{x + r.randint(0, 120)}:{yb}"
@@ -522,7 +642,7 @@ def edge_tools_step(r, c):
         s = f"{height},{mode_step('raise')},{brush}," + (",".join([at(b, x, yb)] * clicks) if clicks else drag(d, seg))
         undo = ",".join(["^90@2"] * max(1, clicks))
     elif tool == "flatten":
-        s = f"{height},{mode_step('flatten')},{brush},K18,k{AREA[0] - 120}:{AREA[1] - 90}@1,U18@1,{drag('l', seg)}"
+        s = f"{height},{mode_step('flatten')},{brush},K18,{at('k', AREA[0] - 120, AREA[1] - 90)},U18@1,{drag('l', seg)}"
     elif tool == "repair":
         s = REPAIR_MAP
         undo = "^90@2?" + NOTHING_REPAIRED_ONCE   # nothing to repair: no step to take back
@@ -532,6 +652,11 @@ def edge_tools_step(r, c):
         s = f"k{TOOLS['water']}:698@1,k{WATER_KINDS[r.choice(list(WATER_KINDS))]}:659@1,{drag('l' if tool == 'water' else 'b', seg)}"
     else:
         s = f"k{TOOLS['paint']}:698@1,k{165 + 20 * r.randint(0, 23)}:659@1,{drag(r.choice('lb'), seg)}"
+    if tool in ("flatten", "smooth", "rough", "ramp"):
+        # a stroke that changes no cell (SMOOTH or FLATTEN over level ground, a RAMP of one cell) makes no step of the
+        # history: its undo is skipped then, or it took an older step back (the rig's a-4096-relief seed 61 step 21: SMOOTH
+        # over flat ground by the map's bottom edge, and Ctrl+Z undid the lava laid before - "edit: undo: water")
+        undo = "^90@2?" + NO_HEIGHT_STEP
     c.spots.append((x, (ya + yb) // 2))
     # the eraser where there is no water makes no step (end_ground_stroke): taken back, an undo would take an older one
     if r.random() < 0.3 and tool != "unwater":
@@ -547,6 +672,9 @@ NOTHING_REPAIRED = (r"repair map: nothing to repair(?:(?!" + _RESULT + r").)*rep
 # the last click of the button said "nothing to repair" (it made no step of the history)
 NOTHING_REPAIRED_ONCE = r"repair map: nothing to repair(?:(?!" + _RESULT + r").)*\z"
 DAMAGE_KINDS = ("blob", "streaks", "pixels", "square")
+# the last Ground height stroke made no step of the history: no "ground: <mode> - N cells" (editor_edit.cpp, the stroke's
+# commit) after it ended
+NO_HEIGHT_STEP = r"edit: stroke: ground height ended(?:(?!edit: stroke: |edit: ground: [^\n]* - \d+ cells).)*\z"
 
 
 def damage_undone(kind):
@@ -554,7 +682,7 @@ def damage_undone(kind):
     return rf"edit test: damage {kind} [^\n]* - 0 px of the picture(?:(?!edit test: damage {kind} ).)*\z"
 
 
-for _rx in (NOTHING_REPAIRED, NOTHING_REPAIRED_ONCE) + tuple(damage_undone(k) for k in DAMAGE_KINDS):
+for _rx in (NOTHING_REPAIRED, NOTHING_REPAIRED_ONCE, NO_HEIGHT_STEP) + tuple(damage_undone(k) for k in DAMAGE_KINDS):
     assert not any(c in _rx for c in ",@'\"")   # a step's separators, the script file's quotes
 
 
@@ -578,7 +706,13 @@ def damage_step(r, c):
             ("repair map again", REPAIR_MAP, None), c.checkpoint("repaired-again"),
             ("undo the repair", "^90@2?" + NOTHING_REPAIRED, None), c.checkpoint("unrepaired"),
             ("undo the damage", ",".join("^90@2?" + damage_undone(k) for k in reversed(DAMAGE_KINDS)), None),
-            c.checkpoint("undamaged")]
+            c.checkpoint("undamaged")] + ([] if (MAP_W, MAP_H) == (1024, 768) else [
+            # on a bigger map the repair's step is most of the picture (the single pixels lie all over it): 2 of them
+            # took 145 MB of the history's 256 on 4096 x 3072, its oldest steps went - the damage's among them - and the
+            # undo left the damage in, which every check after counted (a-4096-relief seed 61 steps 48-60, 2,010 px).
+            # The history's trim is checked from the log (history_trims); the damage left is put right here (on a map
+            # the undo gave back whole there is nothing to repair, and no step is made)
+            ("repair what the history no longer held", REPAIR_MAP, None), c.checkpoint()])
 
 
 @step("lakeback", 0)
@@ -589,23 +723,23 @@ def lake_back_step(r, c):
     gave back the picture as read there, and over shaped ground the lake's bed stayed (the test rig: 4695 px up to 51 levels
     under their ground; in a model of the eraser 16,528 px in the middle of the map too)."""
     place = r.choice(["middle", "top", "bottom", "left", "right", "top-left", "top-right", "bottom-left", "bottom-right"])
-    y_last = 764 - c.level   # the last row's ground on the screen at view 0, 0
-    x = 40 if "left" in place else 984 if "right" in place else r.randint(300, 700)
-    y = 36 if "top" in place else y_last - 8 if "bottom" in place else r.randint(250, 450)
+    y_last = MAP_H - 4 - c.level   # the last row's ground on the screen at view 0, 0
+    x = 40 if "left" in place else MAP_W - 40 if "right" in place else r.randint(AREA[0] + 140, AREA[2] - 160)
+    y = 36 if "top" in place else y_last - 8 if "bottom" in place else r.randint(AREA[1] + 120, AREA[3] - 70)
     height = f"k{TOOLS['height']}:698@1"
     shape = [height, f"{mode_step('raise')}", height_brush(4, False)]
     for _ in range(r.randint(2, 4)):
         shape.append(at(r.choice("kp"), x + r.randint(-60, 60), y + r.randint(-30, 30)))
-    shape += [f"{mode_step('rough')}", drag("l", f"{max(8, x - 90)}:{y}-{min(1016, x + 90)}:{y}")]
+    shape += [f"{mode_step('rough')}", drag("l", f"{max(8, x - 90)}:{y}-{min(MAP_W - 8, x + 90)}:{y}")]
     kind = r.choice(list(WATER_KINDS))
-    seg = f"{max(8, x - 80)}:{max(16, y - 10)}-{min(1016, x + 80)}:{y + 10}"
+    seg = f"{max(8, x - 80)}:{max(16, y - 10)}-{min(MAP_W - 8, x + 80)}:{y + 10}"
     w = f"k{TOOLS['water']}:698@1"
     # half the time the map saved and loaded between: the eraser then has the ground from <map>.lakes (until 2026-12-16 a
     # pixel Ground height had shaped in the lake's squares came back as the session that saved had read it - 4,031 px up to
     # 15.7 levels over their ground in the test rig -, and on slopes the lake's bed stayed). The load starts the history
     # anew: the whole undo's start is the map as loaded ("base")
     reload = r.random() < 0.5
-    between = [("saved and loaded", f"{c.save},L{c.map}@8,V0:0@2", None), c.checkpoint("base")] if reload else []
+    between = [("saved and loaded", f"{c.save},L{c.map}@8,{home_step()}", None), c.checkpoint("base")] if reload else []
     what = f"{kind} on shaped ground ({place}{', saved and loaded' if reload else ''})"
     return [(f"shaped ({place})", ",".join(shape), None), c.checkpoint("rev-base"),
             (f"{kind} laid ({place})", f"{w},k{WATER_KINDS[kind]}:659@1,{drag('l', seg)}", None)] + between + [
@@ -624,23 +758,64 @@ def plan(seed, steps, weights=None):
                 w[name] = weight
         c.level = r.choice([70, 200])
     names = [n for n in STEPS if w[n] > 0]
-    out = [("new", f"Nfz{seed}:20:1024:768:{c.level}@6,V0:0@2,{BRUSH_RESET},{c.save}", "point")]
+    global AREA
+    ground = f"{TERRAIN - 1}" if TERRAIN else f"20:{MAP_W}:{MAP_H}:{c.level}"   # a mission's terrain, or the meadow
+    out = [("new", f"Nfz{seed}:{ground}@{10 if TERRAIN else 6},{home_step()},{BRUSH_RESET},{c.save}", "point")]
+    where = random.Random(seed * 104729 + MAP_W * 7 + MAP_H)   # its own numbers: the default size plans as before
+    base = (min(AREA0[0], MAP_W // 5), min(AREA0[1], MAP_H // 5), min(AREA0[2], MAP_W - MAP_W // 5), min(AREA0[3], MAP_H - MAP_H // 4))
+    if (MAP_W, MAP_H) != (1024, 768):
+        # the probe: one raise at a point of the map, which must change the GRID's cell there (probe_check) - the camera
+        # where the plan takes it (a map smaller than the window: window(); a failed probe stops the run, run())
+        px, py = (base[0] + base[2]) // 2, (base[1] + base[3]) // 2
+        out += [c.checkpoint(), ("probe", f"k{TOOLS['height']}:698@1,{mode_step('raise')},{at('k', px, py)}", None),
+                c.checkpoint("probe " + json.dumps({"x": px, "y": py, "level": c.level})), ("probe undone", "^90@2", None),
+                c.checkpoint()]   # (not "undo": the probe's own export is between - undo_check compares with the one before)
     for _ in range(steps):
+        if (MAP_W, MAP_H) != (1024, 768):
+            ox, oy = where_of(where)
+            AREA = (base[0] + ox, base[1] + oy, base[2] + ox, base[3] + oy)
         added = STEPS[r.choices(names, [w[n] for n in names])[0]][1](r, c)
         out += added
         if added[-1][0] != "checkpoint" and r.random() < 0.25:
             out.append(c.checkpoint())
-    if out[-1][0] == "checkpoint" and out[-1][2] in ("undo", "undamaged"):
+    if out[-1][0] == "checkpoint" and (out[-1][2] in ("undo", "undamaged") or out[-2][0] == "repair what the history no longer held"):
         # the last step was taken back: what it undid is still there to redo, and the whole redo below would do it too
         # (seed 43 --relief: "the map differs from the end by 4014 colour px") - one more step clears the list
         out += STEPS["paint"][1](r, c)
+    AREA = AREA0
     out.append(c.checkpoint("end"))
     # the whole way back and forth (more presses than the history holds: 500)
     out += [("undo all", "K17,r90:600,U17@8", None), c.checkpoint("whole-undo"),
             ("redo all", "K17,r89:600,U17@8", None), c.checkpoint("whole-redo")]
     if RELIEF:   # Map size, grown and cropped both ways: the picture against a full redraw at each (relief_check, band_check)
-        for w_, h_ in MAP_SIZES:
-            out += [(f"map size {w_}x{h_}", f"Z{w_}:{h_}@8,V0:0@2", None), c.checkpoint("base")]
+        for w_, h_ in map_sizes():
+            out += [(f"map size {w_}x{h_}", f"Z{w_}:{h_}@8,{home_step()}", None), c.checkpoint("base")]
+    return out
+
+
+def where_of(r):
+    """A step's working area on a map bigger than the default: its offset from the top left - the middle (a third of the
+    steps, anywhere), along one of the four edges (a third) or in one of the four corners (a third)."""
+    sx, sy = max(0, MAP_W - 1024), max(0, MAP_H - 768)
+    k = r.random()
+    if k < 1 / 3:
+        return r.randint(0, sx), r.randint(0, sy)
+    if k < 2 / 3:
+        side = r.choice("tblr")
+        return ((r.randint(0, sx), 0) if side == "t" else (r.randint(0, sx), sy) if side == "b" else
+                (0, r.randint(0, sy)) if side == "l" else (sx, r.randint(0, sy)))
+    return r.choice([(0, 0), (sx, 0), (0, sy), (sx, sy)])
+
+
+def map_sizes():
+    """Map size's steps (--relief): grown and cropped both ways, around the map's own size within the editor's bounds
+    (512 - 4096 a side, the area up to 4096 x 3072)."""
+    if (MAP_W, MAP_H) == (1024, 768):
+        return MAP_SIZES
+    out = []
+    for w_, h_ in ((MAP_W, MAP_H + 256), (MAP_W + 256, MAP_H + 256), (MAP_W, MAP_H), (MAP_W, MAP_H - 256), (MAP_W - 256, MAP_H - 256)):
+        if 512 <= w_ <= 4096 and 512 <= h_ <= 4096 and w_ * h_ <= 4096 * 3072 and (w_, h_) not in out:
+            out.append((w_, h_))
     return out
 
 
@@ -697,7 +872,7 @@ def plan_clean(seed, scribbles):
         elif what in ("hill", "hollow"):
             way = r.choice(["FLATTEN at the ground's level", "FLATTEN, then REPAIR"])
             rows = sorted({min(BAR_TOP, max(20, y0 + dy)) for dy in range(-90, 91, 30)})   # drags above the bar
-            s = (f"k{TOOLS['height']}:698@1,{mode_step('flatten')},K18,k{AREA[0] - 120}:{AREA[1] - 90}@1,U18@1," +
+            s = (f"k{TOOLS['height']}:698@1,{mode_step('flatten')},K18,{at('k', AREA[0] - 120, AREA[1] - 90)},U18@1," +
                  ",".join(drag('l', f"{x0 - 110:.0f}:{y:.0f}-{x0 + 110:.0f}:{y:.0f}") for y in rows))
             if way.endswith("REPAIR"):
                 s += "," + REPAIR_MAP
@@ -738,10 +913,11 @@ def at(button, x, y, wait=1):
     v = view_for([(x, y)])
     if v is None:
         raise PlanError(f"no view shows the point {x}:{y}")
-    if v == (0, 0):
+    if v == (0, 0) and plain():
         return f"{button}{x:.0f}:{y:.0f}@{wait}"
+    a, b = to_window(x, y, v)
     vx, vy = v
-    return f"V{vx}:{vy}@2,{button}{x - vx:.0f}:{y - vy:.0f}@{wait},V0:0@2"
+    return f"V{vx}:{vy}@2,{button}{a:.0f}:{b:.0f}@{wait}" + ("" if v == home() else f",{home_step()}")
 
 
 def height_brush(size, hard=True):
@@ -1032,7 +1208,7 @@ def read_state(d):
             pass
     hp = Image.open(d + "_vid/height.png")
     colour = Image.open(d + "_vid/ground.png").convert("RGB")
-    return grid, objs, hp.size, list(hp.getdata()), colour
+    return grid, objs, hp.size, array.array("H", hp.getdata()), colour
 
 
 def band_file(d):
@@ -1043,6 +1219,14 @@ def band_file(d):
 
 def columns(colour, run=16):
     """Pixels in runs of `run` or more equal pixels down a column."""
+    if np is not None:
+        c = np.asarray(colour, dtype=np.int64)
+        packed = (c[:, :, 0] << 16) | (c[:, :, 1] << 8) | c[:, :, 2]
+        same, length, n = packed[1:] == packed[:-1], np.ones(c.shape[1], dtype=np.int64), 0
+        for row in same:
+            length = np.where(row, length + 1, 1)
+            n += int((length == run).sum()) * run + int((length > run).sum())
+        return n
     w, h = colour.size
     px = colour.load()
     n = 0
@@ -1105,6 +1289,8 @@ class State:
 def depth_check(st):
     if st.depth is None:
         return ["depth: no Check the track line in the log for this checkpoint"]
+    if TERRAIN:   # a mission's own relief is in the game's counts from the start: terrain_check, pixel by pixel
+        return []
     over, under, worst, squares = st.depth
     # the pixels the game's count leaves out in squares that mostly disagree: a lake's own (its shore is drawn a pixel at a
     # time, its bed a cell at a time); with no liquid on the map nothing is, a new map having no relief drawn into it
@@ -1230,6 +1416,9 @@ def depth_off(st):
     gh, gw = len(st.grid), len(st.grid[0]) if st.grid else 0
     if not gw or (st.w, st.h) != (gw * 8, gh * 8):
         return None
+    if np is not None:
+        st.depth_off = depth_off_arrays(st)
+        return st.depth_off
     edge = gh * 8.0
     rows = ground_rows(st)
     nrows = len(rows)
@@ -1282,6 +1471,118 @@ def depth_off(st):
     return out
 
 
+def depth_off_arrays(st):
+    """depth_off with numpy: every column of the picture at once, the same walk and arithmetic, the same answer - the
+    farthest the one the column-by-column walk meets first (the lowest column, in it the lowest row on the screen)."""
+    rows = np.asarray(ground_rows(st), dtype=np.float64)
+    nrows = rows.shape[0]
+    gh, gw = len(st.grid), len(st.grid[0])
+    w, h = st.w, st.h
+    edge = gh * 8.0
+    gx = (np.arange(w) + 0.5) / 8 - 0.5
+    x0 = np.floor(gx).astype(np.int64)
+    tx = gx - x0
+    ca, cb = np.clip(x0, 0, gw - 1), np.clip(x0 + 1, 0, gw - 1)
+    column = rows[:, ca] + (rows[:, cb] - rows[:, ca]) * tx
+
+    def at(y):
+        gy = y / 8 - 0.5
+        y0 = math.floor(gy)
+        ty = gy - y0
+        a, b = column[max(0, min(nrows - 1, y0))], column[max(0, min(nrows - 1, y0 + 1))]
+        return a + (b - a) * ty
+    H = np.frombuffer(st.H, dtype=np.uint16).reshape(h, w).astype(np.float64)
+    D = np.full((h, w), np.nan)     # the picture's depth less the ground it shows, in levels
+    P = np.zeros((h, w), dtype=bool)   # the ground point past the GRID's last row
+    start = max(h + rows.max() + 16, nrows * 8)
+    m = math.floor((start - 5) / 8)
+    ya = float(start)
+    za = at(ya)
+    reached = np.full(w, 1 << 30, dtype=np.int64)
+    cols = np.arange(w)
+    while ya > 0:
+        yb = float(max(0, 8 * m + 4))
+        zb = at(yb)
+        sa, sb = ya - za, yb - zb
+        valid = sb < sa
+        hi = np.minimum(reached - 1, np.ceil(sa).astype(np.int64) - 1)
+        lo = np.ceil(sb).astype(np.int64)
+        span = np.where(valid, hi - lo, -1)
+        for k in range(int(span.max()) + 1 if span.max() >= 0 else 0):
+            r = hi - k
+            ok = valid & (r >= lo) & (r >= 0) & (r < h)
+            if not ok.any():
+                continue
+            rr = r[ok]
+            y = ya - (sa[ok] - rr) * (ya - yb) / (sa[ok] - sb[ok])
+            z = za[ok] + (zb[ok] - za[ok]) * (ya - y) / (ya - yb)
+            c = cols[ok]
+            D[rr, c] = (H[rr, c] - (1026 + 8 * z)) / 8
+            P[rr, c] = y >= edge
+        reached = np.where(valid & (lo <= hi), lo, reached)
+        ya, za = yb, zb
+        m -= 1
+    st.depth_map = D
+    out = {}
+    seen = ~np.isnan(D)
+    for past in (False, True):
+        part = seen & (P == past)
+        off = part & (np.abs(np.where(part, D, 0)) > DEPTH_OFF)
+        far = (0.0, 0, 0)
+        if off.any():
+            a = np.where(off, np.abs(D), -1.0)
+            top = a.max()
+            ys, xs = np.nonzero(a == top)
+            first = np.lexsort((-ys, xs))[0]   # the lowest column, in it the row nearest the screen's bottom
+            far = (float(D[ys[first], xs[first]]), int(xs[first]), int(ys[first]))
+        out[past] = [int(off.sum()), int(part.sum()), far, set(int(x) for x in np.unique(np.nonzero(off)[1]))]
+    return out
+
+
+@check
+def terrain_check(st):
+    # --terrain: what the tools add to the depth off its ground on a mission's terrain, pixel by pixel against the map as
+    # made - a pixel more than DEPTH_OFF levels off now that was not at the start, or off by another amount than then
+    # (its own relief moved); in a liquid tile's square left out (the game's rule)
+    if not TERRAIN or np is None or depth_off(st) is None:
+        return ["terrain: the check needs numpy (run the check with a Python that has it)"] if TERRAIN and np is None else []
+    D = st.depth_map
+    base = st.memo.setdefault("terrain base", D)
+    if D.shape != base.shape:   # Map size: a new start
+        st.memo["terrain base"] = D
+        return []
+    off = ~np.isnan(D) & (np.abs(np.nan_to_num(D)) > DEPTH_OFF)
+    was = ~np.isnan(base) & (np.abs(np.nan_to_num(base)) > DEPTH_OFF)
+    new = off & ~(was & (np.abs(np.nan_to_num(D) - np.nan_to_num(base)) <= 0.125))
+    wet = liquid_squares(st)
+    new &= ~wet
+    n = int(new.sum())
+    if not n:
+        return []
+    a = np.where(new, np.abs(np.nan_to_num(D)), -1.0)
+    ys, xs = np.nonzero(a == a.max())
+    k = np.lexsort((-ys, xs))[0]
+    return [f"terrain: {n} px more than {DEPTH_OFF:g} levels off their ground that were not so on the terrain as made "
+            f"(the farthest {D[ys[k], xs[k]]:+.1f} levels at the picture's {xs[k]},{ys[k]})"]
+
+
+def liquid_squares(st):
+    """The pixels in a liquid tile's 128 px square at its level (editor_edit.cpp liquid_over_map), as an array."""
+    wet = np.zeros((st.h, st.w), dtype=bool)
+    levels = {}
+    for n, x, y, z in tiles_of(st):
+        levels.setdefault(int(round(z)), set()).add((math.floor(x / 128), math.floor(y / 128)))
+    qx = np.arange(st.w) // 128
+    for level, squares in levels.items():
+        qy = (np.arange(st.h) + level) // 128
+        for i, j in squares:
+            rows = np.nonzero(qy == j)[0]
+            cols = np.nonzero(qx == i)[0]
+            if rows.size and cols.size:
+                wet[rows[0]:rows[-1] + 1, cols[0]:cols[-1] + 1] = True
+    return wet
+
+
 def dry(st):
     return not tiles_of(st) and not any(n in SHEETS for n, x, y, z in st.objs)
 
@@ -1294,7 +1595,7 @@ def relief_check(st):
     # The walk begins past the rows past the GRID's last, so ground they hide is not taken as seen (until 2026-12-16 the
     # game's walk began at the last row and counted, past a ridge's end at the bottom edge, the strip's depth against the
     # ground behind it: 31 px in the test rig)
-    if not RELIEF or not dry(st) or depth_off(st) is None:
+    if not RELIEF or TERRAIN or not dry(st) or depth_off(st) is None:
         return []
     n, total, (d, x, y), _ = depth_off(st)[False]
     return [f"relief: {n} of {total} px of the ground more than {DEPTH_OFF:g} levels off it (the farthest {d:+.1f} levels "
@@ -1305,7 +1606,7 @@ def relief_check(st):
 def band_check(st):
     # the ground past the GRID's last row (down to the frame): the editor's rows there, stored or given by the last row -
     # its depth is theirs in every column, whatever tool worked there, after undo, redo, a save and a load
-    if not RELIEF or not dry(st) or depth_off(st) is None:
+    if not RELIEF or TERRAIN or not dry(st) or depth_off(st) is None:
         return []
     n, total, (d, x, y), columns = depth_off(st)[True]
     return [f"band: {n} of {total} px of the ground past the last row more than {DEPTH_OFF:g} levels off it, in "
@@ -1344,12 +1645,32 @@ def marks_check(st):
 
 @check
 def erased_check(st):
-    if st.tag != "erased":
+    if st.tag.split(" ")[0] != "erased":
         return []
-    inside = lambda sx, sy: AREA[0] + 64 <= sx <= AREA[2] - 64 and AREA[1] + 64 <= sy <= AREA[3] - 64
+    area = json.loads(st.tag.partition(" ")[2]) if " " in st.tag else AREA0
+    inside = lambda sx, sy: area[0] + 64 <= sx <= area[2] - 64 and area[1] + 64 <= sy <= area[3] - 64
     left = sum(1 for n, x, y, z in tiles_of(st) if inside(x, y - z))
     marks = sum(1 for n, x, y, z in st.objs if n in MARKS and inside(x, y - z))
     return [f"erased: {left} liquid tiles and {marks} effect marks left in the area"] if left or marks else []
+
+
+@check
+def probe_check(st):
+    # --size: the probe's raise changed the GRID's cell under its point (the plan's points are where the editor takes them)
+    if not st.tag.startswith("probe ") or not st.prev:
+        return []
+    p = json.loads(st.tag.partition(" ")[2])
+    before = state_of(st.prev, st)[0]
+    # the cell under the point: its column, at the ground's level there (a mission's terrain is not at the plan's 70)
+    cx = p["x"] // 8
+    near = [(x, y) for y in range(max(0, p["y"] // 8 - 3), min(len(st.grid), (p["y"] + 400) // 8 + 4)) for x in range(cx - 3, cx + 4)
+            if 0 <= x < len(st.grid[0]) and st.grid[y][x] != before[y][x]]
+    if near:
+        return []
+    changed = [(x, y) for y in range(len(st.grid)) for x in range(len(st.grid[0])) if st.grid[y][x] != before[y][x]]
+    where = f"it changed cells round {changed[0][0] * 8},{changed[0][1] * 8 - p['level']}" if changed else "it changed nothing"
+    return [f"probe: a raise at the picture's {p['x']},{p['y']} did not change the cell there ({where}) - the view is not where "
+            f"the plan takes it, and the run's points are off"]
 
 
 @check
@@ -1430,6 +1751,87 @@ def straight_edges(mask, inside, w, h, run=24):
 
 
 SHORE_MEAN, SHORE_GRAIN = 0.03, 1.15  # the shore band against the trail's inside: brightness, grain (paint_check)
+SHORE_LIGHT_BIN = 0.03   # the band and the inside compared light against the same light (surface_light), in bins this wide
+SUN = (-0.2756, 0.5513, 0.7875)   # editor_ground.cpp SUN: a new map's picture is lit from it
+
+
+def light_of(dx, dy):
+    """editor_ground.cpp Grid::light_of: half ambient, 1 on flat ground."""
+    n = math.sqrt(dx * dx + dy * dy + 1)
+    return 0.5 + 0.5 * max(0.0, (-dx * SUN[0] - dy * SUN[1] + SUN[2]) / n) / SUN[2]
+
+
+def surface_light(H, w, h, px, py):
+    """editor_ground.cpp surface_light: the light of the surface the pixel shows, from the picture's depth alone - its
+    slope across (4 px each side) and down the ground (the rows 4 px above and below, each at the ground point it shows),
+    the gentler side of each, a neighbour more than 3 levels off (another surface) left out. Paint lights a shore's
+    pixel so; elsewhere it takes the GRID's slope, which the picture follows (a new map: no relief of its own)."""
+    v0 = H[py * w + px]
+    gy = py + (v0 - 1026) / 8.0
+
+    def slope(x, y, across):
+        if x < 0 or y < 0 or x >= w or y >= h:
+            return None
+        v = H[y * w + x]
+        if abs(v - v0) > 24:
+            return None
+        run = (x - px) if across else y + (v - 1026) / 8.0 - gy
+        if abs(run) < 0.5:
+            return None
+        return (v - v0) / 8.0 / run
+
+    def gentler(a, b):
+        if a is not None and b is not None:
+            return a if abs(a) <= abs(b) else b
+        return a if a is not None else b if b is not None else 0.0
+    return light_of(gentler(slope(px - 4, py, True), slope(px + 4, py, True)),
+                    gentler(slope(px, py - 4, False), slope(px, py + 4, False)))
+
+
+def grid_at(rows, x, y):
+    """editor_ground.cpp Grid::at over the GRID with the rows past its last (ground_rows)."""
+    gh, gw = len(rows), len(rows[0])
+    fx, fy = x / 8 - 0.5, y / 8 - 0.5
+    x0, y0 = math.floor(fx), math.floor(fy)
+    tx, ty = fx - x0, fy - y0
+    cell = lambda cx, cy: rows[max(0, min(gh - 1, cy))][max(0, min(gw - 1, cx))]
+    top = cell(x0, y0) + (cell(x0 + 1, y0) - cell(x0, y0)) * tx
+    bottom = cell(x0, y0 + 1) + (cell(x0 + 1, y0 + 1) - cell(x0, y0 + 1)) * tx
+    return top + (bottom - top) * ty
+
+
+PICTURE_RELIEF = 2   # editor_ground.cpp: a pixel this many levels off its GRID's ground shows relief of the picture's own
+
+
+def paint_light(st, px, py):
+    """The light Paint's rules give the pixel (editor_ground.cpp ground_paint): the GRID's slope at the ground point it
+    shows (Grid::light), but a shore's pixel (shore_pixel: off its ground or beside one that is, at the level of a cell
+    around it, not on a wall) the surface's own (surface_light). None for a pixel of the picture's own relief, which
+    Paint lights with the old picture's brightness (picture_shading) - not compared. A new map's picture: its corner at
+    the map's 0, 0."""
+    rows, W, H = ground_rows(st), st.w, st.H
+    z = lambda x, y: (H[y * W + x] - 1026) / 8.0
+    pz = z(px, py)
+    gx, gy = px + 0.5, py + pz
+    off = abs(pz - grid_at(rows, gx, gy)) > PICTURE_RELIEF
+    near_off = any(0 <= x < W and 0 <= y < st.h and abs(z(x, y) - grid_at(rows, x + 0.5, y + z(x, y))) > PICTURE_RELIEF
+                   for x, y in ((px - 4, py), (px + 4, py), (px, py - 4), (px, py + 4)))
+    shore = False
+    if off or near_off:
+        cx, cy = math.floor(gx / 8 - 0.5), math.floor(gy / 8 - 0.5)
+        gh, gw = len(rows), len(rows[0])
+        level = any(abs(pz - rows[max(0, min(gh - 1, cy + (k >> 1)))][max(0, min(gw - 1, cx + (k & 1)))]) <= PICTURE_RELIEF
+                    for k in range(4))
+        h = H[py * W + px]
+        wall = min(abs(H[max(0, py - 2) * W + px] - h), abs(H[min(st.h - 1, py + 2) * W + px] - h)) > 8
+        shore = level and not wall
+    if shore:
+        return surface_light(H, W, st.h, px, py)
+    if off:
+        return None
+    dx = (grid_at(rows, gx + 4, gy) - grid_at(rows, gx - 4, gy)) / 8
+    dy = (grid_at(rows, gx, gy + 4) - grid_at(rows, gx, gy - 4)) / 8
+    return light_of(dx, dy)
 
 
 @check
@@ -1505,7 +1907,11 @@ def paint_check(st):
     # pattern along the shore, the maintainer's "rozmazane", 2026-12-11). Until 2026-12-16 any step of 3 levels was taken
     # for a shore: on a hill the Ground height tool raised or ramped Paint lights the texture by the slope, so the band
     # there was grainier than the flat inside (the random series, seeds 21, 22, 24: grain 107 against 84 on a ramp's face,
-    # the paint itself right)
+    # the paint itself right). Since 2026-12-17 the band is compared with the trail's pixels of the same light, bin by
+    # bin - the light Paint's rules give each (paint_light: the GRID's slope, a shore's pixel the surface's own): a shore
+    # down a ramp's face toward a lake is lit by its slope as the ramp is elsewhere (the candidate's plain seed 24, steps
+    # 42 and 45: brightness 8 % over the flat inside, the paint right). A pixel lit with the old picture's own shading
+    # (the band of 2026-12-11) has no light of the rules: it is never matched, and a band of them goes on failing
     if meta["strength"] == 5 and meta["button"] == "l":
         lum = lambda c: 2 * c[0] + 4 * c[1] + c[2]
         band, inner = [], []
@@ -1521,26 +1927,47 @@ def paint_check(st):
             h = st.H[y * W + x]
             points = lambda k: [(xx, yy) for xx, yy in ((x - k, y), (x + k, y), (x, y - k), (x, y + k)) if 0 <= xx < W and 0 <= yy < st.h]
             around = lambda k: [st.H[yy * W + xx] - h for xx, yy in points(k)]
-            near2, near6, near12 = around(2), around(6), around(12)
+            near2, near6 = around(2), around(6)
+            light = paint_light(st, x, y)
+            if light is None:   # the picture's own relief: no light of the rules to compare it with
+                if any(abs(v) > 24 for v in near6) and all(v <= 24 for v in near6) and all(abs(v) <= 24 for v in near2) and \
+                        any(st.H[yy * W + xx] - h < -24 and floor(xx, yy) for xx, yy in points(6)):
+                    band.append((None, lum(pa[x, y])))
+                continue
+            light = round(light / SHORE_LIGHT_BIN)
             if any(abs(v) > 24 for v in near6):
                 # the land's side of the step (the floor's is under the liquid), the step down to a liquid's floor - 3 to 6 px
                 # from it: the shore's crest itself, the 2 px at the drop, is its face lit by the slope (darker specks along
                 # the drop where a pixel shows the steep face: seeds 21 and 24, grain 80 against 44 at full brightness)
                 if all(v <= 24 for v in near6) and all(abs(v) <= 24 for v in near2) and \
                         any(st.H[yy * W + xx] - h < -24 and floor(xx, yy) for xx, yy in points(6)):
-                    band.append((h, lum(pa[x, y])))
-            elif all(abs(v) <= 24 for v in near12):
-                inner.append((h, lum(pa[x, y])))
-        if band:
-            level = sorted(h for h, _ in band)[len(band) // 2]
-            inner = [v for v in inner if abs(v[0] - level) <= 24]
-        if len(band) >= 60 and len(inner) >= 200:
-            import statistics
-            mb, mi = statistics.mean(a for _, a in band), statistics.mean(a for _, a in inner)
-            sb, si = statistics.pstdev(a for _, a in band), statistics.pstdev(a for _, a in inner)
+                    band.append((light, lum(pa[x, y])))
+            else:   # no step within 6 px: the trail's own ground, flat or sloped
+                inner.append((light, lum(pa[x, y])))
+        # the band's pixels against the inside's of the same light: each light's pixels against that light's inside
+        import statistics
+        by_light = {}
+        for k, a in inner:
+            by_light.setdefault(k, []).append(a)
+        # a band pixel the rules give no light (None) counts as unmatched: a band of them fails on its own below
+        unlit = sum(1 for k, _ in band if k is None)
+        if unlit >= 60:
+            out.append(f"paint: by a shore {unlit} of {len(band)} px are lit as relief of the picture's own (picture_shading), "
+                       f"not by the ground's slope")
+        pairs = [(a, by_light[k]) for k, a in band if len(by_light.get(k, ())) >= 20]
+        matched = sum(len(v) for k, v in by_light.items() if any(k == kb for kb, _ in band) and len(v) >= 20)
+        if len(pairs) >= 60 and matched >= 200:
+            stats = {k: (statistics.mean(v), statistics.pstdev(v)) for k, v in by_light.items() if len(v) >= 20}
+            light_of_band = [k for k, a in band if k in stats]
+            mb = statistics.mean(a for a, _ in pairs)
+            mi = statistics.mean(stats[k][0] for k in light_of_band)   # the inside as the band's lights weigh it
+            # the grain: each pixel against its own light's mean inside, the band's (its shift as a whole taken out: that is the
+            # brightness's, above - as the band's own spread before) and the inside's
+            sb = math.sqrt(max(0.0, statistics.mean((a - stats[k][0]) ** 2 for k, a in band if k in stats) - (mb - mi) ** 2))
+            si = math.sqrt(statistics.mean(stats[k][1] ** 2 for k in light_of_band))
             if abs(mb - mi) > SHORE_MEAN * mi or sb > SHORE_GRAIN * max(si, 1):
-                out.append(f"paint: by a shore the paint differs from the rest of the trail ({len(band)} px: brightness "
-                           f"{mb:.0f} against {mi:.0f}, grain {sb:.0f} against {si:.0f})")
+                out.append(f"paint: by a shore the paint differs from the trail's of the same light ({len(pairs)} px: "
+                           f"brightness {mb:.0f} against {mi:.0f}, grain {sb:.0f} against {si:.0f})")
     if kind == "painted":
         st.memo["painted"] = (meta, st.H, st.colour, st.grid)
     return out
@@ -1640,6 +2067,8 @@ def whole_check(st):
     if st.tag == "end" or st.tag.startswith("cleaned "):
         st.memo["end"] = st.zip
     if st.tag == "whole-undo" and "base" in st.memo:
+        if trimmed(st, "whole undo"):
+            return []
         d = differences(st.zip, st.memo["base"], st)
         # only the depth, by as many px as a load's repair of this seed's map put down: that repair taken back as well
         if d[0] == 0 and d[2] == 0 and d[3] == 0 and d[1] in LOAD_REPAIRS.get(str(st.seed), []):
@@ -1654,6 +2083,39 @@ def whole_check(st):
 
 
 REPAIR_LINES = []   # the run's REPAIR MAP clicks in order (repair_lines): (put right, off)
+HISTORY_TRIMMED = {}   # (seed, export's action) -> the log's line of the history's trim since the level began (history_trims)
+NOT_CHECKED = []      # (seed, step, what): checks left out, said in the report
+
+
+def history_trims(folder):
+    """Which exports come after the history dropped its oldest steps (editor_edit.cpp trim_history: at most 500 steps and
+    256 MB, "the history keeps the last N steps" logged once a level) since the level began (a new map or a load): an undo
+    there cannot reach past the trim, so the checks that undo that far (the damage's undo, the whole undo) are left out."""
+    out, seed, trim = {}, None, None
+    log = os.path.join(folder, "LocoFix.log")
+    if not os.path.exists(log):
+        return out
+    for l in open(log, encoding="utf-8", errors="replace"):
+        m = re.search(r"(?:new map: |editor: load )maps\\fz(\d+)\\", l)
+        if m:
+            seed, trim = m.group(1), None
+            continue
+        m = re.search(r"edit: the history keeps the last (\d+) steps \((\d+) KB\); the oldest (\d+) gone", l)
+        if m:
+            trim = f"the history kept the last {m.group(1)} steps ({int(m.group(2)) >> 10} MB), the oldest {m.group(3)} gone"
+            continue
+        m = re.search(r"exchange: maps\\fz\d+\\fz\d+\.map packed into .*\\z(\d+)_(\d+)\.zip", l)
+        if m and trim:
+            out[(m.group(1), int(m.group(2)))] = trim
+    return out
+
+
+def trimmed(st, what):
+    """Whether the history was trimmed before this checkpoint (history_trims): the check left out and said in the report."""
+    why = HISTORY_TRIMMED.get((str(st.seed), st.step))
+    if why:
+        NOT_CHECKED.append((st.seed, st.step, f"{what}: {why}"))
+    return bool(why)
 
 
 def repair_lines(folder):
@@ -1676,6 +2138,9 @@ def repair_check(st):
         st.memo["damaged"] = st.zip
         return []
     if st.tag == "undamaged" and "predamage" in st.memo:
+        if trimmed(st, "the damage's undo"):
+            st.memo.pop("predamage")
+            return []
         d = differences(st.zip, st.memo.pop("predamage"), st)
         return [f"repair map: undoing the damage differs from the map before it by {d[0]} colour px, {d[1]} depth px, {d[2]} GRID cells, {d[3]} objects"] if any(d) else []
     if st.tag == "repaired-again":
@@ -1720,8 +2185,10 @@ def reverse_check(st):
 def check_run(folder, quiet=False):
     """Checks the exports of a run (its plan.json): the failures, by seed."""
     p = json.load(open(os.path.join(folder, "plan.json")))
-    global RELIEF
+    global RELIEF, TERRAIN, MAP_W, MAP_H
     RELIEF = RELIEF or p.get("relief", False)   # a run made with --relief is checked with it
+    TERRAIN = TERRAIN or p.get("terrain", 0)    # and one made on a mission's terrain, or of another size, so
+    MAP_W, MAP_H = p.get("size", [MAP_W, MAP_H])
     work = tempfile.mkdtemp(prefix="fuzz_")
     failures = {}
     depths = depth_lines(folder)
@@ -1729,6 +2196,9 @@ def check_run(folder, quiet=False):
     LOAD_REPAIRS.clear()
     LOAD_REPAIRS.update(load_repairs(folder))
     REPAIR_LINES[:] = repair_lines(folder)
+    HISTORY_TRIMMED.clear()
+    HISTORY_TRIMMED.update(history_trims(folder))
+    NOT_CHECKED.clear()
     clicks, before = {}, 0   # each seed's actions: the REPAIR MAP clicks up to each one, the seeds before counted
     for seed, info in p["seeds"].items():
         for k, a in enumerate(info["actions"]):
@@ -1765,6 +2235,8 @@ def check_run(folder, quiet=False):
 
 
 def report(failures, p, folder=None):
+    if NOT_CHECKED:
+        print("\nleft out (the history no longer held the steps):\n" + "\n".join(f"  seed {s} step {k}: {w}" for s, k, w in NOT_CHECKED))
     if CLEANED:
         rows = ["| seed | scribbled and cleaned (newest first) | colour px | depth px | GRID cells | objects |", "|---|---|---|---|---|---|"]
         rows += [f"| {a} | {b} | {c} | {d} | {e} | {f} |" for a, b, c, d, e, f in CLEANED]
@@ -1829,6 +2301,25 @@ def run(game, seeds, steps, name, timeout, weights=None, actions_of=None):
     if not good:
         raise SystemExit("no seed left to run")
     seeds = [s for s, a in good]
+    if PROBE_FIRST and good and any(a[0] == "probe" for a in good[0][1]):
+        # the first seed's map and probe alone, checked at once (a few minutes): a camera the plan does not know stops the
+        # run here, not after its hour and more (the rig's a-512 of 2026-12-17 went the whole way with every point off)
+        seed, actions = good[0]
+        k = [i for i, a in enumerate(actions) if a[0] == "checkpoint" and str(a[2]).startswith("probe ")][0]
+        short = actions[:k + 1]
+        text, exports = steps_of(seed, short)
+        out = rig(game, name + "_probe", text, 30, f"maps\\fz{seed}")
+        os.makedirs(out, exist_ok=True)
+        json.dump({"seeds": {str(seed): {"actions": short, "exports": exports}}, "steps": steps, "weights": weights or {},
+                   "relief": RELIEF, "size": [MAP_W, MAP_H], "terrain": TERRAIN}, open(os.path.join(out, "plan.json"), "w"), indent=1)
+        failures, _ = check_run(out, quiet=True)
+        found = [f for fs in failures.values() for _, f in fs if f.startswith("probe")]
+        if found or not exports or not os.path.exists(os.path.join(out, exports[-1][0] + ".zip")):
+            print("the probe job (" + out + "): " + (found[0] if found else "no probe export - the job stopped before it"))
+            raise SystemExit("stopped: the probe failed - the run's points would be off the map's cells")
+        print(f"the probe job ({out}): the click hit its cell" + (" (--probe-only: the run ends here)" if PROBE_ONLY else " - the run goes on"))
+        if PROBE_ONLY:
+            raise SystemExit(0)
     for seed, actions in good:
         text, exports = steps_of(seed, actions)
         all_steps.append(text)
@@ -1838,7 +2329,8 @@ def run(game, seeds, steps, name, timeout, weights=None, actions_of=None):
     maps = ";".join(f"maps\\fz{s}" for s in seeds)
     out = rig(game, name, ",".join(all_steps), timeout, maps)
     os.makedirs(out, exist_ok=True)
-    json.dump({"seeds": info, "steps": steps, "weights": weights or {}, "relief": RELIEF}, open(os.path.join(out, "plan.json"), "w"), indent=1)
+    json.dump({"seeds": info, "steps": steps, "weights": weights or {}, "relief": RELIEF, "size": [MAP_W, MAP_H], "terrain": TERRAIN},
+              open(os.path.join(out, "plan.json"), "w"), indent=1)
     return out
 
 
@@ -1889,12 +2381,34 @@ def main():
     for x in (a, s, m):
         x.add_argument("--weights", default="", help="name=weight,... (the steps: " + ", ".join(STEPS) + "; 0 leaves one out)")
     for x in (a, c, s, m, pl):
+        x.add_argument("--terrain", type=int, default=0, help="the map made on mission N's terrain (1-20, its own size; "
+                       "--size is then left out): the tools on a ground with relief of its own")
+    a.add_argument("--probe-only", action="store_true", help="the probe job alone, the run not (exit 0 when it hits)")
+    a.add_argument("--no-probe-first", action="store_true", help="no probe job before the run (a map of another size or a "
+                   "mission's terrain gets one: a failed probe stops the run)")
+    for x in (a, s, m, pl):
+        x.add_argument("--size", default="1024x768", help="the new map's size, WxH (512-4096 a side, 256 a step, the area "
+                       "up to 4096x3072): the steps go all over it - the middle, the edges, the corners")
+    for x in (a, c, s, m, pl):
         x.add_argument("--relief", action="store_true", help=f"pits filled by a drag (the step pitfill, weight {RELIEF_PIT}) "
                        "and the checks of the relief's depth and of the band under the last row, on maps without liquids")
     o = ap.parse_args()
-    global EDGE, RELIEF
+    global EDGE, RELIEF, MAP_W, MAP_H, TERRAIN, PROBE_FIRST, PROBE_ONLY
+    PROBE_FIRST = not getattr(o, "no_probe_first", False)
+    PROBE_ONLY = getattr(o, "probe_only", False)
+    if PROBE_ONLY and not PROBE_FIRST:
+        sys.exit("--probe-only with --no-probe-first: nothing to run")
     EDGE = getattr(o, "edge", None)
     RELIEF = o.relief
+    TERRAIN = getattr(o, "terrain", 0) or 0
+    if TERRAIN:
+        if TERRAIN not in TERRAIN_SIZES:
+            sys.exit("--terrain: a mission 1-20")
+        MAP_W, MAP_H = TERRAIN_SIZES[TERRAIN]
+    elif getattr(o, "size", None):
+        MAP_W, MAP_H = (int(v) for v in o.size.lower().split("x"))
+        if not (512 <= MAP_W <= 4096 and 512 <= MAP_H <= 4096 and MAP_W % 256 == 0 and MAP_H % 256 == 0 and MAP_W * MAP_H <= 4096 * 3072):
+            sys.exit(f"--size {o.size}: File > New makes 512 to 4096 a side, 256 a step, the area up to 4096 x 3072")
     if o.cmd == "steps":
         print(steps_of(o.seed, plan_dense(o.seed, o.steps) if o.dense else plan(o.seed, o.steps, weights_of(o.weights)))[0])
         return 0

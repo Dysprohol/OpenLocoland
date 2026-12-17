@@ -960,7 +960,18 @@ void water_follow(const Operation& op, const char* why) {
 // before and after (12 bytes a pixel - a stroke across a big map tens of MB), and the game runs in
 // 2 GB. At most HISTORY_STEPS steps and HISTORY_BYTES of them are kept, the oldest going first.
 constexpr size_t HISTORY_STEPS = 500, HISTORY_BYTES = 256u << 20;
-bool g_history_full = false;   // the oldest steps have gone (logged once a level)
+// The oldest steps gone are said in the status line - once a run of steps that each drop some (a full history drops one
+// at every new step), so not at every step - and Ctrl+Z at the history's end says why there is no more (until 2026-12-17
+// only LocoFix.log had it, once a level, and Ctrl+Z said "nothing to undo": a REPAIR MAP on 4096 x 3072 took 70 MB, and
+// two of them left the damage before them out of reach - the test rig's a-4096-relief).
+size_t g_history_dropped = 0;   // steps gone since the level began
+bool g_trim_run = false;        // the last new step dropped some
+// The trim's line waiting for the message of the step that made it (the step's own comes after trim_history): appended
+// to it, so that message is not lost under the trim's; until the status line is drawn next (draw_interface) or an undo.
+struct TrimNote {
+    bool pending = false;
+    unsigned gone = 0, kept = 0, mb = 0;
+} g_trim_note;
 
 size_t op_bytes(const Operation& op) {
     size_t n = sizeof op + op.changes.size() * sizeof(Change) + op.grid.size() * sizeof(GridChange);
@@ -977,36 +988,61 @@ size_t op_bytes(const Operation& op) {
     return n;
 }
 
-// After a step was added: the oldest steps of undo go while there are too many or they are too big.
-void trim_history() {
-    if (!g_undo.empty()) water_follow(g_undo.back(), "a step");
+std::vector<uint8_t*> g_selection;   // the selected object and its group (a fort's guns)
+std::string g_message;               // shown in the status line for a while
+DWORD g_message_time = 0;
+
+std::string trim_note_text() {
+    return ui_printf(ui_format("MsgHistoryTrimmed", "the history is full: its oldest %u steps dropped for memory (%u MB), the last %u kept"),
+                     g_trim_note.gone, g_trim_note.mb, g_trim_note.kept);
+}
+
+// A message of the status line for a while, in the pack's language; LocoFix.log gets it in English
+// (tests read it): `build` makes the text twice, the second time with the texts in English. A trim of the history the
+// same step made (g_trim_note) goes after it.
+template <typename F> void message_by(F build) {
+    auto text = [&] {
+        std::string s = build();   // copied first: trim_note_text's ui_printf may use the same buffer
+        if (g_trim_note.pending) s += " - " + trim_note_text();
+        return s;
+    };
+    g_message = text();
+    g_message_time = GetTickCount();
+    const bool was = ui_english(true);
+    const std::string english = text();
+    ui_english(was);
+    patch::log("edit: %s", english.c_str());
+}
+#define MESSAGE(key, english, ...) message_by([&] { return ui_printf(ui_format(key, english), __VA_ARGS__); })
+
+// The oldest steps of undo go while there are too many or they are too big. `new_step`: a step was just added (a run of
+// trims ends at one that drops nothing); false: the last step grew (its picture's patch, step_paint).
+void trim_steps(bool new_step) {
     size_t bytes = 0;
     for (const Operation& op : g_undo) bytes += op_bytes(op);
     size_t drop = 0;
     while (drop + 1 < g_undo.size() && (g_undo.size() - drop > HISTORY_STEPS || bytes > HISTORY_BYTES))
         bytes -= op_bytes(g_undo[drop++]);
-    if (!drop) return;
+    if (!drop) {
+        if (new_step) g_trim_run = false;
+        return;
+    }
     g_undo.erase(g_undo.begin(), g_undo.begin() + static_cast<std::ptrdiff_t>(drop));
-    if (g_history_full) return;
-    g_history_full = true;
+    g_history_dropped += drop;
+    if (g_trim_run) return;   // said at the run's first trim
+    g_trim_run = true;
     patch::log("edit: the history keeps the last %u steps (%u KB); the oldest %u gone",
                static_cast<unsigned>(g_undo.size()), static_cast<unsigned>(bytes >> 10), static_cast<unsigned>(drop));
+    g_trim_note = {false, static_cast<unsigned>(drop), static_cast<unsigned>(g_undo.size()), static_cast<unsigned>(bytes >> 20)};
+    message_by([] { return trim_note_text(); });   // alone, when the step says nothing of its own
+    g_trim_note.pending = true;
 }
-std::vector<uint8_t*> g_selection;   // the selected object and its group (a fort's guns)
-std::string g_message;               // shown in the status line for a while
-DWORD g_message_time = 0;
 
-// A message of the status line for a while, in the pack's language; LocoFix.log gets it in English
-// (tests read it): `build` makes the text twice, the second time with the texts in English.
-template <typename F> void message_by(F build) {
-    g_message = build();
-    g_message_time = GetTickCount();
-    const bool was = ui_english(true);
-    const std::string english = build();
-    ui_english(was);
-    patch::log("edit: %s", english.c_str());
+// After a step was added: the waters' model follows it, and the history is trimmed.
+void trim_history() {
+    if (!g_undo.empty()) water_follow(g_undo.back(), "a step");
+    trim_steps(true);
 }
-#define MESSAGE(key, english, ...) message_by([&] { return ui_printf(ui_format(key, english), __VA_ARGS__); })
 
 // ---- baked shadows ----
 //
@@ -1187,8 +1223,12 @@ void undo(bool redo) {
     bake_follow_flush();   // the last step complete, with its baked shadows
     auto& from = redo ? g_redo : g_undo;
     auto& to = redo ? g_undo : g_redo;
+    g_trim_note.pending = false;
     if (from.empty()) {
         if (redo) MESSAGE("MsgNothingToRedo", "nothing to redo");
+        else if (g_history_dropped)   // the history's start is not the level's: its oldest steps went (trim_steps)
+            MESSAGE("MsgUndoTrimmed", "nothing more to undo - the %u oldest steps were dropped for memory",
+                    static_cast<unsigned>(g_history_dropped));
         else MESSAGE("MsgNothingToUndo", "nothing to undo");
         return;
     }
@@ -9450,7 +9490,8 @@ struct Stroke {
     rail::Cell last = {-1, -1};            // the cell of the last step (one step a cell)
     bool gap = false;                      // the cursor went over the bar or the rows: no steps from there
     std::map<rail::Cell, short> before;    // the cells changed, as they were
-    std::map<rail::Cell, float> parts;     // Height: the parts of a level each cell has had so far
+    std::map<rail::Cell, float> parts;     // Height: the parts of a level each cell has had so far (Flatten, Smooth: its
+                                           // exact height less its level, -0.5 to 0.5 - height_dab)
     std::set<rail::Cell> track;            // the track's cells and their ring: not touched
     std::set<rail::Cell> track_kept;       // ... those the brush went over (keep_track_cell)
     std::vector<uint8_t*> objects;         // the objects that may stand on changed ground
@@ -9787,22 +9828,34 @@ void height_dab(const rail::Cell& centre) {
             const int n = static_cast<int>(part);
             part -= n;
             to = brush == Brush::Raise ? z + n : z - n;
-        } else if (brush == Brush::Flatten) {
-            to = static_cast<int>(std::lround(z + (g_stroke.level - z) * (std::min)(1.0f, 2 * weight * blend)));
+        } else if (brush == Brush::Flatten || brush == Brush::Smooth) {
+            // the aim: Flatten's level, Smooth's the mean of the cell and its eight around it
+            float aim = static_cast<float>(g_stroke.level);
+            if (brush == Brush::Smooth) {
+                int sum = 0, n = 0;
+                for (int ny = -1; ny <= 1; ++ny)
+                    for (int nx = -1; nx <= 1; ++nx) {
+                        const int px = c.first + nx, py = c.second + ny;
+                        if (px < 0 || px >= w || py < 0 || py >= h) continue;
+                        sum += ground_cell(px, py);
+                        ++n;
+                    }
+                aim = static_cast<float>(static_cast<double>(sum) / n);
+            }
+            // a step goes the share toward the aim from the cell's exact height - its level and the part of a level the
+            // stroke's steps left it (as Raise keeps them): until 2026-12-17 each step started from the level and was
+            // rounded, so a cell of the soft edge 1-3 levels off the aim, whose step was under half a level, never moved
+            // however long the brush went over it (the test rig's random series, --relief seed 41: a cell 202 after
+            // FLATTEN to 200; at radius 8 the rim up to some 30 levels off). On level ground at the aim the part stays 0.
+            float& part = g_stroke.parts[c];
+            const float exact = static_cast<float>(z) + part;
+            const float next = exact + (aim - exact) * (std::min)(1.0f, 2 * weight * blend);
+            to = static_cast<int>(std::lround(next));
+            part = next - static_cast<float>((std::max)(MIN_Z, (std::min)(MAX_Z, to)));
         } else if (brush == Brush::Rough) {
             const uint32_t r = mix(g_stroke.seed + static_cast<uint32_t>(g_stroke.steps) * 2654435761u +
                                    static_cast<uint32_t>(c.first) * 40503u + static_cast<uint32_t>(c.second) * 9973u);
             to = z + static_cast<int>(std::lround(((r & 1023) / 511.5f - 1) * g_strength * 0.5f * weight));
-        } else {
-            int sum = 0, n = 0;
-            for (int ny = -1; ny <= 1; ++ny)
-                for (int nx = -1; nx <= 1; ++nx) {
-                    const int px = c.first + nx, py = c.second + ny;
-                    if (px < 0 || px >= w || py < 0 || py >= h) continue;
-                    sum += ground_cell(px, py);
-                    ++n;
-                }
-            to = static_cast<int>(std::lround(z + (static_cast<double>(sum) / n - z) * (std::min)(1.0f, weight * blend * 2)));
         }
         to = (std::max)(MIN_Z, (std::min)(MAX_Z, to));
         if (to != z) heights.push_back({c, static_cast<short>(to)});
@@ -9935,6 +9988,8 @@ void step_paint(std::shared_ptr<PaintPatch> patch) {
         return;
     }
     g_undo.back().paint = std::move(patch);
+    // its patch counted now: until 2026-12-17 a stroke's patch came after commit's trim and counted only at the next step
+    trim_steps(false);
 }
 
 // A building's footprint flattened at the height under its middle (ground.h), as grid changes.
@@ -10490,7 +10545,7 @@ void bed_dab(float sx, float sy, float reach) {
     const size_t paint = fresh.size();
     fresh.insert(fresh.end(), beside.begin(), beside.end());
     ground_bed(fresh, paint, g_bed_kind, static_cast<float>(g_bed_width), g_paint_strength / static_cast<float>(MAX_STRENGTH),
-               g_paint_hard, g_gstroke.erase);
+               g_paint_hard, g_gstroke.erase, ground_rows_grid(), grid_width(), ground_rows());
 }
 
 // PAINT BED with LAYS: BAND paints the band into the picture (`decals` false; on a campaign terrain
@@ -11503,7 +11558,7 @@ void bed_whole_track() {
     }
     if (!all.empty())
         ground_bed(all, all.size(), g_bed_kind, static_cast<float>(g_bed_width), g_paint_strength / static_cast<float>(MAX_STRENGTH),
-                   g_paint_hard, away);
+                   g_paint_hard, away, ground_rows_grid(), grid_width(), ground_rows());
     end_ground_stroke();
 }
 
@@ -23765,6 +23820,7 @@ void draw_interface() {
                   static_cast<unsigned>(g_undo.size()), static_cast<unsigned>(g_redo.size()),
                   saved_zoom.c_str(),
                   GetTickCount() - g_message_time < 6000 ? g_message.c_str() : "");
+    g_trim_note.pending = false;   // the step that trimmed the history has said what it says: later messages are others'
     SoftwareLock locked(vid_by_number(FONT_TIPS) != nullptr);   // the status lines are text only: one lock for all of them (above); not for the GDI text without the font
     if (!ui_in_window()) draw_mine_labels();   // the mines' labels in the same lock (draw_mines)
     status_line(v.l, v.t, status);
@@ -24651,7 +24707,9 @@ void edit_reset() {
     g_undo.clear();
     g_redo.clear();
     g_part_host.clear();   // the level's objects are new
-    g_history_full = false;
+    g_history_dropped = 0;
+    g_trim_run = false;
+    g_trim_note = TrimNote();
     g_selection.clear();
     g_several.clear();
     g_several_with.clear();
@@ -25588,6 +25646,37 @@ void edit_repair_depth() {
             "the ground's depth put down to the ground at %d px, where an older version's levelling left it over rails and objects "
             "(Ctrl+Z puts it back; saved with the map)",
             d.in_squares + d.under_rails);
+}
+
+// editor.cpp, a map loaded (not the way back from Run the level), after the load's own repair: the ground's picture off its
+// ground by Check the track's count - a liquid's tile squares and the squares agreeing under 90 % with their ground (a
+// mission's own relief) left - said once in the status line, pointing to REPAIR MAP. Nothing is changed: the map is the
+// author's to repair. Not for a campaign's own picture as it came (Check the track does not count it either). Until
+// 2026-12-17 only LocoFix.log had the figure, and maps saved by older builds opened with 1,000-11,000 px off their
+// ground - over it they hide rails and objects, under it a liquid can show on dry land - with nothing said (the audit of
+// the ground's layers, F3: the maintainer's maps SHEN-KA-DOO, Sand-off, SeaShoreTest, WinterLake ...).
+void edit_depth_off_said() {
+    const char* map = at<const char*>(world(), W_LEVEL_FILE);
+    if (!map || !grid()) return;
+    const std::string image = map_ground_image(map);
+    int pw = 0, ph = 0;
+    if (image.empty() || campaign_ground_image(image) || ground_too_big(map, pw, ph)) return;
+    uint8_t* ground = nullptr;
+    for_each_object([&](uint8_t* o) {
+        if (!ground && nvid_of(o) == VID_GROUND) ground = o;
+    });
+    if (!ground) return;
+    const double began = ground_clock();
+    const DepthTruth d = ground_depth_count(image, at<float>(ground, O_X), at<float>(ground, O_Y), ground_rows_grid(), grid_width(),
+                                            ground_rows(), liquid_over_map(), CHECK_DEPTH_SQUARES);
+    patch::log("edit: the map loaded - the ground's picture against its ground as Check the track counts it: %d px seen, %d over, %d "
+               "under, the farthest %.1f levels at %d,%d; left: %d px of liquids, %d in squares of a relief of the picture's own (%.0f ms)",
+               d.seen, d.over, d.under, d.worst, d.x, d.y, d.by_liquid, d.by_square, ground_clock() - began);
+    if (!d.over && !d.under) return;
+    MESSAGE("MsgDepthOff",
+            "the ground's picture stands off its ground at %d px (%d over it, where it can hide rails and objects; %d under it), "
+            "the farthest %.0f levels at %d,%d - %s: REPAIR MAP puts it right",
+            d.over + d.under, d.over, d.under, d.worst, d.x, d.y, ui_text("ToolHeight", "Ground height"));
 }
 
 // The Ground height tool's REPAIR MAP (the maintainer, 2026-12-16: "REPAIR should rather be a button that repairs the

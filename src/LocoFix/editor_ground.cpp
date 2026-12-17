@@ -1917,8 +1917,10 @@ float ground_bed_distance(const BedRail& rail, float x, float y) {
 }
 
 void ground_bed(const std::vector<BedRail>& rails, size_t paint, int kind, float width, float strength, bool hard,
-                bool restore) {
+                bool restore, const short* grid, int gw, int gh) {
     read_beds();
+    const Grid ground{grid, gw, gh};
+    const bool land = grid && land_on(gw, gh);
     if (!g_ready || kind < 0 || kind >= BED_KINDS || (!restore && !g_bed_kinds[kind].available) || width < 2) return;
     const double began = ground_clock();
     const float hw = width / 2;
@@ -1988,8 +1990,14 @@ void ground_bed(const std::vector<BedRail>& rails, size_t paint, int kind, float
                     if (a <= 0) continue;
                     const size_t i = static_cast<size_t>(py) * g_w + px;
                     if (restore) {
-                        land_paint(px, py, i, g_original_pixels[i], a, [](size_t j, float) { return g_original_pixels[j]; });
-                        g_pixels[i] = blend(g_pixels[i], shade_kept(i, g_original_pixels[i]), a);
+                        // the original of the ground point the pixel shows now (original_shown, as Paint's right button
+                        // since 2026-12-10): until 2026-12-17 the picture's pixel as read, so on ground a stroke had moved
+                        // since the load - a ramp's embankment, a hill raised by the track - the bed taken away showed
+                        // another point's colour, smeared down the slope
+                        uint16_t colour, land_colour;
+                        original_shown(px, py, i, ground, land, colour, land_colour);
+                        land_paint(px, py, i, land_colour, a, [](size_t j, float) { return g_original_pixels[j]; });
+                        g_pixels[i] = blend(g_pixels[i], shade_kept(i, colour), a);
                         if (a >= 0.5f) g_textures_of[i] = NO_TEXTURE;
                     } else {
                         const int v = (std::min)(BED_V - 1, static_cast<int>(d / hw * BED_V));
@@ -3579,6 +3587,61 @@ DepthTruth ground_depth_true(const short* grid, int gw, int gh, int cx0, int cy0
         touch(px1, py1);
         upload(px0, py0, px1 + 1, py1 + 1);
     }
+    return d;
+}
+
+// The same rule as ground_depth_true's count (keep them alike): the whole map, a liquid's tile squares and the squares
+// agreeing under `square_agree` left; on the file's picture when the picture is not in memory (a load: the tools have not
+// read it), read and given back here - the load's repair reads it so too (ground_depth_repair).
+DepthTruth ground_depth_count(const std::string& image, float x, float y, const short* grid, int gw, int gh,
+                              const std::function<int(float, float)>& liquid, float square_agree) {
+    if (g_ready) return ground_depth_true(grid, gw, gh, 0, 0, gw - 1, gh - 1, 0, 0, 0, false, liquid, square_agree);
+    DepthTruth d;
+    if (!grid || gw <= 0 || gh <= 0) return d;
+    int w = 0, h = 0;
+    std::vector<uint16_t> pixels, heights;
+    try {
+        if (!read_ground_picture(image, w, h, pixels, heights)) return d;
+    } catch (const std::bad_alloc&) {
+        return d;
+    }
+    release(pixels);
+    const float left = x - w / 2.0f, top = y - h / 2.0f;
+    const Grid t{grid, gw, gh};
+    const auto inside = [&](float gy) { return gy >= 0 && gy < gh * 8; };
+    const int sw = (w + 127) / 128, sh = (h + 127) / 128;
+    std::vector<uint8_t> good;
+    if (square_agree > 0) {
+        std::vector<int> seen(static_cast<size_t>(sw) * sh, 0), agree(seen.size(), 0);
+        each_seen(t, 0, gw * 8, w, h, left, top, [&](int px, int py, int, int, float gy, float z) {
+            if (!inside(gy)) return;
+            const size_t q = static_cast<size_t>(py / 128) * sw + px / 128;
+            ++seen[q];
+            if (std::fabs((heights[static_cast<size_t>(py) * w + px] - (1026 + 8 * z)) / 8) <= DEPTH_AGREE) ++agree[q];
+        });
+        good.assign(seen.size(), 0);
+        for (size_t q = 0; q < seen.size(); ++q) good[q] = seen[q] && agree[q] >= seen[q] * square_agree;
+    }
+    each_seen(t, 0, gw * 8, w, h, left, top, [&](int px, int py, int gx, int r, float gy, float z) {
+        if (!inside(gy)) return;
+        ++d.seen;
+        const float off = (heights[static_cast<size_t>(py) * w + px] - (1026 + 8 * z)) / 8;
+        if (std::fabs(off) <= DEPTH_AGREE) return;
+        if (!good.empty() && !good[static_cast<size_t>(py / 128) * sw + px / 128]) {
+            ++d.by_square;
+            return;
+        }
+        if (liquid && liquid(static_cast<float>(gx), static_cast<float>(r)) >= 0) {
+            ++d.by_liquid;
+            return;
+        }
+        ++(off > 0 ? d.over : d.under);
+        if (std::fabs(off) > std::fabs(d.worst)) {
+            d.worst = off;
+            d.x = gx;
+            d.y = r;
+        }
+    });
     return d;
 }
 

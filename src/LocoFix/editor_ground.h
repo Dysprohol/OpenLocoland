@@ -150,9 +150,10 @@ struct BedRail {   // a rail of the map (its object's place and direction)
 // two rails' bands meet a pixel takes the nearer line's. Only the first `paint` rails are painted; the
 // others (rails beside them) only keep their own pixels, so a rail painted later meets its neighbour
 // without a seam. `strength` and `hard` as ground_paint, `restore` puts the original picture back in
-// the band instead.
+// the band instead - the original of the ground point each pixel shows now, relit for its slope (the GRID `grid`, gw x gh
+// with the rows past its last; as Paint's right button), so a bed laid on ground moved since gives that ground back.
 void ground_bed(const std::vector<BedRail>& rails, size_t paint, int kind, float width, float strength, bool hard,
-                bool restore);
+                bool restore, const short* grid = nullptr, int gw = 0, int gh = 0);
 // The distance of a screen point of the map (x, y - z) from a rail's line.
 float ground_bed_distance(const BedRail& rail, float x, float y);
 // A rail's line as ground_bed lays the band along it: up to `max` screen points of the map (x, y - z), the
@@ -338,6 +339,10 @@ struct DepthTruth {
     int x = 0, y = 0;   // the screen point of the pixel found farthest off
     float worst = 0;
 };
+// Check the track's count (ground_depth_true over every row of `grid`, nothing fixed) at a load, before any tool has read
+// the picture: from the image file `image` (its ground object at x, y) when the picture is not in memory, else from memory.
+DepthTruth ground_depth_count(const std::string& image, float x, float y, const short* grid, int gw, int gh,
+                              const std::function<int(float, float)>& liquid, float square_agree);
 // `cell`, when given: only the pixels whose ground point lies in a GRID cell it says yes to (the cells a stroke gave back).
 DepthTruth ground_depth_true(const short* grid, int gw, int gh, int cx0, int cy0, int cx1, int cy1, float x, float y, float radius,
                              bool fix, const std::function<int(float, float)>& liquid = nullptr, float square_agree = 0,

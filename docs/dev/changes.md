@@ -3645,6 +3645,31 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       behaviour of objects when holding them and moving around the map"): the drag's step is the cursor's point of the
       map, so with the middle button held the object no longer goes the other way, and with the arrows or the edge it
       moves with the view instead of staying (`continue_drag`, `drag_follow_camera` once a frame). Built; seen in the test rig.
+  390. Editor, Ground height: FLATTEN and SMOOTH reach their aim at the soft edge (editor-ground.md "The brush"). A step
+      goes its share toward the aim from the cell's exact height - its level and the part of a level the stroke's steps
+      left it, kept per cell as RAISE keeps its parts. Before, each step started from the level and was rounded, so a
+      cell whose step came to under half a level - a soft edge's cell 1-3 levels off the aim, at radius 8 the rim up to
+      some 30 - never moved however long the brush went over it (the audit of the ground's layers, F4; the test rig's
+      random series, --relief seed 41: a cell 202 after FLATTEN to 200). The GRID keeps whole levels, so undo and redo
+      are as before; on level ground at the aim the part stays 0 (no drift while the brush stands still). The parts are
+      the stroke's: a cell left within half a level of its aim at a stroke's end stays as it is. Checked on a model of the arithmetic.
+  391. Editor, the gravel bed's eraser (the right button, KIND: NONE, UNDER THE WHOLE TRACK) gives back the original of
+      the ground point each pixel shows now, relit for its slope - as Paint's right button since 2026-12-10
+      (`original_shown`). Before, the picture's pixel as read: on ground moved since the load (a ramp's embankment, a hill
+      raised by the track) the band taken away showed another point's colour (the audit, F6). Seen in the test rig on a ramp.
+  392. Editor: a map loaded says once in the status line when its ground's picture stands off its ground by Check the
+      track's count - a liquid's tile squares and the squares agreeing under 90 % (a mission's own relief) left -, with
+      how many pixels over and under and the farthest, and that Ground height's REPAIR MAP puts it right
+      (`edit_depth_off_said`, after the load's own repair; nothing of the map changed; not for a campaign's own picture
+      as it came). Before, only LocoFix.log had the figure, and maps saved by older builds opened with 1,000-11,000 px
+      off their ground with nothing said (the audit, F3). The six packs have the line. editor-ground.md said in one place
+      that a load puts nothing down; it puts down what stands over the ground in squares agreeing at 95 % and under
+      rails (F10). Seen in the test rig on two old maps.
+  393. Editor: the history's oldest steps dropped for memory are said in the status line (how many gone, how many kept),
+      after the message of the step that dropped them and once in a run of such steps, and Ctrl+Z at the start of a
+      history trimmed so says that the older steps were dropped instead of "nothing to undo" (`trim_history`,
+      `MsgHistoryTrimmed`, `MsgUndoTrimmed` in the six packs). Before, only LocoFix.log had it, once a level. A stroke's
+      picture patch now counts toward the 256 MB as it is made, not at the next step. Built. Seen in the test rig on a 4096 x 3072 map.
   Every fix checks the expected bytes; when something doesn't match, it skips the fix and
   writes the reason to `logs\LocoFix.log` of the game folder. The library works only with the exe
   from 2003-10-07 (date in the PE header).

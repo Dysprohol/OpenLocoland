@@ -691,7 +691,7 @@ and found again when the car is put back (`RailMap_FindDot`, `RailDot_FindLink`,
 does); a point that is gone leaves the end empty instead. The history is bounded too: a stroke of the
 ground's tools keeps the rectangle of the picture it changed before and after (10 bytes a pixel, tens
 of MB for a stroke across a big map) and the game has 2 GB, so at most 500 steps and 256 MB of them
-are kept, the oldest going first (`trim_history`; "the history keeps the last ..." in `LocoFix.log`).
+are kept, the oldest going first (`trim_history`; "the history keeps the last ..." in `LocoFix.log`). The status line says it at the first step of a run of trims - after that step's own message - and Ctrl+Z at the trimmed start says the older steps were dropped for memory (`MsgHistoryTrimmed`, `MsgUndoTrimmed`).
 Checked on the sandbox: the reinforcement's locomotive deleted, the main line's section under it
 deleted, 4 rails laid, three strokes of Ground height, a factory and a fort placed, then undone past
 the start and redone past the end three times - the build before crashed at the undo that put the
