@@ -2540,8 +2540,14 @@ void ground_relief(const short* from, const short* to, int gw, int gh, int cx0, 
                             // beside a lake took its bed's depth into the dry rows between two squares of two levels (the
                             // test rig, --relief seeds 42 and 43: 1-24 px up to ~26 levels under their ground, an object
                             // standing there cut). A mission's own relief under its ground has no water bit: kept as before.
-                            if (fine < -1.0f && g_water_lowered.size() == g_heights.size() && (g_water_lowered[src] & WATER_LOWERED) &&
-                                !water::held_wet(x, r))
+                            // And any texel of a wet point (under a tile, the water's band kept as dug: over its cells
+                            // at a lake's lower edge and ends, where the brush lowered the cells past its pixels) carried
+                            // onto a dry point keeps no relief of its own, whichever side it stands: dry ground follows
+                            // the cells (FLATTEN beside two squares of two levels lifted it into the dry rows between them,
+                            // 15 px up to 8.5 levels over their ground - the test rig's --relief seed 43, 2026-12-17)
+                            if (std::fabs(fine) > 1.0f && !water::held_wet(x, r) &&
+                                ((fine < 0 && g_water_lowered.size() == g_heights.size() && (g_water_lowered[src] & WATER_LOWERED)) ||
+                                 water::held_wet(x, static_cast<float>(row))))
                                 fine = 0;
                             height = round_int(1026 + 8 * zt + (std::fabs(fine) <= 1.0f ? 0.0f : fine));
                         } else {

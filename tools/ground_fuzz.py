@@ -2044,6 +2044,24 @@ def reverse_check(st):
         return []
     meta = json.loads(st.tag.partition(" ")[2])
     d = differences(st.zip, base, st)
+    # The eraser gives the picture's depth back by the brush's weight (since 2026-12-17, its soft shore): at the edge of
+    # its stroke a pixel the brush reached in part ends up to DEPTH_OFF (2) levels under the ground it shows, where the
+    # stroke's end leaves it (it moves only pixels more than that off), and it was so under the lake before. Such a pixel
+    # hides nothing: under the ground, with no water left over it, an object's or a rail's foot stands over it, and no
+    # liquid is drawn there. So for the eraser a depth px counts only when it stands more than DEPTH_OFF off its ground
+    # afterwards - the series' own measure. (w10-relief: seeds 42 and 43, 130 / 586 / 3062 px, all 0-2 levels under.)
+    # As in depth_check, a liquid tile's square left on the map is left out: its shore is drawn a pixel at a time (in
+    # seed 42 step 76 the save and load before the eraser moved 1002 px of another lake's dry shore, all inside its
+    # squares and above its level, the same with waters6).
+    if meta["kind"] == "eraser" and d[1]:
+        off = depth_off(st)
+        dm = getattr(st, "depth_map", None)
+        if off is not None and dm is not None:
+            _, _, _, Hb, _ = state_of(base, st)
+            Ha = np.frombuffer(st.H, dtype=np.uint16).reshape(st.h, st.w)
+            Hb = np.frombuffer(Hb, dtype=np.uint16).reshape(st.h, st.w)
+            moved = Ha != Hb
+            d = (d[0], int((moved & (np.abs(np.nan_to_num(dm)) > DEPTH_OFF) & ~liquid_squares(st)).sum()), d[2], d[3])
     REVERSED.append((st.seed, st.step, meta["what"], meta["kind"]) + d)
     # exact by design: the eraser over a lake of this session (the ground under it given back), a sheet taken away, the
     # right button over its trail (one pass gives the original back, since 2026-12-11), the GRID after FLATTEN at the
