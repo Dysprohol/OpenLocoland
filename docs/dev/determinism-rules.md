@@ -128,13 +128,25 @@ player's train was somewhere else". The rules below are cheaper than the debuggi
     182-185, 222-223, 244-245, and LocoFix's 202-203, 220-227, 232-238 - return different values on the two
     machines. Use
     them only for what a player sees. A new LocoFix script function (extern) that reads local state is the same
-    kind; mark it so in its comment. Numbers of new externs: `tools/test_script_externs.py`.
+    kind; mark it so in its comment. Numbers of new externs: `tools/test_script_externs.py`. A player's option (a
+    setting of the menus' pages or the launcher, a registry value) is such state: it may end only in the view, the
+    sound or how the input is read (lockstep-design.md section 15). `tools/test_script_view_vars.py --game` fails
+    on a simulation function that calls one of these externs without a reviewed reason, and
+    `tools/test_player_options.py` on a LocoFix module that names an option without one.
 15. **Script variables of the view are left out of the hash, by name.** The Esc menu, the end screen and the music
     keep their state in the same script machine as the mission's logic. Their variables are listed in
-    `LOCOFIX_DET_SVSKIP` in `mp.cpp`; a new variable of that kind in `menutact.lgc`, `menuend.lgc`, `constants.lgc`
-    or a map script has to be added there, or every match desyncs on it. The logic must never read such a variable.
-16. **The Esc menu does not pause the world.** In a match the menu is a local overlay: the mission's logic runs every
-    step (`PVP` in the scripts, `HandleInput_mp`). A new menu or page must not gate the logic or call `Pause`.
+    `LOCOFIX_DET_SVSKIP` in `mp.cpp`; a new variable of that kind in `menutact.lgc`, `optfields.lgc`, `menuend.lgc`,
+    `constants.lgc` or a map script has to be added there, or every match desyncs on it (the OPTIONS page's cores
+    row did: changes.md 358). The logic must never read such a variable. `tools/test_script_view_vars.py` holds it:
+    in CI every global of our scripts and patches is skipped or named as shared on purpose; with `--game <built
+    game>` it also follows the PvP levels' call graphs - a hashed variable the menu or the end screen writes, a
+    skipped one the simulation reads, and an `iff` that only the menu runs (its bytecode changes) all fail.
+16. **The Esc menu does not pause the world, nor change it.** In a match the menu is a local overlay: the mission's
+    logic runs every step (`PVP` in the scripts, `HandleInput_mp`). A new menu or page must not gate the logic or
+    call `Pause`, and must not touch what the logic reads back: the map's light (`SetGamma` - `daynight.lgc` reads it
+    with `GetGamma` and turns the lamps by it, so the menu's darkening is left out under `PVP`), an object of the
+    world, the script's random numbers. The match's own pause (lockstep-design.md section 14) is not the script's
+    `Pause`: it travels as a command of the turns and holds both machines at the same step.
 17. **Messages are relative to the side.** Under `PVP` the logic reports events with the absolute army and the view
     turns them into "ours"/"theirs" with `PvpSide` (`pvp_on.lgc`). A new message keyed by army must do the same.
 18. **Data is shared, so it must be the same.** Object types (`objects.override`, mods), maps and scripts reach the

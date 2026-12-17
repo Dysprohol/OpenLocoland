@@ -115,6 +115,7 @@ const Row ROWS[] = {
     {"ControlsCard12", "C\tcentre on it"},
     {nullptr, nullptr},   // TAB: the chat in a match, the info panel in a game of one player
     {"ControlsCard14", "F1\tthis card (no factory open)"},
+    {"ControlsCardPause", "P\tpause (both players agree)"},   // in a network match only: the last row
 };
 constexpr int COUNT = sizeof ROWS / sizeof ROWS[0];
 
@@ -180,7 +181,8 @@ void controls_card_draw(HDC dc, const RECT& picture, double scale) {
     double s = scale * ui;
     std::wstring keys[COUNT], what[COUNT];
     const bool chat = mp_on() && mp_net();
-    for (int i = 0; i < COUNT; ++i) {
+    const int n = chat ? COUNT : COUNT - 1;   // the pause's row (mp.cpp, P) only in a network match
+    for (int i = 0; i < n; ++i) {
         const std::wstring row = ROWS[i].key ? wide(ui_text(ROWS[i].key, ROWS[i].english))
                                  : chat      ? wide(ui_text("ControlsCardChat", "TAB\tchat"))
                                              : wide(ui_text("ControlsCardInfo", "TAB\tinfo panel on / off"));
@@ -189,14 +191,14 @@ void controls_card_draw(HDC dc, const RECT& picture, double scale) {
         what[i] = tab == std::wstring::npos ? L"" : row.substr(tab + 1);
     }
     const std::wstring title = wide(ui_text("ControlsCardTitle", "CONTROLS"));
-    const int half = (COUNT + 1) / 2;
+    const int half = (n + 1) / 2;
     const int picture_w = picture.right - picture.left;
     for (int attempt = 0; attempt < 4; ++attempt) {   // a pack's long words: a smaller font until it fits
         const int row_h = static_cast<int>(17 * s + 0.5), pad = static_cast<int>(14 * s + 0.5), gap = static_cast<int>(12 * s + 0.5);
         HFONT row_font = font(static_cast<int>(13 * s + 0.5)), title_font = font(static_cast<int>(14 * s + 0.5));
         const HGDIOBJ old = SelectObject(dc, row_font);
         int key_w[2] = {0, 0}, what_w[2] = {0, 0};
-        for (int i = 0; i < COUNT; ++i) {
+        for (int i = 0; i < n; ++i) {
             SIZE k = {}, t = {};
             GetTextExtentPoint32W(dc, keys[i].c_str(), static_cast<int>(keys[i].size()), &k);
             GetTextExtentPoint32W(dc, what[i].c_str(), static_cast<int>(what[i].size()), &t);
@@ -223,7 +225,7 @@ void controls_card_draw(HDC dc, const RECT& picture, double scale) {
         GetTextExtentPoint32W(dc, title.c_str(), static_cast<int>(title.size()), &ts);
         text(dc, x0 + (w - ts.cx) / 2, y0 + static_cast<int>(6 * s + 0.5), title, RGB(255, 255, 255), shadow);
         SelectObject(dc, row_font);
-        for (int i = 0; i < COUNT; ++i) {
+        for (int i = 0; i < n; ++i) {
             const int c = i / half, r = i % half;
             const int x = x0 + pad + c * (col_w[0] + 2 * pad), y = y0 + static_cast<int>(26 * s + 0.5) + r * row_h;
             text(dc, x, y, keys[i], RGB(255, 210, 90), shadow);

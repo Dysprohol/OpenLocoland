@@ -1799,7 +1799,17 @@ jest pomijany i wymieniony w `logs\LocoFix.log`. Jak postawić własny taki serw
 
 **W meczu** grasz jak w misji, z kilkoma różnicami:
 - Przegrywa strona, której nie zostały żadne jednostki ani fabryki; obie naraz to remis.
-- Menu pod Esc nie zatrzymuje gry - drugi gracz gra dalej - i nie ma restartu ani kodów.
+- Twoje menu pod Esc nie zatrzymuje gry - drugi gracz gra dalej i widzi "Drugi gracz jest w menu" - i nie
+  ma restartu ani kodów. Gdy obaj macie otwarte menu, gra staje dla obu, z napisem **PAUZA** na dole, i rusza,
+  gdy tylko jeden z was je zamknie. W meczu menu nie
+  przyciemnia mapy.
+- **P** prosi o pauzę: drugi gracz widzi "Drugi gracz prosi o pauzę - P: zgoda". Gdy on też naciśnie P, gra
+  staje dla obu w tej samej chwili; gdy nie zrobi tego w 15 sekund, prośba znika, a poprosić znowu można po
+  chwili. Ponowne P wycofuje prośbę. W pauzie każdy z was naciska P, żeby grać dalej, i gra najpierw odlicza
+  3, 2, 1 na obu ekranach. W pauzie można się rozglądać - przesuwać i przybliżać widok, używać minimapy,
+  zaznaczać swoje pociągi, czytać podpowiedzi, pisać na czacie, otworzyć menu pod Esc - ale nie można wydawać
+  rozkazów. Pauza nie ma limitu czasu i każdy z was może w każdej chwili wyjść z meczu z menu pod Esc. W
+  linijce czatu P to zwykła litera.
 - **Tab** otwiera linijkę czatu na dole ekranu: pisz, **Enter** wysyła, **Esc** albo Tab zamyka. Linijka
   mieści do 100 znaków, zwykłe litery bez polskich znaków.
 - Na początku meczu tabelka klawiszy pokazuje się na górze ekranu na 12 sekund; **F1** pokazuje ją znowu

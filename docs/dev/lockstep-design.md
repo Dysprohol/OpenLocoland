@@ -238,7 +238,7 @@ The messages (`Hello` 172 bytes and `HelloMore` 24, `PacketHead` 20, `Command` 6
 u32) go as they lie in memory: little-endian, floats IEEE 754, every gap a field of its own; `static_assert`s in
 `mp.cpp` pin the sizes and offsets, so another compiler cannot change the bytes on the wire.
 
-Then both send `Hello` (protocol 10; the host's echoes come before it, section 5): the army, the hashes of
+Then both send `Hello` (protocol 11; the host's echoes come before it, section 5): the army, the hashes of
 LocoFix.dll, Locoland.exe, `objects.res`, the merged mods (`mods\.merged\`'s files the game reads - only when the
 game opened its `objects.res` in place of its own, 0 otherwise: the folder stays on the disk when mods are off -,
 and apart the mods' scripts joined for the level), the map file, its script, the scripts the level includes
@@ -258,7 +258,8 @@ the mods without the developer list's pages and their scripts apart, tells the e
 (`HelloMore`, 24 bytes: "HMOR", the mods' scripts, the edition), so that a game of 9 reads a Hello of 10 as one and
 says "The two games are not the same: protocol 00000009 vs 0000000a", not "no handshake": games of different
 protocols refuse each other (a game of 10: "The other player has another version of
-OpenLocoland.").
+OpenLocoland."). Protocol 11 adds the pause's command (`C_PAUSE`, section 14), which a game of 10 would refuse as
+a command that is not one; the Hello is as 10's.
 
 **Languages.** Two games in different languages play together. The language packs' copies of the scripts
 (`lang\<code>\maps\script\`, in en and pl; cs, de, hu and ru use the game's own) differ from each other and from the
@@ -407,6 +408,7 @@ command of the local army for a later turn (`enqueue`). The executor calls the s
 | `C_REPAIR` | `repair_choice_go` (the key R's `Train_GoToNearestRepair` 0x4088e0, LocoFix's own: the train's army's points first) | R |
 | `C_BARSLOT` | `Player_SetBarSlot` 0x430a10 | Shift+digit |
 | `C_KILL`, `C_TRAIN_DEATH` | `Object_OldAction` with act 15 / the train's death, as the script's `Action(Flagman(0), act_death)` | D, Ctrl+D |
+| `C_PAUSE` | none: the pause's rules (section 14) | P, the Esc menu opened or closed |
 
 `C_SPEED` exists in the protocol and is always rejected (the speed is fixed).
 
@@ -512,21 +514,36 @@ includes `pvp.lgc` after `constants.lgc` (a language pack replaces `constants.lg
   the local army). After a result the hashes are no longer compared from the turn that saw it on (`OVER` in
   `logs\mp.txt`); the DELAY turns before it, played before the end but compared only at that turn or later, still
   are, so a desync just before the end is still found.
-- **The logic runs every step**: the map's logic is not behind the Esc menu's gate. The Esc menu does not pause the
-  game (`menutact.lgc`); while it is open the local player's input to the map is skipped (`HandleInput_mp`), and
-  Tab moves past RESTART MISSION, which is off.
+- **The logic runs every step**: the map's logic is not behind the Esc menu's gate. One player's Esc menu does not
+  pause the game (`menutact.lgc`); both players' menus open, or a pause both asked for, hold the match for both
+  (section 14). While this machine's menu is open the local player's input to the map is skipped (`HandleInput_mp`), and
+  Tab moves past RESTART MISSION, which is off. Nor does it touch what the logic reads back: under `PVP` it leaves
+  the map's light alone (the single game darkens it with `SetGamma` while the menu is open; `daynight.lgc` reads the
+  light with `GetGamma` when the rain or the night comes and turns the lamps 157 / 158 by it, so one machine's menu
+  changed its world alone, up to minutes later; the map is not darkened under a match's menu) and never
+  calls `Pause(0)` (the match is paused only for both, and one machine's `Pause(0)` let its game alone run on). Its objects are interface (B_Frame, B_Text: outside the hash,
+  no random draw), its functions' local variables are not in the script's symbols, and its only `iff` - MenuTact's
+  first read of the volumes - runs at the first step on both.
 - **Messages are relative to the side**: event messages (`ai_default_event*.lgc`) use `PvpSide(army)` (0 one's own,
   1 the other's), and "mine placed" goes only to the one who placed it.
 - **A destroyed factory comes back with its build list for both armies**: a factory's ruin (VID 103) turns back
   into the factory after its 120 s (the ruin's `lifeTime`), a new object with no build list. `dDepoDestroy` keeps
   the destroyed factory's list and orders (`GetCommands`) and `dDepoBirth` gives them to the one that comes back
-  (`SetCommands`) - for army 0 and the neutrals in `depo_com`, as the single game does, and under `PVP` for army 1
-  too, in `depo_com1` (`ai_default_event_inherit.lgc`). Army 1's list is the one `share_build_lists` gave it at
-  step 0, which nothing else would give again.
+  (`SetCommands`) - in the single game for army 0 and the neutrals in one `depo_com`, the last destroyed one's.
+  Under `PVP` every factory keeps its own, by its place (`depo_keep[]`, `DepoKeepSlot`: the ruin and the factory it
+  turns back into stand where it stood; the nearest kept place within 64 px): two factories of one army, a
+  captured one, a neutral one, the pirates' each come back with theirs, and one destroyed twice with the list it
+  had then. A factory with nothing kept at its place (made by a script) gets its army's last one (`depo_com`, army
+  1's `depo_com1`). The lists of armies 0 and 1 are the ones `share_build_lists` gave at step 0, which nothing else
+  would give again. What comes back is the list and the orders, never the queue: a dying factory has paid its queue
+  back (changes.md 336), and the new one starts with an empty queue and no entry being built, so a restored build
+  order releases nothing. The army's unit limits (`AddUnitLimit`) are the army's, not the factory's; a map rule that
+  adds a unit to a factory's list at a time (the editor's `unlock_*[]`) finds no factory while it is a ruin, and the
+  unit is not added - as in the single game.
 - **No cheat keys** (`dokeys.lgc`).
 - The script variables of this machine's own - the music, the Esc menu, the end screen, the registry's player
   (`LOCOFIX_DET_SVSKIP` in `mp.cpp`) - are outside the hash; the bytecode is hashed too, because `iff` turns into a
-  jump after it first holds.
+  jump after it first holds. `tools/test_script_view_vars.py` keeps the list whole (determinism-rules.md rule 15).
 
 ## 9. The hash and a desync
 
@@ -563,8 +580,10 @@ Tab opens a line at the bottom of the screen (not while the Esc menu is open); w
 the line - printable characters, Backspace, Ctrl+V; Enter sends it, Esc or Tab closes it, and nothing reaches the
 game. A line has at most 100 printable ASCII characters and travels in its own packets between the turns'
 (`CHAT_MAGIC`); the last 6 lines are shown for 15 s, and at most 3 of the other player's lines a second (a flood is
-read and dropped). System lines (the game's own, such as the hint at the start) are drawn in another colour. The
-chat does not touch the simulation.
+read and dropped). System lines (the game's own, such as the hint at the start, in the pack's language) are drawn
+in another colour. The chat is drawn at the interface's size (as the pause and the keys' card), its lowest box above
+the state bar, and a line too wide for the picture is wrapped at its spaces onto more rows. The chat does not touch
+the simulation.
 
 "Nothing reaches the game" takes two messages per key: the game's loop translates its messages (`TranslateMessage`),
 so a key press has a `WM_CHAR` behind it, and the game reads most of its hotkeys from that one (`Player_HandleHotkey`
@@ -663,7 +682,8 @@ kept) ends the match. Chat lines on their way when the connection broke are not 
 picture with it; the connection is made on a thread of its own. A small window over the game's says "The connection
 to the other player was lost.", the try under way or the seconds to the next (`MpLost`, `MpLostTry`, `MpLostWait`),
 and has a button to leave the match (`MpLostLeave`); the game's keys and clicks are dropped meanwhile. In exclusive
-full screen the window may not show; the match waits all the same.
+full screen the window may not show; the match waits all the same. A connection lost while the match is paused
+(section 14) is made again the same way; the pause goes on after it.
 
 **The log.** `logs\mp.txt`: `LOST step <n>: <why>`, a `RECOVER try <n> at <ms>: <why> - the next in <s> s` for each
 failed try ("did not get out, not counted" when so), `RESUME mine need .. next .., theirs ..: <n> packets sent again`
@@ -765,3 +785,163 @@ below CANCEL, or in place of the waiting line when three addresses fill the page
 
 Not checked in the game yet (2026-12-16): the menu's exchange on a local network and through the internet, the
 match's, the words on the page in each language, the report's zip; the rig's jobs are in changes.md 355.
+
+## 14. The pause
+
+A match stops only for both players, at the same step, and goes on at the same step: everything that stops it or
+lets it go on travels as a command of the turns (section 6), so both machines run the same rules on the same
+commands in the same order and come to the same decision without a word more (the rules are kept per player, so
+more players need no other ones). Nothing of the pause is a message of
+its own, and the turns never stop: so no new kind of wait, timeout or recovery exists - section 5's, 11's and 12's
+hold as they are.
+
+**The command.** `C_PAUSE` (protocol 11), no object, one number: 1 the player pressed P, 2 this machine's Esc menu
+opened, 3 it closed. Given by `mp_wndproc` (P) and `mp_step` (the menu's `MENU_STATE`, this machine's own, read at
+each step: a change becomes a command) into the turn's commands as any other; checked (`owned`: no object, exactly
+one raw argument of 1-3) and run at the start of its turn, army 0's first. The army is the machine it came from
+(section 6). A hostile game can send it at any rate: each one only moves the rules below one step, and a pause still
+needs every other player's P.
+
+**The rules** (`mp_pause.h`, the same on every machine, counted in turns - 64 ms of wall time at the match's pace,
+whatever its speed). They are kept per player - asking, the time of the ask, the wait after one, the menu open -
+by the player's index (today the army), for `players` active players; nothing in them counts two:
+- P with nothing of this player's asked: this player asks. An ask stands 234 turns (15 s); not answered, it lapses.
+- When every active player asks, the match pauses ("by consent"); the asks are spent.
+- P while this player asks: the ask is withdrawn.
+- After a lapse or a withdrawal the player's own next ask is not taken for 156 turns (10 s): no ask after ask.
+  Joining another player's ask is never too soon.
+- P during a pause by consent: the pause ends in 47 turns (3 s, "going on in 3, 2, 1"); P meanwhile does nothing.
+- Every active player's Esc menu open: the match pauses; one of them closed: it goes on at once (that player plays,
+  the others are still in the menu). Asks and a pause by consent go their own way meanwhile; the match is held while
+  either holds it.
+- None of it after the match is decided (`OVER`): there is nothing left to hold, and a C_PAUSE then is left out on
+  both.
+
+**What the hold is.** The turns go on (a packet every 4 steps, the chat in between, the step's hash compared - a
+pause that differed would show as a DESYNC), and so does the picture; the world does not move:
+- `GameWorld_Run` updates only the menu's objects (the engine's own branch for a paused game, 0x423afb, taken also
+  while the match is held), not the world's;
+- the script's main runs only `MenuEnd()` and `MenuTact()` (the call at 0x4236fb, by the functions' symbols): the
+  Esc menu and the end screen work, the map's logic (`PvpTact`, `GameTact`, a map's own) does not run;
+- the game time: the engine's own pause, `World_Pause` at the hold's start and `World_Resume` at its end - the clock
+  runs meanwhile (the menu's delays read it) and is put back with every object's time when the hold ends, so the
+  match goes on as if no time had passed: no factory's queue, no unlock of a map rule, no arrival moved on. The
+  engine's pause flag itself (0x10) is not left set: it would leave out every player's input;
+- the wind (`determinism.cpp`'s squall step) and the rain's drops stand; the world's sounds are stopped once
+  (`StopSFX(-1)`, as the single game's menu does).
+
+**Input in a hold.** The player's input runs as ever: the camera, the zoom, the minimap, the selection, the mouse's
+hints, the chat, the Esc menu, F1. A selection and a bar slot are commands that run in a hold; any other command a
+player gives in it becomes none ("No orders during the pause" for a moment; a click that only selects says nothing).
+A command can still come to its turn in a hold: the turns between an order and its turn are DELAY (section 5), and
+a hostile game may send anything. So each command of a turn in a hold is judged by the turn it was sent in (its turn
+less DELAY), the same on both machines: one sent before the hold began (the player did not see it yet) is kept and
+runs, in its order, at the turn the hold ends - not in the hold, where an order that started a factory or a timer
+would count the time the clock is put back; one sent after it is left out (a `REJECT` line, "the match is paused" under it). A `C_PAUSE` has its `X`
+line as any command that ran.
+
+**Recovery, leaving, the end, the 60 s.**
+- A connection lost in a hold is made again as any other (section 12): the turns stand while it is, and with them
+  every count above (an ask, the 3 s); after `RESUMED` the hold goes on where it was. The lost connection's small
+  window and its way out are there as ever; the two waits do not wait for each other.
+- Leaving in a hold: the Esc menu works in it, so its way out does, and the window's close; both send `BYE`, and the
+  other game ends with "The other player left the match.", held or not. A killed game sends none: the other makes
+  the connection again until its tries are used up (section 12). A hold has no limit of its own: either player can
+  always leave.
+- The end of a match cannot come in a hold (the map's logic that decides it does not run), and no hold begins after
+  it (above). The end screen's `Pause(1)` is the engine's own, as before.
+- The 60 s limit (section 5) is a turn's packet that does not come; in a hold the packets go every turn, so a hold
+  of any length never meets it.
+- Single game: nothing changes. P there is what it was (nothing outside the developer's build list, `dokeys.lgc`).
+  In a match the P key's press and character are taken before the game sees them; in the chat's line P is a letter.
+
+**On the screen** (`mp_draw_pause`, drawn with the chat over the picture and over the Esc menu): in a hold PAUSE in
+large letters at the bottom centre, above the chat's lines however many there are (and the line being written), the
+chat itself above the state bar at every interface size - and while this machine's Esc menu is open (the state bar
+hidden) at the very bottom of the picture, under the menu's panel and its CONTINUE button and clear of the minimap's
+corner, which stays (a row too wide is wrapped), the chat's lines then above it -, and a line under it - "P: go on", "Going on in 3", "Both
+players are in the menu" -; otherwise the asks ("The other player asks for a pause - P: agree", "You asked for a
+pause - P: withdraw") and "The other player is in the menu". The texts are the packs' `MpPause*` keys of `[Editor]`;
+the keys' card has the P row in a match. The log: `PAUSE ask`, `PAUSE lapsed`, `PAUSE withdrawn`, `PAUSE held turn
+<n> step <s> (consent | menus)`, `PAUSE count turn <n>`, `PAUSE go on turn <n> step <s> after <k> turns, <m> commands
+kept`.
+
+**More than two players.** The wire carries the pause as any command: its player is the command's army byte, which
+the receiver sets from the machine it came from (up to 255), and the rules index by it up to `MAX_PLAYERS` (8). What
+still assumes two, and would change with a third machine (not changed now):
+- the turns: one connection and one other machine's packet a turn, merged as army 0's then army 1's (`mp_step`,
+  `exchange`, `read_packet`, the recovery's one connection and `RESUME`);
+- `g_army` as 0 or 1 (`& 1` at the start), `owned()` refusing an army above 1, `1 - g_army` as "the other" in the
+  interface's tests (section 7) and the enemy bits of `factions.cpp`;
+- `g_pause.players = 2` at the level's start, and the words "the other player" on the screen (asks, the menu, the
+  chat's "Opponent");
+- the scripts' match: `PvpSide`, `pvp_result` of two armies, `share_build_lists` of armies 0 and 1, the hit points
+  of armies 0, 1 and 3 in `PvpInit`;
+- the handshake: one Hello each way, one peer of the menu.
+
+**No darkening under the menu.** The single game darkens the map while its Esc menu is open by the map's
+light (`SetGamma`), which the logic reads back (section 8): a match's menu leaves the light alone, and the map
+keeps its colours under it. (A darkening painted into the palettes alone was tried and taken out: the objects
+turned green while the ground kept its colours, seen in the rig 2026-12-17.)
+
+## 15. Every player's own options
+
+Each player keeps their own settings in a match - the mouse buttons, the interface, the sound, the minimap and the
+rest - and a setting may change only what that player sees, hears, or how their keys and buttons are read: never
+the simulation, the step's hash or a message of the match. That is what lets two players (and later more) set
+them each their own way. Where an option must be the same for all, the handshake compares it or the match sets it
+aside. Checked 2026-12-17; the two tests below keep it so for options added later.
+
+| Option | Where it is kept | Who reads it | Ends in |
+|---|---|---|---|
+| Sound and music volume (OPTIONS page, main menu's page) | registry Players `sound`, `music` (0-29) | the pages (`SetSound` / `SetMusic`), `MenuTact`'s first step (skipped variables), `sound_volumes.cpp` at a level's load | sound |
+| Swap the mouse buttons (both pages) | Players `mouse_swap` | `InitDefault` at the level's start and the page: `SetMouseClick` - which physical button is the engine's first (`g_inputFirstButtons` 0x47b1c8, read by `Mouse_HandleMessage`) | input (below) |
+| Interface size, editor's interface size (both pages) | Players `InterfaceScale`, `EditorInterfaceScale` | `interface_scale.cpp` | view: the interface's pictures and the state bar's tiles are interface objects, outside the hash, their random draws the drawing's |
+| Minimap size | Players `MinimapSize` | `minimap.cpp` | view |
+| Overlapping shadows | Players `MergedShadows` | `shadow_stencil.cpp` | view |
+| Processor cores | Players `Cores` | `thread_pool.cpp`, whose only users are the map editor's ground loops | the editor; never a match |
+| State bar on or off | Players `pstatebar<n>` | `InitDefault`, the menus (`SetStateBar`) | view |
+| Difficulty | Players `d<n>` | `GetDifficulty` | nothing in a match: it answers 2 there (`basefunctions.lgc`), and `PvpInit` sets the same hit points for both armies |
+| Player's name, scores, rank, campaign place | Players `p<n>`, `pd`, `l`, `r`, `s`, `c`, `campaign`, `campaign_place` | the main menu, the end screen (after the result), `InitDefault` writes the campaign place | the menus; never read by the logic |
+| Resolution, full screen, colour depth, device, window's place (launcher, engine) | `ScreenX`, `ScreenY`, `FullScreen`, `BPP`, `Device`, `WindowPositionX/Y` | `World_Construct`, `Graphics_Init`, `resolutions.cpp` | view (a bigger view draws more, from the drawing's own random numbers: `draw_random.cpp`) |
+| Drawing layer (launcher) | `DrawLayer`, `GraphicsApi` | `draw_gateway.cpp` | view: a match of two layers stays the same (mp-test) |
+| Frame limit, FPS counter (launcher) | `FrameLimit`, `FpsCounter` | `frame_limit.cpp` | view: a match's frame is 16 ms whatever the limit (section 5) |
+| Low detail, triple buffer, high-quality sound (engine; not shown) | `LowDetail`, `TripleBuffer`, `SoundHighQuality` | `Graphics_Init`, `World_Construct` | view / sound (LowDetail is tested nowhere but at its read) |
+| Language (launcher) | `Language` | `language.cpp` | compared: texts are shown only, the packs' scripts are compared by their logic (section 3) |
+| Mods on (launcher) | `Mods` | `mods.cpp` | compared: the mods in use are part of the Hello |
+| Cheat keys, all missions open (launcher) | `Cheats`, `UnlockMissions` | `options.cpp` | set aside: a match's scripts always get the off files |
+| Updates (launcher) | `Update*` | `update_check.cpp` | the launcher |
+| Zoom's glide, limit, filter (test values) | `ZoomGlide`, `ZoomMaxPixels`, `ZoomFilter` | `zoom.cpp`, `zoom_view.cpp` | view |
+| The editor's settings | `Editor*`, `EditorProfile` | the editor | the editor; never a match |
+| The engine's debug keys | `objects.res`'s constants (DebugMode), not the player's | `GameWorld_Run` | compared: `objects.res` is part of the Hello |
+| Keys (hotkeys) | - | the input phase | the camera, the zoom, the minimap, the chat, F1 and the Esc menu are the view; every order - selection, the bar's numbers, R, D, Space, the factory's F-keys, P - becomes a command (section 6) or is left out; the speed keys are taken back every step (section 5) |
+
+**The mouse buttons in a step.** The swap only tells `Mouse_HandleMessage` which physical button sets the engine's
+INPUT_FIRST and which INPUT_SECOND. The local player's `Player_HandleInput` reads those two in the input phase, and
+the world functions it calls are intercepted there (section 6): a command carries the object, the point, the order -
+never a button - so a click of the swapped button makes the same command the unswapped one makes. The other
+player's `Player` is a computer's on this machine (it reads no mouse), the cursor's picture (`Cursor_SetCursor`) is
+the view, the flagman is set by `C_FLAGMAN` alone, and no script of the simulation reads the input in a match
+(`DoKeys` returns at once; the test below). The menus take the physical buttons whatever the swap: `Menu_Update`
+turns the left button's click into `MenuLClick` (bit 0 of the mouse's buttons) and the right one's into `MenuRClick`,
+and every page of the game reads `MenuLClick` (`MenuVid`). So after the swap the settings' row SWAP MOUSE BUTTONS
+still answers the left button, as every menu does, and switches back with it; a right click on it does nothing (seen
+in the rig, 2026-12-17) - in the single game alike. A player can always switch it back.
+
+**Kept so for what comes later.**
+- `tools/test_player_options.py` (CI) finds the options by itself: the names the settings pages write (`SetReg` of
+  our scripts, and the original's three), and the registry names LocoFix reads or writes. Every place in LocoFix
+  that names one must be in its `READERS` with what it does with it; a new option, or an old one read in a new place,
+  fails until that is said - after checking it.
+- `tools/test_script_view_vars.py` (CI; with `--game` on a built game) follows the PvP levels' call graphs as a match
+  compiles them (`#ifdef PVP` decided, code after a body's first `return` left out): a new global of the OPTIONS
+  page is hashed unless skipped, a skipped one may not be read by the simulation, and a simulation function that
+  calls a script function reading this machine's state (determinism-rules.md rule 14: `GetReg` - every option -,
+  the input, the screen, files ...) fails unless `LOCAL_READS` says why its answer does not reach the match.
+
+**A proposal, not done:** the skip list could become a rule for the OPTIONS page: every script global whose name
+begins with `opt_` skipped by its prefix (`sv_skipped` in `determinism.cpp`), as all of `optfields.lgc`'s already
+do. The risk is small and checked: the test fails when the simulation reads a skipped name, and `opt_` is used by
+nothing else. The Esc menu's and the end screen's older names (`menu_*`, `MENU_*`, `curr_page` ...) share no prefix
+and would stay listed. A marked block (every global between two marker variables skipped by its symbol's index)
+would cover those too, but depends on the order the compiler meets the includes - more to get wrong.

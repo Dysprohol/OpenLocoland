@@ -60,6 +60,7 @@
 #include "lan_auth.h"
 #include "mods.h"
 #include "mp_files.h"
+#include "mp_pause.h"
 
 #include "patch.h"
 #include "game_loop.h"
@@ -92,6 +93,23 @@
 extern "C" int g_det_phase;           // determinism.cpp: the phase of the frame ('i' while Player_HandleInput runs)
 extern "C" int g_mp_army = 0;         // the local army, for the naked stubs below
 extern "C" uint32_t g_factions_enemy_bits;   // factions.cpp: the army bits of the player's enemy (its enemy tests)
+
+// The match held (docs/dev/lockstep-design.md section 14): GameWorld_Run's choice between the world's objects and
+// the menu's alone (0x423afb: test byte [edi+4],0x10 / je 0x423b1d - the engine's paused game) takes the menu's also
+// while the match is held, without the pause flag, which would leave out the players' input as well.
+extern "C" int g_mp_held = 0;
+extern "C" uintptr_t g_mp_menu_objects = 0x423b01, g_mp_world_objects = 0x423b1d;
+extern "C" __declspec(naked) void mp_objects_or_menu() {
+    __asm {
+        test byte ptr [edi + 4], 0x10
+        jnz menu_only
+        cmp dword ptr [g_mp_held], 0
+        jnz menu_only
+        jmp dword ptr [g_mp_world_objects]
+    menu_only:
+        jmp dword ptr [g_mp_menu_objects]
+    }
+}
 
 // Whose orders a unit takes (mp_commander, below): a train's cars their locomotive's army, anything else its own.
 extern "C" int __cdecl mp_can_command(void* unit, uint32_t army);
@@ -299,6 +317,10 @@ void det_request_dump(unsigned step); // determinism.cpp: every object and scrip
 void det_flush();                     // determinism.cpp: its log written out
 void desync_report(bool hosting, const std::string& facts, const std::wstring& ended, bool ask);   // report.cpp: the zip, the question
 extern "C" IMAGE_DOS_HEADER __ImageBase;
+extern "C" uintptr_t g_det_target[5];   // determinism.cpp: what its wrappers of GameWorld_Run's calls call (0: the script)
+extern "C" void det_wrap_0();          // determinism.cpp: its wrapper of the script's call
+bool menu_open();                       // below: this machine's Esc menu is open
+int interface_scale();                  // interface_scale.cpp: the interface's size, 1-3
 
 void repair_choice_go(void* car);   // repair_choice.cpp
 bool repair_choice_hooked();        // repair_choice.cpp: the key R's hook is in (installed before install_mp)
@@ -460,11 +482,12 @@ bool decode(const Arg& a, uint32_t& out) {
 // ---- commands ----
 enum Type : uint8_t {
     C_ACTION = 1, C_MOVE, C_SETCMD, C_DETACH, C_CLEAR, C_FLAGMAN, C_DEPO_REPLACE, C_DEPO_REMOVE, C_DEPO_PAUSE,
-    C_DEPO_UP, C_DEPO_DOWN, C_FIRE, C_BEHAVE, C_REPAIR, C_BARSLOT, C_SPEED, C_TRAIN_DEATH, C_KILL
+    C_DEPO_UP, C_DEPO_DOWN, C_FIRE, C_BEHAVE, C_REPAIR, C_BARSLOT, C_SPEED, C_TRAIN_DEATH, C_KILL,
+    C_PAUSE   // protocol 11: the pause's rules (mp_pause.h), no function of the engine
 };
 const char* const TYPE_NAMES[] = {"?", "action", "move", "setcmd", "detach", "clear", "flagman", "depo-replace",
                                   "depo-remove", "depo-pause", "depo-up", "depo-down", "fire", "behave", "repair",
-                                  "barslot", "speed", "train-death", "kill"};
+                                  "barslot", "speed", "train-death", "kill", "pause"};
 // The messages of the match (Command, PacketHead, Hello) go as they lie in memory: every field at its natural
 // alignment, the gaps as fields of their own, the sizes pinned below - the same bytes from any compiler.
 // Their numbers are little-endian and their floats IEEE 754, as on the x86 this DLL is made for.
@@ -489,7 +512,18 @@ bool g_executing = false;
 
 bool intercepting() { return g_on && !g_executing && g_det_phase == 'i'; }
 
+void pause_note(int which);   // the pause's line of a moment on the screen (below)
+constexpr int NOTE_NO_ORDERS = 1, NOTE_TOO_SOON = 2, NOTE_LAPSED = 3;
+
 void enqueue(Type type, const void* self, std::initializer_list<uint32_t> args) {
+    // the match held (section 14): a selection and a bar slot still go; any other order becomes none - a click that
+    // only selects (the clicked unit's salute, ACT 9) says nothing, anything else says why
+    if (g_mp_held && type != C_FLAGMAN && type != C_BARSLOT) {
+        const bool salute = type == C_ACTION && args.size() && *args.begin() == 9;
+        if (!salute) pause_note(NOTE_NO_ORDERS);
+        if (g_log) std::fprintf(g_log, "I %u a%d %s - none: the match is paused\n", det_step(), g_army, TYPE_NAMES[type]);
+        return;
+    }
     Command c = {};
     c.type = type;
     c.army = static_cast<uint8_t>(g_army);
@@ -579,14 +613,17 @@ int __fastcall s_action(void* t, void* e, uint32_t act, uint32_t a, uint32_t b, 
     return orig ? orig(t, e, act, a, b, c) : 0;
 }
 
-void log_command(const char* what, unsigned step, const Command& c) {
+// `why` on a line of its own after it (mp-test's summarize.py compares the whole of "<what> <step> a<army> <type> ..."
+// of Q, X, REJECT and SKIP lines)
+void log_command(const char* what, unsigned step, const Command& c, const char* why = nullptr) {
     if (!g_log) return;
-    std::fprintf(g_log, "%s %u a%d %s self %d:%u", what, step, c.army, c.type <= C_KILL ? TYPE_NAMES[c.type] : "?", c.self.tag,
+    std::fprintf(g_log, "%s %u a%d %s self %d:%u", what, step, c.army, c.type <= C_PAUSE ? TYPE_NAMES[c.type] : "?", c.self.tag,
                  c.self.v);
     // nargs as the packet says, up to 255: only the six there are (the left-out ones are logged before this check too)
     const int n = c.nargs < 6 ? c.nargs : 6;
     for (int i = 0; i < n; ++i) std::fprintf(g_log, " %d:%u", c.args[i].tag, c.args[i].v);
     std::fputc('\n', g_log);
+    if (why) std::fprintf(g_log, "  - %s\n", why);
 }
 
 float g_speed = 1.0f;   // the game speed both machines agree on
@@ -1720,7 +1757,7 @@ static_assert(sizeof(HelloMore) == 24 && offsetof(HelloMore, edition) == 8, "a H
 static_assert(sizeof(Hello) <= MAX_RECORD && sizeof(PacketHead) + (MAX_TURN_COMMANDS + 1) * sizeof(Command) <= MAX_RECORD,
               "a message longer than a record");
 constexpr uint32_t HELLO_MORE = 0x524f4d48;   // "HMOR"
-constexpr uint32_t HELLO = 0x4f4c4c48, PROTOCOL = 10;   // 3: the chat (CHAT packets); 4: the money at the start; 5: records;
+constexpr uint32_t HELLO = 0x4f4c4c48, PROTOCOL = 11;   // 3: the chat (CHAT packets); 4: the money at the start; 5: records;
                                                       // 6: the script's logic in place of the language's script files;
                                                       // 7: the echoes before the Hellos, the host's turn delay in its Hello;
                                                       // 8: recovery messages and pictures of the world's types;
@@ -1731,6 +1768,7 @@ constexpr uint32_t HELLO = 0x4f4c4c48, PROTOCOL = 10;   // 3: the chat (CHAT pac
                                                       //    scripts apart, the edition told (both in HelloMore, after
                                                       //    the Hello), the lists of the files that differ
                                                       //    (FILES_LIST) after Hellos that disagree
+                                                      // 11: the pause's command (C_PAUSE, lockstep-design.md section 14)
 constexpr uint32_t FILES_LIST = 0x4c46504d, FILES_PART = 0x5046504d;   // "MPFL" the count of parts, "MPFP" a part
 constexpr size_t FILES_PART_BYTES = 3500;   // a part's text: a record holds 4096
 constexpr unsigned FILES_MAX_PARTS = 64;
@@ -2063,7 +2101,7 @@ constexpr int CHAT_PER_SECOND = 3;
 // A line's class: the player's own, the other player's, or this game's own word to the player (a system line: no
 // name before it, its own colour, never sent).
 enum ChatKind { CHAT_MINE, CHAT_THEIRS, CHAT_SYSTEM };
-struct ChatLine { std::string text; ChatKind kind; DWORD at; };
+struct ChatLine { std::string text; ChatKind kind; DWORD at; std::wstring shown; };   // shown: a system line in the pack's language
 std::vector<ChatLine> g_chat;          // the last lines, oldest first
 std::vector<std::string> g_chat_out;   // written here, to go with the next turn's packet
 bool g_typing = false;
@@ -2084,7 +2122,7 @@ void chat_add(const std::string& text, ChatKind kind) {
         if (now - second >= 1000) { second = now; count = 0; }
         if (++count > CHAT_PER_SECOND) return;
     }
-    g_chat.push_back({text, kind, GetTickCount()});
+    g_chat.push_back({text, kind, GetTickCount(), {}});
     if (g_chat.size() > CHAT_LINES) g_chat.erase(g_chat.begin());
     // The log says only that a side wrote a line - never what, nor how long it was: what the players tell each
     // other is theirs, and the logs are sent around (a report, a test's zip). The game's own lines stay as text.
@@ -2409,8 +2447,11 @@ void exchange(unsigned turn, unsigned step, uint32_t hash, std::vector<Command>&
         first_connection();
         g_resumable = true;   // from here a lost connection is made again
         // the match begins: how to write to the other player
+        // (the log keeps the English line; the screen the pack's, MpChatHint)
         chat_add("Hint: You can communicate with your opponent by pressing TAB, writing the message and then pressing ENTER.",
                  CHAT_SYSTEM);
+        g_chat.back().shown = ui_wtext("MpChatHint", "Hint: You can communicate with your opponent by pressing TAB, "
+                                       "writing the message and then pressing ENTER.");
         controls_card_match_start();   // the keys, at the top centre for a while (controls_card.cpp)
     }
     drop_test(step);
@@ -2898,7 +2939,240 @@ void share_build_lists() {
                factories.size(), all.size(), added);
 }
 
+// LOCOFIX_MP_DEPOTEST=<step>@<x>,<y>:<what>[;...] (test mode, LOCOFIX_TEST=1; the same on both machines): at that
+// step the factory (VID 102) nearest the point, within 64 px: k destroyed (ACT_DAMAGE beyond its hit points), a<n>
+// made army n's (ACT_SET_ARMY: the engine's capture, its event and message), l<nvid> that unit added to its build
+// list (ACT_ADD_ITEM). Every factory's place, army and build list goes to mp.txt (DEPOS) at those steps and every 512
+// steps while it is set - so a rig run shows that a factory reborn from its ruin has its own list again
+// (docs/dev/lockstep-design.md section 8).
+struct DepoAct { unsigned step; int x, y; char what; int value; };
+std::vector<DepoAct> g_depo_acts;
+constexpr int DEPO_NEAR = 64, ACT_ADD_ITEM = 54, ACT_SET_ARMY = 97, ACT_DAMAGE = 85;
+
+void depo_test_parse(const char* text) {
+    for (const char* p = text; *p;) {
+        DepoAct a = {};
+        char what = 0;
+        int used = 0;
+        if (std::sscanf(p, "%u@%d,%d:%c%d%n", &a.step, &a.x, &a.y, &what, &a.value, &used) >= 4 && used > 0 &&
+            (what == 'k' || what == 'a' || what == 'l')) {
+            a.what = what;
+            g_depo_acts.push_back(a);
+        } else if (std::sscanf(p, "%u@%d,%d:k%n", &a.step, &a.x, &a.y, &used) == 3 && used > 0) {
+            a.what = 'k';
+            g_depo_acts.push_back(a);
+        }
+        const char* next = std::strchr(p, ';');
+        if (!next) break;
+        p = next + 1;
+    }
+}
+
+void depo_test(unsigned step) {
+    if (g_depo_acts.empty()) return;
+    const uint8_t* map = *reinterpret_cast<const uint8_t* const*>(G_OBJECT_MAP);
+    if (!map) return;
+    std::vector<void*> factories;
+    void* const* units = *reinterpret_cast<void* const* const*>(map + 0x40);
+    for (int i = 0; units && i < *reinterpret_cast<const int*>(map + 0x38); ++i)
+        if (units[i] && is_factory(units[i])) factories.push_back(units[i]);
+    bool list = step % 512 == 0;
+    for (const DepoAct& a : g_depo_acts) {
+        if (a.step != step) continue;
+        list = true;
+        void* best = nullptr;
+        float best_d = static_cast<float>(DEPO_NEAR * DEPO_NEAR) + 1.0f;
+        for (void* f : factories) {
+            const float dx = at<float>(f, 0x30) - static_cast<float>(a.x), dy = at<float>(f, 0x34) - static_cast<float>(a.y);
+            if (dx * dx + dy * dy < best_d) { best_d = dx * dx + dy * dy; best = f; }
+        }
+        F4 act = best ? action_of(best) : nullptr;
+        if (g_log) std::fprintf(g_log, "DEPOTEST step %u at %d,%d: %c%d %s\n", step, a.x, a.y, a.what, a.value,
+                                act ? "done" : "no factory there");
+        if (!act) continue;
+        g_executing = true;
+        if (a.what == 'k') act(best, nullptr, ACT_DAMAGE, 1000000, 0, 0);
+        else if (a.what == 'a') act(best, nullptr, ACT_SET_ARMY, static_cast<uint32_t>(a.value & 3), 0, 0);
+        else act(best, nullptr, ACT_ADD_ITEM, static_cast<uint32_t>(a.value), 0, 0);
+        g_executing = false;
+    }
+    if (!list || !g_log) return;
+    for (void* f : factories) {
+        std::fprintf(g_log, "DEPOS step %u: %d,%d a%u alive %d list", step, static_cast<int>(at<float>(f, 0x30)),
+                     static_cast<int>(at<float>(f, 0x34)), army_of(f), at<int>(f, O_ANIMATION) >= ANI_DEATH ? 0 : 1);
+        const int n = at<int>(f, 0x94);
+        const short* items = at<short*>(f, 0x9c);
+        for (int k = 0; items && k < n && k < 64; ++k) std::fprintf(g_log, " %d", items[k]);
+        std::fprintf(g_log, "\n");
+    }
+}
+
+// ---- the pause (docs/dev/lockstep-design.md section 14) ----
+// The rules are mp_pause.h's; here the commands go to them in their turns, and what they decide is done: the match
+// held (g_mp_held: the objects' updates and the map's logic left out, World_Pause's clock) or let go on, at the same
+// step on both machines.
+mp_pause::State g_pause;
+std::vector<Command> g_kept;    // commands sent before the hold began, which came to their turn in it: run at its end
+bool g_menu_said = false;       // this machine's Esc menu as last told the other (C_PAUSE MENU_OPEN / MENU_CLOSED)
+unsigned g_held_turn = 0;       // the turn the hold began (the log)
+int g_note = 0;                 // the line of a moment (NOTE_*) and since when
+DWORD g_note_at = 0;
+constexpr DWORD NOTE_MS = 3000;
+constexpr uintptr_t WORLD_PAUSE = 0x41fc20, WORLD_RESUME = 0x41fc40, G_SOUND = 0x5d3a54, STOP_SFX = 0x444740;
+constexpr uint32_t WORLD_PAUSED = 0x10;
+
+void pause_note(int which) {
+    g_note = which;
+    g_note_at = GetTickCount();
+}
+
+// A C_PAUSE of this machine's into the next turn's packet: P, or its menu opened or closed.
+void pause_command(uint32_t value) {
+    Command c = {};
+    c.type = C_PAUSE;
+    c.army = static_cast<uint8_t>(g_army);
+    c.nargs = 1;
+    c.args[0] = Arg(RAW, value);
+    g_pending.push_back(c);
+    if (g_log) std::fprintf(g_log, "I %u a%d pause\n", det_step(), g_army);   // the value: its Q line
+}
+
+bool in_level() {
+    uint8_t* w = world();
+    return w && !(at<uint32_t>(w, WORLD_FLAGS) & 0x20);
+}
+
+// mp_wndproc's P. What it will mean is decided in its turn; only an ask of this army that would not be taken yet
+// (after a lapse or a withdrawal) is said here at once, and P during the count to go on does nothing.
+void pause_key() {
+    if (!g_on || !g_net || g_match_over || !in_level()) return;
+    const unsigned turn = det_step() / TURN_STEPS;
+    if (g_pause.consent == mp_pause::COUNTING) return;
+    const int me = g_army;   // the player's index in the pause's rules: its army
+    if (g_pause.consent == mp_pause::NONE && g_pause.player(me) && !g_pause.asking[me] && !g_pause.other_asks(me) &&
+        turn < g_pause.cool_until[me]) {
+        pause_note(NOTE_TOO_SOON);
+        return;
+    }
+    pause_command(mp_pause::PRESS);
+}
+
+// mp_step, each step: this machine's Esc menu opened or closed - a command for the pause's rules. (The menu does not
+// darken the map in a match: menutact.lgc leaves the light alone, lockstep-design.md section 8.)
+void watch_menu() {
+    const bool open = menu_open();
+    if (!g_net || g_match_over || open == g_menu_said) return;
+    pause_command(open ? mp_pause::MENU_OPEN : mp_pause::MENU_CLOSED);
+    g_menu_said = open;
+}
+
+void hold(bool on, unsigned turn, unsigned step) {
+    uint8_t* w = world();
+    if (!w) return;
+    uint32_t& flags = at<uint32_t>(w, WORLD_FLAGS);
+    using World_t = void(__fastcall*)(void* world, void* edx);
+    if (on) {
+        // World_Pause keeps the clock's time (g_pauseTime) and sets the flag, which goes again at once: the clock runs
+        // on for the menu's delays and is put back by World_Resume at the end
+        if (!(flags & WORLD_PAUSED)) {
+            reinterpret_cast<World_t>(WORLD_PAUSE)(w, nullptr);
+            flags &= ~WORLD_PAUSED;
+        }
+        g_mp_held = 1;
+        g_held_turn = turn;
+        if (void* sound = *reinterpret_cast<void**>(G_SOUND))   // the world's sounds stop (view: this machine's own)
+            reinterpret_cast<void(__fastcall*)(void*, void*, int)>(STOP_SFX)(sound, nullptr, -1);
+        if (g_log) std::fprintf(g_log, "PAUSE held turn %u step %u (%s)\n", turn, step,
+                                g_pause.consent != mp_pause::NONE ? "consent" : "menus");
+        patch::log("mp: the match is paused at step %u", step);
+        return;
+    }
+    flags |= WORLD_PAUSED;
+    reinterpret_cast<World_t>(WORLD_RESUME)(w, nullptr);   // the clock and every object's time back, the flag off
+    g_mp_held = 0;
+    if (g_log) std::fprintf(g_log, "PAUSE go on turn %u step %u after %u turns, %zu commands kept\n", turn, step,
+                            turn - g_held_turn, g_kept.size());
+    patch::log("mp: the match goes on at step %u", step);
+    std::vector<Command> kept;
+    kept.swap(g_kept);
+    for (const Command& c : kept) execute(c, step);
+}
+
+// One C_PAUSE of a turn: checked as any command (untrusted: the other machine's), then the rules.
+void pause_run(const Command& c, unsigned turn, unsigned step) {
+    const bool ok = g_pause.player(c.army) && c.self.tag == RAW && c.self.v == 0 && c.nargs == 1 && c.args[0].tag == RAW &&
+                    mp_pause::valid(c.args[0].v);
+    if (!ok || g_match_over) {
+        if (log_left_out()) log_command("REJECT", step, c, ok ? "the match is decided" : nullptr);
+        return;
+    }
+    static const char* const EVENTS[] = {"ask", "agreed", "withdrawn", "too soon", "count", "ignored", "menu"};
+    log_command("X", step, c);   // run by the rules on every machine, as any command (its X line: mp-test's summary)
+    const mp_pause::Event e = g_pause.command(c.army, c.args[0].v, turn);
+    if (g_log) std::fprintf(g_log, "PAUSE %s a%u value %u turn %u step %u\n", EVENTS[e], c.army, c.args[0].v, turn, step);
+}
+
+// A turn's commands with the pause's rules (mp_step): the asks' lapse, the commands in their order, then the hold
+// begun or ended. Run for every turn, with commands or not.
+void run_turn(unsigned turn, unsigned step, std::vector<Command>* cmds) {
+    if (!g_match_over) {
+        const unsigned lapsed = g_pause.tick(turn);
+        for (int p = 0; p < g_pause.players && p < mp_pause::MAX_PLAYERS; ++p)
+            if ((lapsed >> p) & 1u) {
+                if (g_log) std::fprintf(g_log, "PAUSE lapsed a%d turn %u\n", p, turn);
+                if (p == g_army) pause_note(NOTE_LAPSED);
+            }
+    }
+    if (cmds)
+        for (const Command& c : *cmds) {
+            if (c.type == C_PAUSE) { pause_run(c, turn, step); continue; }
+            const unsigned sent = turn >= DELAY ? turn - DELAY : 0;
+            const mp_pause::Fate f = g_pause.fate(sent, c.type == C_FLAGMAN || c.type == C_BARSLOT);
+            if (f == mp_pause::RUN) execute(c, step);
+            else if (f == mp_pause::KEEP) { g_kept.push_back(c); if (log_left_out()) log_command("KEEP", step, c, "sent before the pause: runs at its end"); }
+            else if (log_left_out()) log_command("REJECT", step, c, "the match is paused");
+        }
+    if (!g_match_over)
+        if (const int s = g_pause.settle(turn)) hold(s > 0, turn, step);
+}
+
 }  // namespace
+
+// ---- the match held: the script's main and the objects' updates (section 14) ----
+// GameWorld_Run's call of the script's main (0x4236fb, World_CallScript(-1)): while the match is held only MenuEnd()
+// and MenuTact() run - the end screen and the Esc menu, this machine's own -, not the map's logic. Script functions
+// are called by their symbol's index (Script_CallFunction), looked up once a level.
+using CallScript_t = int(__fastcall*)(void* world, void* edx, int function, void* object, int arg);
+constexpr uintptr_t WORLD_CALL_SCRIPT = 0x41f590, MAIN_SCRIPT_CALL = 0x4236fb, OBJECTS_BRANCH = 0x423afb;
+int g_fn_menu_end = -2, g_fn_menu_tact = -2;   // -2: not looked up in this level yet
+
+int script_function(uint8_t* w, const char* name) {
+    const int count = at<int>(w, 0x14c + 0x14);
+    uint8_t* symbols = at<uint8_t*>(w, 0x14c + 0x1c);
+    for (int i = 0; symbols && i < count; ++i) {
+        uint8_t* s = symbols + i * 0x18;
+        const char* n = at<const char*>(s, 0x00);
+        if (at<uint8_t>(s, 0x04) == 3 && n && std::strcmp(n, name) == 0) return i;
+    }
+    return -1;
+}
+
+int __fastcall mp_main_script(void* w, void* edx, int function, void* object, int arg) {
+    const auto call = reinterpret_cast<CallScript_t>(WORLD_CALL_SCRIPT);
+    if (!g_mp_held || function != -1) return call(w, edx, function, object, arg);
+    uint8_t* world_ = static_cast<uint8_t*>(w);
+    if (g_fn_menu_end == -2) {
+        g_fn_menu_end = script_function(world_, "MenuEnd");
+        g_fn_menu_tact = script_function(world_, "MenuTact");
+        if (g_fn_menu_end < 0 || g_fn_menu_tact < 0)
+            patch::log("mp: the level's script has no MenuEnd or MenuTact - nothing of it runs while the match is paused");
+    }
+    if (g_fn_menu_end >= 0) call(w, nullptr, g_fn_menu_end, nullptr, 0);
+    if (g_fn_menu_tact >= 0) call(w, nullptr, g_fn_menu_tact, nullptr, 0);
+    return 0;
+}
+
+bool mp_world_held() { return g_mp_held != 0; }   // logic_side.cpp (the squall), rain.cpp (the drops)
 
 // ---- the simulation's pace apart from the pictures (docs/dev/lockstep-design.md section 5) ----
 // A step is 16 ms of game time and GameWorld_Run does one step and one picture, so the match went as fast as the
@@ -3046,6 +3320,14 @@ void mp_level_start() {
     g_match_over = false;
     g_over_turn = 0;
     g_left_out = 0;
+    // the pause's rules from the start
+    g_pause = mp_pause::State();
+    g_pause.players = 2;   // a match of two (the rules count per player)
+    g_kept.clear();
+    g_menu_said = false;
+    g_mp_held = 0;
+    g_note = 0;
+    g_fn_menu_end = g_fn_menu_tact = -2;
 }
 
 void mp_dep_test(unsigned step);   // LOCOFIX_MP_DEPTEST, below
@@ -3121,9 +3403,11 @@ void mp_step(uint8_t* w) {
     fuzz(step);
     stress(step);
     kill_army(step);
+    depo_test(step);
     nodraw_test(step);
     selftest(step);
     mp_dep_test(step);
+    watch_menu();   // this machine's Esc menu: a command when it opened or closed
     if (step % TURN_STEPS != 0) { at<float>(w, WORLD_SPEED) = g_speed; return; }
     const unsigned turn = step / TURN_STEPS;
     std::vector<Command> mine;   // this turn's: the first MAX_TURN_COMMANDS, the rest stays for the next turn
@@ -3188,11 +3472,10 @@ void mp_step(uint8_t* w) {
         later.insert(later.end(), mine.begin(), mine.end());
     }
     for (const Command& c : mine) log_command("Q", step, c);
+    // the turn's commands, with the pause's rules (section 14) - every turn, with commands or not
     auto now = g_turns.find(turn);
-    if (now != g_turns.end()) {
-        for (const Command& c : now->second) execute(c, step);
-        g_turns.erase(now);
-    }
+    run_turn(turn, step, now != g_turns.end() ? &now->second : nullptr);
+    if (now != g_turns.end()) g_turns.erase(now);
     drop_lost_flagmen(w, step);
     at<float>(w, WORLD_SPEED) = g_speed;
     if (g_log && step % 256 == 0) std::fflush(g_log);
@@ -3215,10 +3498,50 @@ bool mp_chat_visible() {
         if (now - c.at < CHAT_SHOW_MS) return true;
     return false;
 }
+// The top of the state bar, whose pictures grow with the interface's size (about 52 px a size at the window's zoom 1),
+// less a small gap: the chat's lowest box ends there, and the pause's when the chat shows nothing. The chat's top as
+// drawn last (mp_draw_chat): the pause's words go above it.
+int ui_size() { return interface_scale() > 1 ? interface_scale() : 1; }
+int bar_top(const RECT& picture, double scale) {
+    return picture.bottom - static_cast<int>((52 * ui_size() + 6) * scale + 0.5);
+}
+int g_chat_top = 0;
+bool mp_pause_visible();
+int pause_height(HDC dc, const RECT& picture, double scale);
+int pause_bottom_gap(double scale);
+
+// A text cut into pieces at its spaces, each at most `width` pixels wide in the dc's font (a word longer than that
+// stands alone on its piece).
+std::vector<std::wstring> wrapped(HDC dc, const std::wstring& text, int width) {
+    std::vector<std::wstring> out;
+    std::wstring piece;
+    size_t at = 0;
+    while (at <= text.size()) {
+        size_t space = text.find(L' ', at);
+        if (space == std::wstring::npos) space = text.size();
+        const std::wstring word = text.substr(at, space - at);
+        const std::wstring longer = piece.empty() ? word : piece + L" " + word;
+        SIZE size = {};
+        GetTextExtentPoint32W(dc, longer.c_str(), static_cast<int>(longer.size()), &size);
+        if (size.cx > width && !piece.empty()) {
+            out.push_back(piece);
+            piece = word;
+        } else {
+            piece = longer;
+        }
+        at = space + 1;
+    }
+    if (!piece.empty() || out.empty()) out.push_back(piece);
+    return out;
+}
+
+// The chat, at the interface's size as the rest of the interface (the window's zoom times the interface's size), its
+// lowest box above the state bar, a line too wide for the picture wrapped at its spaces onto more rows.
 void mp_draw_chat(HDC dc, const RECT& picture, double scale) {
+    const double s = scale * ui_size();
     static HFONT font = nullptr;
     static int font_height = 0;
-    const int height = static_cast<int>(14 * scale + 0.5);
+    const int height = static_cast<int>(14 * s + 0.5);
     if (!font || font_height != height) {
         if (font) DeleteObject(font);
         font = CreateFontW(-height, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
@@ -3227,54 +3550,209 @@ void mp_draw_chat(HDC dc, const RECT& picture, double scale) {
     }
     const HGDIOBJ old = SelectObject(dc, font);
     SetBkMode(dc, TRANSPARENT);
-    const int x = picture.left + static_cast<int>(12 * scale + 0.5);
-    int y = picture.bottom - static_cast<int>(90 * scale + 0.5);   // above the state bar
+    const int x = picture.left + static_cast<int>(12 * s + 0.5);
     // a line's cell is taller than the font's 14 px (its descenders): the rows go by the cell and a margin above and below
     TEXTMETRICW metrics = {};
     GetTextMetricsW(dc, &metrics);
     const int cell = metrics.tmHeight > height ? metrics.tmHeight : height;
-    const int margin = static_cast<int>(3 * scale + 0.5);
+    const int margin = static_cast<int>(3 * s + 0.5);
     const int step = cell + 2 * margin;
-    // what is shown, from the bottom up: the line being written, then the chat's lines, the newest first
+    const int pad = static_cast<int>(8 * s + 0.5);
+    // row 0's top: its box (the line being written) ends at the bar's top
+    int y = bar_top(picture, scale) - cell - margin - pad;
+    // this machine's Esc menu open: the pause stands at the picture's bottom (mp_draw_pause) - the chat's lowest row
+    // (the line being written, row 0) ends above it
+    if (menu_open() && mp_pause_visible()) {
+        const int above = picture.bottom - pause_bottom_gap(scale) - pause_height(dc, picture, scale) - cell - margin - pad -
+                          static_cast<int>(4 * scale + 0.5);
+        if (above < y) y = above;
+    }
+    const int room = picture.right - picture.left - 2 * (x - picture.left) - 2 * pad;   // a row's widest text
+    // what is shown, from the bottom up: the line being written, then the chat's lines, the newest first; each row
+    // one piece of a wrapped line (the first piece the highest)
     struct Shown { std::wstring text; COLORREF colour; int row; };
     std::vector<Shown> shown;
-    auto add = [&](const std::string& text, COLORREF colour, int row) {
-        shown.push_back({std::wstring(text.begin(), text.end()), colour, row});
+    int row = 0;
+    auto add = [&](const std::wstring& text, COLORREF colour) {
+        const std::vector<std::wstring> pieces = wrapped(dc, text, room);
+        for (size_t i = pieces.size(); i-- > 0;) shown.push_back({pieces[i], colour, row++});
     };
-    if (g_typing) add("Say: " + g_chat_input + "_", RGB(255, 255, 255), 0);
-    int row = 1;
+    // the lines' own words are printable ASCII (chat_clean); the names before them are the pack's
+    auto ascii = [](const std::string& t) { return std::wstring(t.begin(), t.end()); };
+    static const std::wstring say = ui_wtext("MpChatSay", "Say") + L": ", you = ui_wtext("MpChatYou", "You") + L": ",
+                              opponent = ui_wtext("MpChatOpponent", "Opponent") + L": ";
+    if (g_typing) add(say + ascii(g_chat_input) + L"_", RGB(255, 255, 255));
+    else row = 1;   // the lines stand where they stand with the line open
     const DWORD now = GetTickCount();
     for (size_t i = g_chat.size(); i-- > 0;) {
         const ChatLine& c = g_chat[i];
         if (!g_typing && now - c.at >= CHAT_SHOW_MS) continue;
-        if (c.kind == CHAT_SYSTEM) add(c.text, RGB(128, 208, 255), row);
-        else add((c.kind == CHAT_MINE ? "You: " : "Opponent: ") + c.text, c.kind == CHAT_MINE ? RGB(96, 255, 64) : RGB(255, 176, 64), row);
-        ++row;
+        if (c.kind == CHAT_SYSTEM) add(c.shown.empty() ? ascii(c.text) : c.shown, RGB(128, 208, 255));
+        else add((c.kind == CHAT_MINE ? you : opponent) + ascii(c.text), c.kind == CHAT_MINE ? RGB(96, 255, 64) : RGB(255, 176, 64));
     }
     // A black translucent ground under the text (the maps have every colour, no colour of text shows on all of them):
     // while the chat is open (TAB) one box under the whole chat, always across the picture (the left margin on the
-    // right too); otherwise one under each line shown, as wide as it.
-    const int pad = static_cast<int>(8 * scale + 0.5);
+    // right too); otherwise one under each row shown, as wide as it.
     std::vector<int> widths;
     int widest = picture.right - 2 * x + picture.left;
-    for (const Shown& s : shown) {
+    for (const Shown& sh : shown) {
         SIZE size = {};
-        GetTextExtentPoint32W(dc, s.text.c_str(), static_cast<int>(s.text.size()), &size);
+        GetTextExtentPoint32W(dc, sh.text.c_str(), static_cast<int>(sh.text.size()), &size);
         widths.push_back(size.cx);
         if (size.cx > widest) widest = size.cx;
     }
+    // the topmost pixel drawn (row 0 the line being written; without it the newest line is row 1)
+    const int top_row = shown.empty() ? 0 : shown.back().row;
+    g_chat_top = g_typing ? y - top_row * step - margin - pad : shown.empty() ? y : y - top_row * step - margin;
     if (g_typing) {
-        ui_dark_box(dc, x - pad, y - (row - 1) * step - margin - pad, widest + 2 * pad, row * step + 2 * pad);
+        ui_dark_box(dc, x - pad, y - top_row * step - margin - pad, widest + 2 * pad, (top_row + 1) * step + 2 * pad);
     } else {
         for (size_t i = 0; i < shown.size(); ++i)
             ui_dark_box(dc, x - pad, y - shown[i].row * step - margin, widths[i] + 2 * pad, step);
     }
-    for (const Shown& s : shown) {
-        const int ty = y - s.row * step;
+    for (const Shown& sh : shown) {
+        const int ty = y - sh.row * step;
         SetTextColor(dc, RGB(0, 0, 0));   // a shadow
-        TextOutW(dc, x + 1, ty + 1, s.text.c_str(), static_cast<int>(s.text.size()));
-        SetTextColor(dc, s.colour);
-        TextOutW(dc, x, ty, s.text.c_str(), static_cast<int>(s.text.size()));
+        TextOutW(dc, x + 1, ty + 1, sh.text.c_str(), static_cast<int>(sh.text.size()));
+        SetTextColor(dc, sh.colour);
+        TextOutW(dc, x, ty, sh.text.c_str(), static_cast<int>(sh.text.size()));
+    }
+    SelectObject(dc, old);
+}
+
+// frame_limit.cpp, with the chat: the pause's words (lockstep-design.md section 14) - in a hold PAUSE in large letters
+// at the bottom centre above the state bar and a line under it, otherwise the asks, the other player's menu and the
+// line of a moment. Drawn over the picture and over the Esc menu; sized with the window's zoom and the interface's size.
+bool mp_pause_visible() {
+    if (!g_on || !g_net || !in_level()) return false;
+    if (g_mp_held || g_pause.asking[g_army] || g_pause.other_asks(g_army) || g_pause.other_in_menu(g_army)) return true;
+    return g_note && GetTickCount() - g_note_at < NOTE_MS;
+}
+
+// The pause's words now: a title (in a hold) and the lines under it, top to bottom.
+struct PauseText {
+    std::wstring title;
+    std::vector<std::pair<std::wstring, COLORREF>> lines;
+};
+PauseText pause_text() {
+    PauseText p;
+    const unsigned turn = det_step() / TURN_STEPS;
+    const int me = g_army;
+    const COLORREF white = RGB(255, 255, 255), orange = RGB(255, 176, 64);
+    if (g_mp_held) {
+        p.title = ui_wtext("MpPause", "PAUSE");
+        if (g_pause.consent == mp_pause::COUNTING) {
+            const unsigned left_ms = g_pause.count_left(turn) * TURN_STEPS * 16;
+            p.lines.push_back({filled(ui_wtext("MpPauseCount", "Going on in %1"), {(left_ms + 999) / 1000}), white});
+        } else if (g_pause.consent == mp_pause::HELD) {
+            p.lines.push_back({ui_wtext("MpPauseGoOn", "P: go on"), white});
+        } else {
+            p.lines.push_back({ui_wtext("MpPauseMenus", "Both players are in the menu"), white});
+        }
+    } else {
+        if (g_pause.other_asks(me))
+            p.lines.push_back({ui_wtext("MpPauseTheyAsk", "The other player asks for a pause - P: agree"), orange});
+        else if (g_pause.asking[me])
+            p.lines.push_back({ui_wtext("MpPauseYouAsk", "You asked for a pause - P: withdraw"), white});
+        if (g_pause.other_in_menu(me)) p.lines.push_back({ui_wtext("MpPauseOtherMenu", "The other player is in the menu"), white});
+    }
+    if (g_note && GetTickCount() - g_note_at < NOTE_MS) {
+        if (g_note == NOTE_NO_ORDERS) p.lines.push_back({ui_wtext("MpPauseNoOrders", "No orders during the pause"), orange});
+        else if (g_note == NOTE_TOO_SOON)
+            p.lines.push_back({ui_wtext("MpPauseTooSoon", "Wait a moment before asking for a pause again"), orange});
+        else if (g_note == NOTE_LAPSED)
+            p.lines.push_back({ui_wtext("MpPauseLapsed", "No pause: the other player did not agree"), orange});
+    }
+    return p;
+}
+
+// Its fonts at the window's zoom and the interface's size: the title's (big) and the lines'.
+double pause_size(double scale) { return scale * (interface_scale() > 1 ? interface_scale() : 1); }
+void pause_fonts(double s, HFONT& big, HFONT& line) {
+    static HFONT b = nullptr, l = nullptr;
+    static int b_h = 0, l_h = 0;
+    const int bh = static_cast<int>(36 * s + 0.5), sh = static_cast<int>(15 * s + 0.5);
+    if (!b || b_h != bh) {
+        if (b) DeleteObject(b);
+        b = CreateFontW(-bh, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+                        ANTIALIASED_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Tahoma");
+        b_h = bh;
+    }
+    if (!l || l_h != sh) {
+        if (l) DeleteObject(l);
+        l = CreateFontW(-sh, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+                        ANTIALIASED_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Tahoma");
+        l_h = sh;
+    }
+    big = b;
+    line = l;
+}
+
+// The pause's rows as drawn: the title (in a hold) and the lines, each wrapped at its spaces to the room it has - the
+// picture's width less a margin, and with this machine's Esc menu open less the minimap's corner on each side (it
+// stays at the bottom right while the menu hides the state bar), so a row never runs under it. Top to bottom.
+struct PauseRow { std::wstring text; COLORREF colour; bool big; SIZE size; };
+std::vector<PauseRow> pause_rows(HDC dc, const RECT& picture, double scale) {
+    const double s = pause_size(scale);
+    const PauseText p = pause_text();
+    HFONT big, line;
+    pause_fonts(s, big, line);
+    const int side = menu_open() ? static_cast<int>(180 * ui_size() * scale + 0.5) : static_cast<int>(12 * s + 0.5);
+    const int room = (std::max)(static_cast<int>(120 * s), static_cast<int>(picture.right - picture.left) - 2 * side -
+                                                               static_cast<int>(24 * s + 0.5));
+    std::vector<PauseRow> rows;
+    const HGDIOBJ old = SelectObject(dc, big);
+    auto add = [&](const std::wstring& text, COLORREF colour, bool is_big) {
+        SelectObject(dc, is_big ? big : line);
+        for (const std::wstring& piece : wrapped(dc, text, room)) {
+            SIZE size = {};
+            GetTextExtentPoint32W(dc, piece.c_str(), static_cast<int>(piece.size()), &size);
+            rows.push_back({piece, colour, is_big, size});
+        }
+    };
+    if (!p.title.empty()) add(p.title, RGB(255, 224, 96), true);
+    for (const auto& l : p.lines) add(l.first, l.second, false);
+    SelectObject(dc, old);
+    return rows;
+}
+
+// The pause's whole height in the picture's pixels (its boxes one on another).
+int pause_height(HDC dc, const RECT& picture, double scale) {
+    const int pad = static_cast<int>(6 * pause_size(scale) + 0.5);
+    int h = 0;
+    for (const PauseRow& r : pause_rows(dc, picture, scale)) h += r.size.cy + 2 * pad;
+    return h;
+}
+
+// While this machine's Esc menu is open (it hides the state bar) the pause stands at the very bottom of the picture,
+// below the menu's panel and its CONTINUE button: the panel is centred, and at 800x600 and above about 90 px of the
+// picture's height (190 at 1366x768, size 2) stay free under it. Otherwise above the chat. The chat's lines go above
+// the pause while the menu is open (mp_draw_chat).
+int pause_bottom_gap(double scale) { return static_cast<int>(4 * scale + 0.5); }
+
+void mp_draw_pause(HDC dc, const RECT& picture, double scale) {
+    const double s = pause_size(scale);
+    HFONT big, line_font;
+    pause_fonts(s, big, line_font);
+    const std::vector<PauseRow> rows = pause_rows(dc, picture, scale);
+    const HGDIOBJ old = SelectObject(dc, line_font);
+    SetBkMode(dc, TRANSPARENT);
+    const int cx = (picture.left + picture.right) / 2, pad = static_cast<int>(6 * s + 0.5);
+    // from the bottom up: at the picture's bottom with the menu open; else above the chat's lines, however many and
+    // with its line being written (mp_draw_chat ran just before, the same frame), or above the state bar
+    int y = menu_open()          ? picture.bottom - pause_bottom_gap(scale)
+            : mp_chat_visible() ? g_chat_top - static_cast<int>(4 * scale + 0.5)
+                                : bar_top(picture, scale);
+    for (size_t i = rows.size(); i-- > 0;) {
+        const PauseRow& r = rows[i];
+        SelectObject(dc, r.big ? big : line_font);
+        y -= r.size.cy + 2 * pad;
+        const int x = cx - r.size.cx / 2;
+        ui_dark_box(dc, x - 2 * pad, y, r.size.cx + 4 * pad, r.size.cy + 2 * pad);
+        SetTextColor(dc, RGB(0, 0, 0));
+        TextOutW(dc, x + 1, y + pad + 1, r.text.c_str(), static_cast<int>(r.text.size()));
+        SetTextColor(dc, r.colour);
+        TextOutW(dc, x, y + pad, r.text.c_str(), static_cast<int>(r.text.size()));
     }
     SelectObject(dc, old);
 }
@@ -3411,6 +3889,18 @@ LRESULT CALLBACK mp_wndproc(HWND window, UINT m, WPARAM w, LPARAM l) {
         if (chat_took) return 0;
     }
     if (g_on && g_net && (m == WM_CHAR || m == WM_DEADCHAR) && (chat_took || g_typing)) return 0;
+    // P: the pause (lockstep-design.md section 14) - in the chat's line it is a letter (above). Its press and its
+    // character are taken here, before the game (no P of the game's own in a match; a held key's repeats do nothing).
+    static bool pause_took = false;
+    if (g_on && g_net && m == WM_KEYDOWN && w == 'P') {
+        if (!(l & 0x40000000)) pause_key();
+        pause_took = true;
+        return 0;
+    }
+    if (g_on && g_net && m == WM_CHAR && pause_took && (w == 'p' || w == 'P')) {
+        pause_took = false;
+        return 0;
+    }
     // The end screen of a network match goes on only by a click on CONTINUE: its keys (menuend.lgc - space, Enter
     // and Esc, read with GetKey from the WM_CHAR) are left out. Going on ends the match's connection for both, and
     // a player who meant to write "gg" and pressed Enter without the chat's line open was gone.
@@ -3638,6 +4128,15 @@ void install_mp() {
         g_kill_army = std::atoi(value);
         if (const char* c = std::strchr(value, ',')) g_kill_step = static_cast<unsigned>(std::atoi(c + 1));
     }
+    {   // LOCOFIX_MP_DEPOTEST (test mode only): the factories destroyed, captured, given units at given steps
+        static char depo[1024] = {};
+        char test[4] = {};
+        if (GetEnvironmentVariableA("LOCOFIX_TEST", test, sizeof test) && test[0] == '1' &&
+            GetEnvironmentVariableA("LOCOFIX_MP_DEPOTEST", depo, sizeof depo) && depo[0]) {
+            depo_test_parse(depo);
+            patch::log("mp: LOCOFIX_MP_DEPOTEST - %zu factory acts", g_depo_acts.size());
+        }
+    }
     if (GetEnvironmentVariableA("LOCOFIX_MP_STRESS", value, sizeof value) && value[0]) {
         g_stress = static_cast<unsigned>(std::strtoul(value, nullptr, 10)) * 2654435761u + static_cast<unsigned>(g_army) * 131u + 7u;
         if (const char* c = std::strchr(value, ',')) g_stress_most = (std::min)(static_cast<unsigned>(std::atoi(c + 1)), MAX_TURN_COMMANDS);
@@ -3696,7 +4195,12 @@ void install_mp() {
                                "mbars,mtext,users,user_text,user_play,user_delete,user_exists,user_diff,xmaps,ymaps,readnametext,"
                                "opt_editor,opt_editor_max,opt_editor_name,opt_editor_value,opt_interface,opt_interface_max,"
                                "opt_interface_name,opt_interface_value,opt_minimap,opt_minimap_name,opt_minimap_value,opt_shadows,"
-                               "opt_shadows_name,opt_shadows_value,opt_text,opt_text_z,opt_x,opt_y,opt_z"}};   // this machine's own: the music, the menus, the end screen
+                               "opt_shadows_name,opt_shadows_value,opt_text,opt_text_z,opt_x,opt_y,opt_z,"
+                               // the OPTIONS page's cores row and the briefing's darkening (changes.md 358): missing here,
+                               // every match whose player opened the settings ended in a DESYNC. tools\test_script_view_vars.py
+                               // keeps this list whole
+                               "opt_cores,opt_cores_name,opt_cores_value,menu_editor_dark1,menu_editor_dark2,menu_editor_dark3,"
+                               "menu_editor_dark4,menu_editor_plate"}};   // this machine's own: the music, the menus, the end screen
     for (const auto& e : env)
         if (!GetEnvironmentVariableA(e.name, value, sizeof value)) SetEnvironmentVariableA(e.name, e.value);
     char army_text[8];
@@ -3813,6 +4317,29 @@ void install_mp() {
                             0x8B, 0x0D, 0x14, 0x9A, 0x4A, 0x00, 0xF6, 0x01, 0x01, 0x74, 0x19};
     if (patch::check(0x42367a, gate, sizeof gate)) { patch::write_call(0x42367a, nullptr, 0, reinterpret_cast<void*>(&mp_gate), sizeof gate, true); ++fixes; }
     else mp_hook_missing("GameWorld_Run's gate is not as expected - a frame held back would part the games");
+    // the match held (lockstep-design.md section 14): the script's main (its call, or determinism.cpp's wrapper's
+    // target when the probe wraps it) and the choice of the objects to update
+    {
+        bool main_ok = false;
+        const uint8_t* site = reinterpret_cast<const uint8_t*>(MAIN_SCRIPT_CALL);
+        if (site[0] == 0xE8) {
+            const uintptr_t target = MAIN_SCRIPT_CALL + 5 + *reinterpret_cast<const int32_t*>(site + 1);
+            if (target == WORLD_CALL_SCRIPT) {
+                patch::write_call(MAIN_SCRIPT_CALL, nullptr, 0, reinterpret_cast<void*>(&mp_main_script), 5);
+                main_ok = true;
+            } else if (target == reinterpret_cast<uintptr_t>(&det_wrap_0) && g_det_target[0] == WORLD_CALL_SCRIPT) {
+                g_det_target[0] = reinterpret_cast<uintptr_t>(&mp_main_script);
+                main_ok = true;
+            }
+        }
+        if (main_ok) ++fixes;
+        else mp_hook_missing("GameWorld_Run's call of the script's main is not as expected - the pause could not hold the logic");
+        const uint8_t objects[] = {0xF6, 0x47, 0x04, 0x10, 0x74, 0x1C};   // test byte [edi+4],0x10 / je 0x423b1d
+        if (patch::check(OBJECTS_BRANCH, objects, sizeof objects)) {
+            patch::write_call(OBJECTS_BRANCH, nullptr, 0, reinterpret_cast<void*>(&mp_objects_or_menu), sizeof objects, true);
+            ++fixes;
+        } else mp_hook_missing("GameWorld_Run's choice of the objects to update is not as expected - the pause could not hold the world");
+    }
     // the drawing's "army 0": the highlight of the selected unit, the route markers, the units' numbers
     const uint8_t info_player[] = {0x8B, 0x81, 0x20, 0x02, 0x00, 0x00};
     if (patch::check(0x41e8c2, info_player, sizeof info_player)) { patch::write_call(0x41e8c2, nullptr, 0, reinterpret_cast<void*>(&mp_info_player), 6); ++fixes; }

@@ -34,6 +34,8 @@ void add_launcher_label(int id, const char* key);   // language.cpp
 bool mp_on();   // mp.cpp: the network mode
 bool mp_chat_visible();                                         // mp.cpp: the chat has something to show
 void mp_draw_chat(HDC dc, const RECT& picture, double scale);   // mp.cpp: ... drawn on the picture
+bool mp_pause_visible();                                        // mp.cpp: the pause's words (a network match)
+void mp_draw_pause(HDC dc, const RECT& picture, double scale);
 bool controls_card_visible();                                    // controls_card.cpp: the keys' card
 void controls_card_draw(HDC dc, const RECT& picture, double scale);
 bool goals_visible();                                           // goals_block.cpp: the map's goals
@@ -414,13 +416,15 @@ void draw_fps_counter(IDirectDrawSurface7* back_buffer, const RECT& picture, dou
     const bool chat = mp_chat_visible();   // the network match's chat (mp.cpp) is drawn here too
     const bool card = controls_card_visible();   // and the keys' card (controls_card.cpp)
     const bool goals = goals_visible();          // and the map's goals (goals_block.cpp), under the card
-    if (!back_buffer || (!chat && !card && !goals && (!g_counter || g_counter_value < 0))) return;
-    if (chat || card || goals) {
+    const bool pause = mp_pause_visible();       // and the match's pause (mp.cpp), over the Esc menu too
+    if (!back_buffer || (!chat && !card && !goals && !pause && (!g_counter || g_counter_value < 0))) return;
+    if (chat || card || goals || pause) {
         HDC dc;
         if (SUCCEEDED(back_buffer->GetDC(&dc))) {
             if (goals) goals_draw(dc, picture, scale);
             if (card) controls_card_draw(dc, picture, scale);
             if (chat) mp_draw_chat(dc, picture, scale);
+            if (pause) mp_draw_pause(dc, picture, scale);
             back_buffer->ReleaseDC(dc);
         }
     }

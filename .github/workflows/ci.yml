@@ -44,6 +44,18 @@ jobs:
       - name: Editions (two clean copies agree in what a network match compares)
         run: python tools/test_edition_files.py
 
+      - name: Script variables (a match never hashes one machine's own interface)
+        run: python tools/test_script_view_vars.py
+
+      - name: The match's pause (its rules, the same decision on both machines)
+        run: python tools/test_mp_pause.py
+
+      - name: Players' options (each one ends in the view, the sound or the input)
+        run: python tools/test_player_options.py
+
+      - name: Language packs' sections (LocoFix's texts in [Editor])
+        run: python tools/test_lang_sections.py
+
       - uses: actions/upload-artifact@v4
         with:
           name: LocoFix
