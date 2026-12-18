@@ -62,6 +62,9 @@ jobs:
       - name: The armies' roles (the defaults, FACTIONS, a match; the scripts' money by role)
         run: python tools/test_army_roles.py
 
+      - name: An editor map's fight rules (who answers a hit, whom a gun takes on its own)
+        run: python tools/test_factions.py
+
       - name: An update keeps the player's lines of maps\pvp.lst
         run: python tools/test_player_lists.py
 

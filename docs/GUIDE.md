@@ -1238,9 +1238,12 @@ order, and in the ORDERS row's text in the status line. In play, such a train dr
 and stops.
 
 **The armies.** On a map made in the editor:
-- The neutrals (army 2) never fire first. When a side hits a neutral gun, fort or train, that one and
-  the neutrals that see it answer that side only, to the end of the mission. That side may then fire
-  at them.
+- The neutrals (army 2) never fire first. When a side hits a neutral gun, fort or armed car, that one
+  and the armed neutrals that see it answer that side only, to the end of the mission. That side may
+  then fire at them. A neutral with no gun - a car of crates, a locomotive, a building - cannot answer
+  and is left alone: a shell that lands on it does not make it a target, so neutral cars can stand as
+  decoration beside a fight. (They still take damage from an explosion right beside them, and a train
+  you tell to attack one does attack it.)
 - The pirates (army 3) fight every side, and every side fights them.
 
 A neutral's or a pirate's panel changes that for its whole army: **IN A FIGHT: ANSWERS ATTACKERS** (the

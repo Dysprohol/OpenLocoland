@@ -22,11 +22,15 @@
 //    provoked it (grudge, below); a neutral candidate is taken by the pirates always and by an
 //    army it holds a grudge against; the rest is the engine's test, unchanged;
 //  - a hit of a neutral by another army (note_hit, before each ACT_DAMAGE of an explosion) gives
-//    the neutral object hit, and every armed neutral that sees it (within its weapon's
-//    detectRange, the octagonal distance of Object_FindTarget), a grudge against that army: they
-//    answer that army - only that one - from then on, and its units may take them as targets
-//    too. A grudge lasts to the end of the level. A neutral without BEH_AGGRESSIVE (the editor's
-//    NEVER) never fires on its own.
+//    the neutral object hit, when it has a weapon, and every armed neutral that sees it (within
+//    its weapon's detectRange, the octagonal distance of Object_FindTarget), a grudge against that
+//    army: they answer that army - only that one - from then on, and its units may take them as
+//    targets too. A grudge lasts to the end of the level. A neutral without BEH_AGGRESSIVE (the
+//    editor's NEVER) never fires on its own;
+//  - a neutral with no weapon (can_answer: none of its own, none on its turret - a car of crates, a
+//    locomotive, a building) takes no grudge: it cannot answer, so no hit makes it a target, neither
+//    a stray shell's nor one aimed at it. Before 2026-12-18 it took one, and cars standing as
+//    decoration beside a fight were shot to pieces by the side whose shell had touched them.
 // A map without FACTIONS runs the original test exactly (may_target's last lines) and records no
 // grudges.
 //
@@ -43,7 +47,9 @@
 // orders, the attack cursor exactly where the right click attacks. The pirates that answer only
 // whoever attacks them (FACTIONS_PEACEFUL) are attacked by a right click as well (the hit gives
 // them the grudge above), so they get the attack cursor too. The neutrals and every army of a map
-// without FACTIONS keep the engine's tests.
+// without FACTIONS keep the engine's tests. The click's attack is an order (ACT 0x20: Engine_SetTrainCommand
+// gives the train's turrets the goal itself), not Object_FindTarget's pick, so it needs no grudge: a train
+// told to attack an object without a weapon fires at it as before.
 #include "patch.h"
 
 #include <cstdint>
@@ -70,6 +76,15 @@ constexpr size_t W_KIND = 0x00, W_FLAGS = 0x04, W_DETECT = 0x14;
 constexpr size_t MAP_UNITS_COUNT = 0x38, MAP_UNITS = 0x40;   // the ObjectList at +0x34
 constexpr size_t WORLD_FLAGS = 0x04;
 constexpr int NEUTRAL = 2, PIRATES = 3;
+
+// The game's world and its map hash; tools/test_factions.cpp (FACTIONS_TEST) has its own in their place.
+#ifdef FACTIONS_TEST
+void* world();
+void* object_map();
+#else
+void* world() { return *reinterpret_cast<void**>(G_WORLD); }
+void* object_map() { return *reinterpret_cast<void**>(G_OBJECT_MAP); }
+#endif
 
 template <typename T> T& at(void* p, size_t offset) {
     return *reinterpret_cast<T*>(static_cast<uint8_t*>(p) + offset);
@@ -135,15 +150,25 @@ float distance(void* a, void* b) {   // Object_FindTarget's: the longer side and
     return dx > dy ? dx + dy * 0.5f : dy + dx * 0.5f;
 }
 
-// Before an explosion damages `target`: a neutral hit by another army holds a grudge against it,
-// and so does every armed neutral that sees it.
+// Whether an object can answer an attack: it has a weapon, its own or its turret's. (Object_FindTarget finds
+// nothing for a shooter without one either.)
+bool can_answer(void* o) { return sight_of(o) > 0; }
+
+// Before an explosion damages `target`: a neutral hit by another army holds a grudge against it when it can
+// answer, and so does every armed neutral that sees it.
+//
+// THE place of "an army that answers only whoever attacks it": a grudge is made here and nowhere else, and
+// may_target reads it. Two questions meet here - the armies' (does `side` answer `by`: peaceful(), today
+// FACTIONS_PEACEFUL; the table of each pair of armies, FIGHTS / ANSWERS / NEVER, is to answer it in its place:
+// army_roles.h) and the object's (can_answer: one without a weapon answers no one, so it takes no grudge and no
+// hit makes it a target). The table replaces the first; the second stays as it is.
 void __cdecl note_hit(void* target, void* source) {
     if (!g_on || !target || !source || !peaceful(army(target))) return;
     const int side = army(target);
     const int by = army(source);
     if (by == side) return;
-    add_grudge(target, by);
-    void* map = *reinterpret_cast<void**>(G_OBJECT_MAP);
+    if (can_answer(target)) add_grudge(target, by);
+    void* map = object_map();
     if (!map) return;
     void** units = at<void**>(map, MAP_UNITS);
     for (int i = at<int>(map, MAP_UNITS_COUNT) - 1; units && i >= 0; --i) {
@@ -169,7 +194,7 @@ int __cdecl may_target(void* shooter, void* target) {
     if (from == to && !any_army) return 0;
     if (at<uint32_t>(vid, V_FLAGS) & 0x20000) return 0;
     // the network mode: no side fires at the neutrals' trains on its own - army 1 is a player there, not the computer
-    const bool neutral_trains = !mp_on() && (at<uint32_t>(*reinterpret_cast<void**>(G_WORLD), WORLD_FLAGS) & 2) != 0 &&
+    const bool neutral_trains = !mp_on() && (at<uint32_t>(world(), WORLD_FLAGS) & 2) != 0 &&
                                 from == 1 && at<int>(vid, V_CLASS) == 0x15;
     const bool crate = at<int>(at<void*>(shooter, O_VID), 4) == VID_CRATE;   // Vid.nvid
     if (g_on && !crate) {   // a peaceful army fires only at whom it holds a grudge against; an army against all sides

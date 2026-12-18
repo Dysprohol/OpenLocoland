@@ -37,6 +37,35 @@ player's side (`PLAYER_SIDE`, armyside.lgc) changes only colours: the player is 
 `tools/test_army_roles.py` builds `tools/test_army_roles.cpp` with the module and checks the table of the single game,
 of `FACTIONS` with the neutrals or the pirates peaceful, and of a match.
 
+### Who answers a hit
+
+"Answers only whoever attacks it" has one place: `note_hit` in `factions.cpp`, called before each damage of an
+explosion. It is the only code that makes a grudge, and `may_target` (Object_FindTarget's army test) only reads it.
+Two questions meet there:
+
+- the armies': does the army of the object hit answer the army of the shell at all - today `peaceful()`, the map's
+  `FACTIONS_PEACEFUL`. The table of each pair of armies (FIGHTS / ANSWERS / NEVER, to come with the roles' next steps)
+  answers this one in its place, from `army_roles`;
+- the object's: can it answer - `can_answer`: it has a weapon, its own or its turret's (the same test by which
+  Object_FindTarget gives a shooter no target at all). One that cannot takes no grudge, so no hit makes it a target:
+  not a stray shell beside a fight, not a hit aimed at it. This one stays as it is under any table.
+
+So a car of crates, a locomotive or a building of an army that only answers is left alone by the other armies' guns
+for the whole level (it still takes the damage of an explosion beside it), while an armed one, and every armed one of
+its army that sees the hit, answers that army and is fought by it, as before. A train of both kinds: its combat cars
+are fought, its other cars are not aimed at - the original fired at no neutral on its own at all - but 32 px from a
+combat car they take the splash of the shells meant for it (in the rig the car coupled to it lost 65 of 100 hit
+points before the combat car was gone, the next 20; nothing was fired at them after). What needs no grudge is
+unchanged: an order to attack (a player's right click, a script's `ACT_ATTACK`: the goal is given to the turrets,
+Engine_SetTrainCommand), NEUTRAL TRAINS at FIRES, an army in a fight with every side, a weapon of flag 0x80, the money
+crate. An armed object told never to fire (the editor's IT FIRES: NEVER) still takes its grudge and is fought, as
+before. Before 2026-12-18 every object hit took a grudge: yellow cars standing as decoration beside a fight were
+destroyed by the side whose shell had touched them (changes.md 399).
+
+`tools/test_factions.py` builds `tools/test_factions.cpp` with `factions.cpp` itself (objects made of the engine's
+fields; the world and the unit list are the test's own, `FACTIONS_TEST`) and checks each pair of armies, armed and
+unarmed, hit and not, under each setting, and that nothing else gives a grudge.
+
 ### The scripts' questions
 
 `maps\script\armies.lgc` (included by header.lgc, before basefunctions.lgc) declares LocoFix's functions and the

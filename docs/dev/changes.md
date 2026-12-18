@@ -3974,6 +3974,35 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       still one of the versions we shipped is simply replaced, and an update over its own result writes nothing.
       `maps\custom.lst` was never written by an update (LocoFix makes it); `Locoland.cfg` is still ours and overwritten.
       `tools/test_player_lists.py` checks the merge.
+  399. Editor maps: neutral cars standing as decoration are no longer shot to pieces once a fight comes near them
+      (players' report of 2026-12-18: yellow cars with crates on the rails, destroyed by the red side with NEUTRAL TRAINS
+      at ONLY WHEN HIT; the maintainer saw the same in his own play). The neutrals answer only whoever attacks them, and
+      `factions.cpp` kept that as a grudge of the object hit: every neutral object damaged by another army's explosion
+      took one, and that army's guns could take it as a target from then on - also a car with no gun, hit by the splash
+      of a shell fired at the player's car beside it. And the cars of a train stand 32 px apart: the shell aimed at
+      the car with the grudge reached the next one, which took its own, and so on to the last. In the test rig (the
+      sandbox map, a train of five yellow cars of crates on a siding, the red train standing 71 px beside it, a green
+      car 50 px from the yellow train's end; fixed step, three minutes): the red guns shot the green car, gone after
+      17 s, and a shell of theirs cost the last yellow car 10 hit points. Before, that car was gone at step 600 and the
+      others at 760, 860, 1060 and 1260, with nothing green near, and the red train had spent every shell it had; now
+      the five stand to the end at 90, 100, 100, 100, 100 and the red guns fire nothing after the green car's end. The
+      same with one aimed hit and no green car at all (a locomotive and three cars, the red train told to attack one
+      car and stopped at its first hit): before, all four gone 24-26 s after the hit and 34 shells fired; now one
+      shell, and 100, 95, 95, 100 to the end. Yellow cars alone in the same guns' range stayed whole before and now.
+      Now only an object that can answer takes a grudge - one with a weapon, its own or its turret's
+      (`can_answer` in `note_hit`, the one place a grudge is made: armies.md "Who answers a hit"). A car of crates, a
+      locomotive or a building of an army that only answers is never a target by a hit, a stray one or an aimed one; it
+      still takes the damage of an explosion right beside it. Unchanged: an armed neutral and every armed neutral that
+      sees a hit answer that army and are fought by it; an order to attack (the player's right click on a neutral train,
+      a script's `ACT_ATTACK`) needs no grudge and works on an unarmed car as before - only the player's other guns no
+      longer join in on their own; NEUTRAL TRAINS at FIRES, the neutrals or the pirates in a fight with every side, a
+      weapon of flag 0x80, the money crate, a network match, a map without FACTIONS and the campaign. A train of armed
+      and unarmed cars: its combat car is fought, its other cars are not aimed at (the original fired at no neutral on
+      its own) but take the splash of the shells meant for the combat car - in the rig the combat car was gone 18 s
+      after the order, the car coupled to it was left with 35 of its 100 hit points, the next with 80, the third whole,
+      and nothing more was fired at them; before, all four were gone. `tools/test_factions.py` (CI) runs
+      `factions.cpp` itself on objects of the test's own: each pair of armies, armed and unarmed, hit and not, under
+      each setting.
   400. Editor, Paint: a fresh stroke no longer brings back an old seam along a map's bottom edge (editor-ground.md "Paint the
       ground"; the maintainer's ChokePoint, 2026-12-17: a Desert stroke with a seam of dark and light specks along its middle,
       gently curved). The seam was in the map as loaded: a ridge of an older version's along the rows between the GRID's last

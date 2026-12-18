@@ -133,7 +133,7 @@ Sections: "The network match"; "Starting a match"; "The menu's handshake (protoc
 
 Sections: "What an army is in the level".
 
-Paragraphs: The one place; The scripts' questions; Money; The salute's army; The factory panel's limits; Tests; Not yet.
+Paragraphs: The one place; Who answers a hit; The scripts' questions; Money; The salute's army; The factory panel's limits; Tests; Not yet.
 
 ### [changes.md](docs/dev/changes.md) (~43 KB)
 
