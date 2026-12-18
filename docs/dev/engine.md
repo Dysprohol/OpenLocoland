@@ -600,32 +600,146 @@ brightens. Three of them are fixed by LocoFix: `Log` no longer uses its text as 
 format, `Random(-1)` no longer divides by zero and `a % 0` no longer kills the process
 (BUGS.md F6-F8).
 
-**What a map's script may do.** The script functions reach outside the game: `Exec` (152) runs any command
-through `ShellExecuteA` - a program or a file, without arguments (the whole text is the file's name, so
-`cmd.exe /c ...` does not start); `FCreate` (178) and `FOpen` (176, mode `r+t`, so `FWrite` 174 writes into it
-too) open any path; `Save` (99) and `SaveDemo` (100) write a map or a demo file anywhere; `SetReg` (183) and
-`DelReg` (184) go to `HKEY_LOCAL_MACHINE` for a path without a hive (`Registry_ParsePath`, 0x427340 - a
-normal user may not write there; `player_registry.cpp` moves the game's Players key to `HKEY_CURRENT_USER`),
-but take a hive prefix too, so `HKEY_CURRENT_USER\...\Run` was within a map's reach. A map is a script, and
-maps are shared. The game's own scripts never call `Exec`, `FCreate`, `Save`, `SaveDemo` or `DelReg` outside
-its key, open files only by paths in `maps\` and use only `SOFTWARE\Gromada\steam\Players`; the editor's
-maps define their files the same way (`HISCORES_FILE "maps\\<map>\\hiscores"`). LocoFix
-(`script_safety.cpp`, through the `Script_CallExtern` hook of `restart.cpp`): `Exec` starts nothing - but a web
-link: an `http://` or `https://` address and nothing else (no spaces, quotes or control characters) asks the
-player first, as Steam does for a link ("A link from the map", the address, "Open it in your browser?", No the
-default button; `[Editor] LinkTitle` / `LinkAsk` of the language packs), opens it in the default browser on Yes,
-and is not asked for again once turned down, nor while a question is open; `FOpen`,
-`FCreate`, `Save` and `SaveDemo` take only a path inside the game's folder (relative, no colon, no leading slash,
-no `..` part) - `FOpen` / `FCreate` give 0 otherwise, as for a file that cannot be opened; `SetReg` and `DelReg`
-take only a key under `SOFTWARE\Gromada\`. Each refusal is a `script safety:` line in `logs\LocoFix.log`.
-Reading stays free (`Load`, `MenuLoad`, `FRead`, `GetReg`, music, movies): it changes nothing and the game has
-no network. What a map or a mod can still do: files of its own anywhere under the game's folder (`mods\` too),
-values of its own under `SOFTWARE\Gromada\<anything>`. Checked in the test rig on the sandbox with a script
-trying all of it: before, files appeared in `C:\Users\Public`, one level above the game and a map saved there,
-`C:\Windows\win.ini` opened; with the guard none, seven `script safety:` lines, the files inside the map's
-folder written as before; the 20 missions, five players' maps (Capture The Gear, Vulcanic Uprising,
-SHEN-KA-DOO, Guarded Highground, paulevs's ProceduralMap) and the menu's settings page with no refusal; a link
-asked once over the game's window (screenshot), turned down, not asked again, `https://x y` refused.
+**What a map's script may do.** The script language was made for the game's own missions and trusts them: its functions
+reach outside the game (`Exec` 152 runs a program; `FCreate` 178, `FOpen` 176 - mode `r+t` - and `FWrite` 174 write any
+file; `Save` 99 and `SaveDemo` 100 write a map or a demo anywhere; `SetReg` 183 and `DelReg` 184 write the registry, a hive
+prefix too; `Load` 98, `MenuLoad` 102, `PlayMusicFile` 136, `PlayMovie` 142 open any path, a server's too), and the engine
+takes numbers a script gives as its own pointers - a `FILE*` (`FWrite`, `FRead`, `FClose`, `FEof`), an object where one is
+expected (`Script_PopObject`, `World_PopObject`), a stream or a text in an object's act (`ACT_SAVE` / `ACT_RESTORE` 80 / 81,
+120, 122, 123, 200 through `Action`, `AddCommand`, `MenuAction`, `SetCommands`), an index of an array or a pointer
+variable that nothing bounds (the interpreter's opcodes 0x20-0x27); its compiler copies an `#include` name into a fixed
+buffer and loads a file that starts like compiled code as bytecode. A map is a script, a mod's script is joined to the
+level's, and maps are shared.
+
+What the game's own scripts and the editor's maps need was looked for in all of them (every edition's scripts, LocoFix's
+patches, the example mods, players' maps; 2026-12-17): the one file a script writes is a map's high scores; `FOpen` only
+reads; nothing calls `Save`, `SaveDemo` or `Exec`; the registry is written only in the Players key, 19 kinds of value, and
+read only under `SOFTWARE\Gromada\`; no script names the pointer acts or forges a number for a file or an object; movies
+and music are files of the game's folder; the main menu's own functions (LocoFix's starts of the editor, of a network
+match, the custom maps page's import and delete) are called only by `maps\menu.map`. LocoFix allows that and no more
+(`script_safety.cpp` through `restart.cpp`'s hook of `Script_CallExtern` and an outermost hook of the exe's `CreateFileA`;
+the rules a pure header, `script_paths.h`, the disk's part `script_disk.h`, both tested by `tools/test_script_safety.py` in
+CI; `world_script.h` for the objects):
+
+- a script writes only a data file (no extension, or a text, data, table or log file) in the running map's own folder (the
+  quick test's copy: the map it stands for too), or a map's high scores in `maps\`; the path is judged as Windows takes it,
+  then the disk is asked through handles that stay open until the engine's own open of that file: the folder must be the
+  one named, never a junction or a link; a file there is judged as itself and removed through that handle, and the file is
+  made anew, so a second name of it keeps its content whatever the file system counts;
+- `FOpen` reads every file inside the game's folder, always read-only - no device's name in it (a read of `CON` waits
+  for ever); a text object's file (act 123, `CreateTextFromFile`: its text comes back to the script) the same;
+  `FWrite`, `FRead`, `FClose`, `FEof` take only a file `FOpen` or `FCreate` gave; `GetEffectState` only an effect 0-15
+  (it read an array of 16 by the script's number);
+- a value that is no object is no object (`Script_PopObject`, `World_PopObject` give 0 for it, by its flags - the same on
+  every computer); the pointer acts are refused at every door a script has (120 and 123 through `Action` and `MenuAction`
+  only with the address of a script's own text, as export.lgc's `CreateText` gives it); an index outside the script's
+  values becomes its first value (counted in `LocoFix.log`); a text's character is written only inside the text, and
+  `charat` outside it gives 0;
+- an object's act (`Action`, `AddCommand`, `MenuAction`, a `SetCommands` text): the act 0-255 and judged by its low byte, as
+  the object's handlers take it; the argument the engine takes as an object (var1 of 32, 34, 74, 150-152, 158, var2 of 85)
+  0 or a live object; the weapon slot of 92 / 93 0-9; `ACT_CYCLE_STACK` within the object's commands; act 74 to an
+  engine (an order with its goal) var2 and var3 0 or points of the rail map (its goal and patrol point, which the route
+  search reads through);
+- an object's queued orders (`script_orders.cpp`): when an object ends, every order of every object that names it, in
+  all of its stack's slots (`ACT_CYCLE_STACK` brings back those above the count), is dropped the engine's way (a
+  damage keeps its damage, the one who did it 0), and an order is looked at again as it is taken to run - so an address
+  a later object gets is never taken for the one that ended (only the objects whose stack got memory from
+  `CommandList_Reserve`, the one place a stack gets it, are looked at - not every object of the world at the end of
+  every shell); the slots a stack grows by are the empty command; act 71
+  brings back only slots there are. An order with a goal that a script gives (act 74: the handlers release the goal's
+  reference, which only the engine's own act 70 raised) raises it once; a `SetCommands` order first takes over the
+  reference a destroyed holder's queued order left on that goal, so the game's reinforcement (`GetCommands` of the
+  pirates' engine, its destruction, `SetCommands` of the new one) keeps the counts it had. `SetCommands` takes each
+  command only when the objects and rail points it names are the ones its `GetCommands` text was written for (each
+  object's serial, each point's place, kept with the text): else that command alone is left out, as the engine leaves
+  out one whose target was deleted - by what happened in the game, the same on every computer of a match; a text no
+  `GetCommands` wrote names no object and no point. An object being destroyed is not deleted again by a script its
+  destruction runs (its destroy event: `Destroy`, `Genocide`, `ReplaceUnit`, act 134 pass it by), and reads as before
+  until its destructor ends. `SetCommands` reads its text in place, as `GetCommands` writes it: each command's first
+  character less 0x3c is its act, as the engine had it - the empty command (255, written as `;`) too, which the engine's
+  own reading took for the command's end and so made two commands of; a stack goes through `GetCommands` and
+  `SetCommands` whole;
+- what the engine does with an act's numbers (`engine_acts.cpp`, 2026-12-18): act 62 (`ACT_CHANGE_VID`) only to a VID of
+  the object's own kind or to none (the object's fields were read as the other kind's), act 60 of a rail only when no
+  point of it goes from under a car, both checked again as a queued order runs; act 40 not with var2 -1 (its random part
+  divides by var2 + 1); acts 132 / 133 (the map editor's undo: the object out of the world's lists and back) refused, as
+  no script at hand gives them. An animation is 0-16 (`Object_SetAnimation` refused only those over 16; a negative one
+  was read below the VID's tables); a class-7 car's ammo slot, its VID's link less 10 (a map's types or `SetVidData` 59
+  set the link), is 0-9 or the store and the read are left out; `GetGroundZ`'s cell stays in the height grid (on a map
+  whose size is no multiple of 8 the last column read the next row and the last row past the grid), and so do the
+  cells of a class-7 footprint (`World_GetGroundZForVid`). A cursor type is 0-35 (`Cursor_SetCursor` read its table of
+  36 Windows cursors by any number and kept it for `Cursor_Show`; `SetCursor` 113 hides the cursor for a negative one
+  first, act 61 on the cursor gives any; the engine's own types are 0-30). A rail point freed (its last rail gone)
+  first stops the trains whose goal or patrol point it is (the route search read the freed point; each engine looked
+  at only while it lives), and a script's delete of a rail (`Destroy`, `Genocide`, `ReplaceUnit`, act 134) is refused
+  when one of its points would go from under a car. A rail can still die under a car when its type has no broken rail
+  to become (`Rail_Action` keeps a destroyed rail only when the type's death child is a rail; every stock rail has its
+  pair, a map's types or `SetVidData` 75 may clear it): then a point with a car on it or on a link to it is kept, with
+  its one reference, in the rail map, until no car is there (released at the next release of a point) or until the
+  level's release (`level_types.cpp`'s hook of it) - never left in the rail map for the next level. A building's unit
+  and act 35's unit get their maker's orders: each copied act 74 raises its goal's reference, as the original holds one (each copy released one it had not);
+- an object a script gives is one only when the engine marked it so, it is no text, and it is one of the world's objects
+  now (`live_objects.cpp`: from `Object_Construct` to the end of `Object_Destruct`, so an object's destroy event still
+  reads it); the engine clears a deleted object from every script value, so the game's own scripts never meet the rule;
+- the compiler and the interpreter (`script_bounds.cpp`): a call of a declared function compiles only when the function
+  is one the game has with that many parameters (`script_externs_table.h`, made by `tools/script_externs_table.py` from
+  `re/symbols.csv`, the game's export.lgc and LocoFix's own declarations - the compiler writes the function's number as
+  an opcode, and its count decides what the call takes off the stack); an `#include`'s name is bounded where the
+  compiler copies it (1023 characters) and judged where it opens the file (a path inside the game's folder, no device,
+  260 characters); a `#define`'s text is put in front of the read position only within its buffer; each of these is the
+  compiler's own error (error.log, the editor's message, the custom maps page's). An indexed access - an array's
+  element, a pointer variable - stays within the script's own variables (the slots the compiler gave them); an index
+  from one variable into another of the script's own goes on as before (the main menu's player page does it with
+  `readnametext[i]`, a character write; LocoFix.log names such a variable). Above the variables lie each call's return
+  position and the caller's stack count. Before every operation and every call of a game function the interpreter now
+  has the values it takes above the call's frame. A call of a function that gives no value, used as a value, read the
+  slot under the frame (the caller's return position): assigned (`x = f();`) that was all, and the script went on;
+  taken by an operation that pops it (`"..." + itoa(f())`), it left the count under the frame, and the game stopped with
+  `'pop, but not push' stack error` at the next operation (the December build's check of a custom map stopped the map
+  before it loaded). Now the same value is taken as a copy and the script goes on, so the frame is never written. Each
+  call's position and frame are kept in LocoFix's own memory and given back to the interpreter at its return (a run
+  left without its returns takes its own with it); a compile's
+  code is read through once (whole instructions, every jump and call to an instruction's start, every variable
+  one of the script's), so the position stays inside the code. An array's size is 1 to 65536, the script's variables
+  1048576 values in all (a size of 0 or below gave the array no slot of its own: its name was the next variable's);
+- `Printf` takes one conversion of d i u x X c s that fits its value, a width and a precision of two digits at most, and
+  makes at most 1024 characters (`Log` was bounded before: `script_log.cpp`, `report.cpp`); `AddUnitLimit`'s army (its
+  last number, as the engine takes it) 0-3 or 255; `Save`, `SaveDemo` and `Exec` do nothing but `Exec` of a web address alone,
+  which asks the player first ("A link from the map", No the default; `[Editor] LinkTitle` / `LinkAsk`);
+- the registry: written only in the Players key, those values, a text of at most 256 characters; read only under
+  `SOFTWARE\Gromada\` - nothing the launcher or LocoFix reads to choose what to load, start or open is within reach;
+- the game opens no other computer's path and no device (by a device's name in any part of the path, too) through its
+  `CreateFileA` (an `#include`, a text object's or a behaviour's file, a picture named in a map), but inside the game's own
+  folder when that is on a share; a script that starts like compiled code is not opened (the compile fails as for a
+  missing file: a custom map is refused before it loads); music and movies only from the game's folder; the ground image
+  a map names is no other computer's for LocoFix either (the editor's and the custom maps page's looks at it); `Load`
+  and `MenuLoad` load only a file inside the game's folder (the menu, the missions, custom maps and campaigns load
+  `maps\...`);
+- a string variable's initial text (`string s = "..."`) of over 4000 characters is the compiler's error (it was read into
+  about 4 KB of the compiler's own stack);
+- the main menu's own functions (the editor's start, the custom maps' import and delete, HOST GAME / JOIN GAME's fields,
+  state, texts, maps, start and report) only from `maps\menu.map`, and a map's name given to the editor's start without a
+  quote;
+- the editor's and the main menu's Import take only a map's kinds of file into its folder - the map, its script and
+  lists, tables, texts, pictures, sounds, its waters, music (`.ogg`) and data (`.dat`, `.csv`); no film (`.avi`,
+  `.wmv`), no log, nothing that runs - plain names, within the limits of the mods' zips (`mods_zips.h`; a zip in `mods\`
+  the same: a file unpacks to at most the size its zip declares, each file's packed data is near that size and all of
+  them lie in the zip once); a system's leftovers - `desktop.ini` (a folder's look, which may name another computer's
+  icon), `Thumbs.db`, a Mac's `__MACOSX` and `._` files - are left out; and say "Maps contain scripts. Install only maps
+  from people you trust." in their own message and the editor's status line (`ImportTrust`);
+- DEP for every run (it was the network game's only; `LOCOFIX_NODEP=1` leaves it off);
+- a mod's script is held to the same, and calls none of the functions that write or reach outside: they leave its
+  script out as it is read (mods.md "A mod's script"), its text read as the engine reads it (`mod_scripts.h` lex: `/*/`
+  is a whole comment, `'\'` one character, a text goes on over a line's end) - so no call hides from the check in what
+  only the check took for a comment or a text.
+
+Each refusal is a `script safety:` line in `logs\LocoFix.log` (`script bounds:` and `script orders:` for the
+interpreter's and the orders' checks); the script goes on as with a file that is not there. This is no sandbox: the ways
+out that are known are closed, but the script machine and the engine behind it are not proven, and what an object of the
+game does with what a script may still give it - numbers, texts, objects it was given - is the engine's own code. A map
+can still make the game hang (a loop that never ends) or crash it (what remains is listed in changes.md, item 366).
+Before 2026-12-17 a map could write any file inside the game's folder, set any value under `SOFTWARE\Gromada\`, open a
+server's path, and hand the engine numbers as pointers.
 
 **A level's changes to the types** (`level_types.cpp`, BUGS.md F56). `SetVidData` (163) writes into the type, the record every
 object of the VID reads: 1 maxHp, 18-21 an army's colour (the type's `SetGamma`, which paints that army's palette of the

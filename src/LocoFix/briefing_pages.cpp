@@ -26,6 +26,7 @@
 #include "script_value.h"
 
 std::string language_file(const std::string& path);   // language.cpp
+bool script_path_network(const std::string& path);    // script_safety.cpp: another computer's path or an address
 
 namespace {
 
@@ -49,6 +50,10 @@ struct Page {
 // The lines of a text file, as FRead gives them (no line ends), without the empty lines at its end.
 std::vector<std::string> read_lines(const std::string& path) {
     std::vector<std::string> lines;
+    if (script_path_network(path)) {   // a list or a page a script names on a server (\\server\...): never opened
+        patch::log("script safety: a briefing's page \"%s\" not read - no path of another computer", path.c_str());
+        return lines;
+    }
     std::string full = language_file(path);
     if (full.size() < 2 || (full[1] != ':' && full[0] != '\\')) full = patch::game_folder() + full;
     FILE* f = std::fopen(full.c_str(), "rb");

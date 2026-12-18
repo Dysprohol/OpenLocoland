@@ -82,8 +82,12 @@ struct Token {
     int line;   // 1-based
 };
 
-// The compiler's lexer rules (Script_SkipSpace, Script_ReadName ...): // and /* */ comments, "..." and '.' with
-// backslash escapes, names of letters, digits and _, numbers (0x...), :: as one token, any other character alone.
+// The compiler's lexer rules, as the engine reads them (Script_SkipSpace 0x439040, Script_ReadStringLiteral 0x439970,
+// Script_CompilePrimary's character): // to the line's end; /* to the first '/' after a '*' - the opener's own '*'
+// counts, so "/*/" is a whole comment; "..." to the next '"' over line ends, '\' taking the next character (or the line
+// end) with it; 'c' exactly one character between quotes, no escape ('\' is the backslash); names of letters, digits
+// and _, numbers (0x...), :: as one token, any other character alone. A text the engine reads as code is code here too
+// - else a call could hide in what only this reader took for a comment or a text.
 inline std::vector<Token> lex(const std::string& t) {
     std::vector<Token> out;
     size_t i = 0;
@@ -101,15 +105,21 @@ inline std::vector<Token> lex(const std::string& t) {
             while (i < n && t[i] != '\n') ++i;
             kind = Token::Comment;
         } else if (c == '/' && i + 1 < n && t[i + 1] == '*') {
-            i += 2;
-            while (i < n && !(t[i] == '*' && i + 1 < n && t[i + 1] == '/')) line += t[i++] == '\n';
-            i = i < n ? i + 2 : n;
+            i += 2;   // at the character after "/*"; the comment ends at a '/' whose previous character is '*'
+            while (i < n && !(t[i] == '/' && t[i - 1] == '*')) line += t[i++] == '\n';
+            i = i < n ? i + 1 : n;
             kind = Token::Comment;
-        } else if (c == '"' || c == '\'') {
-            for (++i; i < n && t[i] != c && t[i] != '\n'; ++i)
-                if (t[i] == '\\' && i + 1 < n && t[i + 1] != '\n') ++i;
-            if (i < n && t[i] == c) ++i;
-            kind = c == '"' ? Token::String : Token::Char;
+        } else if (c == '"') {
+            for (++i; i < n && t[i] != '"'; ++i) {
+                if (t[i] == '\\' && i + 1 < n) ++i;   // the next character, a line end too, goes with it
+                if (t[i] == '\n') ++line;
+            }
+            if (i < n) ++i;
+            kind = Token::String;
+        } else if (c == '\'' && i + 2 < n && t[i + 2] == '\'') {
+            line += t[i + 1] == '\n';
+            i += 3;
+            kind = Token::Char;
         } else if (c >= '0' && c <= '9') {
             while (i < n && word_char(t[i])) ++i;
             kind = Token::Number;

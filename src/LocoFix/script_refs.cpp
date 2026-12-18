@@ -46,6 +46,11 @@ void robot_walk_deleting(uint8_t* object);   // robot_walk.cpp
 
 void factions_object_deleted(void* object);   // factions.cpp
 
+void live_object_ends(const void* object);   // live_objects.cpp
+void live_object_dying(const void* object);  // live_objects.cpp
+void orders_holder_dies(uint8_t* object);    // script_orders.cpp
+void orders_forget(uint8_t* object);         // script_orders.cpp
+
 namespace {
 
 constexpr uintptr_t OBJECT_DESTRUCT = 0x445cc0;       // void __thiscall Object_Destruct(GameObject*)
@@ -98,6 +103,8 @@ std::string slot_name(const uint8_t* script, int slot) {
 }
 
 void __fastcall object_destruct(uint8_t* object, void* edx) {
+    live_object_dying(object);    // a second delete of it, from a script its destruction runs, does nothing (script_orders.cpp)
+    orders_holder_dies(object);   // the references its queued orders hold, left on their goals (script_orders.cpp)
     robot_walk_deleting(object);
     factions_object_deleted(object);   // its grudge goes with it (factions.cpp)
 
@@ -108,16 +115,23 @@ void __fastcall object_destruct(uint8_t* object, void* edx) {
     const int y = static_cast<int>(at<float>(object, OBJ_Y));
 
     g_destruct(object, edx);
+    // no longer an object a script may name (live_objects.cpp) - only now: the destructor runs the object's destroy
+    // event (F<nvid>_DESTROY) with the object, whose script reads it (a mine's GetX, GetY, GetZ)
+    live_object_ends(object);
 
     // Fix 105: an object made on this thread's stack - Graphics_DrawVid's stand-in for each picture it draws (a health
-    // bar, a preview, each character of the editor's texts) - never was in the world, so no script value can hold it:
-    // the pass over the whole script stack is left out for it (2-2.5 % of an editor frame in the test rig, a pass of
-    // the stack for every character). perf::off(105) (test command 40062): the pass for it too.
+    // bar, a preview, each character of the editor's texts) - never was in the world, so no script value and no order
+    // can hold it: the passes over the whole script stack and every object's orders are left out for it (2-2.5 % of an
+    // editor frame in the test rig, a pass of the stack for every character). perf::off(105) (test command 40062): the
+    // passes for it too.
     const NT_TIB* tib = reinterpret_cast<const NT_TIB*>(NtCurrentTeb());
     const uintptr_t at_object = reinterpret_cast<uintptr_t>(object);
     if (at_object >= reinterpret_cast<uintptr_t>(tib->StackLimit) && at_object < reinterpret_cast<uintptr_t>(tib->StackBase) &&
         !perf::off(105))
         return;
+
+    // no order of any object names it any more (script_orders.cpp): its address, given to a later object, is that one's
+    orders_forget(object);
 
     uint8_t* world = *reinterpret_cast<uint8_t**>(G_WORLD);
     if (!world) return;

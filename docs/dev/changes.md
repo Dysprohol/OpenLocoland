@@ -3663,6 +3663,121 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       has a line in `logs\mods.txt` and `LocoFix.log`, and the editor's status line says which mods' scripts a map
       opened runs, and, back from the quick test, whether they started (5 new texts, every pack). MODDING.md "Seeing
       that your script runs". Built, no new warning; `tools/test_mods.py` 102 of 102; seen in the test rig.
+  366. A map's script held to what the game's own scripts do (engine.md "What a map's script may do";
+      `script_safety.cpp`, `script_paths.h`, `script_disk.h`, `world_script.h`, `briefing_pages.cpp`, `custom_maps.cpp`,
+      `editor_exchange.cpp`). Open until now: `FCreate`, `FOpen` (`r+t`) with `FWrite`, `Save`, `SaveDemo` wrote any
+      file inside the game's folder (a program or a library beside the exe, the game's scripts, another map); `SetReg`
+      any value under `SOFTWARE\Gromada\` (in `HKEY_LOCAL_MACHINE` for a game run as administrator), `GetReg` read any
+      key; `Load`, `MenuLoad`, `PlayMusicFile`, `PlayMovie` (also an address or a playlist), the briefing's pages, an
+      `#include`, a text object's or a picture's file opened a server's path (Windows connects and offers the user's
+      sign-in); the engine took a script's numbers as its own pointers - a `FILE*` in `FWrite` / `FRead` / `FClose` /
+      `FEof`, an object (`Script_PopObject`, `World_PopObject` returned any value), a stream or a text in acts 80, 81,
+      120, 122, 123, 200 (`Action`, `AddCommand`, `MenuAction`, `SetCommands`) - and bounded no index of an array or a
+      pointer variable; the compiler copied an `#include` name into 1024 bytes of its stack unchecked and loaded a file
+      starting like bytecode as code; LocoFix's own `StartEditorMode` put a map's text between quotes on its command
+      line, and the network game's and the custom maps page's functions answered any map; File > Import map took a
+      package's files of any kind and name, with no limit. Now: writing is allowed, not refused - a data file in the
+      running map's own folder (the quick test's copy: the map it stands for too) or a map's high scores in `maps\`, the
+      path judged as Windows takes it and the disk asked through handles held until the engine's own open (the folder no
+      junction or link; a file there judged as itself, removed through that handle and made anew: a second name keeps
+      its content - the test rig's folder of game copies counts no hard links, where the first version wrote through
+      one); `FOpen` always read-only; files only those `FOpen` / `FCreate` gave; a value that is no object is none (by
+      its flags); the pointer acts refused (120 and 123 only with the address of a script's own text, as export.lgc's
+      `CreateText` gives it); an index outside the script's values its first value, counted; a text's character written
+      only inside the text, `charat` outside it 0; an act only 0-255 from a script and judged by its low byte as the
+      engine takes it; an act's object (var1 of 32, 34, 74, 150-152, 158, var2 of 85) only 0 or a live object, a weapon
+      slot of 92 / 93 only 0-9, `ACT_CYCLE_STACK` only within the object's commands, act 74 to an engine with var2 and
+      var3 only 0 or points of the rail map - at all four doors, a `SetCommands` text read command by command as the
+      engine reads it; an object a script gives only one of the world's objects now (counted from `Object_Construct` to
+      the end of `Object_Destruct`, `live_objects.cpp`) and never a value that is also a text; `Printf` only one
+      conversion of d i u x X c s that fits its value, its width and output bounded; `AddUnitLimit`'s army 0-3 or 255;
+      the registry written only in the Players key's 19 kinds of value, read only under `SOFTWARE\Gromada\`; no other
+      computer's path or device in the exe's `CreateFileA` (an outermost hook), but the game's own folder on a share; a
+      script that is bytecode or holds an `#include` name over 260 characters not opened; the main menu's functions
+      (also those of HOST GAME / JOIN GAME: fields, state, texts, maps, start, report) only from `maps\menu.map`, no
+      quote in a map's name for the editor's start; the import only a map's kinds of file, plain names, the mods' zips'
+      limits; DEP for every run (`LOCOFIX_NODEP=1` leaves it off). The compiler and the interpreter
+      (`script_bounds.cpp`): a declared function called only when the game has it with that many parameters
+      (`script_externs_table.h`, `tools/script_externs_table.py`, checked in CI); an `#include`'s name bounded as it is
+      copied and judged as its file is opened (every included file); a `#define`'s text within its buffer - each the
+      compiler's own error; an indexed access within the script's own variables; every operation and every call of a
+      game function has the values it takes above the call's frame (a call of a function that gives no value, used as a
+      value, read the caller's return position from under it - assigned, the script went on; popped by an operation,
+      the game stopped with "'pop, but not push' stack error" at the next one: it now takes a copy of that same value
+      and goes on), each call's position and frame are kept in LocoFix's own memory and given back at its return,
+      and a compile's code is read through once (whole instructions, every jump
+      and call to an instruction's start, every variable one of the script's); an array's size 1-65536 and the script's
+      variables 1048576 values in all (a size of 0 or below gave the array no slot of its own); a string variable's
+      initial text within the compiler's buffer (4000 characters). A file a script may have read (`FOpen`, a text
+      object's file, an `#include`) only of the game's folder and no device's name, and no device in the exe's
+      `CreateFileA`; `GetEffectState` only 0-15; the ground image a map names never another computer's for LocoFix's own
+      looks at it; a mod's script read by the engine's own rules of comments, texts and characters before it is judged.
+      The import (and a map's zip in `mods\`) takes a map's music and data too (`.ogg`, `.dat`, `.csv`); films, logs and
+      anything else stay out; a file unpacks to at most the size its zip declares, each file's packed data is near that
+      size and all of them lie in the zip once; `desktop.ini` (a folder's look, which may name another computer's icon),
+      `Thumbs.db` and a Mac's `__MACOSX` and `._` files are left out. `Load` and `MenuLoad` only a file inside the
+      game's folder. The objects' orders (`script_orders.cpp`): when an object ends, every queued order of every object
+      that names it is dropped the engine's way (only objects that have a stack are looked at: a battle ends hundreds of
+      shells and puffs a second), in all of the stack's slots (`ACT_CYCLE_STACK` brought back those above
+      the count, the engine's own clearing looked only below it), and an order is looked at again as it is taken to run
+      - an address a later object gets is never taken for the ended one; new slots of a stack are the empty command, act
+      71 brings back only slots there are; an order with a goal that a script gives (act 74, whose handlers release the
+      goal's reference that only the engine's act 70 raised: through a script it went one below its holders) raises it
+      once, and a `SetCommands` order first takes over the reference a destroyed holder's queued order left on that
+      goal, so the game's reinforcement keeps the counts it had; `SetCommands` leaves out only the command whose objects
+      or rail points are not the ones its `GetCommands` text was written for (each object's serial and each point's
+      place are kept with the text; a text `GetCommands` did not write names no object and no point), the rest of the
+      text is taken - as the engine leaves out a command whose target was deleted, the same on every computer of a
+      match; an object being destroyed is not deleted again by a script its destruction runs (`Destroy`, `Genocide`,
+      `ReplaceUnit`, act 134); `SetCommands` reads its text in place, as `GetCommands` wrote it (the empty command,
+      written as `;`, was read by the engine as the command's end and became two commands). What the engine does with
+      an act's numbers (`engine_acts.cpp`): act 62 only to a VID of the object's own kind or none, act 60 of a rail only
+      when no point of it goes from under a car (both again as a queued order runs), act 40 not with var2 -1 (a division
+      by zero), acts 132 / 133 (the map editor's undo) refused; an animation only 0-16 (a negative one was read below
+      the VID's tables); a class-7 car's ammo slot (its VID's link less 10) 0-9 or the store and the read left out;
+      `GetGroundZ`'s cell within the height grid (on a map whose size is no multiple of 8 the last column read the next
+      row and the last row past the grid), a class-7 footprint's cells the same; a cursor type 0-35 (`SetCursor`, act
+      61 on the cursor: its table of 36 was read by any number); a rail point freed first stops the trains whose goal
+      or patrol point it is, a script's delete of a rail whose point would go from under a car is refused, and a rail
+      that dies all the same (a type without its broken rail) leaves such a point kept until the car is off or the
+      level ends; each act 74 a building or act 35
+      copies to its new unit raises its goal's reference. objects.res's chunk and record sizes compared by subtraction
+      (a size near 4 GB wrapped the sum on 32 bits); the frames the interpreter's guard keeps for a run left without its
+      returns go with that run. What remains: the interpreter and the compiler are not proven beyond these - the fixes
+      take the ways a script could make a pointer of its own, not every way the engine could misuse one; a map can
+      still make the game hang (a loop that never ends) or crash it through the engine's own code; a `SetCommands` text
+      written once more, the same, for other objects that got the earlier ones' addresses names the later ones (texts go
+      by what they say). Looked for first in every edition's scripts, LocoFix's patches, the example mods and players'
+      maps: none of them uses what is refused. The guards' own time in a mission: 0.45-0.7 % of the run (LocoFix.log's
+      line at the end; l13's battle and l20, also with 160 texts on the screen), frames per second as the December
+      build's. Tested: `tools/test_script_safety.py` (665 cases of the rules, the compiled code's reading, the arrays'
+      sizes, the functions' counts of values, the disk's on NTFS with a real junction and hard link, every value name
+      the scripts write; in CI), `tools/test_script_value.py` (the pops against the original, the new rule the one
+      difference); `tools/test_mods.py` (a zip's junk and a zip that lies about a file's size, the game's code and the
+      Python twin alike); built, no new warning; the test rig (`notes\script-safety`): every refused write left its bait
+      byte for byte, a junction and a hard link made and confirmed first; the high scores of a mission, a custom map,
+      the editor's Play the map and a player's own campaign written and read back as on the December build; settings,
+      players, progress, custom maps, campaigns, briefings, music, a film, a web link as before; the 40 zips of players'
+      maps from the Discord and the maintainer's map folders imported, played and edited; every act and value above
+      given by a script in a level and refused or taken as said, the game going on; the 20 missions; six missions and
+      l01's reinforcement step by step against the December build (the determinism probe, 2400 and 4000 steps: every
+      object, the money, the random numbers the same); a two-player match the same on both sides.
+  367. "Maps contain scripts. Install only maps from people you trust." (the maintainer's wording, 2026-12-17): added to
+      the message of the editor's File > Import map and of the main menu's import, and in the editor's status line -
+      no box of its own (`ImportTrust`, every pack; GUIDE.md and PRZEWODNIK.md "Import"). Not on the CUSTOM MAPS page:
+      its one free line (under the list, shared with "why a map could not be opened") holds 44 characters, the
+      sentence 62 to 82, and a second line would take a row of the list.
+      Mods the same way (the maintainer's addition): "Mods can contain scripts. Install only mods from people you trust." -
+      in the launcher's window of the mods, standing in its box while no row is picked (the window has no free line at
+      100 % or 150 %: the box is the one place with room in every language), and in the box of a mod taken from a zip at
+      this start or brought by a map, of a zip taken in, of a custom map whose mods are missing (`modlist_mods_trust`);
+      after the import of a map that brings mods along (`ImportTrustMods`). A mod with a script says so in its box,
+      whatever its state - "Contains a script (scripts\lamps.lgc). It runs only on the maps that use this mod ..." -
+      before it is switched on. Not on the game's MODS page nor the CUSTOM MAPS page: their last line (44 characters) is
+      their messages'. A mod's script may not call anything that writes or reaches outside at all - FCreate, FOpen, SetReg, Save,
+      Exec, extern, an #include outside its own files leave it out as it is read (mods.md "A mod's script") - and what it
+      can call runs in the level's script machine under the map's guards (366: acts, indexes, texts, network paths; rig). Every pack, GUIDE.md / PRZEWODNIK.md, MODDING.md one sentence for
+      the authors.
   370. Editor: a water is one thing of the map (editor-ground.md "The waters' model", "A water as a thing of the map";
       the stage 3 plan's first delivery). In the Select tool a click where no object is - or inside a region, whose
       frame and handle stay the region's - selects the water seen there, its tiles or its 750 with its generators and

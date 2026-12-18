@@ -24,6 +24,8 @@
 
 #include <cstdint>
 
+void script_bounds_compiled(uint8_t* script);   // script_bounds.cpp
+
 namespace {
 
 constexpr uintptr_t SCRIPT_COMPILE = 0x4388e0;        // int __thiscall Script_Compile(Script*, char** file)
@@ -64,6 +66,7 @@ int __fastcall compile(uint8_t* script, void* edx, char** file) {
     g_compiling = script;
     const int result = g_compile(script, edx, file);
     g_compiling = nullptr;
+    script_bounds_compiled(script);   // its variables' slots: what an index may reach (script_bounds.cpp)
     return result;
 }
 

@@ -163,7 +163,11 @@ częściach - obraz, gra, aktualizacje - a przyciski na dole:
   wierszu widać "pominięte zipy" - `logs\mods.txt` mówi, co zrobić. Przycisk **...** na końcu
   wiersza (albo kliknięcie w wiersz) otwiera całą listę: każdy mod z wersją, autorem i stanem - a przy
   niewczytanym, dlaczego -, twoje własne mapy z modami, których potrzebują (brakujący na czerwono),
-  i to, co stało się z zipami; przyciski otwierają folder modów i folder map. Jak zrobić własny mod:
+  i to, co stało się z zipami; przyciski otwierają folder modów i folder map. Mody mogą zawierać skrypty
+  (lista pisze "Zawiera skrypt" przy każdym, który go ma): instaluj tylko mody od osób, którym ufasz.
+  Gra blokuje znane sposoby, w jakie skrypt mógłby sięgnąć poza grę, ale to nie piaskownica: zły mod
+  nadal może zawiesić grę albo ją wyłączyć.
+  Jak zrobić własny mod:
   [Your first mod](MODDING.md) (po angielsku).
 - **Sprawdź aktualizacje** - ostatnia część po prawej. Sprawdza, czy jest nowsza wersja OpenLocoland (zob.
   [aktualizacja](#1-instalacja-aktualizacja-odinstalowanie)).
@@ -1529,7 +1533,10 @@ to zaproponuje). Map kampanii i pustego szablonu nie da się eksportować.
 **Import.** Menu → **IMPORT MAPY** bierze taki `.zip` (także spakowany ponownie przez Windows) i dodaje
 mapę na stronę **WLASNE MAPY**. Gdy masz już mapę o tej nazwie, edytor zapyta: **Tak** nadpisuje twoją,
 **Nie** zostawia obie (nowa dostaje nazwę `<nazwa>_2`), a **Anuluj** przerywa. Potem zaproponuje
-otwarcie mapy w edytorze.
+otwarcie mapy w edytorze. Przychodzą pliki samej mapy - także jej muzyka (`.ogg`) i dane (`.dat`,
+`.csv`); film ani program z zipa nie przechodzi. Mapy zawierają skrypty: instaluj tylko mapy od osób, którym ufasz.
+Gra blokuje znane sposoby, w jakie skrypt mapy mógłby sięgnąć poza grę, ale to nie piaskownica: zła
+mapa nadal może zawiesić grę albo ją wyłączyć.
 
 Mapa to po prostu jej folder: `maps\<nazwa>\` w folderze gry ma mapę (`<nazwa>.map`), jej pomalowany
 teren (`<nazwa>.vid`), skrypt (`<nazwa>.lgc`) i teksty. Żeby dać mapę znajomemu ręcznie, wyślij mu cały

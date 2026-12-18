@@ -427,9 +427,36 @@ bool exchange_export(const std::string& map, const std::string& zip, std::string
 
 // ---- import ----
 
+// A map's package is another player's data: the limits of the mods' zips (mods_zips.h - the zip's size, the count of
+// its files, each one's and all of them unpacked) are checked on its directory before anything is unpacked.
 bool exchange_read(const std::string& zip, Package& p, std::string& error) {
+    WIN32_FILE_ATTRIBUTE_DATA a{};
+    if (!GetFileAttributesExA(zip.c_str(), GetFileExInfoStandard, &a)) {
+        error = "it cannot be read";
+        return false;
+    }
+    if ((static_cast<unsigned long long>(a.nFileSizeHigh) << 32 | a.nFileSizeLow) > mods_zips::MAX_ZIP) {
+        error = "it is larger than " + std::to_string(mods_zips::MAX_ZIP >> 20) + " MB";
+        return false;
+    }
+    const std::string bytes = read_file(zip);
+    std::vector<zipfile::Info> listed;
+    if (!zipfile::list_zip(bytes, listed, error)) return false;
+    unsigned long long total = 0;
+    for (const zipfile::Info& i : listed) {
+        if (i.size > mods_zips::MAX_FILE) {
+            error = i.name + " unpacks to more than " + std::to_string(mods_zips::MAX_FILE >> 20) + " MB";
+            return false;
+        }
+        total += i.size;
+    }
+    if (listed.size() > mods_zips::MAX_FILES || total > mods_zips::MAX_TOTAL) {
+        error = "it holds " + std::to_string(listed.size()) + " files of " + std::to_string(total >> 20) + " MB unpacked - at most " +
+                std::to_string(mods_zips::MAX_FILES) + " files and " + std::to_string(mods_zips::MAX_TOTAL >> 20) + " MB";
+        return false;
+    }
     std::vector<Entry> read;
-    if (!read_zip(read_file(zip), read, error)) return false;
+    if (!read_zip(bytes, read, error)) return false;
     std::vector<PackageFile> entries;
     for (Entry& e : read) entries.push_back({std::move(e.name), std::move(e.data)});
     return exchange_read_entries(entries, zip, p, error);
@@ -438,7 +465,7 @@ bool exchange_read(const std::string& zip, Package& p, std::string& error) {
 bool exchange_read_entries(const std::vector<PackageFile>& entries, const std::string& label, Package& p, std::string& error) {
     std::string map_entry;
     for (const PackageFile& e : entries)
-        if (lower(e.name).size() > 4 && lower(e.name).compare(lower(e.name).size() - 4, 4, ".map") == 0 &&
+        if (lower(e.name).size() > 4 && lower(e.name).compare(lower(e.name).size() - 4, 4, ".map") == 0 && !mods_zips::junk(e.name) &&
             (map_entry.empty() || e.name.size() < map_entry.size()))
             map_entry = e.name;
     if (map_entry.empty()) {
@@ -450,14 +477,20 @@ bool exchange_read_entries(const std::vector<PackageFile>& entries, const std::s
     int left = 0;
     for (const PackageFile& e : entries) {
         if (folder_part(e.name) == dir) {
-            p.files.push_back({base_name(e.name), e.data});
+            // the map's own files: only the kinds the game reads from a map's folder (mods_zips::map_file - the map,
+            // its script, texts, lists, pictures, sounds - and its high scores), each a plain name (no device, no
+            // trailing dot or space): a program, a library, a link a package carries stays out
+            const std::string base = base_name(e.name);
+            const bool data = mods_zips::map_file(base) || lower(base) == "hiscores";
+            if (data && mods_zips::name_part(base) == mods_zips::Name::Fine && safe_part(base)) p.files.push_back({base, e.data});
+            else ++left;
         } else if (starts_with_ci(e.name, dir + "mods/") && e.name.back() != '/' && e.name.back() != '\\') {
             const std::string path = mod_file_path(e.name.substr(dir.size()));   // a mod it brings along: data only
             if (!path.empty()) p.files.push_back({path, e.data});
             else ++left;
         }
     }
-    if (left) patch::log("exchange: %s - %d files of its mods left out (not a mod's data file, or a name that is not safe)", label.c_str(), left);
+    if (left) patch::log("exchange: %s - %d files left out (not a map's or a mod's data file, or a name that is not safe)", label.c_str(), left);
     for (const PackageFile& e : p.files) {
         if (lower(e.name) == lower(p.name + ".map")) p.ground = map_ground_image_of(e.data);
         if (lower(e.name) == lower(p.name + ".lgc")) {
@@ -596,8 +629,8 @@ bool exchange_write(const std::string& folder, const PackageFile& f) {
             at = slash + 1;
         }
         if (!safe_part(f.name.substr(at))) return false;
-    } else if (f.name.find_first_of("/\\:") != std::string::npos) {
-        return false;
+    } else if (f.name.find_first_of("/\\:") != std::string::npos || !safe_part(f.name)) {
+        return false;   // a plain name only: no folder, drive, device or name Windows would change
     }
     return write_file(dir + f.name, f.data);
 }

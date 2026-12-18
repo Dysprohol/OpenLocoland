@@ -23,7 +23,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else os.path.dirname(HERE)
-GUARDED = "script_safety.cpp"   # wraps the engine's own functions on purpose
+GUARDED = ("script_safety.cpp", "script_orders.cpp")   # wrap the engine's own functions on purpose
 
 
 def engine_numbers():
@@ -80,7 +80,7 @@ def main():
             failed.append(f"{path}: extern {name} {number} - also {names[number]}")
     constants = hook_constants()
     for number, constant, path in constants:
-        if number in engine and path != GUARDED:
+        if number in engine and path not in GUARDED:
             failed.append(f"src/LocoFix/{path}: {constant} = {number} - the engine's {engine[number]}")
     for line in failed:
         print("FAIL", line)
