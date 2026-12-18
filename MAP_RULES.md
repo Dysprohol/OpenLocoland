@@ -579,10 +579,13 @@ captured (`F162_0` of `ai_default_event.lgc`, to the army of the train that took
 has it - read by LocoFix as the level loads, into the armies' roles (`army_roles.cpp`; `factions.cpp`
 plays them); a map without it keeps the engine's rules):
 - **A neutral never fires first.** When a unit of another army damages a neutral object (a shot's
-  explosion, `Object_Action` 15, the projectile has its shooter's army), that object and every armed
-  neutral that sees it (within its weapon's detect range) answer that army - only that one, as a
-  captured neutral goes over to one army in the missions - to the end of the level; that army's units
-  may then fire at them on their own as well. An armed neutral's panel: IT FIRES: WHEN ATTACKED (the
+  explosion, `Object_Action` 15, the projectile has its shooter's army), that object - when it has a
+  weapon, its own or its turret's - and every armed neutral that sees it (within its weapon's detect
+  range) answer that army - only that one, as a captured neutral goes over to one army in the
+  missions - to the end of the level; that army's units may then fire at them on their own as well.
+  A neutral object without a weapon (a car of crates, a locomotive, a building) cannot answer and is
+  never made a target by a hit, a stray one or an aimed one (since 2026-12-18; before, cars standing
+  as decoration beside a fight were destroyed). An armed neutral's panel: IT FIRES: WHEN ATTACKED (the
   bit set; new neutral units get it) or NEVER (clear: it does not answer either).
 - **The pirates fight every side**: their guns and trains fire at ours, the enemy and the neutrals,
   and everyone fires at them. A unit that becomes a pirate's gets the bit.

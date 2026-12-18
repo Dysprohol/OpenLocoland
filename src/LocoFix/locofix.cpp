@@ -65,6 +65,7 @@ void install_region_fog();
 void install_frame_limit();
 void install_test_map();
 void frame_limit_exit();
+void script_safety_report();   // script_safety.cpp: the guards' time
 void install_script_random();
 void install_horn_chance();
 void install_factory_progress();
@@ -74,6 +75,7 @@ void install_script_log();
 void install_script_value();
 void install_world_script();
 void install_script_refs();
+void install_live_objects();   // live_objects.cpp: the objects a script may name
 void install_script_check();
 void install_script_buffer();
 void install_mods_guard();
@@ -102,6 +104,7 @@ void install_draw_census();
 void draw_census_exit();
 void install_crash_marker();
 void install_thread_pool();
+void install_script_safety();
 
 // crash_log.cpp's line for an exception nothing handled (the game ends)
 extern const char CRASH_LINE[];
@@ -284,6 +287,7 @@ BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID) {
         install_script_value();
         install_world_script();
         install_script_refs();
+        install_live_objects();   // the world's objects now: what a script gives as one is looked up (live_objects.cpp)
         install_script_check();   // the editor's check of a map's script before it runs (script_check.cpp)
         install_script_buffer();   // after crash_log and script_check: a script's code of 1 MB, a larger one stopped (script_buffer.cpp)
         install_mods_guard();      // a mod's script that runs away is stopped (mods_scripts_guard.cpp)
@@ -319,8 +323,10 @@ BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID) {
         install_surface_log();   // surfaces the game cannot make or lock, in LocoFix.log (surface_log.cpp)
         install_dpi_launcher();   // after update_check: the start window opens unaware (dpi_aware.cpp)
         install_launcher_layout();   // the launcher's layout: its rows moved into place, the last launcher hook (launcher_layout.cpp)
+        install_script_safety();   // last: the outermost CreateFileA hook; a value no object, an index past the values, DEP (script_safety.cpp)
     } else if (reason == DLL_PROCESS_DETACH) {
         frame_limit_exit();
+        script_safety_report();
         draw_census_exit();
     }
     return TRUE;

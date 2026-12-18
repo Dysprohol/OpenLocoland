@@ -59,8 +59,17 @@ jobs:
       - name: Match maps (the script's mark, the path rule, the joiner's lookup)
         run: python tools/test_mp_maps.py
 
+      - name: Script safety (what a map's script may write, read and set)
+        run: python tools/test_script_safety.py
+
+      - name: The script functions a script may call (the table of re/symbols.csv and game/)
+        run: python tools/script_externs_table.py --check
+
       - name: The armies' roles (a map without a table as before, a map's own table; the scripts' money by role)
         run: python tools/test_army_roles.py
+
+      - name: An editor map's fight rules (who answers a hit, whom a gun takes on its own)
+        run: python tools/test_factions.py
 
       - name: No new place that ties a role to an army's number
         run: python tools/test_army_numbers.py

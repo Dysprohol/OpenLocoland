@@ -51,6 +51,7 @@ std::string restart_briefing_map();                                            /
 bool campaign_folder_named(const std::string& folder);                         // campaigns.cpp
 bool campaign_mission_path(const std::string& path);                           // campaigns.cpp
 void campaigns_level_loading(const char* map);                                 // campaigns.cpp
+bool script_path_network(const std::string& path);                             // script_safety.cpp
 
 namespace {
 
@@ -86,7 +87,8 @@ DWORD g_retry_at = 0;       // a folder to bring in line was still changing: loo
 
 // ---- files ----
 
-bool exists(const std::string& path) { return GetFileAttributesA(path.c_str()) != INVALID_FILE_ATTRIBUTES; }
+// A name a map's files give (its ground image) is never looked for on another computer (script_safety.cpp's rule).
+bool exists(const std::string& path) { return !script_path_network(path) && GetFileAttributesA(path.c_str()) != INVALID_FILE_ATTRIBUTES; }
 
 std::string read_file(const std::string& path) {
     HANDLE f = CreateFileA(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);

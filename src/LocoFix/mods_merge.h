@@ -124,15 +124,16 @@ inline bool read_res(const std::string& data, Res& res, std::string& why) {
             return false;
         }
         const uint32_t size = u32(data, o + 4), flags = u32(data, o + 8), extra = u32(data, o + 12), count = u32(data, o + 16);
-        const size_t end = o + 8 + size;
-        if (flags != 0x80000000u || extra != 0 || end > data.size()) {
+        // by subtraction: a size near 4 GB would wrap a sum past the end on a 32-bit size_t (o + 20 <= data.size() above)
+        if (flags != 0x80000000u || extra != 0 || size < 12 || size > data.size() - o - 8) {
             why = "unexpected chunks - a different version of objects.res?";
             return false;
         }
+        const size_t end = o + 8 + size;
         std::vector<std::string> records;
-        size_t r = o + 20;
+        size_t r = o + 20;   // <= end, and stays so: each record is held to what is left
         for (uint32_t i = 0; i < count; ++i) {
-            if (r + 4 > end || r + 4 + u32(data, r) > end) {
+            if (end - r < 4 || u32(data, r) > end - r - 4) {
                 why = "records do not fill a chunk";
                 return false;
             }

@@ -51,7 +51,23 @@ struct WorldLog {
     const char* category;        // "LOGIC" - the category of a script error
     const char* not_unit;        // "this variable is not unit"
     const char* invalid_nvid;    // "Invalid nvid %s %i"
+    // LocoFix (script_safety.cpp, live_objects.cpp): whether a number is an object of the world now (null: every one),
+    // and told of a value marked as an object that is none (null: nobody)
+    bool (*live)(uint32_t value) = nullptr;
+    void (*not_live)(int32_t value, uint8_t flags) = nullptr;
 };
+
+// Whether a value of the script is an object the engine may call through: marked as an object (0x10), not a text (a
+// text keeps its flag 1 beside a forged 0x10 - the interpreter's indexed store into a text's slot - and reads as its
+// digits), and one of the world's objects now. The flags decide first: for what a script was given by the engine the
+// answer is the same on every computer; the engine clears a deleted object from every value (Script_ObjectDeleted),
+// so an object value of the game's own scripts is always live.
+inline bool object_value(const sv::Value& v, const WorldLog& log) {
+    if (!(v.flags & 0x10) || v.value == 0) return false;   // an object value of 0: "none" (NextTrain at the end ...)
+    const bool ok = !(v.flags & 1) && (!log.live || log.live(static_cast<uint32_t>(v.value)));
+    if (!ok && log.not_live) log.not_live(v.value, v.flags);
+    return ok;
+}
 
 inline int32_t* script_count(uint8_t* world) {
     return reinterpret_cast<int32_t*>(world + SCRIPT_COUNT);
@@ -83,13 +99,19 @@ inline void* vid_at(uint8_t* world, int32_t nvid) {
 }
 
 // World_PopObject: pops a value and returns it as an int. A value that is not an object
-// (and not 0) is reported in the log.
+// (and not 0) is reported in the log - and, since 2026-12-17 (script_safety.cpp), gives 0: the
+// original returned the number or the text's number, and the engine called through it as an
+// object, so a script could make any memory an object. Only an object_value is one. No value on
+// the stack gives 0 and pops nothing.
 inline int32_t PopObject(uint8_t* world, const WorldLog& log) {
+    if (*script_count(world) <= 0) return 0;
     const sv::Value& top = script_values(world)[*script_count(world) - 1];
     if (top.value != 0 && !(top.flags & 0x10)) {
         log.error(log.log, log.category, 10, log.not_unit, 0);
     }
-    return sv::ToInt(*PopValue(world));
+    const bool object = object_value(top, log);
+    const int32_t value = sv::ToInt(*PopValue(world));
+    return object ? value : 0;
 }
 
 // World_PopVid: pops an nvid and returns its VID. A number that is not loaded is
@@ -116,14 +138,17 @@ inline sv::Value* machine_values(uint8_t* machine) {
 }
 
 // Script_PopObject: pops a value of the script stack and returns it as an int. A value
-// that is not an object (and not 0) is reported in the log.
+// that is not an object (and not 0) is reported in the log and gives 0, as PopObject.
 inline int32_t ScriptPopObject(uint8_t* machine, const WorldLog& log) {
+    if (*machine_count(machine) <= 0) return 0;
     const sv::Value& top = machine_values(machine)[*machine_count(machine) - 1];
     if (top.value != 0 && !(top.flags & 0x10)) {
         log.error(log.log, log.category, 10, log.not_unit, 0);
     }
+    const bool object = object_value(top, log);
     const int32_t count = --*machine_count(machine);
-    return sv::ToInt(machine_values(machine)[count]);
+    const int32_t value = sv::ToInt(machine_values(machine)[count]);
+    return object ? value : 0;
 }
 
 }  // namespace world

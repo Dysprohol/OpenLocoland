@@ -166,8 +166,11 @@ of the picture, in three parts - the picture, the game, the updates - and the bu
   waits, and the line says "zips not taken" - `logs\mods.txt` tells you what to do. The **...** at the
   line's end (or a click on the line) opens the whole list: every mod with its version, author and state
   - and why one was not loaded -, your custom maps with the mods each needs (one that is missing is
-  shown in red), and what became of the zips; its buttons open the mods and maps folders. To make a mod
-  of your own: [Your first mod](MODDING.md).
+  shown in red), and what became of the zips; its buttons open the mods and maps folders. Mods can
+  contain scripts (the list says "Contains a script" for each one that has): install only mods from
+  people you trust. The game blocks the ways a script is known to reach outside the game, but that is
+  no sandbox: a bad mod can still make the game hang or crash. To make a mod of your own:
+  [Your first mod](MODDING.md).
 - **Check for updates** - the last part on the right. It tells you whether there is a newer OpenLocoland, see
   [updating](#1-installing-updating-uninstalling).
 - **Report a problem** and **Game folder** - bottom left, see [questions and problems](#8-questions-and-problems); **OK**
@@ -1238,9 +1241,12 @@ order, and in the ORDERS row's text in the status line. In play, such a train dr
 and stops.
 
 **The armies.** On a map made in the editor:
-- The neutrals (army 2) never fire first. When a side hits a neutral gun, fort or train, that one and
-  the neutrals that see it answer that side only, to the end of the mission. That side may then fire
-  at them.
+- The neutrals (army 2) never fire first. When a side hits a neutral gun, fort or armed car, that one
+  and the armed neutrals that see it answer that side only, to the end of the mission. That side may
+  then fire at them. A neutral with no gun - a car of crates, a locomotive, a building - cannot answer
+  and is left alone: a shell that lands on it does not make it a target, so neutral cars can stand as
+  decoration beside a fight. (They still take damage from an explosion right beside them, and a train
+  you tell to attack one does attack it.)
 - The pirates (army 3) fight every side, and every side fights them.
 
 A neutral's or a pirate's panel changes that for its whole army: **IN A FIGHT: ANSWERS ATTACKERS** (the
@@ -1626,7 +1632,10 @@ editor offers to. Campaign maps and the empty template cannot be exported.
 **Import.** Menu → **IMPORT MAP** takes such a `.zip`, also one Windows has packed again, and puts the
 map on the **CUSTOM MAPS** page. If you already have a map with that name, the editor asks: **Yes**
 overwrites yours, **No** keeps both (the new one comes as `<name>_2`), **Cancel** stops. Then it offers
-to open the map in the editor.
+to open the map in the editor. The map's own files come along - also its music (`.ogg`) and data (`.dat`,
+`.csv`); a film or a program in the zip stays out. Maps contain scripts: install only maps from people you trust.
+The game blocks the ways a map's script is known to reach outside the game, but that is no sandbox: a
+bad map can still make the game hang or crash.
 
 **By hand.** A map is its folder. `maps\<name>\` in the game folder holds the map (`<name>.map`), its
 painted ground (`<name>.vid`), its script (`<name>.lgc`) and its texts. To give it to a friend, send the

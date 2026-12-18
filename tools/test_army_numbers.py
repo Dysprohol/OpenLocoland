@@ -5,8 +5,9 @@ enemy - is the roles' table (src/LocoFix/army_roles.cpp). A line that compares a
 army by a number where a role is meant, is a place that will not follow a map's table. This counts them, the same
 way every time, so that the number can be followed down:
 
-- LocoFix (src/LocoFix/*.cpp, *.h; not army_roles.cpp / .h, the table and its defaults): the code, and the script
-  text the editor writes (the map's runner, in string literals);
+- LocoFix (src/LocoFix/*.cpp, *.h; not army_roles.cpp / .h, the table and its defaults, and not the generated
+  script_externs_table.h, a list of names with their counts of parameters): the code, and the script text the
+  editor writes (the map's runner, in string literals);
 - the scripts of the repository (game/maps/script: our files, and the lines our changes add to the game's);
 - with --game <built game>: every script of maps\script as the game has it (the game's own lines too) - compared
   with the record then, and kept in it (CI has no built game: there the recorded number is only shown).
@@ -52,6 +53,8 @@ LOCOFIX = os.path.join(REPO, "src", "LocoFix")
 SCRIPTS = os.path.join(REPO, "game", "maps", "script")
 RECORD = os.path.join(HERE, "army_numbers.txt")
 BASE = {"army_roles.cpp", "army_roles.h"}   # the one place and its table of defaults
+# no code and no script: the generated list of the script functions, where "Flagman(1)" is a count of parameters
+GENERATED = {"script_externs_table.h"}
 
 COMPARE = r"(?P<op>==|!=|<=|>=|<|>)\s*(?P<n>[0-3])\b"
 BOUNDS = {("<", "0"), (">=", "0"), (">", "3"), ("<=", "3")}   # a check of the range, not of a role
@@ -228,7 +231,7 @@ def script_lines(path):
 def repository(exempt):
     counts = {}
     for name in sorted(os.listdir(LOCOFIX)):
-        if name.endswith((".cpp", ".h")) and name not in BASE:
+        if name.endswith((".cpp", ".h")) and name not in BASE and name not in GENERATED:
             mine = []
             counts["src/LocoFix/" + name] = count_cpp(os.path.join(LOCOFIX, name), mine)
             exempt += [("src/LocoFix/" + name, n, k, line) for n, k, line in mine]

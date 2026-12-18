@@ -1504,6 +1504,13 @@ bool resize_map_file(const std::string& map, int w, int h, std::string& error) {
 
 }  // namespace
 
+bool script_path_network(const std::string& path);   // script_safety.cpp
+
+// A map's ground image as the editor and the custom maps page may look at it: a path of another computer is none - the
+// map's bytes name it, and asking Windows about it (GetFileAttributes, a read) would connect there with the user's
+// sign-in (the game's own open of it is refused by script_safety.cpp's hook of CreateFileA).
+static std::string local_ground(const std::string& image) { return script_path_network(image) ? std::string() : image; }
+
 // ---- for the ground painting (editor_ground.cpp) ----
 
 // The image file of the ground of the map file `map` ("" when it has none).
@@ -1514,7 +1521,7 @@ std::string map_ground_image(const std::string& map) {
         for (const std::string& r : obj->records)
             if (static_cast<int>(u32(r, 0)) == GROUND_NVID) {
                 size_t start;
-                return ground_image(r, start);
+                return local_ground(ground_image(r, start));
             }
     return "";
 }
@@ -1657,7 +1664,7 @@ std::string map_ground_image_of(const std::string& map_bytes) {
         for (const std::string& r : obj->records)
             if (static_cast<int>(u32(r, 0)) == GROUND_NVID) {
                 size_t start;
-                return ground_image(r, start);
+                return local_ground(ground_image(r, start));
             }
     return "";
 }

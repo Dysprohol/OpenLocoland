@@ -22,6 +22,7 @@ struct Page {
     std::vector<int> widths;            // in dialog units, one for each column
     std::vector<Row> rows;
     std::wstring empty;                 // what the box says when there are no rows
+    std::wstring pick;                  // ... and when no row is picked ("" - "Pick a row to see all about it here.")
 };
 
 struct Content {

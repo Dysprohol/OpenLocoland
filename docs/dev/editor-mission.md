@@ -1334,7 +1334,10 @@ be set otherwise). The roles' table (`army_roles.cpp`, armies.md; `factions.cpp`
 4 - the neutrals - without it; only the neutrals' and pirates' bits count: ours and the enemy always fight
 each other): a peaceful army fires only at an army it holds a grudge against (one that hit it, `note_hit`,
 now for any peaceful army), and is fired at first only by an army against all sides (a non-peaceful army 2
-or 3), a weapon of flag 0x80 or, the neutrals' trains, the enemy with NEUTRAL_TRAINS. A neutral's or a pirate's
+or 3), a weapon of flag 0x80 or, the neutrals' trains, the enemy with NEUTRAL_TRAINS. Only an object that can
+answer takes a grudge - one with a weapon, its own or its turret's (2026-12-18, armies.md "Who answers a hit":
+before, a shell meant for the player's train made the neutral cars of crates beside it targets for the rest of
+the level); one without is never a target by a hit. A neutral's or a pirate's
 panel: IN A FIGHT: ANSWERS ATTACKERS / ALL SIDES (`AiKnobs.peaceful`, one step of the history; the define
 written only when it is not the default). IT FIRES (the armed members' behave bit 1) is now offered for
 every army: a peaceful one's WHEN ATTACKED / NEVER, the others' ON ITS OWN / ONLY WHEN TOLD; AT RED LIGHTS
@@ -1384,8 +1387,9 @@ test (an object of spriteType above 2: the attack cursor 5, far 6, out of reach 
 click attacks, ACT 0x20) and its repair point test (the enemy's repair point is a target, not a place to be
 repaired at), Player_HandleInput's hidden objects (the enemy's mines are never under the cursor) and its
 click (ACT 9, the answer of a clicked unit, not sent to the enemy) - take army 3 too. The pirates that answer
-only whoever attacks them are attacked by the right click as well (the hit gives them their grudge), so they
-get the attack cursor too. The money crates of an editor map are army 3 but are never under the cursor (the
+only whoever attacks them are attacked by the right click as well (the hit gives the armed ones their grudge;
+the order itself needs none), so they get the attack cursor too. The money crates of an editor map are army 3
+but are never under the cursor (the
 engine's pick takes no crate) and the minimap does not draw them: nothing changes for them. The neutrals keep
 the engine's tests (their trains can be attacked by a right click, their buildings captured), and so does a
 map without FACTIONS - the campaign, where army 3 is the crates and the reinforcements' point locomotive.

@@ -694,6 +694,12 @@ A script that loops for ever - a `while (1)` that never ends - is stopped after 
 of the game; `mods.txt` names the mod and the function, that mod's `MapLoop` does not run again on that level, and the
 map plays on.
 
+Players are told that mods can contain scripts (and that the game blocks the ways a script is known to reach outside
+it - files, the registry, other computers, the engine's own memory - but is no sandbox: a bad mod or map can still make
+the game hang or crash, so they should install only what comes from people they trust), and the launcher's list of
+mods says "Contains a script" for yours before they switch it on - so say in your mod's description what its script
+does.
+
 **Seeing that your script runs.** The quickest check is a line written to the game's log:
 
 ```

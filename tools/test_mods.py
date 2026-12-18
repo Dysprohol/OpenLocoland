@@ -1038,6 +1038,16 @@ SCRIPT_CASES = {
                            "script gear_car: left out - its names would be written mod_gear_car__<name>, as those of gear-car are - "
                            "the two mods' ids differ only by - and _ (or capitals): one of the folders must be renamed",
                            "  iff(1) mod_gear_car__MapInit();", "  mod_a__MapLoop();", "  mod_b__MapLoop();"]),
+    # read as the engine reads it: "/*/" is a whole comment, '\' one character - what follows is code, and refused
+    "script-lexer": ({"cmt": mod("Cmt", **{"scripts/c.lgc": "MapInit()\n{\n  /*/ FCreate(\"x.txt\"); /* */\n}\n"}),
+                      "chr": mod("Chr", **{"scripts/h.lgc": "MapInit()\n{\n  int c; c='\\'; c=FCreate(\"x.txt\");\n}\n"}),
+                      "str": mod("Str", **{"scripts/s.lgc": "MapInit()\n{\n  Log(\"a\nb\"); Log(\"c\");\n}\n"})},
+                     ["script cmt: left out - scripts\\c.lgc:3: FCreate - a mod's script may not use what differs from one "
+                      "player's computer to another's (keys, mouse, screen, files, registry, language, music, real time, the mods "
+                      "list)",
+                      "script chr: left out - scripts\\h.lgc:3: FCreate - a mod's script may not use what differs from one "
+                      "player's computer to another's (keys, mouse, screen, files, registry, language, music, real time, the mods "
+                      "list)"]),
     # what a mod's script may not do: each leaves its script out (the mod itself loads)
     "script-refused": ({"keys": mod("Keys", **{"scripts/k.lgc": "MapLoop()\n{\n  if (GetKey() == 32) Log(\"space\");\n}\n"}),
                         "reg": mod("Reg", **{"scripts/r.lgc": "MapInit()\n{\n  string s;\n  s = GetReg(\"a\", \"b\", \"c\");\n}\n"}),
@@ -1672,6 +1682,35 @@ def damaged(entries):
     return bytes(z)
 
 
+def lying(entries, name, size):
+    """A zip whose file `name` declares `size` bytes unpacked (local header and directory), not its own."""
+    z = bytearray(zip_bytes(entries))
+    key = name.encode("utf-8")
+    at = 0
+    while True:
+        at = z.find(b"PK\x03\x04", at)
+        if at < 0:
+            break
+        n, e = struct.unpack_from("<HH", z, at + 26)
+        if bytes(z[at + 30:at + 30 + n]) == key:
+            struct.pack_into("<I", z, at + 22, size)
+        at += 4
+    at = 0
+    while True:
+        at = z.find(b"PK\x01\x02", at)
+        if at < 0:
+            break
+        n = struct.unpack_from("<H", z, at + 28)[0]
+        if bytes(z[at + 46:at + 46 + n]) == key:
+            struct.pack_into("<I", z, at + 24, size)
+        at += 4
+    return bytes(z)
+
+
+JUNK = {"__MACOSX/gear-car/._mod.ini": b"\x00\x05\x16\x07", "gear-car/._mod.ini": b"\x00\x05\x16\x07",
+        "gear-car/desktop.ini": b"[.ShellClassInfo]\r\nIconResource=\\\\server\\share\\x.ico,0\r\n", "gear-car/Thumbs.db": b"x",
+        "gear-car/.DS_Store": b"x", "gear-car/vid/Desktop.INI": b"[.ShellClassInfo]\r\n"}
+
 MAP_FILES = {"brief.lst": b"brief.txt\r\n", "brief.txt": b"A test map\r\n", "win.txt": b"Won\r\n"}
 
 
@@ -1784,6 +1823,13 @@ ZIP_CASES = {
                               "mods\\bad.zip": damaged(example_files("gear-car"))}}, [
         "mods\\bad.zip: not taken - the zip is damaged",
         "mods\\cut.zip: not taken - it is not a zip file"], "same", (2, 2)),
+    "zip-junk": ({"zips": {"mods\\gear-car.zip": zip_bytes(dict(example_files("gear-car"), **JUNK))}}, [
+        "mods\\gear-car.zip: the mod gear-car taken in: mods\\gear-car",
+        "mods\\gear-car.zip: moved to mods\\.zips\\gear-car.zip"], [], (0, 0)),
+    "zip-lying": ({"zips": {"mods\\small.zip": lying(example_files("gear-car"), "gear-car/mod.ini", 8),
+                            "mods\\big.zip": lying(example_files("gear-car"), "gear-car/mod.ini", 60 << 20)}}, [
+        "mods\\big.zip: not taken - the zip is damaged",
+        "mods\\small.zip: not taken - the zip is damaged"], "same", (2, 2)),
     "zip-neither": ({"zips": {"mods\\backup.zip": zip_bytes({"notes/readme.txt": b"mine"})}}, [
         "mods\\backup.zip: no mod or map in it (no mod.ini, mod.json or .map) - left as it is"], "same", (0, 0)),
     "zip-put-away-again": ({"kept": {"mods\\.zips\\gear-car.zip": b"an older zip"},
@@ -1791,6 +1837,11 @@ ZIP_CASES = {
         "mods\\gear-car.zip: the mod gear-car taken in: mods\\gear-car",
         "mods\\gear-car.zip: moved to mods\\.zips\\gear-car (2).zip"], [], (0, 0)),
 }
+
+
+def mods_zips_junk(rel):
+    import mods_zips
+    return mods_zips.junk(rel)
 
 
 def tree(folder):
@@ -1998,6 +2049,13 @@ def main(argv):
     for case, (layout, first, second, counts) in ZIP_CASES.items():
         failures += not zip_case(work, case, layout, first, second, counts)
         cases[case] = None
+    # a system's junk is not taken in: no desktop.ini (an icon from another computer), no "._" file, no __MACOSX
+    junk_in = [os.path.join(side, rel) for side in ("c", "py")
+               for rel in tree(os.path.join(work, "zip-junk", side, "mods")) if mods_zips_junk(rel)]
+    if junk_in:
+        print("FAIL zip-junk: taken in - " + ", ".join(junk_in))
+        failures += 1
+    cases["zip-junk-files"] = None
     cases["fields"] = None
     print(f"{len(cases) - failures} of {len(cases)} cases agree")
     return 1 if failures else 0
