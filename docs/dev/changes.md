@@ -4155,6 +4155,18 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       match's patches of those tests moved from mp.cpp to `unit_info.cpp`, for every game. Only the drawing: in the test
       rig a map with trains of the four armies alone ran 2671 steps the same as before, and a match on it compared SAME.
       `tools/test_army_roles.py` checks the hidden objects' rule and that only unit_info.cpp patches these tests.
+  407. Editor: NEUTRAL TRAINS can be set on every map (a player's report of 2026-12-18: the setting sat only on the AI
+      screen of an enemy factory, so a map without one had nowhere to set it and stayed at ONLY WHEN HIT). Mission
+      settings, the ENEMY page, has it under ATTACKERS: NEUTRAL TRAINS: [FIRES] [ONLY WHEN HIT] - the same value as the
+      factory's screen (`AiKnobs.neutral_trains`), a step of the history from either place, saved in the same form
+      (`#define NEUTRAL_TRAINS 1`, which the runner turns into `SetEnemyCanAttackNeutralTrains(1)`); nothing in the
+      saving or the runner changed. In the test rig, the sandbox map with its enemy factory deleted, five neutral cars
+      of crates 71 px beside the standing enemy train, two minutes: left alone or set back to ONLY WHEN HIT the script
+      has no such line and the five cars stand at 100 hit points; at FIRES it has the line and the cars are gone after
+      15, 23, 25, 33 and 41 s. With the factory there, FIRES set on its AI screen by the build before, by this one, and
+      on the new page gives the same script byte for byte, and each place shows what the other set. The label is the
+      page's longest, so its values' column starts 14 px further right ([PLAN...] goes under 2 TRAINS). It was first
+      tried as a row of a neutral car's panel: that panel is full at 1024x768 (editor-mission.md).
   408. Setup: an update keeps a `Locoland.cfg` the player changed (setup.md, beside the lists of 398, which left it
       "still ours and overwritten"). It is the original's settings file the game reads at its start - the first
       resolution, the start dialog, `DebugMode` - and every update wrote ours over it. Now (`PLAYER_SETTINGS`,

@@ -1196,7 +1196,13 @@ attack the player's factory drove round to the factory's spur and fired at it. P
 lights and the AI's knobs: the enemy factory's AI screen has NEUTRAL TRAINS: FIRES / ONLY WHEN HIT
 (`AiKnobs.neutral_trains`, `#define NEUTRAL_TRAINS 1`, the runner calls `SetEnemyCanAttackNeutralTrains(1)`
 - World flags 2, which `Object_FindTarget` and `factions.cpp`'s `may_target` read): with it the neutral
-train above was shot from 250 to 0 hp by the enemy on its way, without it not once. Not offered: "hold
+train above was shot from 250 to 0 hp by the enemy on its way, without it not once. The same value is on the ENEMY
+page of Mission settings, under ATTACKERS, as NEUTRAL TRAINS [FIRES] [ONLY WHEN HIT] (`R_NEUTRAL_TRAINS` in
+editor_mission_panel.cpp; 2026-12-19, a player's report: a map without an enemy factory had nowhere to set it) -
+one value, two places to set it, each a step of the history; the saved form is the same
+`#define NEUTRAL_TRAINS 1`, so older maps and the factory's screen read and write it as before. It was first
+tried as a row of a neutral car's panel: that panel is full at 1024x768, a row more runs into the tool's bar.
+Not offered: "hold
 until something happens" beyond the start time (each would be a condition of `MissionIf` on a train;
 cheap to add per condition when wanted), the AI's aggressiveness beyond CLEVER ATTACK and LIMIT_ATACKERS
 (the tactics scripts read no other per-army value), the pirates' and neutrals' own AI (they have none:

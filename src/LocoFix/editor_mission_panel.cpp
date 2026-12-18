@@ -55,6 +55,7 @@ void edit_flood_sheet(bool changed);
 void edit_message_built(const std::function<std::string()>& build);
 std::vector<uint8_t*> edit_selected_objects();   // the objects selected now (WIN CONDITIONS' TAKE THE SELECTED)
 void edit_open_enemy_factory();
+void edit_commit_factories(const UiText& what, const FactoryState& before);
 bool edit_shift_down();
 bool edit_ctrl_down();   // Ctrl held, as the editor knows it (its messages too)
 int map_water_level(int nvid);
@@ -108,7 +109,7 @@ const Word PAGE_NAMES[PAGES] = {{"MissionPageMission", "MISSION"}, {"MissionPage
 // the search), and what the status line says while the mouse is over its row.
 enum Row {
     R_TITLE, R_HEADER, R_OBJECTIVES, R_WIN, R_LOSE, R_BRIEF, R_SIDE, R_MONEY, R_ARRIVALS, R_WAVES, R_TRAIN, R_START, R_PLAN,
-    R_ATTACKERS, R_TIME, R_WEATHER, R_RAIN, R_NUKE, R_FLIERS, R_FLY_COUNT, R_FLOOD, R_LIQUID, R_FROM, R_TO, R_AFTER, R_FOR,
+    R_ATTACKERS, R_NEUTRAL_TRAINS, R_TIME, R_WEATHER, R_RAIN, R_NUKE, R_FLIERS, R_FLY_COUNT, R_FLOOD, R_LIQUID, R_FROM, R_TO, R_AFTER, R_FOR,
     R_REPEAT, R_RAIN_WITH, R_WARNING, R_PREVIEW, R_MUSIC, R_SCRIPT, R_DELIVERY, R_DELIVERY_CAR, R_DELIVERY_PLACE, R_DELIVERY_RADIUS,
     R_DELIVERY_LOSE, R_PUMPKINS, R_PUMPKIN_LIMIT, R_DELIVERY_GOAL, R_DELIVERY_SHOW, R_DELIVERY_DROP, R_WIN_WHEN, R_COND_BEAT,
     R_WIN_ADD, R_LOSE_WHEN, R_COND_EVERYTHING, R_LOSE_ADD, R_GOALS_SHOWN, R_SELECTED, R_GOAL_TEXT, R_COND_SURVIVE, R_SURVIVE_MINUTES, R_COND_DESTROY_ALL, R_DESTROY_ALL_KIND,
@@ -183,6 +184,9 @@ const std::vector<RowInfo>& rows() {
          {"MwTipPlan", "The enemy factory's plan: its panel, with the AI's settings"}},
         {R_ATTACKERS, PAGE_ENEMY, {"MwAttackers", "ATTACKERS"}, {{"MissionAttackers", "Enemy attackers at once:"}},
          {"MwTipAttackers", "How many of the AI's trains attack at once: its factory builds while fewer do (- +, with Shift 5)"}},
+        {R_NEUTRAL_TRAINS, PAGE_ENEMY, {"MwNeutralTrains", "NEUTRAL TRAINS"}, {{"AiNeutralHit", "FIRES"}, {"AiNeutralSpare", "ONLY WHEN HIT"}},
+         {"MwTipNeutralTrains", "The enemy at the neutrals' trains: its guns fire at them on their own, or leave them alone until a fight "
+                                "has begun (the default) - one rule for every neutral train of the map"}},
         {R_TIME, PAGE_WORLD, {"MwTime", "TIME OF DAY"}, {{"MissionStartAt", "Time of day at the start:"}, TIMES[0], TIMES[1], TIMES[2], TIMES[3]},
          {"MissionDayNote", "Then it goes on: day, evening, night, morning, 5 minutes each."}},
         {R_WEATHER, PAGE_WORLD, {"MwWeather", "WEATHER"},
@@ -1237,6 +1241,21 @@ float draw_enemy_page(float y) {
     y += ROW;
     x = label(y, R_ATTACKERS);
     number(x, y, R_ATTACKERS, MS_LIMIT, std::to_string(value_of(MS_LIMIT)), 1, 5, 0, 16);
+    y += ROW;
+    // whether the enemy's guns take the neutrals' trains as targets on their own: the value of NEUTRAL TRAINS: on an
+    // enemy factory's AI screen (AiKnobs.neutral_trains, `#define NEUTRAL_TRAINS 1`, which the runner turns into
+    // SetEnemyCanAttackNeutralTrains(1)) - one value, two places to set it, this one on every map: a map without an
+    // enemy factory had none (a player's report, 2026-12-18)
+    x = label(y, R_NEUTRAL_TRAINS);
+    const bool fires = mission_factories().ai.neutral_trains != 0;
+    const auto set = [](int on) {
+        end_step();
+        const FactoryState before = mission_factories();
+        mission_factories().ai.neutral_trains = on;
+        if (!(mission_factories() == before)) edit_commit_factories({"OpAiKnob", "AI setting"}, before);
+    };
+    x = choice(x, y, ui_text("AiNeutralHit", "FIRES"), fires, [set] { set(1); });
+    choice(x, y, ui_text("AiNeutralSpare", "ONLY WHEN HIT"), !fires, [set] { set(0); });
     return y + ROW;
 }
 float draw_world_page(float y) {
