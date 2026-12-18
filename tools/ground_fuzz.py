@@ -19,7 +19,11 @@ exports are checked offline:
             trail's own outline does not have (a rectangle of paint), the depth not changed (either button), and the
             edge as the brush's EDGE says: HARD as strong at its rim as inside, SOFT fading with no step in it
             and, at full strength, the trail's inside painted all over - no rim or patch of the old ground left in it
-            (a liquid's shore included), the liquids' tiles and sheets not moved
+            (a liquid's shore included), the liquids' tiles and sheets not moved; and no specks of the old ground's
+            colours inside it (old_specks)
+  shaped    (the step paintshape, --weights paintshape=N) a trail painted at full strength, then SMOOTH and RAISE over it:
+            no specks of the ground's colours from before the paint inside the trail (the maintainer's ChokePoint,
+            2026-12-17: green specks in a Desert stroke after SMOOTH / RAISE / SMOOTH)
   restored  a trail painted, a liquid laid over it and the whole area erased in the same session: where the ground is
             back at its height, its colours are the painted ones
   whole     at the seed's end Ctrl+Z as far as the history goes gives the map at the history's start (the new map, or the
@@ -502,6 +506,63 @@ def paint_stroke(r, c, button=None):
 def paint_step(r, c):
     s, meta = paint_stroke(r, c)
     return [c.checkpoint(), ("paint", s, None), c.checkpoint("paint " + json.dumps(meta))]
+
+
+@step("paintshape", 0)
+def paintshape_step(r, c):
+    # a trail painted at full strength (hard edge, left button), then SMOOTH along it, RAISE at two points of it and SMOOTH
+    # again: a checkpoint after each (shaped_check: no colours of the ground before the paint come back inside it)
+    texture = r.randint(0, 23)
+    s = [f"k{TOOLS['paint']}:698@1", f"k{165 + 20 * texture}:659@1"]
+    for _ in range(5 - c.strength):
+        s.append(brush("strength+"))
+        c.press("strength+")
+    while c.radius < 48:
+        s.append(brush("size+"))
+        c.press("size+")
+    s.append(brush("hard"))
+    seg = c.near_line(r)
+    s.append(drag("l", seg))
+    meta = {"path": seg, "radius": c.radius, "strength": c.strength, "hard": True, "button": "l", "texture": texture}
+    c.laid(seg)
+    x0, y0, x1, y1 = segment(seg)
+    mid = lambda f: (round(x0 + (x1 - x0) * f), round(y0 + (y1 - y0) * f))
+    h = f"k{TOOLS['height']}:698@1"
+    shaped = "shaped " + json.dumps(meta)
+    out = [c.checkpoint(), ("paint", ",".join(s), None), c.checkpoint("paint " + json.dumps(meta)),
+           ("smooth over the paint", f"{h},{mode_step('smooth')},{height_brush(7, False)},{drag('l', seg)}", None), c.checkpoint(shaped)]
+    for f in (0.35, 0.65):
+        x, y = mid(f)
+        out += [(f"raise over the paint", f"{h},{mode_step('raise')},{height_brush(5, False)},{at('k', x, y)}", None), c.checkpoint(shaped)]
+    out += [("smooth over the paint", f"{h},{mode_step('smooth')},{height_brush(7, False)},{drag('l', seg)}", None), c.checkpoint(shaped)]
+    return out
+
+
+@step("canyon", 0)
+def canyon_step(r, c):
+    # a deep canyon dug beside a slope (paulevs's white patches, 2026-12-16: FLATTEN across a canyon left pixels 70 levels
+    # off - 345): a wide band lowered again and again, a narrower floor in it lowered further, FLATTEN at the ground's level
+    # dragged across it both ways, SMOOTH along the upper rim and RAISE over the lower one
+    xa, xb = AREA[0] + 20, AREA[2] - 20
+    ym = r.randint(AREA[1] + 80, max(AREA[1] + 80, AREA[3] - 120))
+    h = f"k{TOOLS['height']}:698@1"
+    s = [h, mode_step('raise'), height_brush(8, True)]
+    for _ in range(r.randint(8, 14)):
+        for dy in (-40, 0, 40):
+            s.append(drag('b', f"{xa}:{ym + dy}-{xb}:{ym + dy}"))
+    s.append(height_brush(4, True))
+    for _ in range(r.randint(8, 14)):
+        for dy in (-5, 15):
+            s.append(drag('b', f"{xa + 80}:{ym + dy}-{xb - 80}:{ym + dy}"))
+    xs = sorted(r.sample(range(xa + 60, xb - 60), 2))
+    flat = [mode_step('flatten'), height_brush(6, False), "K18", at('k', 40, 40), "U18@1",
+            drag('l', f"{xs[0]}:{max(16, ym - 200)}-{xs[0]}:{min(AREA[3] + 60, ym + 200)}"),
+            drag('l', f"{xs[1]}:{min(AREA[3] + 60, ym + 200)}-{xs[1]}:{max(16, ym - 200)}")]
+    rims = [mode_step('smooth'), height_brush(7, False), drag('l', f"{xa + 30}:{ym - 80}-{xb - 30}:{ym - 80}"),
+            mode_step('raise'), height_brush(5, False), drag('l', f"{xa + 100}:{ym + 90}-{xb - 100}:{ym + 100}")]
+    c.spots.append(((xa + xb) // 2, ym))
+    return [("canyon dug", ",".join(s), None), c.checkpoint(), ("canyon flattened across", ",".join([h] + flat), None),
+            c.checkpoint(), ("canyon's rims", ",".join([h] + rims), None)]
 
 
 @step("paintwater", 4)
@@ -2354,6 +2415,66 @@ def paint_light(st, px, py):
     return light_of(dx, dy)
 
 
+def old_specks(before, after, pts, rows):
+    """The pixels of `pts` (a trail's core) showing a colour of the ground before the paint, where the paint is plain to
+    see: the core's colour (its median) moved by OLD_CONTRAST or more, and such a pixel stands OLD_SPECK or more off its
+    own 7 x 7 median after, within OLD_MATCH of a pixel before at most 2 px across and `rows` up or down (a stroke of
+    Ground height moves the ground on the screen). (count, x0, x1, y0, y1)."""
+    if np is None or not pts:
+        return 0, 0, 0, 0, 0
+    xs, ys = np.array([p[0] for p in pts]), np.array([p[1] for p in pts])
+    w, h = after.size
+    x0, x1 = max(0, xs.min() - 4), min(w, xs.max() + 5)
+    y0, y1 = max(0, ys.min() - rows - 4), min(h, ys.max() + rows + 5)
+    A = np.asarray(after.convert("RGB"), dtype=np.int32)[y0:y1, x0:x1]
+    B = np.asarray(before.convert("RGB"), dtype=np.int32)[y0:y1, x0:x1]
+    lx, ly = xs - x0, ys - y0
+    if np.abs(np.median(A[ly, lx], axis=0) - np.median(B[ly, lx], axis=0)).sum() < OLD_CONTRAST:
+        return 0, 0, 0, 0, 0
+    P = np.pad(A, ((3, 3), (3, 3), (0, 0)), mode="edge")
+    win = np.lib.stride_tricks.sliding_window_view(P, (7, 7), axis=(0, 1))   # (h, w, 3, 7, 7)
+    med = np.median(win[ly, lx].reshape(len(lx), 3, 49), axis=2)
+    far = np.abs(A[ly, lx] - med).sum(axis=1) >= OLD_SPECK
+    if not far.any():
+        return 0, 0, 0, 0, 0
+    lx, ly = lx[far], ly[far]
+    a = A[ly, lx]
+    best = np.full(len(lx), 1 << 20)
+    for dy in range(-rows, rows + 1):
+        yy = ly + dy
+        ok = (yy >= 0) & (yy < B.shape[0])
+        for dx in range(-2, 3):
+            xx = lx + dx
+            o = ok & (xx >= 0) & (xx < B.shape[1])
+            d = np.full(len(lx), 1 << 20)
+            d[o] = np.abs(B[yy[o], xx[o]] - a[o]).sum(axis=1)
+            best = np.minimum(best, d)
+    hit = best <= OLD_MATCH
+    n = int(hit.sum())
+    if not n:
+        return 0, 0, 0, 0, 0
+    hx, hy = lx[hit] + x0, ly[hit] + y0
+    return n, int(hx.min()), int(hx.max()), int(hy.min()), int(hy.max())
+
+
+OLD_CONTRAST, OLD_SPECK, OLD_MATCH, OLD_COUNT = 60, 60, 12, 8
+
+
+@check
+def shaped_check(st):
+    # SMOOTH and RAISE over a trail painted at full strength (the step paintshape): no colours of the ground from before
+    # the paint come back inside it as specks (the maintainer's ChokePoint, 2026-12-17)
+    if not st.tag.startswith("shaped ") or "fresh" not in st.memo:
+        return []
+    meta, before, painted = st.memo["fresh"]
+    if meta != json.loads(st.tag.partition(" ")[2]):
+        return []
+    core = [p for p, (d, t) in trail(meta, st.w, st.h, 1.0).items() if d < 0.7 and 0.1 <= t <= 0.9]
+    n, x0, x1, y0, y1 = old_specks(before, st.colour, core, 40)
+    return [f"shaped: {n} px inside the painted trail show the ground's colours from before the paint (x {x0}-{x1}, "
+            f"y {y0}-{y1})"] if n >= OLD_COUNT else []
+
+
 @check
 def paint_check(st):
     kind, _, text = st.tag.partition(" ")
@@ -2422,6 +2543,12 @@ def paint_check(st):
                 xs, ys = [p[0] for p in kept], [p[1] for p in kept]
                 out.append(f"paint: {len(kept)} of {len(core)} px inside a full-strength trail kept the old ground "
                            f"(x {min(xs)}-{max(xs)}, y {min(ys)}-{max(ys)})")
+        # specks of the old ground's colours in it (the maintainer's ChokePoint, 2026-12-17: a seam of the old picture's
+        # light along a fresh Desert stroke)
+        n, sx0, sx1, sy0, sy1 = old_specks(colb, st.colour, core, 3)
+        if n >= OLD_COUNT:
+            out.append(f"paint: {n} px inside a full-strength trail show the old ground's colours (x {sx0}-{sx1}, y {sy0}-{sy1})")
+        st.memo["fresh"] = (meta, colb, st.colour)
     # by a shore (a depth step of more than 3 levels within 6 px down to a liquid's floor: a point under a liquid's tile
     # below its level) the paint is the texture as inside the trail: as bright and as grainy (a band of the old ground's
     # pattern along the shore, the maintainer's "rozmazane", 2026-12-11). Until 2026-12-16 any step of 3 levels was taken

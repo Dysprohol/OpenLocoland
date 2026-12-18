@@ -49,6 +49,8 @@
 #include <functional>
 #include <limits>
 #include <map>
+#include <memory>
+#include <mutex>
 #include <new>
 #include <tuple>
 #include <unordered_map>
@@ -1183,6 +1185,10 @@ void land_keep(size_t j) {
     }
 }
 
+void band_liquids(const Grid& ground, int grid_rows);   // Paint's band rule: the liquids of the stroke (below)
+void band_liquids_forget();
+bool band_liquid(int gx, int r);
+
 // The picture's pixel (px, py) painted with colour c, as much as a: the land of the ground it shows
 // gets it too - every point from its own (its height texel's level) to the next row's, so a slope seen
 // at a grazing angle, several points of ground in a row, is painted whole (at most 64 points a pixel).
@@ -1193,36 +1199,67 @@ void land_keep(size_t j) {
 // tools/ground_fuzz.py seed 24, on the build before the rows past the map as on the one after; in a model of a shore
 // painted with the right button and flattened, 46 px a column in runs of 16 and more, 0 after).
 // Called before the pixel's height texel changes.
-void land_paint(int px, int py, size_t i, uint16_t c, float a, const std::function<uint16_t(size_t, float)>& own = nullptr) {
-    if (!g_stroke || !land_on() || a <= 0) return;
+// The land's pixels pixel (px, py), i, paints (land_paint) and the ground point of each: the points from its own (its
+// height texel's level) to the next row's, a level apart - and the land's rows between their first and the next row's
+// point's that those steps passed over. A point's land row is its screen row by the land's GRID (land_index); where the
+// ground falls toward the viewer a level of it is more than a row, and where the texels stand a little off that GRID (a
+// liquid's bed and shore, which REPAIR MAP leaves, or a picture's fine relief) the rows of two pixels in a column are two
+// apart: until 2026-12-18 the row between them kept its old colour, and a later stroke of Ground height that drew the ground
+// there from the land showed it - green specks in a Desert stroke after SMOOTH and RAISE over it (the maintainer's
+// ChokePoint, 2026-12-17: 132 land rows left in that stroke's columns). Returns the number (at most LAND_ROWS).
+constexpr int LAND_ROWS = 128;
+int land_rows_of(int px, int py, size_t i, long long* js, float* ys) {
     const float x = px + g_left + 0.5f;
     const float y0 = py + g_top + (g_heights[i] - 1026) / 8.0f;
     float y1 = y0 + 1;
     if (py + 1 < g_h) y1 = (std::max)(y1, py + 1 + g_top + (g_heights[i + g_w] - 1026) / 8.0f);
     const int n = (std::min)(64, (std::max)(1, ceil_int(y1 - y0 - 0.01f)));
-    long long last = -1, first = -1;
+    int m = 0;
+    long long last = -1;
     for (int k = 0; k < n; ++k) {
         const long long j = land_index(px, x, y0 + k);
         if (j < 0 || j == last) continue;
         last = j;
-        if (first < 0) first = j;
-        if (!land_keep_or_give_up(static_cast<size_t>(j))) return;
-        const uint16_t to = own && j != first ? own(static_cast<size_t>(j), y0 + k) : c;
-        g_land[static_cast<size_t>(j)] = blend(g_land[static_cast<size_t>(j)], to, a);
+        js[m] = j;
+        ys[m++] = y0 + k;
+    }
+    const int steps = m;
+    const Grid lg = land_grid();
+    const int r0 = floor_int(y0 - lg.at(x, y0) - g_top + 0.5f), r1 = floor_int(y1 - lg.at(x, y1) - g_top + 0.5f);
+    for (int r = r0 + 1; r < r1 && r - r0 <= 64 && m < LAND_ROWS; ++r) {
+        if (r < 0 || r >= g_h) continue;
+        const long long j = static_cast<long long>(r) * g_w + px;
+        bool had = false;
+        for (int k = 0; k < steps && !had; ++k) had = js[k] == j;
+        if (had) continue;
+        js[m] = j;
+        ys[m++] = y0 + (y1 - y0) * (r - r0) / static_cast<float>(r1 - r0);
+    }
+    return m;
+}
+
+void land_paint(int px, int py, size_t i, uint16_t c, float a, const std::function<uint16_t(size_t, float)>& own = nullptr) {
+    if (!g_stroke || !land_on() || a <= 0) return;
+    long long js[LAND_ROWS];
+    float ys[LAND_ROWS];
+    const int m = land_rows_of(px, py, i, js, ys);
+    for (int k = 0; k < m; ++k) {
+        const size_t j = static_cast<size_t>(js[k]);
+        if (!land_keep_or_give_up(j)) return;
+        const uint16_t to = own && k != 0 ? own(j, ys[k]) : c;
+        g_land[j] = blend(g_land[j], to, a);
     }
 }
 
-// The land's row of the one ground point pixel (px, py) shows, as land_paint finds it - LAND_SEVERAL when the pixel shows
-// several (a slope seen at a grazing angle), LAND_NONE when its point is off the picture. Called while the land is on.
+// The land's row of the one ground point pixel (px, py) shows, as land_paint finds it - LAND_SEVERAL when the pixel paints
+// several (a slope seen at a grazing angle, rows passed over: land_rows_of), LAND_NONE when its point is off the picture.
+// Called while the land is on.
 int land_row_of(int px, int py, size_t i) {
-    const float x = px + g_left + 0.5f;
-    const float y0 = py + g_top + (g_heights[i] - 1026) / 8.0f;
-    float y1 = y0 + 1;
-    if (py + 1 < g_h) y1 = (std::max)(y1, py + 1 + g_top + (g_heights[i + g_w] - 1026) / 8.0f);
-    const int n = (std::min)(64, (std::max)(1, ceil_int(y1 - y0 - 0.01f)));
-    if (n > 1) return -2;
-    const long long j = land_index(px, x, y0 + 0);
-    return j < 0 ? -1 : static_cast<int>(j / g_w);
+    long long js[LAND_ROWS];
+    float ys[LAND_ROWS];
+    const int m = land_rows_of(px, py, i, js, ys);
+    if (m > 1) return -2;
+    return m == 0 ? -1 : static_cast<int>(js[0] / g_w);
 }
 
 // The ground's own colour where the pixel i (px, py) shows it at its original height: the land there
@@ -1567,6 +1604,7 @@ void ground_stroke_begin() {
     if (!g_ready) return;
     const double began = ground_clock();
     paint_colours_forget();
+    band_liquids_forget();
     g_stroke = true;
     g_stroke_shadows = false;
     g_stroke_pixels = g_pixels;
@@ -1613,6 +1651,40 @@ float picture_shading(int px, int py) {
 // shows, the relief is the picture's own: painting keeps the picture's drawn light there (picture_shading), not the GRID's.
 constexpr float PICTURE_RELIEF = 2;
 
+// The ground point (its y on the map) the picture's pixel (px, py), i, shows: its row plus its height texel's level - but on
+// the editor's own ground (ground_relief_border), where that texel stands more than PICTURE_RELIEF off the GRID and the
+// GRID's own point for the pixel (the y where y = the row + the GRID's ground at y, which a few steps find unless the
+// ground there is steeper than the screen's rows) lies in the rows between the GRID's last row and the first past it or
+// further down, the GRID's (`band`): those rows have no relief of the picture's own, and such a texel is an older
+// version's fault - the ridge along them up to 14 levels over its ground, smears under the last row. Until 2026-12-18 Paint
+// took the texel's point there: past the 8 px the border rows' rule allows (below), so it lit the new texture with the old
+// picture's light (picture_shading) - the seam of specks along a fresh stroke on the maintainer's ChokePoint, there since
+// the map was loaded. A texel within the border rows' 8 px by its own point, or within PICTURE_RELIEF of the GRID, is as
+// before; without `ground` every point is the texel's.
+namespace {
+float shown_y(int px, int py, size_t i, const Grid* ground, bool* band = nullptr) {
+    const float pz = (g_heights[i] - 1026) / 8.0f;
+    const float gy = py + g_top + pz;
+    if (band) *band = false;
+    if (!ground || !ground->z || !g_border_follows || ground->h <= past_rows::ROWS) return gy;
+    const float gx = px + g_left + 0.5f, edge = (ground->h - past_rows::ROWS) * 8.0f;
+    if (std::fabs(gy - edge) <= 8 || std::fabs(pz - ground->at(gx, gy)) <= PICTURE_RELIEF) return gy;
+    float y = gy;
+    for (int k = 0; k < 8; ++k) {
+        const float n = py + g_top + ground->at(gx, y);
+        if (std::fabs(n - y) < 0.05f) {
+            // a liquid's own pixel - a lake's bed or its shore drawn by the Water tool at the map's bottom edge - stays as
+            // before: the pixels REPAIR MAP leaves (LiquidOwner over the stroke's tiles; none known, every one)
+            if (n < edge - 8 || band_liquid(floor_int(px + g_left), floor_int(py + g_top + 0.5f))) return gy;
+            if (band) *band = true;
+            return n;
+        }
+        y = n;
+    }
+    return gy;
+}
+}  // namespace
+
 // A shore, not the picture's own relief: the pixel (or one Grid::light reads beside it, off_nearby) off the GRID's
 // ground by more than PICTURE_RELIEF, but at the level
 // of one of the four cells around it (within PICTURE_RELIEF) and not on a wall (the depth two rows above or below it
@@ -1640,12 +1712,18 @@ bool shore_pixel(int px, int py, size_t i, float pz, const short* grid, int gw, 
 // One of the pixels 4 px across or down from (px, py) - the points Grid::light reads its slope at - off the GRID's ground
 // it shows by more than PICTURE_RELIEF: the GRID's light there is the slope of a step the picture does not have (the
 // land's pixels next to a liquid's bed lit as the bank's slope, a bright line along the shore).
+// A neighbour off only as the border rows' fault (shown_y's `band`: the ridge an older version left along the GRID's last
+// row) makes no shore: the pixels beside that ridge were lit by its slope, a dotted line along a fresh stroke (2026-12-18).
 bool off_nearby(int px, int py, const Grid& ground) {
     const int at[4][2] = {{px - 4, py}, {px + 4, py}, {px, py - 4}, {px, py + 4}};
     for (const auto& p : at) {
         if (p[0] < 0 || p[1] < 0 || p[0] >= g_w || p[1] >= g_h) continue;
-        const float z = (g_heights[static_cast<size_t>(p[1]) * g_w + p[0]] - 1026) / 8.0f;
-        if (std::fabs(z - ground.at(p[0] + g_left + 0.5f, p[1] + g_top + z)) > PICTURE_RELIEF) return true;
+        const size_t j = static_cast<size_t>(p[1]) * g_w + p[0];
+        const float z = (g_heights[j] - 1026) / 8.0f;
+        if (std::fabs(z - ground.at(p[0] + g_left + 0.5f, p[1] + g_top + z)) <= PICTURE_RELIEF) continue;
+        bool band = false;
+        shown_y(p[0], p[1], j, &ground, &band);
+        if (!band) return true;
     }
     return false;
 }
@@ -1705,6 +1783,7 @@ void ground_paint(float x, float y, float radius, int texture, bool restore, flo
         return;
     const Grid ground{grid, gw, gh};
     bool land = land_on(gw, gh);
+    if (grid && !restore && g_border_follows && gh > past_rows::ROWS) band_liquids(ground, gh - past_rows::ROWS);
     // the colours pixel i (px, py) gets: an own PNG's alpha there, the picture's colour and the land's
     auto work_out = [&](int px, int py, size_t i, int& alpha, uint16_t& colour, uint16_t& land_colour) {
         // an own PNG's transparency: a transparent texel paints nothing (the ground stays as it was), a half
@@ -1725,13 +1804,16 @@ void ground_paint(float x, float y, float radius, int texture, bool restore, flo
             // keeps its light and shade; it came out flat, as a cut-out (lit from the GRID read 140 px below it, flat
             // ground there or not). Elsewhere, as before
             const float pz = (g_heights[i] - 1026) / 8.0f;
-            const float gx = px + g_left + 0.5f, gy = py + g_top + pz;
+            const float gx = px + g_left + 0.5f;
             // (the rows between the GRID's last row and the first past it on the editor's own ground - ground_relief_border -
             // have no relief of the picture's own: a depth off there is a fault, and Paint lights them by the GRID; until
-            // 2026-12-17 a ridge there lent its light to the grass painted over it, the maintainer's map)
-            const bool border = g_border_follows && gh > past_rows::ROWS && std::fabs(gy - (gh - past_rows::ROWS) * 8.0f) <= 8;
+            // 2026-12-17 a ridge there lent its light to the grass painted over it, the maintainer's map. A texel off there
+            // by more than those rows' 8 px is taken at the GRID's own point, `band`: shown_y)
+            bool band = false;
+            const float gy = grid && !restore ? shown_y(px, py, i, &ground, &band) : py + g_top + pz;
+            const bool border = band || (g_border_follows && gh > past_rows::ROWS && std::fabs(gy - (gh - past_rows::ROWS) * 8.0f) <= 8);
             const bool off = grid && !restore && !border && std::fabs(pz - ground.at(gx, gy)) > PICTURE_RELIEF;
-            const bool shore = grid && !restore && (off || off_nearby(px, py, ground)) &&
+            const bool shore = grid && !restore && !band && (off || off_nearby(px, py, ground)) &&
                                shore_pixel(px, py, i, pz, grid, gw, gh, gx, gy);
             const bool relief = off || shore;
             const float relief_light = shore ? surface_light(px, py, i) : off ? picture_shading(px, py) : 1.0f;
@@ -3102,6 +3184,33 @@ private:
     std::vector<LiquidTile> over_;
     std::map<std::tuple<int, int, int, int>, bool> buried_;
 };
+
+// Paint's band rule (shown_y): the liquids' tiles editor_edit.cpp gives (ground_paint_liquids) judged as REPAIR MAP judges
+// them, once a stroke (Paint changes neither the GRID nor the waters); a dab's rows on the pool's threads ask it in turn.
+LiquidTiles g_band_tiles;
+std::unique_ptr<LiquidOwner> g_band_owner;
+std::mutex g_band_lock;
+bool g_band_built = false;
+void band_liquids_forget() {
+    g_band_owner.reset();
+    g_band_built = false;
+}
+void band_liquids(const Grid& ground, int grid_rows) {
+    if (g_band_built && g_stroke) return;
+    g_band_owner.reset(g_band_tiles ? new LiquidOwner(nullptr, g_band_tiles, ground, grid_rows) : nullptr);
+    g_band_built = true;
+}
+bool band_liquid(int gx, int r) {
+    if (!g_band_owner) return true;
+    std::lock_guard<std::mutex> hold(g_band_lock);
+    return g_band_owner->owns(gx, r);
+}
+}  // namespace
+void ground_paint_liquids(const LiquidTiles& tiles) {
+    g_band_tiles = tiles;
+    band_liquids_forget();
+}
+namespace {
 
 // The colours of the rows between the GRID's last row and the first row past it (the ground points within 4 px of the
 // GRID's edge `edge`, map y) made again where their depth changed since the stroke began (REPAIR MAP, a stroke's redraw)
