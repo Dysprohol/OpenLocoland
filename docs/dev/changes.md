@@ -4043,6 +4043,40 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       The bars of 403 ask the same base: `unit_info.cpp` takes who is looking from `local_army()` and whose hidden
       objects are shown from the table (`army_sees_hidden`: the army's own and its allies'); with 403's match patches
       out of mp.cpp the count of army numbers is 133.
+  405. The player of any army: the interface follows the roles in every game (armies.md "The player of any army";
+      on a map without a table of its own nothing a player sees changes). The engine's "ours is army 0" was made
+      "the local army" only in a match, by mp.cpp's own patches for its two armies; a single game and the editor's
+      test play kept army 0, and four places of LocoFix read "who is looking" by a second rule (0 outside a match).
+      Now `own_army.cpp` sets `World.army` and the four players' types from the roles' table at every level's start
+      and answers eight of the engine's tests by the player's army - what may be selected and what is one's own target
+      (by `unit_commander.cpp`: whose orders a unit takes), which army pays for a build (a player's, and a
+      computer's that has an account), whose selected unit is highlighted and whose route is drawn. mp.cpp's seven
+      stubs and its NOP of the money test are gone; a match says only which player sits at this machine
+      (`mp_local_player`) and does not start unless all eight tests are in. `local_army()` / `local_player()`
+      (local_army.h) are the one answer to "who is looking": army_colours.cpp, interface_texts.cpp, depot_rows.cpp
+      and zoom_view.cpp ask them, the hover glow is one function, target_mark.cpp's marks are the local player's and
+      red_lights.cpp's car to bring is any player's train. The engine's "a train of army 2 is attacked by a click
+      too" (0x431a30, 0x432138) asks the table (`train_clicks`), so on a map with a table NEVER stops the click on a
+      train as well; a match's check of an attack command and of a salute asks the same two answers as the click (on
+      a `FACTIONS` map a click on a pirate was let through by the cursor and then left out by the check).
+      The table's reader, after a reading of step 404: one pass over a line; a stance is exactly four of the signs
+      `- F A N`, a list of sides takes groups of any size (`"012"`, `"01 23"`), and a line with anything else is not
+      read at all and said in the log (`ArmyMapRules::refused`), the first line of a name counting also when it is
+      refused; lines in comments are not read, lines inside an `#ifdef` are; a table that gives no army to a player
+      is refused whole (a stance written by hand as `"F?AN"` is refused like any other: the compiler's "? not
+      supported in this version" is for a `?` between a script's words, not inside quotes - the level starts and
+      the log names the line); an allied army's trains are not the computer's targets whatever
+      `SetEnemyCanAttackNeutralTrains` says. A player keeps its number when another is absent (the seats are not
+      packed). `ArmyRole` answers 12 (`train_clicks`) and armies.lgc names 6-12. `ArmyRole(a, 3)` on a `FACTIONS` map
+      is what the guns do (armies 0 and 1: bit 2 when the neutrals are not peaceful, no bit 3 when the pirates are),
+      not the original's fixed sets the first version (397) gave; no script reads it.
+      `tools/test_army_numbers.py` counts more kinds of places (a literal army given to a variable or a function,
+      lists of armies, truth tests, armies under other names, the bytes and the assembly of patched tests) and
+      prints the lines exempt by their own word apart. By the first count LocoFix had 133 places before this change
+      and has 129; by the wider one 206 before and 185 now (the repository's scripts 27 by the first count, 44 by
+      the wider, the built game's 111 and 140 - the scripts are the next step's), with 13 places exempt by their own
+      word: 9 lines of bytes of the engine's tests that a patch takes out and answers from the roles, the two of the
+      authors' record (wholes.cpp), the army the engine's glow test picks, the scripts' own player in the bar's colours.
   Every fix checks the expected bytes; when something doesn't match, it skips the fix and
   writes the reason to `logs\LocoFix.log` of the game folder. The library works only with the exe
   from 2003-10-07 (date in the PE header).

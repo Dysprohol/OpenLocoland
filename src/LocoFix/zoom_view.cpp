@@ -69,6 +69,7 @@
 // stretched, mission 1) the interface's objects on the screen move once into the window's layout when a zoom view
 // starts, and back when it ends (move_interface).
 #include "patch.h"
+#include "local_army.h"
 #include <ddraw.h>
 #include <algorithm>
 #include <cmath>
@@ -86,7 +87,6 @@ bool menu_background_shown();
 void fog_buffer_cover(int w, int h);          // fog_buffer.cpp
 bool status_bar_rebuild(uint8_t* player);     // status_bar.cpp
 void status_bar_room(uint8_t* player);
-bool mp_on();   // mp.cpp: the network mode (the local army is then World.army, +0x21c)
 void interface_messages_rescale();            // interface_texts.cpp
 bool editor_level_held();                     // editor.cpp
 bool level_current_format(const char* map);   // editor.cpp: a mission or a custom map, not a menu's scene
@@ -1060,7 +1060,7 @@ void zoom_view_size(double z, int& w, int& h) {
 bool zoom_view_apply(double z, double surface_z) {
     if (!g_installed || !world() || !graphics()) return false;
     const bool was_view = g_view;
-    uint8_t* player = at<uint8_t*>(world(), 0x220 + 4 * (mp_on() ? at<int>(world(), 0x21c) & 3 : 0));   // the local player
+    uint8_t* player = local_player();   // local_army.h
     const bool own = std::fabs(z - zoom_view_base()) < 1e-6;
     if (own && !g_own_view) {
         if (!screen_set_view(1, 1, 0, 0, nullptr)) return false;
@@ -1183,7 +1183,7 @@ void zoom_view_restored() {
     g_menu = false;
     g_z = zoom_view_base();
     move_interface(false);
-    status_bar_rebuild(at<uint8_t*>(world(), 0x220 + 4 * (mp_on() ? at<int>(world(), 0x21c) & 3 : 0)));
+    status_bar_rebuild(local_player());
     interface_messages_rescale();
 }
 

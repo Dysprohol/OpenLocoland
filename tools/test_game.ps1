@@ -472,11 +472,11 @@ if ($Steps) {
       $hover = [long][W]::Rd($p.Id, $world + 0x260)
       $hoverVid = if ($hover -ne 0) { [W]::Rd($p.Id, [long][W]::Rd($p.Id, $hover + 0x1c) + 4) } else { 0 }
       "Mouse: buttons=0x{0:x} world={1},{2} screen={3},{4} camera={5},{6} hover vid={7}" -f ([W]::Rd($p.Id, $world + 0x230)), (& $f 0x238), (& $f 0x23c), (& $f 0x240), (& $f 0x244), (& $f 0x44), (& $f 0x48), $hoverVid
-      # the human player's state bar (World.players[0], struct Player): panel, bar objects,
+      # the human player's state bar (World.players[World.army], struct Player): panel, bar objects,
       # the screen position of bar objects 80 and 102 (the first icon of the depot list and of
       # its second row, LocoFix depot_rows.cpp), the flagman depot's queue and the entry of it picked (Player.queueEntry
       # +0x30, -1 none)
-      $player = [long][W]::Rd($p.Id, $world + 0x220)
+      $player = [long][W]::Rd($p.Id, $world + 0x220 + 4 * (([W]::Rd($p.Id, $world + 0x21c)) -band 3))   # the local player's: players[World.army]
       $count = [W]::Rd($p.Id, $player + 0x18); $items = [long][W]::Rd($p.Id, $player + 0x20)
       $g = { param($o, $k) [BitConverter]::ToSingle([BitConverter]::GetBytes([W]::Rd($p.Id, $o + $k)), 0) }
       $pos = { param($i) if ($i -lt $count) { $o = [long][W]::Rd($p.Id, $items + 4 * $i); "{0},{1}" -f [int](& $g $o 0x30), [int]((& $g $o 0x34) - (& $g $o 0x38)) } else { "-" } }

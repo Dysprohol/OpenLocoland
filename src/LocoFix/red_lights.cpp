@@ -235,7 +235,7 @@ bool carries(const void* car) {
 // stand on the track past the edge (where an arrival through that entry would wait for it for ever).
 int __cdecl passes(const void* d, int army, const void* car) {
     if (((g_mask >> army) & 1) && !exit_point(d)) return 1;
-    return army == player_army(0) && out_point(d) && carries(car);   // the first player's (army_roles.h)
+    return army_is_player(army) && out_point(d) && carries(car);   // a rule of the game: any player's train (army_roles.h)
 }
 int(__cdecl* g_passes)(const void*, int, const void*) = &passes;
 

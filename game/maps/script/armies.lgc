@@ -2,7 +2,7 @@
 // controls it - a player (which one), the computer (with which rules) or nobody - and whom it fights. The one place
 // the scripts ask; the original rules are its default (0 the player, 1 the computer's enemy, 2 the neutrals, 3 the
 // pirates), a network match makes its players' armies players. The same on every machine of a match.
-extern ArmyRole(int army,int what) 193;   // what: ARMYROLE_CONTROL ... _ALLIES; any army 0-3
+extern ArmyRole(int army,int what) 193;   // what: ARMYROLE_CONTROL ... _TRAINS; any army 0-3
 extern PlayerArmy(int player) 194;        // the army of a player's number (0 the first), -1 none
 extern SaluteArmy(int unit) 195;          // the army whose player made the unit salute (a click), -1 none
 #define ARMIES 4
@@ -12,6 +12,13 @@ extern SaluteArmy(int unit) 195;          // the army whose player made the unit
 #define ARMYROLE_FIRES   3   // bit b: its units fire on their own at army b's
 #define ARMYROLE_ATTACKS 4   // bit b: its player's click attacks army b's objects
 #define ARMYROLE_ALLIES  5   // bit b: army b is on its side
+#define ARMYROLE_ANSWERS 6   // bit b: its units fire back at army b's that hit them
+#define ARMYROLE_CAPTURES 7  // the computer's army takes buildings that can be captured
+#define ARMYROLE_MONEY   8   // the sum its account starts with, -1: not set by the roles (the computer's endless money, a player's MONEY)
+#define ARMYROLE_INCOME  9   // what its account gets a minute
+#define ARMYROLE_FOES    10  // bit b: army b is its enemy in the goals and the score
+#define ARMYROLE_TRAINS  11  // bit b: its guns take army b's trains while SetEnemyCanAttackNeutralTrains lets them
+#define ARMYROLE_TRAINCLICKS 12 // bit b: its player's click attacks army b's trains though nothing else of b's
 #define ARMYCONTROL_NOBODY   0
 #define ARMYCONTROL_PLAYER   1
 #define ARMYCONTROL_COMPUTER 2

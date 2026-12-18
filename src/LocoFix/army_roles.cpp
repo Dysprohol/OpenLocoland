@@ -71,8 +71,9 @@ constexpr unsigned ALL_ARMIES = bit(ARMY_COUNT) - 1;
 struct Table {
     ArmyRole role[ARMY_COUNT];
     ArmyStance stance[ARMY_COUNT][ARMY_COUNT] = {};
-    int seat[ARMY_COUNT] = {};   // a player's number -> the army
+    int seat[ARMY_COUNT] = {};   // a player's number -> the army, -1: no such player
     int players = 0;
+    int first = -1;              // the army of the lowest player's number
     bool editor_rules = false;
 };
 
@@ -134,17 +135,23 @@ void build() {
         base[a] = rules.table && rules.role[a] >= 0 && rules.role[a] < ROLE_VALUE_COUNT ? ROLE_VALUES[rules.role[a]] : ORIGINAL[a];
     // the players: a match's, else the single game's one player on the first army that has a player
     for (int p = 0; p < ARMY_COUNT; ++p) t.seat[p] = -1;
+    // (a player keeps its number whoever else is there: player 1 without a player 0 is still player 1)
     for (int p = 0; p < ARMY_COUNT; ++p) {
         const int a = mp_player_army(p);
-        if (a >= 0 && a < ARMY_COUNT) t.seat[t.players++] = a;
+        if (a < 0 || a >= ARMY_COUNT) continue;
+        t.seat[p] = a;
+        ++t.players;
     }
     if (!t.players)
         for (int a = 0; a < ARMY_COUNT && !t.players; ++a)
-            if (base[a].control == ArmyControl::Player) t.seat[t.players++] = a;
+            if (base[a].control == ArmyControl::Player) {
+                t.seat[0] = a;
+                t.players = 1;
+            }
     for (int a = 0; a < ARMY_COUNT; ++a) {
         ArmyRole& r = t.role[a];
         Original o = base[a];
-        for (int p = 0; p < t.players; ++p)
+        for (int p = ARMY_COUNT - 1; p >= 0; --p)
             if (t.seat[p] == a) r.player = p;
         if (r.player >= 0) o = {ArmyControl::Player, ArmyAI::None};
         else if (o.control == ArmyControl::Player) o = OPEN_SEAT;
@@ -176,16 +183,26 @@ void build() {
             if (s == ArmyStance::Fires) t.role[a].fires |= bit(b);
             if (s == ArmyStance::Answers) t.role[a].answers |= bit(b);
             // nobody's trains, for the computer that builds and attacks, while the level's script lets it (the
-            // original's army 1 at army 2's)
-            if (t.role[a].ai == ArmyAI::Full && t.role[b].control == ArmyControl::Nobody) t.role[a].trains |= bit(b);
+            // original's army 1 at army 2's) - never those of an army the map's own table says NEVER about (an
+            // ally's, the author's choice)
+            if (t.role[a].ai == ArmyAI::Full && t.role[b].control == ArmyControl::Nobody && !(rules.table && s == ArmyStance::Never))
+                t.role[a].trains |= bit(b);
         }
     for (int a = 0; a < ARMY_COUNT; ++a) {
         ArmyRole& r = t.role[a];
         if (rules.table) r.allies = rules.allies[a] & ALL_ARMIES & ~bit(a);
-        // a player's click: with a table whatever its army fights or answers (NEVER: no attack); else the original's
-        if (r.control == ArmyControl::Player) r.attacks = rules.table ? (r.fires | r.answers) : legacy_attacks(rules, a);
+        // a player's click: with a table whatever its army fights or answers (NEVER: no attack); else the original's,
+        // which takes nobody's trains as well (the engine's own test of the neutrals' army)
+        if (r.control == ArmyControl::Player) {
+            r.attacks = rules.table ? (r.fires | r.answers) : legacy_attacks(rules, a);
+            if (!rules.table)
+                for (int b = 0; b < ARMY_COUNT; ++b)
+                    if (b != a && t.role[b].control == ArmyControl::Nobody) r.train_clicks |= bit(b);
+        }
         r.foes = rules.table ? r.fires : legacy_foes(a);
     }
+    for (int p = ARMY_COUNT - 1; p >= 0; --p)
+        if (t.seat[p] >= 0) t.first = t.seat[p];
     g_table = t;
     g_built = true;
 }
@@ -200,71 +217,146 @@ bool has(unsigned bits, int other) { return in_range(other) && ((bits >> other) 
 
 // ---- reading a map's script ----
 
-// "#define <name>" at the line's start (after blanks), a blank after the name: the rest of the line, else null.
-const char* define_value(const std::string& line, const char* name) {
-    const size_t start = line.find_first_not_of(" \t");
+// A line of the table: "#define <NAME>[<n>] <value>" at the line's start (after blanks), a blank after the name.
+// One pass over the line's start: which name, which army, where the value begins.
+enum class Line { None, Role, Captures, Money, Income, Stance, Allies };
+struct TableLine {
+    Line kind = Line::None;
+    int army = -1;
+    const char* value = nullptr;
+};
+TableLine table_line(const std::string& line) {
+    static const struct {
+        const char* name;
+        Line kind;
+        bool army;
+    } NAMES[] = {{"ROLE_ARMY", Line::Role, true},     {"ROLE_CAPTURES", Line::Captures, true}, {"ROLE_MONEY", Line::Money, true},
+                 {"ROLE_INCOME", Line::Income, true}, {"ARMY_STANCE", Line::Stance, true},     {"ARMY_ALLIES", Line::Allies, false}};
     static const std::string KEY = "#define";
-    if (start == std::string::npos || line.compare(start, KEY.size(), KEY) != 0) return nullptr;
+    const size_t start = line.find_first_not_of(" \t");
+    if (start == std::string::npos || line.compare(start, KEY.size(), KEY) != 0) return {};
     const size_t n = line.find_first_not_of(" \t", start + KEY.size());
-    if (n == std::string::npos || n == start + KEY.size()) return nullptr;
-    const size_t length = std::strlen(name);
-    if (line.compare(n, length, name) != 0) return nullptr;
-    const size_t after = n + length;
-    if (after >= line.size() || (line[after] != ' ' && line[after] != '\t')) return nullptr;
-    return line.c_str() + after;
-}
-
-// "FAN-": how an army treats armies 0 ... 3, a letter each (in quotes or not); any other sign says nothing.
-void read_stances(const char* text, int (&out)[ARMY_COUNT]) {
-    const char* c = text;
-    while (*c == ' ' || *c == '\t' || *c == '"') ++c;
-    for (int b = 0; b < ARMY_COUNT && *c && *c != '"' && *c != ' ' && *c != '\t' && *c != '\r'; ++b, ++c) {
-        if (*c == 'F' || *c == 'f') out[b] = static_cast<int>(ArmyStance::Fires);
-        else if (*c == 'A' || *c == 'a') out[b] = static_cast<int>(ArmyStance::Answers);
-        else if (*c == 'N' || *c == 'n') out[b] = static_cast<int>(ArmyStance::Never);
+    if (n == std::string::npos || n == start + KEY.size()) return {};
+    for (const auto& k : NAMES) {
+        const size_t length = std::strlen(k.name);
+        if (line.compare(n, length, k.name) != 0) continue;
+        size_t after = n + length;
+        int army = -1;
+        if (k.army) {
+            if (after >= line.size() || line[after] < '0' || line[after] >= '0' + ARMY_COUNT) continue;
+            army = line[after++] - '0';
+        }
+        if (after >= line.size() || (line[after] != ' ' && line[after] != '\t')) continue;
+        return {k.kind, army, line.c_str() + after};
     }
+    return {};
 }
 
-// The pairs of a list such as "01 03 13" into the masks, both ways.
-void read_pairs(const char* text, unsigned (&out)[ARMY_COUNT]) {
-    int first = -1;
-    for (const char* c = text; *c && !(c[0] == '/' && c[1] == '/'); ++c) {
-        if (*c < '0' || *c > '9') {
-            first = -1;
+const char* blanks(const char* c) {
+    while (*c == ' ' || *c == '\t') ++c;
+    return c;
+}
+// The end of a value: the line's end, or a // comment after blanks.
+bool value_ends(const char* c) {
+    c = blanks(c);
+    return !*c || *c == '\r' || (c[0] == '/' && c[1] == '/');
+}
+
+// A whole number at the value's start, nothing but a comment after it: false for anything else.
+bool read_number(const char* text, int& out) {
+    const char* c = blanks(text);
+    if (*c < '0' || *c > '9') return false;
+    char* end = nullptr;
+    const long value = std::strtol(c, &end, 10);
+    if (!value_ends(end)) return false;
+    out = value > 100000000 ? 100000000 : static_cast<int>(value);
+    return true;
+}
+
+// "-FAN" (in quotes or not): how an army treats armies 0 ... 3, a sign each - F fights, A answers, N never, - not
+// said (the army's own place takes any of the four). Exactly ARMY_COUNT signs of those four: false for anything
+// else, and nothing is read then.
+bool read_stances(const char* text, int (&out)[ARMY_COUNT]) {
+    const char* c = blanks(text);
+    const bool quoted = *c == '"';
+    if (quoted) ++c;
+    int read[ARMY_COUNT];
+    for (int b = 0; b < ARMY_COUNT; ++b, ++c) {
+        if (*c == 'F') read[b] = static_cast<int>(ArmyStance::Fires);
+        else if (*c == 'A') read[b] = static_cast<int>(ArmyStance::Answers);
+        else if (*c == 'N') read[b] = static_cast<int>(ArmyStance::Never);
+        else if (*c == '-') read[b] = -1;
+        else return false;
+    }
+    if (quoted && *c++ != '"') return false;
+    if (!value_ends(c)) return false;
+    for (int b = 0; b < ARMY_COUNT; ++b) out[b] = read[b];
+    return true;
+}
+
+// The sides of a list such as "02" or "01 23" (in quotes or not): each group of digits is one side - every two
+// armies of it are allies, both ways; "012" is three armies on one side. False for a sign that is no army's number
+// or a blank, an army named twice in its group, or a group of one.
+bool read_sides(const char* text, unsigned (&out)[ARMY_COUNT]) {
+    const char* c = blanks(text);
+    const bool quoted = *c == '"';
+    if (quoted) ++c;
+    unsigned sides[ARMY_COUNT] = {};
+    unsigned group = 0;
+    int count = 0;
+    for (;; ++c) {
+        const bool digit = *c >= '0' && *c < '0' + ARMY_COUNT;
+        if (digit) {
+            if (group & bit(*c - '0')) return false;
+            group |= bit(*c - '0');
+            ++count;
             continue;
         }
-        const int army = *c - '0';
-        if (first < 0) {
-            first = army;
-            continue;
-        }
-        if (in_range(first) && in_range(army) && first != army) {
-            out[first] |= bit(army);
-            out[army] |= bit(first);
-        }
-        first = -1;
+        if (count == 1) return false;
+        for (int a = 0; a < ARMY_COUNT; ++a)
+            if (group & bit(a)) sides[a] |= group & ~bit(a);
+        group = 0;
+        count = 0;
+        if (*c == ' ' || *c == '\t') continue;
+        break;
     }
+    if (quoted && *c++ != '"') return false;
+    if (!value_ends(c)) return false;
+    for (int a = 0; a < ARMY_COUNT; ++a) out[a] |= sides[a];
+    return true;
 }
 
-// "<NAME><n> <value>": the army's number into `army`, the value's start returned.
-const char* army_define(const std::string& line, const char* name, int& army) {
-    for (int a = 0; a < ARMY_COUNT; ++a) {
-        const std::string full = name + std::to_string(a);
-        if (const char* value = define_value(line, full.c_str())) {
-            army = a;
-            return value;
+// The line without what stands in a /* */ comment (`open`: one was open at the line's start, and at its end).
+std::string outside_comments(const std::string& line, bool& open) {
+    if (!open && line.find("/*") == std::string::npos) return line;
+    std::string out;
+    for (size_t i = 0; i < line.size(); ++i) {
+        if (open) {
+            if (line[i] == '*' && i + 1 < line.size() && line[i + 1] == '/') {
+                open = false;
+                ++i;
+            }
+        } else if (line[i] == '/' && i + 1 < line.size() && line[i + 1] == '*') {
+            open = true;
+            ++i;
+        } else if (line[i] == '/' && i + 1 < line.size() && line[i + 1] == '/') {
+            out.append(line, i, std::string::npos);   // a // comment: the rest of the line as it is
+            break;
+        } else {
+            out += line[i];
         }
     }
-    return nullptr;
+    return out;
 }
 
 }  // namespace
 
 ArmyMapRules army_rules_read(std::istream& script) {
     ArmyMapRules rules;
-    bool peaceful_read = false, allies_read = false, stance_read[ARMY_COUNT] = {};
+    bool peaceful_read = false, allies_read = false, block_comment = false;
+    bool read[static_cast<int>(Line::Allies) + 1][ARMY_COUNT] = {};   // the first line of each name counts
     std::string line;
-    while (std::getline(script, line)) {
+    for (int number = 1; std::getline(script, line); ++number) {
         // FACTIONS and FACTIONS_PEACEFUL exactly as factions.cpp read them before the table: the first takes the
         // whole line (blanks at its end apart) with one blank between its words, the second its first line
         {
@@ -284,39 +376,65 @@ ArmyMapRules army_rules_read(std::istream& script) {
                 }
             }
         }
-        // the table: the first line of each name counts, as the editor writes each once
-        int a = 0;
-        if (const char* v = army_define(line, "ROLE_ARMY", a)) {
-            if (rules.role[a] < 0) {
-                const int value = std::atoi(v);
-                if (value >= 0 && value < ROLE_VALUE_COUNT) {
-                    rules.role[a] = value;
-                    rules.table = true;
-                }
+        // the table. The first line of each name counts, as the editor writes each once - also when it is refused:
+        // a later line never stands in for it. A line in a /* */ comment or after // is not read; one inside an
+        // #ifdef is (this reader does not follow the conditions, and neither did FACTIONS: the editor writes its
+        // lines outside every condition).
+        const std::string code = outside_comments(line, block_comment);
+        const TableLine l = table_line(code);
+        if (l.kind == Line::None) continue;
+        bool& seen = l.kind == Line::Allies ? allies_read : read[static_cast<int>(l.kind)][l.army];
+        if (seen) continue;
+        seen = true;
+        int value = 0;
+        bool ok = true;
+        switch (l.kind) {
+        case Line::Role:
+            ok = read_number(l.value, value) && value < ROLE_VALUE_COUNT;
+            if (ok) {
+                rules.role[l.army] = value;
+                rules.table = true;
             }
-        } else if (const char* c = army_define(line, "ROLE_CAPTURES", a)) {
-            if (rules.captures[a] < 0) rules.captures[a] = std::atoi(c) > 0 ? 1 : 0;
-        } else if (const char* m = army_define(line, "ROLE_MONEY", a)) {
-            if (rules.money[a] < 0) rules.money[a] = (std::max)(0, std::atoi(m));
-        } else if (const char* i = army_define(line, "ROLE_INCOME", a)) {
-            if (rules.income[a] < 0) rules.income[a] = (std::max)(0, std::atoi(i));
-        } else if (const char* s = army_define(line, "ARMY_STANCE", a)) {
-            if (!stance_read[a]) {
-                stance_read[a] = true;
-                read_stances(s, rules.stance[a]);
-                rules.stance[a][a] = -1;
-            }
-        } else if (const char* l = define_value(line, "ARMY_ALLIES")) {
-            if (!allies_read) {
-                allies_read = true;
-                read_pairs(l, rules.allies);
-            }
+            break;
+        case Line::Captures:
+            ok = read_number(l.value, value);
+            if (ok) rules.captures[l.army] = value > 0 ? 1 : 0;
+            break;
+        case Line::Money:
+            ok = read_number(l.value, value);
+            if (ok) rules.money[l.army] = value;
+            break;
+        case Line::Income:
+            ok = read_number(l.value, value);
+            if (ok) rules.income[l.army] = value;
+            break;
+        case Line::Stance:
+            ok = read_stances(l.value, rules.stance[l.army]);
+            rules.stance[l.army][l.army] = -1;
+            break;
+        case Line::Allies: ok = read_sides(l.value, rules.allies); break;
+        default: break;
+        }
+        if (!ok) {
+            std::string text = code.substr(code.find_first_not_of(" \t"));
+            while (!text.empty() && (text.back() == '\r' || text.back() == ' ' || text.back() == '\t')) text.pop_back();
+            rules.refused += (rules.refused.empty() ? "line " : "; line ") + std::to_string(number) + ": " + text;
         }
     }
     if (!rules.factions) rules.peaceful = 4;   // read only beside FACTIONS
+    // a table gives at least one army to a player (an army without a line keeps the original's role): one that gives
+    // none is no table - the level would have no one at its mouse - and the map plays with the original roles
+    if (rules.table) {
+        bool player = false;
+        for (int a = 0; a < ARMY_COUNT; ++a)
+            player = player || (rules.role[a] >= 0 ? ROLE_VALUES[rules.role[a]] : ORIGINAL[a]).control == ArmyControl::Player;
+        if (!player) {
+            rules.table = false;
+            rules.refused += (rules.refused.empty() ? "" : "; ") + std::string("the whole table: no army is a player's");
+        }
+    }
     return rules;
 }
-
 void army_roles_set(const ArmyMapRules& rules) {
     g_rules = rules;
     build();
@@ -337,6 +455,10 @@ void army_roles_level_loading(const char* map) {
     if (rules.factions || was)
         patch::log("factions: %s %s, peaceful armies mask %u", map ? map : "?",
                    rules.factions ? "- the editor's rules (FACTIONS)" : "- the engine's rules", rules.peaceful);
+    // a line of the table that says something this reader does not know is left out and said here: the level
+    // plays as if the line were not there (docs/dev/armies.md "A map's own table")
+    if (!rules.refused.empty())
+        patch::log("armies: %s - not read, a value outside what the table takes: %s", map ? map : "?", rules.refused.c_str());
     if (rules.table) {
         std::string text;
         for (int a = 0; a < ARMY_COUNT; ++a) {
@@ -364,13 +486,23 @@ bool army_is_player(int army) { return army_role(army).control == ArmyControl::P
 
 int player_army(int player) {
     const Table& t = table();
-    return player >= 0 && player < t.players ? t.seat[player] : -1;
+    return player >= 0 && player < ARMY_COUNT ? t.seat[player] : -1;
 }
+
+int first_player_army() { return table().first; }
 
 int army_players() { return table().players; }
 
+bool army_train_by_locomotive() { return table().players > 1; }
+
+bool army_pays(int army) {
+    const ArmyRole& r = army_role(army);
+    return r.control == ArmyControl::Player || (r.control == ArmyControl::Computer && r.ai == ArmyAI::Full && !r.endless_money);
+}
+
 bool army_fires_at(int army, int other) { return has(army_role(army).fires, other); }
 bool army_attacks(int army, int other) { return has(army_role(army).attacks, other); }
+bool army_attacks_trains(int army, int other) { return has(army_role(army).attacks | army_role(army).train_clicks, other); }
 bool armies_allied(int army, int other) { return has(army_role(army).allies, other); }
 bool army_foe_of(int army, int other) { return has(army_role(army).foes, other); }
 bool army_sees_hidden(int viewer, int army) { return army >= 0 && army < ARMY_COUNT && (army == viewer || armies_allied(viewer, army)); }
@@ -442,6 +574,7 @@ int answer(const ArmyRole& r, int what) {
     case 9: return r.income;
     case 10: return static_cast<int>(r.foes);
     case 11: return static_cast<int>(r.trains);
+    case 12: return static_cast<int>(r.train_clicks);
     default: return -1;
     }
 }
@@ -463,7 +596,7 @@ bool army_roles_extern(unsigned char* world, int function) {
         // player did, whatever the unit - as the game gave the coin; with several the army whose command it was
         // (mp.cpp notes it as it runs the command, at the same step on every machine)
         void* unit = reinterpret_cast<void*>(static_cast<uintptr_t>(reinterpret_cast<PopObject_t>(WORLD_POP_OBJECT)(world, nullptr)));
-        push(world, army_players() == 1 ? player_army(0) : mp_salute_army(unit));
+        push(world, army_players() == 1 ? first_player_army() : mp_salute_army(unit));
         return true;
     }
     return false;

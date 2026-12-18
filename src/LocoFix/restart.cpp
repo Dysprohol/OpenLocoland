@@ -44,6 +44,7 @@
 // open the custom maps page.
 // The switches are taken out of the command line (patch::take_switch).
 #include "patch.h"
+#include "local_army.h"
 #include "script_check.h"
 #include "script_value.h"
 
@@ -175,8 +176,8 @@ int __fastcall CallExtern_restart(uint8_t* world, void* edx, int function) {
         reinterpret_cast<PushInt_t>(SCRIPT_PUSH_INT)(world + WORLD_SCRIPT, nullptr, mp_match_money());
         return 0;
     }
-    if (function == EXTERN_LOCAL_ARMY) {   // World.army (+0x21c): in the network mode the local player's army (mp.cpp)
-        reinterpret_cast<PushInt_t>(SCRIPT_PUSH_INT)(world + WORLD_SCRIPT, nullptr, *reinterpret_cast<int*>(world + 0x21c));
+    if (function == EXTERN_LOCAL_ARMY) {   // the army of this machine's player (local_army.h) - only to show
+        reinterpret_cast<PushInt_t>(SCRIPT_PUSH_INT)(world + WORLD_SCRIPT, nullptr, local_army());
         return 0;
     }
     if (custom_maps_extern(world, function)) return 0;

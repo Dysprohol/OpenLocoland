@@ -3,8 +3,10 @@
 // the same on every machine of a match: a rule (who shoots, who earns, who wins) asks this; the interface of one
 // machine (its panels, its messages, what it may click) asks it about the local player's army (local_army.h).
 //
-// An army's number is its colour on the map and nothing else. No code outside this module and its table of defaults
-// tests an army's number: it asks the role (tools/test_army_numbers.py counts what still does).
+// An army's number is its colour on the map and nothing else - that is the aim: code outside this module and its
+// table of defaults asks the role and does not test an army's number. It is not reached yet: the engine, the
+// scripts, the editor and parts of LocoFix still do, and tools/test_army_numbers.py counts every such place
+// (tools/army_numbers.txt, in CI: a file may lose places, never gain one).
 //
 // The roles are a small table, computed when a level loads and when the match's players change, and read from then
 // on: a question is an array read.
@@ -12,6 +14,7 @@
 
 #include <cstdint>
 #include <iosfwd>
+#include <string>
 
 constexpr int ARMY_COUNT = 4;   // the engine's: two bits of an object's flags (bits 10-11)
 
@@ -50,6 +53,10 @@ struct ArmyRole {
                                // and attacks, at nobody's trains)
     unsigned attacks = 0;      // bit b: its player's right click attacks army b's objects (the attack cursor). 0
                                // for an army without a player
+    unsigned train_clicks = 0; // bit b: its player's right click attacks army b's trains though no other object
+                               // of b's (the original: the neutrals' trains). Only on a map without a table of its
+                               // own: with one the click follows the stance - NEVER stops it, anything else is
+                               // in `attacks`
     unsigned allies = 0;       // bit b: army b is on its side
     unsigned foes = 0;         // bit b: army b is its enemy in the goals and the score (beat the enemy, a target
                                // the enemy took, the points for what is destroyed) - a thing apart from the
@@ -68,10 +75,22 @@ struct ArmyRole {
 const ArmyRole& army_role(int army);
 ArmyStance army_stance(int from, int to);
 bool army_is_player(int army);
-int player_army(int player);              // the army of a player's number, -1 when there is no such player
+int player_army(int player);              // the army of a player's number, -1 when there is no such player (a player
+                                          // keeps its number whoever else is there: there may be a 1 without a 0)
+int first_player_army();                  // the army of the lowest player's number there is, -1 without a player
 int army_players();                       // how many players the level has
 bool army_fires_at(int army, int other);  // army's units fire on their own at other's
 bool army_attacks(int army, int other);   // army's player's click attacks other's objects
+bool army_attacks_trains(int army, int other);   // ... or other's trains at least (attacks, or train_clicks)
+// Whether the army pays for what its depots build (Player_CanBuild's money test, local_view.cpp): a player's army,
+// and the computer's that has an account; the computer with endless money, the pirates and nobody's do not.
+bool army_pays(int army);
+// A train of several armies' cars: whose orders it takes (unit_commander.cpp). With one player in the level each
+// car is its own army's, as in the original game; with several the whole train is its locomotive's army's (a
+// match's rule, docs/dev/changes.md 329, 332, 333). The one place where two rules of the game stand side by side:
+// the original's lets a player drive off the enemy's train that took a car of his, which a level against the
+// computer was made with and two players cannot have. Decided when the table is computed.
+bool army_train_by_locomotive();
 bool armies_allied(int army, int other);
 bool army_foe_of(int army, int other);    // other is army's enemy in the goals and the score
 // What a player of army `viewer` is shown of army's hidden objects (a mine on the rails, VID flag 0x20000; the
@@ -98,15 +117,22 @@ ArmyTarget army_target_rule(int from, int to, bool any_army, bool crate, bool tr
 //   #define ROLE_ARMY<n> <r>       0 nobody, 1 a player, 2 the computer that builds and attacks (Full), 3 the
 //                                  computer that follows only the author's orders (Orders). A map with one such line
 //                                  has a table of its own; an army without a line keeps its original role
-//   #define ARMY_STANCE<n> "-FAN"  how army n treats armies 0, 1, 2 and 3, a letter each: F fights, A answers, N
-//                                  never (any other sign, as at its own place: not said). Each way is said apart:
-//                                  army 1's line says how 1 treats 0, army 0's how 0 treats 1. Not said: two armies
-//                                  that both have a controller fight, any other pair answers
-//   #define ARMY_ALLIES "02"       the pairs on one side: never, both ways, whatever their lines say
+//   #define ARMY_STANCE<n> "-FAN"  how army n treats armies 0, 1, 2 and 3: exactly four signs, each one of F
+//                                  fights, A answers, N never, - not said (its own place: any of them). Each way
+//                                  is said apart: army 1's line says how 1 treats 0, army 0's how 0 treats 1. Not
+//                                  said: two armies that both have a controller fight, any other pair answers
+//   #define ARMY_ALLIES "02 13"    the sides: each group of digits is one side ("012": three armies on one) -
+//                                  never, both ways, whatever their lines say, their trains too
 //   #define ROLE_CAPTURES<n> 1     the computer's army n takes buildings that can be captured
 //   #define ROLE_MONEY<n> <sum>    the computer's army n pays from an account that starts with the sum (no line:
 //                                  the full AI builds on endless money)
 //   #define ROLE_INCOME<n> <sum>   and gets that much a minute
+//
+// Only these signs. The game's own compiler reads the lines too and ends the game at a ? between a script's words
+// ("? not supported in this version"); inside a line's quotes it does not look, so "F?AN" is this reader's to
+// refuse. A line with anything else - another sign, a role's
+// number that is none, a list that names an army twice - is not read at all (ArmyMapRules::refused, said in the
+// log); the first line of a name counts, refused or not. A line in a comment is not read; one inside an #ifdef is.
 //
 // A map without a table has the original roles, with the editor's FACTIONS / FACTIONS_PEACEFUL where it has them:
 //   #define FACTIONS 1             the editor's fight rules (every map the editor saves)
@@ -122,6 +148,7 @@ struct ArmyMapRules {
     int captures[ARMY_COUNT] = {-1, -1, -1, -1};
     int money[ARMY_COUNT] = {-1, -1, -1, -1};
     int income[ARMY_COUNT] = {-1, -1, -1, -1};
+    std::string refused;                         // the table's lines that were not read: "line 12: #define ..."
 };
 ArmyMapRules army_rules_read(std::istream& script);
 
@@ -135,7 +162,7 @@ void army_roles_players_changed();                // mp.cpp: the match's players
 //     (-1), 2 how the computer plays (0 none, 1 full, 2 orders), 3 the fires bits, 4 the attacks bits, 5 the allies
 //     bits, 6 the answers bits, 7 whether it captures, 8 its account's start (-1 endless money for the computer's
 //     full AI, -1 not set by the roles for any other), 9 its income a minute, 10 the foes bits, 11 the trains
-//     bits; -1 for any other what
+//     bits, 12 the train clicks' bits; -1 for any other what
 //   PlayerArmy(player) 194 - the army of a player's number, -1
 //   SaluteArmy(unit) 195 - the army whose player made the unit salute (a click: a creature's coin,
 //     ai_default_event.lgc's AddDenguOf), -1 for no one's

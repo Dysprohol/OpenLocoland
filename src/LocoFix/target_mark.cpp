@@ -22,6 +22,7 @@
 #include "target_mark.h"
 #include "army_roles.h"
 #include "patch.h"
+#include "local_army.h"
 #include "editor_text.h"
 
 #include <algorithm>
@@ -157,7 +158,7 @@ int buildings_not_players() {
         uint8_t* v = at<uint8_t*>(o, O_VID);
         if (!v || (at<uint32_t>(o, O_FLAGS) & REMOVED)) return;
         const int nvid = at<int>(v, V_NVID);
-        if ((nvid == 102 || nvid == 104 || nvid == 162 || nvid == 165) && army_of(o) != player_army(0)) ++n;
+        if ((nvid == 102 || nvid == 104 || nvid == 162 || nvid == 165) && army_of(o) != local_army()) ++n;
     });
     return n;
 }
@@ -231,9 +232,9 @@ void target_mark_draw() {
             if (!v || at<int>(v, V_NVID) != t.nvid) continue;
             if (reinterpret_cast<ObjInt_t>(OBJECT_GET_HP255)(t.o, nullptr) <= 0) continue;
             if (t.kind == target_mark::DESTROY && !reinterpret_cast<ShowsInfo_t>(WORLD_SHOWS_UNIT_INFO)(w, nullptr, t.o)) continue;
-            // taken by the side it counts for: one to destroy by the player (the first player's army), one to
-            // defend by the player's enemy in the goals (the roles' foes, army_roles.h)
-            const int army = army_of(t.o), player = player_army(0);
+            // taken by the side it counts for: one to destroy by the player (the marks are this screen's: the local
+            // player's army, local_army.h), one to defend by the player's enemy in the goals (the roles' foes)
+            const int army = army_of(t.o), player = local_army();
             if (t.kind == target_mark::DESTROY ? army == player && t.army != player
                                                : army_foe_of(player, army) && !army_foe_of(player, t.army))
                 continue;

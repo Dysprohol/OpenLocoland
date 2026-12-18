@@ -15,7 +15,8 @@
 
 // what army_roles.cpp asks of the rest of LocoFix, set by each case
 static bool g_mp = false;
-int mp_player_army(int player) { return g_mp && player >= 0 && player < 2 ? player : -1; }
+static unsigned g_mp_here = 3;   // bit p: the match's player p is there
+int mp_player_army(int player) { return g_mp && player >= 0 && player < 2 && ((g_mp_here >> player) & 1) ? player : -1; }
 int mp_salute_army(void*) { return -1; }
 static bool g_flag2 = false;   // the script's SetEnemyCanAttackNeutralTrains
 bool engine_neutral_trains() { return g_flag2; }
@@ -167,12 +168,19 @@ static void old_maps() {
                     for (int local = 0; local < (mp ? 2 : 1); ++local)
                         check(old_click_attacks(on != 0, mp != 0, local, a) == army_attacks(local, a),
                               "%s: the click of %d on %d", name, local, a);
+                    // the click on nobody's trains (the engine's own test of army 2 after each enemy test): every
+                    // player's; who pays for a build (Player_CanBuild: army 0, a match's two players); whose orders a
+                    // mixed train takes (a match: the locomotive's army's)
+                    check(now.train_clicks == (a < (mp ? 2 : 1) ? 4u : 0u), "%s: the train clicks of %d are %x", name, a, now.train_clicks);
+                    check(army_attacks_trains(a, 2) == (a < (mp ? 2 : 1)), "%s: %d attacks the neutrals' trains", name, a);
+                    check(army_pays(a) == (a < (mp ? 2 : 1)), "%s: whether %d pays", name, a);
                     // the goals' enemy: the other side of the war, as the runner and the marks had army 1 (and 0)
                     check(now.foes == (a == 0 ? 2u : a == 1 ? 1u : 0u), "%s: the foes of %d are %x", name, a, now.foes);
                 }
                 check(player_army(0) == 0 && player_army(1) == (mp ? 1 : -1) && player_army(2) == -1 && army_players() == (mp ? 2 : 1),
                       "%s: the players", name);
                 check(army_roles_editor_rules() == (on != 0), "%s: the editor's rules", name);
+                check(first_player_army() == 0 && army_train_by_locomotive() == (mp != 0), "%s: the first player, the trains' rule", name);
             }
     // the own army under the click: the old test took the army bits of an own object as "not the enemy" in the
     // single game (army 0 is not army 1); in a match the other army's alone
@@ -205,9 +213,9 @@ static void reader() {
                                 "#define ROLE_ARMY7 1\r\n"
                                 "#define ROLE_ARMY2 9\r\n"
                                 "#define ARMY_STANCE0 \"-FNA\"\r\n"
-                                "  #define ARMY_STANCE1 fa-n // red\r\n"
+                                "  #define ARMY_STANCE1 FA-N // red\r\n"
                                 "#define ARMY_STANCE1 \"NNNN\"\r\n"
-                                "#define ARMY_STANCE3 \"F\"\r\n"
+                                "#define ARMY_STANCE3 F---\r\n"
                                 "#define ARMY_STANCE7 \"FFFF\"\r\n"
                                 "#define ARMY_ALLIES \"03\"\r\n"
                                 "#define ROLE_CAPTURES3 1\r\n"
@@ -220,6 +228,52 @@ static void reader() {
         for (int b = 0; b < ARMY_COUNT; ++b)
             check(r.stance[a][b] == said[a][b], "ARMY_STANCE read: %d toward %d is %d", a, b, r.stance[a][b]);
     check(r.allies[0] == 0x8 && r.allies[3] == 0x1 && r.allies[1] == 0, "ARMY_ALLIES read");
+    check(r.refused == "line 7: #define ROLE_ARMY2 9", "the refused lines named: %s", r.refused.c_str());
+    // only the signs - F A N, exactly one for each army: anything else and the line is not read at all - a ? (the
+    // game's own compiler ends the game at one), small letters, too few, too many, a comment in the value's place
+    for (const char* bad : {"\"F?AN\"", "\"fa-n\"", "\"FAN\"", "\"-FANF\"", "//FAN-", "\"-FA", "\"-FAN\" x", "-F AN", ""}) {
+        const ArmyMapRules b = read((std::string("#define ROLE_ARMY0 1\n#define ARMY_STANCE1 ") + bad + "\n#define ARMY_STANCE1 \"FFFF\"\n").c_str());
+        bool none = !b.refused.empty();
+        for (int k = 0; k < ARMY_COUNT; ++k) none = none && b.stance[1][k] == -1;
+        check(none, "a stance line with other signs is refused, and no later line stands in: %s", bad);
+    }
+    {
+        const ArmyMapRules b = read("#define ROLE_ARMY1 x\n#define ROLE_ARMY1 2\n#define ROLE_ARMY0 1 // green\n#define ROLE_MONEY1 -5\n"
+                                    "#define ROLE_MONEY1 700\n#define ROLE_INCOME1 30 a minute\n");
+        check(b.table && b.role[1] == -1 && b.role[0] == 1 && b.money[1] == -1 && b.income[1] == -1 &&
+                  b.refused == "line 1: #define ROLE_ARMY1 x; line 4: #define ROLE_MONEY1 -5; line 6: #define ROLE_INCOME1 30 a minute",
+              "a refused first line counts as the first: %s", b.refused.c_str());
+    }
+    {
+        // in a comment: not read; inside an #ifdef: read (the reader follows no conditions)
+        const ArmyMapRules b = read("/* #define ROLE_ARMY0 2\n#define ROLE_ARMY1 1\n*/ #define ROLE_ARMY2 1\n// #define ROLE_ARMY3 1\n"
+                                    "#ifdef NEVER_SAID\n#define ROLE_ARMY3 2\n#endif\n#define ARMY_STANCE2 \"FF-F\" /* all */\n");
+        check(b.table && b.role[0] == -1 && b.role[1] == -1 && b.role[2] == 1 && b.role[3] == 2 && b.stance[2][0] == F && b.refused.empty(),
+              "comments are not read, an #ifdef is: %s", b.refused.c_str());
+    }
+    {
+        // a table gives at least one army to a player: one that gives none is refused whole
+        const ArmyMapRules b = read("#define ROLE_ARMY0 2\n#define ARMY_STANCE0 \"-FFF\"\n");
+        check(!b.table && b.refused == "the whole table: no army is a player's", "a table without a player is refused: %s", b.refused.c_str());
+        const ArmyMapRules c = read("#define ROLE_ARMY0 2\n#define ROLE_ARMY2 1\n");
+        check(c.table && c.refused.empty(), "a table with a player of another army is read");
+        // a computer with an account pays; NEVER stops the click on a nobody's trains too
+        army_roles_set(read("#define ROLE_ARMY0 2\n#define ROLE_ARMY2 1\n#define ROLE_ARMY1 0\n#define ROLE_MONEY0 500\n#define ARMY_STANCE2 \"FN-F\"\n"));
+        check(army_pays(0) && army_pays(2) && !army_pays(1) && first_player_army() == 2, "a computer with an account pays");
+        check(!army_attacks(2, 1) && !army_attacks_trains(2, 1) && army_attacks(2, 0), "NEVER stops the click, on a train too");
+        army_roles_set(ArmyMapRules());
+    }
+    {
+        // the sides: a group of digits is one side, of any size
+        const ArmyMapRules b = read("#define ROLE_ARMY0 1\n#define ARMY_ALLIES \"012\"\n");
+        check(b.allies[0] == 0x6 && b.allies[1] == 0x5 && b.allies[2] == 0x3 && b.allies[3] == 0 && b.refused.empty(), "three armies on one side");
+        const ArmyMapRules c = read("#define ROLE_ARMY0 1\n#define ARMY_ALLIES 01 23 // two sides\n");
+        check(c.allies[0] == 0x2 && c.allies[1] == 0x1 && c.allies[2] == 0x8 && c.allies[3] == 0x4 && c.refused.empty(), "two sides");
+        for (const char* bad : {"\"00\"", "\"0\"", "\"05\"", "\"0,1\"", "\"01", "\"01 2\"", "0 1"}) {
+            const ArmyMapRules d = read((std::string("#define ROLE_ARMY0 1\n#define ARMY_ALLIES ") + bad + "\n").c_str());
+            check(!d.refused.empty() && !d.allies[0] && !d.allies[1] && !d.allies[2], "a side that cannot be read is refused: %s", bad);
+        }
+    }
     check(r.captures[3] == 1 && r.captures[0] == -1 && r.money[0] == 500 && r.income[0] == 20 && r.money[3] == -1, "the settings read");
     check(!read("#define ROLE_CAPTURES1 1\n#define ARMY_STANCE0 \"-FFF\"\n").table, "no table without a ROLE_ARMY line");
 }
@@ -230,6 +284,10 @@ static void own_table() {
     army_roles_set(read("#define FACTIONS 1\n#define ROLE_ARMY0 2\n#define ROLE_ARMY1 1\n#define ROLE_ARMY2 0\n#define ROLE_ARMY3 3\n"
                         "#define ARMY_STANCE0 \"-FAF\"\n#define ARMY_STANCE1 \"F-AF\"\n#define ARMY_STANCE3 \"FFA-\"\n#define ARMY_ALLIES \"\"\n"));
     check(player_army(0) == 1 && army_players() == 1 && army_is_player(1) && !army_is_player(0), "red player: the player's army");
+    check(first_player_army() == 1 && army_pays(1) && !army_pays(0) && !army_pays(2) && !army_pays(3) && !army_train_by_locomotive(),
+          "red player: the player pays, the computer on endless money does not");
+    // with a table the click follows the stance alone: yellow answers, so red's click attacks all of yellow's
+    check(army_role(1).train_clicks == 0 && army_attacks_trains(1, 2) && army_attacks(1, 2), "red player: no click on trains apart");
     check(army_role(0).control == ArmyControl::Computer && army_role(0).ai == ArmyAI::Full && army_role(0).endless_money &&
               !army_role(0).captures && army_role(0).start_money == -1,
           "red player: green is the computer's, on endless money, capturing nothing");
@@ -295,9 +353,9 @@ static void own_table() {
               army_role(3).foes == 0x1,
           "each way apart: the click attacks what is fought or answered; the enemy to beat is who is fought");
     g_flag2 = true;   // the script's call is the author's too: the computer's guns at nobody's trains
-    check(army_role(1).trains == 0x4 && army_target_rule(1, 2, false, false, true) == ArmyTarget::Yes &&
+    check(army_role(1).trains == 0 && army_target_rule(1, 2, false, false, true) == ArmyTarget::No &&
               army_target_rule(1, 2, false, false, false) == ArmyTarget::No,
-          "each way apart: SetEnemyCanAttackNeutralTrains still gives the trains");
+          "each way apart: the author's NEVER holds for the trains too, whatever SetEnemyCanAttackNeutralTrains says");
     g_flag2 = false;
     // an army without a line keeps its original role; a seat nobody sits on is the computer's
     army_roles_set(read("#define ROLE_ARMY3 2\n"));
@@ -313,7 +371,21 @@ static void own_table() {
     check(army_players() == 2 && player_army(1) == 1 && army_role(1).control == ArmyControl::Player && army_role(1).attacks == 0xd &&
               army_role(3).ai == ArmyAI::Full,
           "three seats, a match of two: the third the computer's");
+    // a player keeps its number: with player 0 gone, player 1 is still player 1 (and there is no player 0)
+    g_mp_here = 2;
+    army_roles_players_changed();
+    check(army_players() == 1 && player_army(0) == -1 && player_army(1) == 1 && army_role(1).player == 1 && first_player_army() == 1 &&
+              army_role(0).control == ArmyControl::Computer,
+          "a match without its first player: the second keeps its number");
+    g_mp_here = 3;
     g_mp = false;
+    // an ally that nobody controls: its trains are not the computer's targets either
+    g_flag2 = true;
+    army_roles_set(read("#define ROLE_ARMY0 1\n#define ROLE_ARMY1 2\n#define ROLE_ARMY2 0\n#define ROLE_ARMY3 2\n#define ARMY_ALLIES \"12\"\n"));
+    check(army_role(1).trains == 0 && army_role(3).trains == 0x4 && army_target_rule(1, 2, false, false, true) == ArmyTarget::No &&
+              army_target_rule(3, 2, false, false, true) == ArmyTarget::Yes,
+          "an allied nobody's trains are left alone, another computer's guns take them");
+    g_flag2 = false;
     army_roles_set(ArmyMapRules());
     check(army_role(-1).control == ArmyControl::Nobody && army_role(ARMY_COUNT).control == ArmyControl::Nobody &&
               army_stance(-1, 0) == ArmyStance::Never && !army_fires_at(0, ARMY_COUNT) && player_army(-1) == -1,

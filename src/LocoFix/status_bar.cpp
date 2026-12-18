@@ -33,6 +33,7 @@
 // like the bar's own objects; hiding and showing the bar is done per VID (Vid_SetHidden), so the hook
 // of Player_HideStateBar and this one hide and show VID 938 (and its bigger copies) with it.
 #include "patch.h"
+#include "local_army.h"
 #include "draw_random.h"
 
 void* minimap_frame_for_screen();          // minimap.cpp: the minimap's frame for the screen's size
@@ -64,7 +65,7 @@ constexpr uintptr_t G_WORLD = 0x4a9d38;
 constexpr uintptr_t G_GRAPHICS = 0x4a9a14;
 constexpr uintptr_t G_EMPTY_VID = 0x5d3a60;
 constexpr int WORLD_CAMERA_X = 0x44;   // World: top-left of the view on the map (cameraY at +0x48)
-constexpr int WORLD_ARMY = 0x21c;      // the army of the local player
+
 constexpr int OBJECT_INVISIBLE = 0x8000;
 constexpr int B_ENGINE = 0x15;         // spriteClass of an engine: the panel of its cars
 constexpr int B_DEPO = 0x18;           // spriteClass of a factory: its build list (panel 2) and queue (5)
@@ -218,7 +219,7 @@ void create_bar(uint8_t* player, int s) {
     uint8_t* up = items[22];
     reinterpret_cast<SetInt_t>(OBJECT_SET_DIRECTION)(up, nullptr, static_cast<int>(0x100u / at<unsigned>(at<uint8_t*>(up, 0x1c), 0x64)));
     reinterpret_cast<SetInt_t>(OBJECT_SET_ARMY)(up, nullptr, 2);
-    if (at<int>(world(), WORLD_ARMY) != at<int>(player, 0x0c)) {
+    if (local_army() != at<int>(player, 0x0c)) {
         for (int i = 0; i < at<int>(player, 0x18); ++i) {
             uint8_t* item = at<uint8_t**>(player, 0x20)[i];
             at<uint32_t>(item, 0x28) |= OBJECT_INVISIBLE;

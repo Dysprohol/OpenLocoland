@@ -62,6 +62,7 @@ void mods_level_loaded(void* world);   // mods.cpp
 bool editor_level_held();                // editor.cpp
 void restart_level_loading(const char* map);   // restart.cpp
 void army_roles_level_loading(const char* map);   // army_roles.cpp: the roles' table of the level, from its map's script
+void own_army_level_start();   // own_army.cpp: this machine's player is the one the roles say (World.army, the players' types)
 void factions_level_loading();  // factions.cpp: no grudge outlives its level
 void red_lights_level_loading(const char* map);  // red_lights.cpp
 void delivery_mark_level_loading(const char* map);  // delivery_mark.cpp
@@ -217,6 +218,7 @@ int __fastcall LevelLoad_measured(void* world, void* edx, const char* name) {
     lstrcpynA(g_level_map, g_level, sizeof g_level_map);
     restart_level_loading(map);
     army_roles_level_loading(map);   // first: what follows may ask the roles
+    own_army_level_start();
     factions_level_loading();
     red_lights_level_loading(map);
     delivery_mark_level_loading(map);

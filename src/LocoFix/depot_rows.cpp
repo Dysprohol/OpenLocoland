@@ -62,6 +62,7 @@
 // the one the panel was made from (a unit unlocked, a script's ACT_ADD_ITEM or ACT_DELETE_ALL_ITEM)
 // makes the panel again (Player_SetPanel(2), as a click does; LocoFix.log "factory menu: ...").
 #include "patch.h"
+#include "local_army.h"
 #include "draw_random.h"
 
 int interface_scale();                          // interface_scale.cpp
@@ -154,12 +155,11 @@ T& at(void* base, int offset) {
 }
 
 uint8_t* world() { return *reinterpret_cast<uint8_t**>(G_WORLD); }
-// In a match the panel is still made for players[0] (the engine's UI player): the build checks and the
-// limits counted in this file are the local army's own (World.army, +0x21c; the players at +0x220).
+// The build checks and the limits counted in this file are the local player's own (local_army.h), whichever
+// player's panel the engine is drawing.
 void* local_player(void* player) {
-    if (!mp_on() || !player) return player;
-    uint8_t* w = world();
-    void* lp = w ? at<void*>(w, 0x220 + 4 * (at<int>(w, 0x21c) & 3)) : nullptr;
+    if (!player) return player;
+    void* lp = ::local_player();
     return lp ? lp : player;
 }
 int army_of(uint8_t* object);   // below
@@ -758,7 +758,7 @@ void __fastcall update_state_bar(void* player, void* edx, void* mouse) {
     }
     g_update_state_bar(player, edx, mouse);
     if (menu_valid(player)) refresh_menu(player);
-    if (mp_on()) match_bar_icons(bar_items(player), bar_count(player));   // the icons' own pictures (army_colours.cpp)
+    match_bar_icons(bar_items(player), bar_count(player));   // the icons' own pictures (army_colours.cpp), where the scripts do not paint them
 }
 
 // World_GetMouseTipText: over a unit of the list with a limit or a time the tip, the unit's name

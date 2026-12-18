@@ -71,6 +71,7 @@
 #include "editor_vid_colour.h"
 #include "mods.h"
 #include "patch.h"
+#include "local_army.h"
 
 #include <cstdint>
 #include <cstring>
@@ -311,18 +312,6 @@ uint32_t glow(int colour) {
     default: return option(OPT_OURS_HIGHLIGHT);
     }
 }
-// The local player's army: in a network match World.army (+0x21c, mp.cpp sets it per connection), else 0.
-int local_army() {
-    uint8_t* w = *reinterpret_cast<uint8_t**>(G_WORLD);
-    if (!mp_on() || !w) return 0;
-    static bool logged = false;
-    const int army = at<int>(w, 0x21c) & 3;
-    if (!logged) {
-        logged = true;
-        patch::log("army colours: the local army is %d in this match", army);
-    }
-    return army;
-}
 uint32_t __cdecl ours_highlight() { return glow(army_shows(local_army())); }
 
 // The glow of the player's own object under the cursor (the maintainer's decision, 2026-11-29): the engine
@@ -336,20 +325,20 @@ uint32_t __cdecl ours_highlight() { return glow(army_shows(local_army())); }
 // 0x6e: a median brightness of about 134 against the selected locomotive's 100). The neutrals, the pirates and
 // anything else keep CNST 22.
 constexpr uint32_t OWN_HOVER[4] = {0xE7C7E7, 0x9FFADC, 0xAAD205, 0xE3E5C8};
-uint32_t __cdecl other_highlight(const uint8_t* object) {
-    const int army = object ? static_cast<int>((at<uint32_t>(const_cast<uint8_t*>(object), 0x28) >> 10) & 3) : -1;
+// One answer for both of the engine's loads: the local player's own army its hover shade, its enemy in the roles
+// (army_roles.h, the foes) the full glow in that army's shown colour, any other army the game's pale yellow.
+uint32_t hover_glow(int army) {
     const int local = local_army();
     if (army == local) return OWN_HOVER[army_shows(local) & 3];
-    // the other match army reaches this load in a match (army 0 for a red local: the engine's enemy test is
-    // army 1's): its full glow, in its shown colour, not the pale yellow of the neutrals
-    if (army == 0 || army == 1) return glow(army_shows(army));
+    if (army_foe_of(local, army)) return glow(army_shows(army));
     return option(OPT_OTHER_HIGHLIGHT);
 }
-uint32_t __cdecl enemy_highlight() {
-    // the engine fires this load for objects of army 1 only (the cmp at 0x423910): in a match of the red
-    // local player those are his own, so they take the own hover shade, not the enemy's full glow
-    return local_army() == 1 ? OWN_HOVER[army_shows(1) & 3] : glow(army_shows(1));
+uint32_t __cdecl other_highlight(const uint8_t* object) {
+    return hover_glow(object ? static_cast<int>((at<uint32_t>(const_cast<uint8_t*>(object), 0x28) >> 10) & 3) : -1);
 }
+// The engine fires this load for objects of one army only, by its number (the cmp at 0x423910).
+constexpr int ENGINE_GLOW_ARMY = 1;   // not a role: the army the engine's own test at 0x423910 picks; the roles answer for it
+uint32_t __cdecl enemy_highlight() { return hover_glow(ENGINE_GLOW_ARMY); }
 // In place of the load of CNST 22: the object (eax) in, the glow out in eax; ecx and edx are cleared after it.
 __declspec(naked) void other_highlight_stub() {
     __asm {
@@ -492,8 +481,13 @@ bool is_state_bar_picture(int nvid) {
 
 // The shared picture and its bigger copies, before the bar's copies are made (status_bar.cpp show_bar:
 // interface_copy_colours copies these armies to them).
+// The game's scripts paint the bar for the single game's player as they always did (setarmygamma.lgc, armyside.lgc's
+// SetPlayerSide) - they know one player, of the first army; for any other local player the rows are painted here.
+static bool bar_painted_by_scripts() {
+    return !mp_on() && local_army() == 0;   // not a role: the scripts' own player, until they ask the roles
+}
 void match_bar_colours() {
-    if (!mp_on()) return;
+    if (bar_painted_by_scripts()) return;
     uint8_t* icons = vid_by_number(STATE_BAR_PICTURES[0]);
     if (!icons) return;
     for (int s = 1; s <= 3; ++s) {
@@ -506,7 +500,7 @@ void match_bar_colours() {
 // The pictures the state bar's slots draw: a level's own 455 need not be the shared one match_bar_colours
 // painted, and a panel change builds the list's objects with the interface scale's copies.
 void match_bar_icons(uint8_t* const* items, int count) {
-    if (!mp_on() || !items) return;
+    if (bar_painted_by_scripts() || !items) return;
     for (int i = 0; i < count; ++i) {
         uint8_t* icon = items[i];
         if (!icon) continue;

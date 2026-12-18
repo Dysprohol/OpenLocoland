@@ -29,6 +29,7 @@
 // multiplied. When the bar is hidden or given up (menus, end screens, TAB) they are loaded at the normal size
 // again, as the mouse tip is normal there; the held editor sets its own interface size (editor_edit.cpp).
 #include "patch.h"
+#include "local_army.h"
 #include "draw_random.h"
 
 int interface_scale();                         // interface_scale.cpp
@@ -39,7 +40,6 @@ bool menu_background_shown();                  // screen_scaling.cpp
 
 bool campaigns_tip_place(float view_left, float view_top, float view_right, float view_bottom, float width, float height,
                          float& x, float& y);   // campaigns.cpp: a tip over a campaign map's point
-bool mp_on();   // mp.cpp: the network mode (the local army is then World.army, +0x21c)
 namespace {
 
 constexpr uintptr_t G_WORLD = 0x4a9d38;
@@ -160,13 +160,6 @@ uint8_t* vid_or_empty(int nvid) {
 using MouseTip_t = void(__fastcall*)(void* tip, void* edx, void* mouse);
 MouseTip_t g_mouse_tip = nullptr;
 
-// The local player: players[World.army] in a match (mp.cpp sets World.army at the level start), else players[0].
-uint8_t* local_player() {
-    uint8_t* w = world();
-    if (!w) return nullptr;
-    const int local = mp_on() ? at<int>(w, 0x21c) & 3 : 0;
-    return at<uint8_t*>(w, 0x220 + 4 * local);
-}
 
 bool bar_up() {
     uint8_t* player = local_player();

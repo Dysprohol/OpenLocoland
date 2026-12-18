@@ -159,8 +159,7 @@ int __cdecl may_target(void* shooter, void* target) {
     void* vid = at<void*>(target, O_VID);
     void* own = at<void*>(shooter, O_VID);
     const bool any_army = (at<uint32_t>(at<void*>(own, V_WEAPON), W_FLAGS) & 0x80) != 0;
-    if (from == to && !any_army) return 0;
-    if (at<uint32_t>(vid, V_FLAGS) & 0x20000) return 0;
+    if (at<uint32_t>(vid, V_FLAGS) & 0x20000) return 0;   // hidden (a mine on the rails): nobody's target
     switch (army_target_rule(from, to, any_army, at<int>(own, 4) == VID_CRATE, at<int>(vid, V_CLASS) == B_ENGINE)) {   // Vid.nvid
     case ArmyTarget::Yes: return 1;
     case ArmyTarget::ShooterGrudge: return !g_grudges.empty() && holds_grudge(shooter, to);
@@ -226,6 +225,12 @@ int __cdecl click_attacks(uint32_t army_bits) {
     return army_attacks(local_army(), static_cast<int>(army_bits >> 10)) ? 1 : 0;
 }
 
+// Whether the local player's click attacks the trains of an army whose other objects it does not (the original:
+// the neutrals' trains) - the table's train_clicks. Asked after click_attacks said no.
+int __cdecl click_attacks_trains(uint32_t army_bits) {
+    return (army_role(local_army()).train_clicks >> ((army_bits >> 10) & (ARMY_COUNT - 1))) & 1;
+}
+
 // The player's tests of the enemy, `and eax,0xc00 / cmp eax,0x400` (eax the object's flags): the zero flag for the
 // je / jne after each, set when the local player's click attacks the object's army. eax is the object's army bits
 // after it, as there: two of the places go on to test them for the neutrals' trains.
@@ -247,6 +252,30 @@ __declspec(naked) void enemy_test() {
         add esp, 4
         cmp eax, 1          // the zero flag: attacked
         pop eax             // (pop leaves the flags)
+        pop edx
+        pop ecx
+        ret
+    }
+}
+
+// The two tests of the neutrals' trains that follow an enemy test, `cmp eax,0x800` (eax the object's army bits; the
+// test of the object's class stands beside each): the zero flag for the jne after each, set when the local player's
+// click attacks that army's trains. eax stays the army bits.
+constexpr uintptr_t TRAIN_TESTS[] = {
+    0x431a30,   // Player_HandleMouse: a train of the neutrals is attacked
+    0x432138,   // Player_HandleInput: a click on a train of the neutrals does not send it ACT 9
+};
+
+__declspec(naked) void train_test() {
+    __asm {
+        push ecx
+        push edx
+        push eax            // kept: the army bits
+        push eax
+        call click_attacks_trains
+        add esp, 4
+        cmp eax, 1          // the zero flag: its trains are attacked
+        pop eax
         pop edx
         pop ecx
         ret
@@ -276,7 +305,7 @@ void install_factions() {
     const uint8_t test[] = {0x8B, 0x4F, 0x28, 0x8B, 0x46, 0x28, 0x8B, 0xE9, 0x33, 0xE8,
                             0xF7, 0xC5, 0x00, 0x0C, 0x00, 0x00, 0x75, 0x13};
     // cmp ecx,0x400 / jne / cmp [edx+0x10],0x15 / jne: the end of the test
-    const uint8_t test_end[] = {0x81, 0xF9, 0x00, 0x04, 0x00, 0x00, 0x0F, 0x85, 0x7A, 0x01, 0x00, 0x00,
+    const uint8_t test_end[] = {0x81, 0xF9, 0x00, 0x04, 0x00, 0x00, 0x0F, 0x85, 0x7A, 0x01, 0x00, 0x00,   // not a role: the engine's test this patch takes out, the roles answer
                                 0x83, 0x7A, 0x10, 0x15, 0x0F, 0x85, 0x70, 0x01, 0x00, 0x00};
     const uint8_t radius[] = {0x8B, 0xCF, 0xDD, 0xD8, 0xFF, 0x53, 0x04};
     const uint8_t whole[] = {0x8B, 0xCF, 0xFF, 0x52, 0x04};
@@ -292,12 +321,19 @@ void install_factions() {
     g_army_test_taken = true;
 
     // and eax,0xc00 / cmp eax,0x400
-    const uint8_t enemy[] = {0x25, 0x00, 0x0C, 0x00, 0x00, 0x3D, 0x00, 0x04, 0x00, 0x00};
+    const uint8_t enemy[] = {0x25, 0x00, 0x0C, 0x00, 0x00, 0x3D, 0x00, 0x04, 0x00, 0x00};   // not a role: the engine's test this patch takes out, the roles answer
     for (uintptr_t a : ENEMY_TESTS)
         if (!patch::check(a, enemy, sizeof enemy)) {
             patch::log("skipped the player's enemy by the roles: unexpected bytes at %08X", static_cast<unsigned>(a));
             return;
         }
+    const uint8_t neutral_train[] = {0x3D, 0x00, 0x08, 0x00, 0x00};   // cmp eax,0x800 - not a role: as above
+    for (uintptr_t a : TRAIN_TESTS)
+        if (!patch::check(a, neutral_train, sizeof neutral_train)) {
+            patch::log("skipped the player's enemy by the roles: unexpected bytes at %08X", static_cast<unsigned>(a));
+            return;
+        }
     for (uintptr_t a : ENEMY_TESTS) patch::write_call(a, nullptr, 0, reinterpret_cast<void*>(&enemy_test), sizeof enemy, false);
+    for (uintptr_t a : TRAIN_TESTS) patch::write_call(a, nullptr, 0, reinterpret_cast<void*>(&train_test), sizeof neutral_train, false);
     g_enemy_tests_taken = true;
 }

@@ -488,14 +488,19 @@ On each machine `World.army` is the local army; the local player is a human (typ
 (type 2), whose input functions do not read the local mouse. Where the engine took "the player" to be army 0, a
 match uses the local army in the interface and the object's own army in the rules:
 
-- **The interface:** `Player_CanSelect` (one's own trains and factories), `Player_HandleMouse`'s idea of an enemy for
-  an attack order, `Player_CanBuild`'s money check (every army), the flagman's highlight, route and unit numbers,
-  `World_ShowsUnitInfo`; the units' numbers and activity points and the enemy's hidden mines by the viewing army
+- **The interface** is not the match's own any more (changes.md 405): `own_army.cpp` sets `World.army` and the
+  players' types from the roles at every level's start and answers the engine's tests of army 0 by the player's army
+  in every game - `Player_CanSelect` (one's own trains and factories), `Player_HandleMouse`'s own target,
+  `Player_CanBuild`'s money (the armies that pay), the selected unit's highlight and the route
+  (armies.md "The player of any army"). The match says which player's number sits at this machine
+  (`mp_local_player`) and which army each player has (`mp_player_army`), and does not start unless all eight tests
+  are in. The units' numbers and activity points and the enemy's hidden mines go by the viewing army
   (`local_army()`) in every game since changes.md 403 (`unit_info.cpp`, armies.md "What a player sees").
 - **Targets:** who fires at whom on its own is the roles' table in every game (`factions.cpp`'s `may_target`,
   armies.md): in a match no army is the computer's that builds and attacks, so nobody targets neutral trains on
-  its own whatever `SetEnemyCanAttackNeutralTrains` says; an order to attack a neutral train still works. A match
-  does not start on the engine's own army test (`factions_army_test`). A shooter of army 0 or 1 spares a car of a
+  its own whatever `SetEnemyCanAttackNeutralTrains` says; an order to attack a neutral train still works (a
+  command's target is checked by the same table as the click: `army_attacks`, `army_attacks_trains`). A match
+  does not start on the engine's own army test (`factions_army_test`). A shooter of a player's army spares a car of a
   train that takes its own army's orders (the cars
   its side's locomotive tows) and a car of the train it stands on, nothing else (`mp_own_cars` / `mp_spare` in
   place of 0x44a120 ... 0x44a13d). The engine's rule for army 0 - every train with a car of one's own in it - made
@@ -510,7 +515,8 @@ match uses the local army in the interface and the object's own army in the rule
   0x40acd0): the order was allowed for cars standing alone, and the engine asks nothing more at the contact, so
   two players ordered to the same cars made one train of both (changes.md 329). An order given afterwards is
   left out by the rule of section 6 (`couple_own`: no other army's car with power in the train).
-- **Whose train it is:** a train takes the orders of its locomotive's army (`mp_commander`,
+- **Whose train it is:** a train takes the orders of its locomotive's army (`unit_commander.cpp`, the rule of a
+  level with several players - armies.md "The player of any army";
   `Engine_FindLocomotive` 0x407fa0), not of each car's own: `Player_CanSelect`, the input's own train to ram and
   every train command's check go by it. The player whose locomotive tows another army's cars selects them, orders
   through them and may destroy them; the player they came from cannot select them, and commands on them are left
