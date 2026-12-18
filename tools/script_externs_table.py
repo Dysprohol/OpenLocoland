@@ -15,7 +15,8 @@ Its sources, all in this repository:
   - LocoFix's own: every `extern Name(...) N;` of game\**\*.lgc and the added lines of game\**\*.patch, and of the scripts
     LocoFix writes itself (its sources' strings and comments, src\LocoFix; ModScriptsStarted 229 made up at run time);
   - the numbers the game's export.lgc declares that the engine never implemented: ReCalcGridZ 81 (LocoFix answers it,
-    ground.cpp), the network game's Send / Receive / SetNet / GetNetKey / GetNetInputState 193-197 and
+    ground.cpp), the network game's Send / Receive / SetNet 193-195 (LocoFix answers those numbers as ArmyRole /
+    PlayerArmy / SaluteArmy, army_roles.cpp, and takes what they take), GetNetKey / GetNetInputState 196-197 and
     PatrolEngineToPoints 248 (nobody answers: the call does nothing and takes nothing), GetNetInfo 192, GetStatistics
     210, CalcStatistics 211 (LocoFix's menu functions answer those numbers and take fewer: the values left over are
     dropped at the statement's end) - every map includes export.lgc.
@@ -34,8 +35,10 @@ EXPORT_ONLY = {81: ("ReCalcGridZ", 1), 192: ("GetNetInfo", 1), 193: ("Send", 1),
                196: ("GetNetKey", 1), 197: ("GetNetInputState", 1), 210: ("GetStatistics", 2), 211: ("CalcStatistics", 5),
                248: ("PatrolEngineToPoints", 5)}
 GENERATED = {229: ("ModScriptsStarted", 0)}   # mod_scripts.h: "extern ModScriptsStarted() " + its number
-# of the numbers above, those nobody answers: the call does nothing and takes no value (Script_CallExtern's default)
-UNANSWERED = {193, 194, 195, 196, 197, 248}
+# of the numbers above, those nobody answers: the call does nothing and takes no value (Script_CallExtern's default).
+# 193-195 are not among them: LocoFix answers them (army_roles.cpp: ArmyRole 2, PlayerArmy 1, SaluteArmy 1, each
+# gives a value), so their count is what LocoFix's declarations say (game\maps\script\armies.lgc).
+UNANSWERED = {196, 197, 248}
 DECL = re.compile(r"(?m)^[ \t]*extern\s+(\w+)\s*\(([^)]*)\)\s*(-?\w+)\s*;")
 
 
@@ -135,7 +138,25 @@ def header(t):
               "    if (number < 65 || number > 254 || count < 0 || count > 31) return false;",
               "    for (const Extern& e : TABLE)",
               "        if (e.number == number) return (e.counts >> count) & 1;",
-              "    return false;", "}", "", "}  // namespace script_externs", ""]
+              "    return false;", "}", "",
+              "// How many values function `number` takes off the stack, -1 for a number not in the table.",
+              "inline int pops(long long number) {",
+              "    for (const Extern& e : TABLE)",
+              "        if (e.number == number) return e.pops;",
+              "    return -1;", "}", "",
+              "// The interpreter's check before a call (script_bounds.cpp): how many of the values the function takes are",
+              "// not above the caller's frame (`above` there) - copies of those under it are put in their place.",
+              "inline int missing(long long number, int above) {",
+              "    const int p = pops(number);",
+              "    return p > above ? p - above : 0;", "}", "",
+              "// The check after a call (script_safety.cpp): the value stack went from `before` to `after` as the table says -",
+              "// its count taken, 0 or 1 given. A number not in the table is not judged.",
+              "inline bool stack_change_ok(long long number, int before, int after) {",
+              "    const int p = pops(number);",
+              "    if (p < 0) return true;",
+              "    const int gave = after - before + p;",
+              "    return gave == 0 || gave == 1;", "}", "",
+              "}  // namespace script_externs", ""]
     return "\n".join(lines)
 
 

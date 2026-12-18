@@ -556,7 +556,7 @@ int main(int argc, char** argv) {
     expect(script_externs::known(154, 1), true, "known", "Log(1) 154");
     expect(script_externs::known(172, 2), true, "known", "Printf(2) 172");
     expect(script_externs::known(192, 0) && script_externs::known(192, 1), true, "known", "192: LanReport(0), GetNetInfo(1)");
-    expect(script_externs::known(193, 1), true, "known", "Send(1) 193, declared by export.lgc, answered by nobody");
+    expect(script_externs::known(193, 1), true, "known", "Send(1) 193, declared by export.lgc (LocoFix answers 193 as ArmyRole)");
     for (long long n : {0LL, 1LL, 0x1ELL, 0x1FLL, 0x20LL, 0x26LL, 0x28LL, 64LL, 255LL, 256LL, 79LL + 256LL, -177LL})
         expect(script_externs::known(n, 0) || script_externs::known(n, 1) || script_externs::known(n, 5), false, "known", std::to_string(n));
     // the game's own opens
@@ -618,10 +618,36 @@ int main(int argc, char** argv) {
         expect(pops(96) == 1, true, "pops", "GetCommands 96: 1");
         expect(pops(81) == 1 && pops(210) == 1 && pops(211) == 1, true, "pops", "81, 210, 211: 1");
         expect(pops(192) == 0, true, "pops", "192: 0 (LanReport, GetNetInfo)");
-        expect(pops(193) == 0 && pops(248) == 0, true, "pops", "answered by nobody: 0");
+        expect(pops(196) == 0 && pops(197) == 0 && pops(248) == 0, true, "pops", "answered by nobody: 0");
         bool sane = true;
         for (const script_externs::Extern& e : script_externs::TABLE) sane = sane && e.pops >= 0 && e.pops <= 12;
         expect(sane, true, "pops", "every extern 0 to 12");
+        expect(script_externs::pops(79) == pops(79) && script_externs::pops(64) == -1, true, "pops", "the header's own: as the table, -1 for none");
+    }
+    // A: the armies' functions (army_roles.cpp answers 193-195, export.lgc's unanswered Send / Receive / SetNet there):
+    // the values each takes and gives, as `if(ArmyRole(a,0)==1)`, `ArmyAddMoney(PlayerArmy(0),1)` and
+    // `ArmyAddMoney(SaluteArmy(unit),1)` (armies.lgc, ai_default_event.lgc) use them
+    {
+        using namespace script_externs;
+        expect(pops(193) == 2 && pops(194) == 1 && pops(195) == 1, true, "armies", "ArmyRole 2, PlayerArmy 1, SaluteArmy 1 taken");
+        expect(known(193, 2) && known(194, 1) && known(195, 1), true, "armies", "the calls compile with their own counts");
+        expect(known(193, 0) || known(193, 3) || known(194, 2) || known(195, 0) || known(195, 2), false, "armies",
+               "a count neither the armies' nor export.lgc's: refused at compile");
+        // the stack as the interpreter sees it: B values below the call's arguments
+        const int B = 7;
+        expect(missing(193, 2) == 0 && stack_change_ok(193, B + 2, B + 1), true, "armies",
+               "ArmyRole(a,0) as a value: both arguments above the frame, two taken, one given");
+        expect(missing(194, 1) == 0 && stack_change_ok(194, B + 1, B + 1), true, "armies", "PlayerArmy(0): one taken, one given");
+        expect(missing(195, 1) == 0 && stack_change_ok(195, B + 1, B + 1), true, "armies", "SaluteArmy(unit): one taken, one given");
+        // export.lgc's declarations of the same numbers with fewer values: the interpreter puts copies in their place
+        expect(missing(193, 1) == 1, true, "armies", "Send(x) at 193: one value short - a copy, not the frame's slot");
+        expect(missing(194, 0) == 1, true, "armies", "Receive() at 194: one value short - a copy");
+        // the check after the call: what the unfixed table (0 taken) called wrong, and what is wrong now
+        expect(stack_change_ok(193, B + 2, B + 2) || stack_change_ok(193, B + 2, B + 3), false, "armies",
+               "ArmyRole leaving its arguments (the unfixed table's view: 0 taken), or giving two: said in LocoFix.log");
+        expect(stack_change_ok(193, B + 2, B), true, "armies",
+               "giving none passes the check after the call (0 or 1 for every function): a value used then is short at the next operation");
+        expect(stack_change_ok(194, B + 1, B + 2), false, "armies", "PlayerArmy giving two: said");
     }
     // B: act 74 to an engine - var2 and var3 0 or points of the rail map
     {

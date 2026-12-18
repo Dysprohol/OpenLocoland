@@ -3750,7 +3750,7 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       by what they say). Looked for first in every edition's scripts, LocoFix's patches, the example mods and players'
       maps: none of them uses what is refused. The guards' own time in a mission: 0.45-0.7 % of the run (LocoFix.log's
       line at the end; l13's battle and l20, also with 160 texts on the screen), frames per second as the December
-      build's. Tested: `tools/test_script_safety.py` (653 cases of the rules, the compiled code's reading, the arrays'
+      build's. Tested: `tools/test_script_safety.py` (665 cases of the rules, the compiled code's reading, the arrays'
       sizes, the functions' counts of values, the disk's on NTFS with a real junction and hard link, every value name
       the scripts write; in CI), `tools/test_script_value.py` (the pops against the original, the new rule the one
       difference); `tools/test_mods.py` (a zip's junk and a zip that lies about a file's size, the game's code and the

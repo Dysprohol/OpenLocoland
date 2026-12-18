@@ -430,13 +430,9 @@ void script_safety_after(uint8_t* world, int function, int count_before) {
         GuardTimer timer;
         static long said = 0;
         const int after = *reinterpret_cast<const int32_t*>(world + WORLD_SCRIPT_COUNT);
-        int pops = -1;
-        for (const script_externs::Extern& e : script_externs::TABLE)
-            if (e.number == function) pops = e.pops;
-        const int gave = after - count_before + pops;   // what it pushed, if it took `pops`: 0 or 1
-        if (pops >= 0 && (gave < 0 || gave > 1) && ++said <= 10)
+        if (!script_externs::stack_change_ok(function, count_before, after) && ++said <= 10)
             patch::log("script safety: function %d: the value stack went from %d to %d - its table count is %d taken, 0 or 1 given",
-                       function, count_before, after, pops);
+                       function, count_before, after, script_externs::pops(function));
     }
     orders_after_extern(function);
 }

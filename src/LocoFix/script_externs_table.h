@@ -134,9 +134,9 @@ constexpr Extern TABLE[] = {
     {190, 0x2, 1, "LanText(1)"},
     {191, 0x20, 5, "LanHost(5)"},
     {192, 0x3, 0, "LanReport(0), GetNetInfo(1)"},
-    {193, 0x6, 0, "Send(1), ArmyRole(2)"},
-    {194, 0x3, 0, "Receive(0), PlayerArmy(1)"},
-    {195, 0x2, 0, "SaluteArmy(1)"},
+    {193, 0x6, 2, "Send(1), ArmyRole(2)"},
+    {194, 0x3, 1, "Receive(0), PlayerArmy(1)"},
+    {195, 0x2, 1, "SaluteArmy(1)"},
     {196, 0x2, 0, "GetNetKey(1)"},
     {197, 0x2, 0, "GetNetInputState(1)"},
     {198, 0x1, 0, "MatchMoney(0)"},
@@ -203,6 +203,29 @@ inline bool known(long long number, long long count) {
     for (const Extern& e : TABLE)
         if (e.number == number) return (e.counts >> count) & 1;
     return false;
+}
+
+// How many values function `number` takes off the stack, -1 for a number not in the table.
+inline int pops(long long number) {
+    for (const Extern& e : TABLE)
+        if (e.number == number) return e.pops;
+    return -1;
+}
+
+// The interpreter's check before a call (script_bounds.cpp): how many of the values the function takes are
+// not above the caller's frame (`above` there) - copies of those under it are put in their place.
+inline int missing(long long number, int above) {
+    const int p = pops(number);
+    return p > above ? p - above : 0;
+}
+
+// The check after a call (script_safety.cpp): the value stack went from `before` to `after` as the table says -
+// its count taken, 0 or 1 given. A number not in the table is not judged.
+inline bool stack_change_ok(long long number, int before, int after) {
+    const int p = pops(number);
+    if (p < 0) return true;
+    const int gave = after - before + p;
+    return gave == 0 || gave == 1;
 }
 
 }  // namespace script_externs
