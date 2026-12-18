@@ -1,0 +1,37 @@
+// What each army is in the running level, as LocoFix says it (src/LocoFix/army_roles.cpp, docs/dev/armies.md): who
+// controls it - a player (which one), the computer (with which rules) or nobody - and whom it fights. The one place
+// the scripts ask; the original rules are its default (0 the player, 1 the computer's enemy, 2 the neutrals, 3 the
+// pirates), a network match makes its players' armies players. The same on every machine of a match.
+extern ArmyRole(int army,int what) 193;   // what: ARMYROLE_CONTROL ... _ALLIES; any army 0-3
+extern PlayerArmy(int player) 194;        // the army of a player's number (0 the first), -1 none
+extern SaluteArmy(int unit) 195;          // the army whose player made the unit salute (a click), -1 none
+#define ARMIES 4
+#define ARMYROLE_CONTROL 0   // ARMYCONTROL_NOBODY, _PLAYER, _COMPUTER
+#define ARMYROLE_PLAYER  1   // the player's number, -1 for none
+#define ARMYROLE_AI      2   // how the computer plays it: ARMYAI_NONE, _FULL, _ORDERS
+#define ARMYROLE_FIRES   3   // bit b: its units fire on their own at army b's
+#define ARMYROLE_ATTACKS 4   // bit b: its player's click attacks army b's objects
+#define ARMYROLE_ALLIES  5   // bit b: army b is on its side
+#define ARMYCONTROL_NOBODY   0
+#define ARMYCONTROL_PLAYER   1
+#define ARMYCONTROL_COMPUTER 2
+#define ARMYAI_NONE    0
+#define ARMYAI_FULL    1   // builds, attacks and guards on its own (the missions' enemy), on endless money
+#define ARMYAI_ORDERS  2   // only what the map's author wrote (the pirates)
+ArmyIsPlayer(int army)
+{
+  return ArmyRole(army,ARMYROLE_CONTROL)==ARMYCONTROL_PLAYER;
+}
+ArmyIsFullAI(int army)
+{
+  return ArmyRole(army,ARMYROLE_AI)==ARMYAI_FULL;
+}
+// Money given to (or, n below 0, taken from) an army: only a player's army has an account that counts - the
+// computer's enemy builds on its endless money, the neutrals and the pirates buy nothing.
+ArmyAddMoney(int army,int n)
+{
+  if( ArmyIsPlayer(army) )
+    SetMoney(army,GetMoney(army)+n);
+}
+// (A file of its own must end with a declaration: the compiler reads one after the last directive.)
+int option_armies=1;

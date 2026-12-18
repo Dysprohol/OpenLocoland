@@ -62,7 +62,8 @@ SHARED = {
     "PrintDebug_text": "debug_functions.lgc's PrintDebug: shows only under aidebug_mode, never set in a match",
     "PrintDebug_strnum": "debug_functions.lgc's PrintDebug: shows only under aidebug_mode, never set in a match",
     # the match's own (pvp_on.lgc, pvp_tact.lgc)
-    "option_pvp": "the match's switch, the same on both", "option_pvp_tact": "the match's rules, the same on both",
+    "option_pvp": "the match's switch, the same on both", "option_armies": "armies.lgc's last declaration, a constant",
+    "option_pvp_tact": "the match's rules, the same on both",
     "pvp_result": "the match's result, computed by the shared script on both", "pvp_check_time": "the result's timer, game time",
     # the launcher's options as the scripts get them: a match's scripts get the "off" files whatever the options say
     "option_cheats": "cheats.lgc: a match always gets the off file (options.cpp)",

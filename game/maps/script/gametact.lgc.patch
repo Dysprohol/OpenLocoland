@@ -1,10 +1,22 @@
 --- maps/script/gametact.lgc
 +++ maps/script/gametact.lgc
-@@ -5,2 +5,3 @@
+@@ -5,2 +5,10 @@
  //}
 +#include "maps\script\wholes.lgc" #include "maps\script\mods.lgc"
++// The mines' income (VID 165, every FACTORY_MONEY s): each army a player's by the mines it holds (armies.lgc).
++MineIncome()
++{
++  int a;
++  for( a=0; a<ARMIES; a++ )
++    ArmyAddMoney(a,GetVid(165,VID_COUNT0+a));
++}
  GameTact()
-@@ -10,2 +11,3 @@
+@@ -10,2 +18,3 @@
    EnvironmentTact();
 +  WholesTact(); #ifdef MODS_TACT ModsTact(); #endif
  
+@@ -24,3 +33,3 @@
+   {
+-     SetMoney(0,GetMoney(0)+GetVid(165,VID_COUNT0));
++     MineIncome();
+      money_time=GetTime();

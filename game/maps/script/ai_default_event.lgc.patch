@@ -1,15 +1,17 @@
 --- maps/script/ai_default_event.lgc
 +++ maps/script/ai_default_event.lgc
-@@ -150,4 +150,8 @@
+@@ -148,6 +148,7 @@
+   if(GetUnitVid(Action(unit,ACT_GET_GOAL))!=70 && GetUnitVid(Action(unit,ACT_GET_GOAL))!=110 && GetUnitVid(Action(unit,ACT_GET_GOAL))!=165 && GetUnitVid(Action(unit,ACT_GET_GOAL))!=162 && GetUnitVid(Action(unit,ACT_GET_GOAL))!=115)
+-     if(Action( Action(unit,ACT_GET_GOAL),ACT_GET_ARMY )<2)
++     if( ArmyIsPlayer(Action( Action(unit,ACT_GET_GOAL),ACT_GET_ARMY )) || ArmyIsFullAI(Action( Action(unit,ACT_GET_GOAL),ACT_GET_ARMY )) )
       {
-+#ifdef PVP   // a match: the crate's money to the army that took it, either player's
-+        SetMoney(Action( Action(unit,ACT_GET_GOAL),ACT_GET_ARMY ),GetMoney(Action( Action(unit,ACT_GET_GOAL),ACT_GET_ARMY ))+100);
-+#else
-         if( Action( Action(unit,ACT_GET_GOAL),ACT_GET_ARMY )==0 )
-           SetMoney(0,GetMoney(0)+100);
-+#endif
+-        if( Action( Action(unit,ACT_GET_GOAL),ACT_GET_ARMY )==0 )
+-          SetMoney(0,GetMoney(0)+100);
++        // a player's train takes the crate, or the computer's enemy's; its money to the army that took it,
++        // when that is a player's (armies.lgc)
++        ArmyAddMoney(Action( Action(unit,ACT_GET_GOAL),ACT_GET_ARMY ),100);
          Action(unit,ANI_DEATH,0,0);
-@@ -414,3 +418,7 @@
+@@ -414,3 +415,7 @@
    Action(unit,ACT_SET_BEHAVE,0);
 +#ifdef PVP   // the side of this machine's player (PvpSide, pvp_on.lgc): 0 its own army, 1 the other player's
 +  if(PvpSide(Action(unit,ACT_GET_ARMY))==0)
@@ -17,12 +19,12 @@
    if(!Action(unit,ACT_GET_ARMY))
 +#endif
        Message("MineSet",GetX(unit),GetY(unit));
-@@ -445,2 +453,4 @@
+@@ -445,2 +450,4 @@
              }
 +            else if( timer >= 7000 && Action(enemy,ACT_GET_COMMAND,0,0) )
 +                Action(enemy,ACT_STOP,1,0);   // a new order while the car takes the mine: it stays (stopped once, it drove on over the mine and took it in passing)
              if( timer < 7000 )
-@@ -458,3 +468,7 @@
+@@ -458,3 +465,7 @@
  //                Action(unit,ANI_DEATH,0,0);
 +#ifdef PVP   // the side of this machine's player (PvpSide, pvp_on.lgc): 0 its own army, 1 the other player's
 +                Message("MineRemoved"+itoa(PvpSide(Action(unit,ACT_GET_ARMY))),GetX(unit),GetY(unit));
@@ -30,7 +32,7 @@
                  Message("MineRemoved"+itoa(Action(unit,ACT_GET_ARMY)),GetX(unit),GetY(unit));
 +#endif
                  MineRemove(unit);
-@@ -469,3 +483,7 @@
+@@ -469,3 +480,7 @@
      {
 +#ifdef PVP   // the side of this machine's player (PvpSide, pvp_on.lgc): 0 its own army, 1 the other player's
 +       Message("MineExplode"+itoa(PvpSide(Action(enemy,ACT_GET_ARMY))),GetX(unit),GetY(unit));
@@ -38,12 +40,12 @@
         Message("MineExplode"+itoa(Action(enemy,ACT_GET_ARMY)),GetX(unit),GetY(unit));
 +#endif
         Action(unit,ANI_DEATH2);//если на мину наехал не ремонтник, то она взрывается сразу
-@@ -473,2 +491,4 @@
+@@ -473,2 +488,4 @@
    }
 +  if( !enemy && Action(unit,ACT_GET_TIMER,0,0) )
 +    Action(unit,ACT_SET_TIMER,0,0);   // the repair car is gone before it took the mine: the next one starts anew (the timer ran on, and a car arriving within its 10 s was not stopped)
    if( !enemy || Action(unit,ACT_GET_ARMY)!=Action(enemy,ACT_GET_ARMY) )
-@@ -483,3 +503,7 @@
+@@ -483,3 +500,7 @@
  { 
 +#ifdef PVP   // the side of this machine's player (PvpSide, pvp_on.lgc): 0 its own army, 1 the other player's
 +  Message("MineBlast"+itoa(PvpSide(Action(unit,ACT_GET_ARMY))),GetX(unit),GetY(unit));
@@ -51,11 +53,59 @@
    Message("MineBlast"+itoa(Action(unit,ACT_GET_ARMY)),GetX(unit),GetY(unit));
 +#endif
    MineBlast(unit); 
-@@ -503,3 +527,7 @@
+@@ -503,3 +524,7 @@
    if( time_game_total!=-1 )//для депо рожденных не при загрузке карты
 +#ifdef PVP   // the side of this machine's player (PvpSide, pvp_on.lgc): 0 its own army, 1 the other player's
 +     Message("MasterBirth"+itoa(PvpSide(Action(unit,ACT_GET_ARMY))),GetX(unit),GetY(unit));
 +#else
       Message("MasterBirth"+itoa(Action(unit,ACT_GET_ARMY)),GetX(unit),GetY(unit));
 +#endif
+ }
+@@ -887,5 +912,10 @@
+ }
+-AddDengu()
++AddDengu()   // a coin to the first player
+ {
+-   SetMoney(0,GetMoney(0)+1);
++   ArmyAddMoney(PlayerArmy(0),1);
++}
++// A creature's coin (a click on it makes it salute, ANI_SALUT): to the army whose player clicked it (armies.lgc)
++AddDenguOf(int unit)
++{
++   ArmyAddMoney(SaluteArmy(unit),1);
+ }
+@@ -893,3 +923,3 @@
+ {
+-  AddDengu();
++  AddDenguOf(unit);
+ }
+@@ -897,3 +927,3 @@
+ {
+-  AddDengu();
++  AddDenguOf(unit);
+ }
+@@ -901,3 +931,3 @@
+ {
+-  AddDengu();
++  AddDenguOf(unit);
+ }
+@@ -905,3 +935,3 @@
+ {
+-  AddDengu();
++  AddDenguOf(unit);
+ }
+@@ -909,3 +939,3 @@
+ {
+-  AddDengu();
++  AddDenguOf(unit);
+ }
+@@ -913,3 +943,3 @@
+ {
+-  AddDengu();
++  AddDenguOf(unit);
+ }
+@@ -917,3 +947,3 @@
+ {
+-  AddDengu();
++  AddDenguOf(unit);
  }

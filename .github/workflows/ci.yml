@@ -65,6 +65,12 @@ jobs:
       - name: The script functions a script may call (the table of re/symbols.csv and game/)
         run: python tools/script_externs_table.py --check
 
+      - name: The armies' roles (the defaults, FACTIONS, a match; the scripts' money by role)
+        run: python tools/test_army_roles.py
+
+      - name: An update keeps the player's lines of maps\pvp.lst
+        run: python tools/test_player_lists.py
+
       - uses: actions/upload-artifact@v4
         with:
           name: LocoFix

@@ -129,6 +129,12 @@ Paragraphs: Simulation and view; Randomness, time and memory; Input and commands
 
 Sections: "The network match"; "Starting a match"; "The menu's handshake (protocol OL-LAN 3)"; "The match connection"; "The deterministic mode"; "Steps, turns and the pace"; "Commands"; "Two players in the engine"; "The match in the scripts"; "The hash and a desync"; "The chat"; "The end of a match".
 
+### [armies.md](docs/dev/armies.md) (~8 KB)
+
+Sections: "What an army is in the level".
+
+Paragraphs: The one place; The scripts' questions; Money; The salute's army; The factory panel's limits; Tests; Not yet.
+
 ### [changes.md](docs/dev/changes.md) (~43 KB)
 
 Sections: "Changes from the original".

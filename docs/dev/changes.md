@@ -4031,6 +4031,93 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       behaviour of objects when holding them and moving around the map"): the drag's step is the cursor's point of the
       map, so with the middle button held the object no longer goes the other way, and with the arrows or the edge it
       moves with the view instead of staying (`continue_drag`, `drag_follow_camera` once a frame). Built; seen in the test rig.
+  396. Editor: a line along a map's bottom edge, where the GRID's last row meets the editor's rows past it (the
+      maintainer's map, 2026-12-17: "a horizontal line of odd coarse pixels 70 px from the bottom" that painting did not take
+      away and REPAIR MAP did not see). Two causes. (1) Stale light of rows a stroke left: a point whose height a stroke left
+      while the ground beside it moved - the middle of a cell row FLATTEN found at its aim between rows it moved - kept its
+      old pixel unrelit, lit for the old slope and drawn stretched on it: a row of other light across the stroke, one pixel
+      high (a new map: RAISE along the bottom, then FLATTEN). Now a pixel is kept only where its point's height and its light
+      both stay; any other goes through the land and is relit like every row (`ground_relief`). (2) A water buried under the
+      ground hid a ridge from REPAIR MAP: the map's picture stood 4-8 levels over its ground along those rows, and a rising
+      water's sheet far under the ground there had its drawn squares over them - REPAIR MAP and Check the track left every
+      pixel in a liquid's square as its bed and shore, and every stroke carried the ridge on as a picture's own relief. Now a
+      pixel under a liquid's tile is left out only where that tile is not buried: a tile is buried when every point of the
+      ground its own drawn square shows on the screen (its place and the level it is drawn at - a water moved off the 128
+      grid has its squares there; the rows past the GRID with both grounds that can show there) stands more than 12 levels
+      over the highest level its water reaches (a rising water: the level it rises to); a pixel under several tiles is the
+      liquid's when any of them is not buried. Any other keeps all its pixels as before - a dug lake's bed and banks at any
+      height, the Water tool's shore up to some 10 levels over the water (`LiquidOwner` with `liquid_tiles_over_map`: the
+      tiles from the waters' model, or at a load before the model is read from the objects, the same tiles; one rule for
+      REPAIR MAP, Check the track, the count at a load and the test build's strict count). The first form of this fix (a pixel the liquid's only within 16 levels of that level) took
+      the banks of lakes dug into a new map's ground and counted them over their ground, and REPAIR MAP lowered them (the
+      test rig's random series on the combined build, before it was published); on the earlier runs' 777 checkpoints the
+      count by the buried rule is the one before this change. A map's load no longer puts down the bed and banks of a water
+      changed in the editor (moved, copied, its level, a RECTANGLE) in a square of its not buried, except under a rail: a
+      lake moved off the grid, saved and loaded, had 579 px of its bank put down as "an older version's levelling" (a map
+      with no such water loads as before). On the editor's own ground (as REPAIR MAP tells
+      it from a mission's picture) the rows between the last GRID row's middle and the first band row's follow the cells in
+      a stroke's redraw (`ground_relief_border`) and Paint lights them by the GRID; and where REPAIR MAP or a stroke moves
+      the depth of such a ridge and its rows show a line (their grain 1.3 times the rows around's), their colours are made
+      again - the ridge's light taken out against the rows above and below, the grain brought to theirs, a texture painted
+      this session its own texel (`border_colours`); elsewhere only the depth moves. A stroke over a ridge REPAIR MAP has
+      not taken away may leave faint marks, which Paint clears; REPAIR MAP first is the way. The random series checks those
+      rows (`tools/ground_fuzz.py` border_check: the depth, also in buried waters' squares, and the colours' grain and light
+      against the rows around). Built; seen in the test rig on a new map and on two copies of the map.
+  397. Network match: the red side earns as the green does (a player's report: red got nothing from a captured mine
+      nor from clicking the flying creatures). The cause: the game's scripts give that money to army 0 by number - a
+      mine's income (`SetMoney(0, GetMoney(0) + GetVid(165, VID_COUNT0))`), the creatures' and polar bears' coin
+      (`AddDengu`), the map's money and unit limits - whoever holds the mine or clicked. Now one place says what each
+      army is in the level (armies.md: `army_roles.cpp`, its controller - a player, the computer or nobody -, the
+      computer's way, whom it fires at on its own, whom its click attacks, its allies; the original rules the default,
+      a match's players, `FACTIONS` / `FACTIONS_PEACEFUL`; the same on both machines, never the local player), with
+      script functions 193-195 (`maps\script\armies.lgc`), and every place of money asks it, for any army 0-3: the
+      mines pay each player's army by the mines it holds, a creature's coin goes to the army whose player clicked it
+      (the match notes the army of each salute command as it runs it, at the same step on both machines; the script's
+      handler runs later, in the unit's update), the crate, the map's money and limits, a match's start money, the
+      enemy's endless money, the editor runner's "THE PLAYER PAYS" (the arriving army when it is a player's) and the
+      money cheat key. The single game, the missions and maps saved before give the same as before (the default roles).
+      Also the factory panel of a player of another army: its limits counted the queues of army 0's factories
+      (Player_CanBuild, depot_rows.cpp), so a red player's entries were greyed by green's queues; now its own army's
+      (view only). A build of the old and the new does not start a match together (the handshake compares LocoFix.dll
+      and the scripts the level includes). `LOCOFIX_MONEYTEST` (test mode) takes a mine and clicks a creature for an army
+      at a step; `tools/test_army_roles.py` checks the roles and that no script gives money by an army's number.
+  398. Setup: an update keeps the player's own lines of `maps\pvp.lst` (the maintainer's copy lost the line of a map of
+      his own at an update). The installer copied the list as any file of ours. Now it is merged (setup.md, `build.py`
+      `PLAYER_LISTS`, `merge_player_list`; Setup merges it in its work folder before it puts the files in,
+      `installer.py` `commit`): ours as we ship it, a line of ours with the title the player gave that map
+      kept, then every line of theirs whose map is not among ours; their line ends and bytes stay as they are. A list
+      still one of the versions we shipped is simply replaced, and an update over its own result writes nothing.
+      `maps\custom.lst` was never written by an update (LocoFix makes it); `Locoland.cfg` is still ours and overwritten.
+      `tools/test_player_lists.py` checks the merge.
+  400. Editor, Paint: a fresh stroke no longer brings back an old seam along a map's bottom edge (editor-ground.md "Paint the
+      ground"; the maintainer's ChokePoint, 2026-12-17: a Desert stroke with a seam of dark and light specks along its middle,
+      gently curved). The seam was in the map as loaded: a ridge of an older version's along the rows between the GRID's last
+      row and the first past it, its depth 8-14 levels over its ground (821 px in that place; REPAIR MAP finds it) and its
+      light in the colours. Paint keeps the light a picture drew into its own relief where the depth stands more than 2
+      levels off the GRID (`picture_shading`), and since 396 lights those border rows by the GRID instead - but it judged a
+      pixel to be in those rows by the point its damaged depth gave, so a pixel the ridge lifted past their 8 px was taken for
+      the picture's own relief and the new texture got the ridge's old light. Now such a pixel (on the editor's own ground,
+      its depth more than 2 levels off) takes the point the GRID gives it (`shown_y`): in those rows or past them, it is lit
+      by the GRID; and a pixel beside it is not lit as a shore by its slope (`off_nearby`). A liquid's own pixel stays as
+      before - a lake's bed and shore at the bottom edge, judged as REPAIR MAP judges them (`LiquidOwner`, the stroke's
+      tiles). On the map's copy as loaded: the ridge's 821 px - 815 lit by the GRID now, the 6 left are its upper fringe 2
+      levels over, its ground's points just above the rows - and 1,233 px of old vertical smears under the last row, all
+      covered; a dotted piece by the left end stays where the ridge lies in the square of the mission's rising water (its
+      tile not buried, so its pixels are the water's, and REPAIR MAP leaves them too). A new map's strokes at its bottom edge give the same picture, depth and GRID as before (the test rig);
+      a mission's own relief is not on the editor's own ground and is painted as before. The green specks after SMOOTH and
+      RAISE over that stroke are another matter (401).
+  401. Editor, Paint: SMOOTH, RAISE or any Ground height stroke over fresh paint no longer brings back specks of the
+      ground's colours from before it (editor-ground.md "The relief and the heights of objects", the land; the
+      maintainer's ChokePoint, 2026-12-17: green specks in a Desert stroke after SMOOTH / RAISE / SMOOTH). Paint writes
+      the land - the ground's own colours a Ground height stroke draws moved ground from - at the ground points its
+      pixels show, a level apart from a pixel's own to the next row's. Where the ground falls toward the viewer a level
+      is more than a row of the land, and where the height texels stand a little off the GRID (the rising water's bed
+      and shore along the map's bottom edge, which REPAIR MAP leaves; a picture's fine relief) the land rows of two
+      pixels in a column were two apart: the row between kept the old grass, and the stroke over the paint drew it. Now
+      Paint also writes every land row between them (`land_rows_of`). In the test rig (his map as loaded, REPAIR MAP,
+      the Desert stroke, SMOOTH / RAISE x 3 / SMOOTH, the strokes' redraw traced): every one of the 167 green pixels
+      traced took its colour from such a land row; in a model of that stroke 132 land rows of its columns were left
+      unpainted, 0 now. On a new map's ground (texels on the GRID) a pixel's rows are as before.
   Every fix checks the expected bytes; when something doesn't match, it skips the fix and
   writes the reason to `logs\LocoFix.log` of the game folder. The library works only with the exe
   from 2003-10-07 (date in the PE header).

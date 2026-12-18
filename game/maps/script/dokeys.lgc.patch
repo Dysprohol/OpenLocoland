@@ -366,7 +366,7 @@
 +        //if(GetKey()==KEY_SET_SQUALL) { SetEnvironment(ENV_SQUALL);PlaySFX(4); }//Порыв ветра
 +        //if(GetKey()==KEY_SET_QUAKE)  { Quake(3000,1);}//Землетрясение
 +        if(GetKey()==KEY_REPAIR) Action(Flagman(0),act_repair,0,0);//Починить юнит
-+        if(GetKey()==KEY_SET_MONEY) SetMoney(0,1000);
++        if(GetKey()==KEY_SET_MONEY && PlayerArmy(0)>=0) SetMoney(PlayerArmy(0),1000);   // the first player (armies.lgc)
 +        if(GetKey()==KEY_EXPLOSION) Explode();
 +        if(GetKey()==KEY_VICTORY) Win();
 +        if(GetKey()==KEY_CREATE_BIG_TRAIN) 

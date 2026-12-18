@@ -294,6 +294,26 @@ SAVING = ".saving"
 # never removed, whatever a list says: the player's own (with player_data: the high scores); maps\custom.lst
 # is the custom maps page's list, which LocoFix writes from the folders of maps\ (custom_maps.cpp)
 PLAYER_FILES = {os.path.join("maps", "custom.lst"), "OpenLocoland.json", "Locoland.cfg"}
+# Our lists a player may add lines to by hand - maps\pvp.lst, the maps of network matches ("<map> = <title>" a line):
+# an update writes ours and keeps theirs (merge_player_list). "shipped": the SHA-256 of every version a build wrote,
+# so a file still one of them was never changed and is replaced as it is; "titles": the titles those versions gave
+# our maps, so an older title of ours is not taken for the player's own. A change of the list adds its version here
+# (tools/test_player_lists.py checks that the repository's is listed).
+PLAYER_LISTS = {
+    os.path.join("maps", "pvp.lst"): {
+        "shipped": {
+            "d40aeef33c4a4d3e679a0d8671351f534a56bf89bd384fda3d07d9f2587bee0a",   # SANDBOX
+            "e95edd52be76586ab6a108bea79db2a575ea9168d4e2aa390f85cebe01ecf667",   # + PERMAFROST
+            "be9bf8a43516d50f530b8dd6a656f79a291651fa6232c092aaf260e06334638d",   # + CLIFFWOOD
+        },
+        "titles": {
+            b"maps\\sandbox\\sandbox.map": {b"SANDBOX"},
+            b"maps\\permafrost\\permafrost.map": {b"PERMAFROST"},
+            b"maps\\cliffwood\\cliffwood.map": {b"CLIFFWOOD"},
+        },
+    },
+}
+PLAYER_LISTS_NC = {os.path.normcase(rel): known for rel, known in PLAYER_LISTS.items()}
 OBJECTS_OVERRIDE = "objects.override"   # in game/: changed values of objects.res (res_tool.py)
 MAPS_OVERRIDE = "maps.override"         # in game/: changed objects of maps (map_tool.py)
 MAPS_NEW = "maps.new"                   # in game/: whole new maps (map_tool.py new)
@@ -891,6 +911,94 @@ def copy(src, dst, counter):
     counter[0] += 1
 
 
+def list_map(line):
+    """The map of a list's line "<map> = <title>" (bytes), as a key: lower case, backslashes, no spaces around; None
+    for a comment (;), an empty line or a line without "="."""
+    text = line.strip()
+    if not text or text.startswith(b";") or b"=" not in text:
+        return None
+    return text.split(b"=", 1)[0].strip().replace(b"/", b"\\").lower()
+
+
+def list_title(line):
+    return line.split(b"=", 1)[1].strip()
+
+
+def merge_player_list(ours, theirs, shipped=(), titles=None):
+    """The list an update writes (PLAYER_LISTS) when the player's folder has `theirs` (bytes, None for none): ours as
+    we ship it - its comments, its maps in its order -, a line of ours with the title the player gave that map
+    instead (a title we never shipped for it), then every line of theirs whose map is not among ours, in their order.
+    A file never changed (equal to ours or to a version we shipped) is simply replaced. Their line ends are kept
+    (CRLF or LF, a last line with or without one); the bytes are not decoded, so any code page stays as it is."""
+    if theirs is None or theirs == ours or hashlib.sha256(theirs).hexdigest() in shipped:
+        return ours
+    titles = titles or {}
+    eol = b"\r\n" if b"\r\n" in theirs else b"\n" if b"\n" in theirs else b"\r\n"
+    their_lines = theirs.replace(b"\r\n", b"\n").split(b"\n")
+    last_eol = their_lines[-1] == b""
+    if last_eol:
+        their_lines.pop()
+    our_lines = ours.replace(b"\r\n", b"\n").split(b"\n")
+    if our_lines and our_lines[-1] == b"":
+        our_lines.pop()
+    their_line = {}
+    for line in their_lines:
+        key = list_map(line)
+        if key is not None and key not in their_line:
+            their_line[key] = line
+    out, ours_maps = [], set()
+    for line in our_lines:
+        key = list_map(line)
+        if key is not None:
+            ours_maps.add(key)
+            mine = their_line.get(key)
+            if mine is not None and list_title(mine) != list_title(line) and list_title(mine) and \
+                    list_title(mine) not in titles.get(key, ()):
+                line = mine
+        out.append(line)
+    added = set()
+    for line in their_lines:
+        key = list_map(line)
+        if key is not None and key not in ours_maps and key not in added:
+            added.add(key)
+            out.append(line)
+    return eol.join(out) + (eol if last_eol else b"")
+
+
+def copy_list(src, dst, rel, counter):
+    """A list of PLAYER_LISTS into the game: merged with the player's own lines when the folder has the file."""
+    if not os.path.isfile(dst):
+        copy(src, dst, counter)
+        return
+    counter[0] += write(dst, merged_list(patch_text.read(src), dst, rel))
+
+
+def merged_list(ours, dst, rel):
+    """Ours (bytes) merged with the player's file `dst` of PLAYER_LISTS' `rel` (merge_player_list), with a line for
+    the log when the player's lines stay."""
+    known = PLAYER_LISTS_NC[os.path.normcase(rel)]
+    merged = merge_player_list(ours, patch_text.read(dst), known["shipped"], known["titles"])
+    if merged != ours:
+        kept = sum(1 for line in merged.replace(b"\r\n", b"\n").split(b"\n") if list_map(line) is not None) - \
+            sum(1 for line in ours.replace(b"\r\n", b"\n").split(b"\n") if list_map(line) is not None)
+        print(f"{rel}: the player's own lines kept ({kept} map{'s' if kept != 1 else ''} of their own, "
+              f"their titles of ours where they changed them)")
+    return merged
+
+
+def merge_player_lists(staged, target):
+    """Setup's update (installer.py commit): the build went into a work folder `staged`, so its lists of PLAYER_LISTS
+    are merged there with the install folder's before the files that differ are put in - a merged list equal to the
+    install's is then left as it is."""
+    for rel in PLAYER_LISTS:
+        src, dst = os.path.join(staged, rel), os.path.join(target, rel)
+        if os.path.isfile(src) and os.path.isfile(dst):
+            ours = patch_text.read(src)
+            merged = merged_list(ours, dst, rel)
+            if merged != ours:
+                write(src, merged)
+
+
 def copy_notices(target, counter):
     """NOTICES into the root of `target`: our licence, the repository's text as it is."""
     for name, source in NOTICES.items():
@@ -1142,6 +1250,9 @@ def build(steam, target, locofix=None, captured=None, progress=None, version=Non
         name = patch_text.target_name(rel)
         if name is None:
             if rel.lower() in DEV_FILES and not dev:
+                continue
+            if os.path.normcase(rel) in PLAYER_LISTS_NC:   # with the player's own lines (merge_player_list)
+                copy_list(os.path.join(game, rel), os.path.join(a.target, rel), rel, copied)
                 continue
             copy(os.path.join(game, rel), os.path.join(a.target, rel), copied)
         elif os.path.normcase(os.path.join(game, rel)) in unplaced:

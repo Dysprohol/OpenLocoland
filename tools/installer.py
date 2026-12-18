@@ -1632,6 +1632,7 @@ def commit(target, staged, ver, status):
     folder goes - when it cannot (a file held), the install is done all the same and the next run
     tries again."""
     moves, folders, same = [], [], 0
+    build.merge_player_lists(staged, target)   # maps\pvp.lst: ours with the player's own lines (setup.md)
     for directory, subdirs, files in os.walk(staged):
         for d in subdirs:
             folders.append(os.path.relpath(os.path.join(directory, d), staged))

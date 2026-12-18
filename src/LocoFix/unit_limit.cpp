@@ -32,6 +32,25 @@ namespace {
 
 constexpr uintptr_t PER_ARMY_LIMIT = 0x432492;   // in Player_CanBuild
 
+// The units in the factories' queues it counts are those of army 0's factories, for a player of any army
+// (0x432417 `mov ecx,[eax+0x28] / test ch,0xc / jne 0x432458`: "not a factory of army 0"), so a player of another
+// army - a network match's red side - had the entries of its panel greyed by green's queues. queue_of_army asks
+// for the factory of the player's own army instead (edi holds the Player all through the loop) and leaves the
+// flags for the jne as the test did: in a game of army 0 the same. Only the panel's look (the match's own test of
+// an order is mp.cpp's within_limits, by army).
+constexpr uintptr_t QUEUE_ARMY_TEST = 0x432417;
+constexpr size_t PLAYER_ARMY = 0x0c, OBJECT_FLAGS = 0x28;
+
+__declspec(naked) void queue_of_army() {
+    __asm {
+        mov ecx, [eax + OBJECT_FLAGS]
+        shr ecx, 10
+        and ecx, 3
+        cmp ecx, [edi + PLAYER_ARMY]
+        ret
+    }
+}
+
 }  // namespace
 
 void install_unit_limit() {
@@ -44,4 +63,10 @@ void install_unit_limit() {
     }
     const uint8_t fixed[] = {0x90, 0x90, 0x90, 0x90, 0x90, 0x90};
     patch::write(PER_ARMY_LIMIT, fixed, sizeof fixed);
+    // mov ecx,[eax+0x28] / test ch,0xc (the jne after them stays)
+    const uint8_t army0[] = {0x8B, 0x48, 0x28, 0xF6, 0xC5, 0x0C};
+    if (patch::check(QUEUE_ARMY_TEST, army0, sizeof army0))
+        patch::write_call(QUEUE_ARMY_TEST, nullptr, 0, reinterpret_cast<void*>(&queue_of_army), sizeof army0);
+    else
+        patch::log("skipped the queues' army fix @ %08X: unexpected bytes", static_cast<unsigned>(QUEUE_ARMY_TEST));
 }

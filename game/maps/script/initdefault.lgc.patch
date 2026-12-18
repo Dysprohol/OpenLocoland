@@ -1,13 +1,92 @@
 --- maps/script/initdefault.lgc
 +++ maps/script/initdefault.lgc
-@@ -2,2 +2,6 @@
+@@ -2,2 +2,14 @@
  
 +#ifdef CUSTOM_MAP
 +extern CampaignOfLevel() 232;         // LocoFix: the players' campaign of this level, "" for none
 +extern CampaignMissionOfLevel() 233;  // ... and its place there (1 ...), 0 for none
 +#endif
++// A unit limit of the map (LIMITxx): for each army a player's (armies.lgc).
++PlayersUnitLimit(int nvid,int n)
++{
++  int a;
++  for( a=0; a<ARMIES; a++ )
++    if( ArmyIsPlayer(a) )
++      AddUnitLimit(a,nvid,n);
++}
  InitDefault()
-@@ -60,3 +64,13 @@
+@@ -9,3 +21,6 @@
+ #ifdef MONEY
+-  SetMoney(0,MONEY);
++  for( i=0; i<ARMIES; i++ )   // the map's money: each army a player's (armies.lgc)
++    if( ArmyIsPlayer(i) )
++      SetMoney(i,MONEY);
++  i=0;
+ #endif
+@@ -13,50 +28,60 @@
+ #ifdef LIMITALL
+-  AddUnitLimit(0,255,LIMITALL);
++  PlayersUnitLimit(255,LIMITALL);
+ #endif
+ #ifdef LIMIT05
+-  AddUnitLimit(0,05,LIMIT05);
++  PlayersUnitLimit(05,LIMIT05);
+ #endif
+ #ifdef LIMIT10
+-  AddUnitLimit(0,10,LIMIT10);
++  PlayersUnitLimit(10,LIMIT10);
+ #endif
+ #ifdef LIMIT20
+-  AddUnitLimit(0,20,LIMIT20);
++  PlayersUnitLimit(20,LIMIT20);
+ #endif
+ #ifdef LIMIT25
+-  AddUnitLimit(0,25,LIMIT25);
++  PlayersUnitLimit(25,LIMIT25);
+ #endif
+ #ifdef LIMIT30
+-  AddUnitLimit(0,30,LIMIT30);
++  PlayersUnitLimit(30,LIMIT30);
+ #endif
+ #ifdef LIMIT35
+-  AddUnitLimit(0,35,LIMIT35);
++  PlayersUnitLimit(35,LIMIT35);
+ #endif
+ #ifdef LIMIT40
+-  AddUnitLimit(0,40,LIMIT40);
++  PlayersUnitLimit(40,LIMIT40);
+ #endif
+ #ifdef LIMIT45
+-  AddUnitLimit(0,45,LIMIT45);
++  PlayersUnitLimit(45,LIMIT45);
+ #endif
+ #ifdef LIMIT62
+-  AddUnitLimit(0,62,LIMIT62);
++  PlayersUnitLimit(62,LIMIT62);
+ #endif
+ #ifdef LIMIT75
+-  AddUnitLimit(0,75,LIMIT75);
++  PlayersUnitLimit(75,LIMIT75);
+ #endif
+ #ifdef LIMIT80
+-  AddUnitLimit(0,80,LIMIT80);
++  PlayersUnitLimit(80,LIMIT80);
+ #endif        
+ #ifdef LIMIT82
+-  AddUnitLimit(0,82,LIMIT82);
++  PlayersUnitLimit(82,LIMIT82);
+ #endif
+ #ifdef LIMIT85
+-  AddUnitLimit(0,85,LIMIT85);
++  PlayersUnitLimit(85,LIMIT85);
+ #endif
+ #ifdef LIMIT90
+-  AddUnitLimit(0,90,LIMIT90);
++  PlayersUnitLimit(90,LIMIT90);
+ #endif
+ #ifdef LIMIT97
+-  AddUnitLimit(0,97,LIMIT97);
++  PlayersUnitLimit(97,LIMIT97);
  #endif
 +#ifdef CUSTOM_MAP
 +  // a mission of a players' campaign (LocoFix knows its campaign and place: src/LocoFix/campaigns.cpp): a win

@@ -536,6 +536,9 @@ includes `pvp.lgc` after `constants.lgc` (a language pack replaces `constants.lg
   (`ai_events.lgc`).
 - **Symmetric rules** (`pvp_tact.lgc`): both armies get the same money (`MatchMoney()`, extern 198: the host's
   `--mp-money`, or the map's `PVP_MONEY` when none) and the same HP multipliers (the difficulty does not apply).
+- **The money by the army that earned it** (armies.md "Money"): both armies are players (`army_roles.cpp`), so a
+  mine's income, a creature's coin (the army whose salute command it was, noted as mp.cpp runs it), the crate, the
+  map's money and its unit limits go to each player's army alike - before, a mine and a creature paid only army 0.
 - **The result** (`pvp_result`: 0 the match goes on, 1 army 0 won, 2 army 1 won, 3 a draw) is computed in the
   shared script for both armies in the same check (every 5 s of game time): an army without units and factories
   has lost, both at once is a draw. On a result both

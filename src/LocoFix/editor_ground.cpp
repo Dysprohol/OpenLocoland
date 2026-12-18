@@ -33,6 +33,7 @@
 #include "rail_rules.h"
 #include "mods.h"
 #include "thread_pool.h"
+#include "ground_rows.h"
 
 #include <ddraw.h>
 #include <wincodec.h>
@@ -48,7 +49,10 @@
 #include <functional>
 #include <limits>
 #include <map>
+#include <memory>
+#include <mutex>
 #include <new>
+#include <tuple>
 #include <unordered_map>
 
 #pragma comment(lib, "windowscodecs.lib")   // the GUIDs of WIC (the player's own textures); the DLL is COM's to load
@@ -66,6 +70,7 @@ namespace water {
 bool held_wet(double sx, double sy);   // water_layers.h: a point of the screen under a liquid tile's square (the one rule for "wet")
 }
 
+bool g_border_follows = false;   // ground_relief_border: the border rows of the editor's own ground (below)
 namespace {
 
 // GroundVid (re/types.txt): its tiles, texture count and Texture objects; a Texture's surface
@@ -1180,6 +1185,10 @@ void land_keep(size_t j) {
     }
 }
 
+void band_liquids(const Grid& ground, int grid_rows);   // Paint's band rule: the liquids of the stroke (below)
+void band_liquids_forget();
+bool band_liquid(int gx, int r);
+
 // The picture's pixel (px, py) painted with colour c, as much as a: the land of the ground it shows
 // gets it too - every point from its own (its height texel's level) to the next row's, so a slope seen
 // at a grazing angle, several points of ground in a row, is painted whole (at most 64 points a pixel).
@@ -1190,36 +1199,67 @@ void land_keep(size_t j) {
 // tools/ground_fuzz.py seed 24, on the build before the rows past the map as on the one after; in a model of a shore
 // painted with the right button and flattened, 46 px a column in runs of 16 and more, 0 after).
 // Called before the pixel's height texel changes.
-void land_paint(int px, int py, size_t i, uint16_t c, float a, const std::function<uint16_t(size_t, float)>& own = nullptr) {
-    if (!g_stroke || !land_on() || a <= 0) return;
+// The land's pixels pixel (px, py), i, paints (land_paint) and the ground point of each: the points from its own (its
+// height texel's level) to the next row's, a level apart - and the land's rows between their first and the next row's
+// point's that those steps passed over. A point's land row is its screen row by the land's GRID (land_index); where the
+// ground falls toward the viewer a level of it is more than a row, and where the texels stand a little off that GRID (a
+// liquid's bed and shore, which REPAIR MAP leaves, or a picture's fine relief) the rows of two pixels in a column are two
+// apart: until 2026-12-18 the row between them kept its old colour, and a later stroke of Ground height that drew the ground
+// there from the land showed it - green specks in a Desert stroke after SMOOTH and RAISE over it (the maintainer's
+// ChokePoint, 2026-12-17: 132 land rows left in that stroke's columns). Returns the number (at most LAND_ROWS).
+constexpr int LAND_ROWS = 128;
+int land_rows_of(int px, int py, size_t i, long long* js, float* ys) {
     const float x = px + g_left + 0.5f;
     const float y0 = py + g_top + (g_heights[i] - 1026) / 8.0f;
     float y1 = y0 + 1;
     if (py + 1 < g_h) y1 = (std::max)(y1, py + 1 + g_top + (g_heights[i + g_w] - 1026) / 8.0f);
     const int n = (std::min)(64, (std::max)(1, ceil_int(y1 - y0 - 0.01f)));
-    long long last = -1, first = -1;
+    int m = 0;
+    long long last = -1;
     for (int k = 0; k < n; ++k) {
         const long long j = land_index(px, x, y0 + k);
         if (j < 0 || j == last) continue;
         last = j;
-        if (first < 0) first = j;
-        if (!land_keep_or_give_up(static_cast<size_t>(j))) return;
-        const uint16_t to = own && j != first ? own(static_cast<size_t>(j), y0 + k) : c;
-        g_land[static_cast<size_t>(j)] = blend(g_land[static_cast<size_t>(j)], to, a);
+        js[m] = j;
+        ys[m++] = y0 + k;
+    }
+    const int steps = m;
+    const Grid lg = land_grid();
+    const int r0 = floor_int(y0 - lg.at(x, y0) - g_top + 0.5f), r1 = floor_int(y1 - lg.at(x, y1) - g_top + 0.5f);
+    for (int r = r0 + 1; r < r1 && r - r0 <= 64 && m < LAND_ROWS; ++r) {
+        if (r < 0 || r >= g_h) continue;
+        const long long j = static_cast<long long>(r) * g_w + px;
+        bool had = false;
+        for (int k = 0; k < steps && !had; ++k) had = js[k] == j;
+        if (had) continue;
+        js[m] = j;
+        ys[m++] = y0 + (y1 - y0) * (r - r0) / static_cast<float>(r1 - r0);
+    }
+    return m;
+}
+
+void land_paint(int px, int py, size_t i, uint16_t c, float a, const std::function<uint16_t(size_t, float)>& own = nullptr) {
+    if (!g_stroke || !land_on() || a <= 0) return;
+    long long js[LAND_ROWS];
+    float ys[LAND_ROWS];
+    const int m = land_rows_of(px, py, i, js, ys);
+    for (int k = 0; k < m; ++k) {
+        const size_t j = static_cast<size_t>(js[k]);
+        if (!land_keep_or_give_up(j)) return;
+        const uint16_t to = own && k != 0 ? own(j, ys[k]) : c;
+        g_land[j] = blend(g_land[j], to, a);
     }
 }
 
-// The land's row of the one ground point pixel (px, py) shows, as land_paint finds it - LAND_SEVERAL when the pixel shows
-// several (a slope seen at a grazing angle), LAND_NONE when its point is off the picture. Called while the land is on.
+// The land's row of the one ground point pixel (px, py) shows, as land_paint finds it - LAND_SEVERAL when the pixel paints
+// several (a slope seen at a grazing angle, rows passed over: land_rows_of), LAND_NONE when its point is off the picture.
+// Called while the land is on.
 int land_row_of(int px, int py, size_t i) {
-    const float x = px + g_left + 0.5f;
-    const float y0 = py + g_top + (g_heights[i] - 1026) / 8.0f;
-    float y1 = y0 + 1;
-    if (py + 1 < g_h) y1 = (std::max)(y1, py + 1 + g_top + (g_heights[i + g_w] - 1026) / 8.0f);
-    const int n = (std::min)(64, (std::max)(1, ceil_int(y1 - y0 - 0.01f)));
-    if (n > 1) return -2;
-    const long long j = land_index(px, x, y0 + 0);
-    return j < 0 ? -1 : static_cast<int>(j / g_w);
+    long long js[LAND_ROWS];
+    float ys[LAND_ROWS];
+    const int m = land_rows_of(px, py, i, js, ys);
+    if (m > 1) return -2;
+    return m == 0 ? -1 : static_cast<int>(js[0] / g_w);
 }
 
 // The ground's own colour where the pixel i (px, py) shows it at its original height: the land there
@@ -1564,6 +1604,7 @@ void ground_stroke_begin() {
     if (!g_ready) return;
     const double began = ground_clock();
     paint_colours_forget();
+    band_liquids_forget();
     g_stroke = true;
     g_stroke_shadows = false;
     g_stroke_pixels = g_pixels;
@@ -1610,6 +1651,40 @@ float picture_shading(int px, int py) {
 // shows, the relief is the picture's own: painting keeps the picture's drawn light there (picture_shading), not the GRID's.
 constexpr float PICTURE_RELIEF = 2;
 
+// The ground point (its y on the map) the picture's pixel (px, py), i, shows: its row plus its height texel's level - but on
+// the editor's own ground (ground_relief_border), where that texel stands more than PICTURE_RELIEF off the GRID and the
+// GRID's own point for the pixel (the y where y = the row + the GRID's ground at y, which a few steps find unless the
+// ground there is steeper than the screen's rows) lies in the rows between the GRID's last row and the first past it or
+// further down, the GRID's (`band`): those rows have no relief of the picture's own, and such a texel is an older
+// version's fault - the ridge along them up to 14 levels over its ground, smears under the last row. Until 2026-12-18 Paint
+// took the texel's point there: past the 8 px the border rows' rule allows (below), so it lit the new texture with the old
+// picture's light (picture_shading) - the seam of specks along a fresh stroke on the maintainer's ChokePoint, there since
+// the map was loaded. A texel within the border rows' 8 px by its own point, or within PICTURE_RELIEF of the GRID, is as
+// before; without `ground` every point is the texel's.
+namespace {
+float shown_y(int px, int py, size_t i, const Grid* ground, bool* band = nullptr) {
+    const float pz = (g_heights[i] - 1026) / 8.0f;
+    const float gy = py + g_top + pz;
+    if (band) *band = false;
+    if (!ground || !ground->z || !g_border_follows || ground->h <= past_rows::ROWS) return gy;
+    const float gx = px + g_left + 0.5f, edge = (ground->h - past_rows::ROWS) * 8.0f;
+    if (std::fabs(gy - edge) <= 8 || std::fabs(pz - ground->at(gx, gy)) <= PICTURE_RELIEF) return gy;
+    float y = gy;
+    for (int k = 0; k < 8; ++k) {
+        const float n = py + g_top + ground->at(gx, y);
+        if (std::fabs(n - y) < 0.05f) {
+            // a liquid's own pixel - a lake's bed or its shore drawn by the Water tool at the map's bottom edge - stays as
+            // before: the pixels REPAIR MAP leaves (LiquidOwner over the stroke's tiles; none known, every one)
+            if (n < edge - 8 || band_liquid(floor_int(px + g_left), floor_int(py + g_top + 0.5f))) return gy;
+            if (band) *band = true;
+            return n;
+        }
+        y = n;
+    }
+    return gy;
+}
+}  // namespace
+
 // A shore, not the picture's own relief: the pixel (or one Grid::light reads beside it, off_nearby) off the GRID's
 // ground by more than PICTURE_RELIEF, but at the level
 // of one of the four cells around it (within PICTURE_RELIEF) and not on a wall (the depth two rows above or below it
@@ -1637,12 +1712,18 @@ bool shore_pixel(int px, int py, size_t i, float pz, const short* grid, int gw, 
 // One of the pixels 4 px across or down from (px, py) - the points Grid::light reads its slope at - off the GRID's ground
 // it shows by more than PICTURE_RELIEF: the GRID's light there is the slope of a step the picture does not have (the
 // land's pixels next to a liquid's bed lit as the bank's slope, a bright line along the shore).
+// A neighbour off only as the border rows' fault (shown_y's `band`: the ridge an older version left along the GRID's last
+// row) makes no shore: the pixels beside that ridge were lit by its slope, a dotted line along a fresh stroke (2026-12-18).
 bool off_nearby(int px, int py, const Grid& ground) {
     const int at[4][2] = {{px - 4, py}, {px + 4, py}, {px, py - 4}, {px, py + 4}};
     for (const auto& p : at) {
         if (p[0] < 0 || p[1] < 0 || p[0] >= g_w || p[1] >= g_h) continue;
-        const float z = (g_heights[static_cast<size_t>(p[1]) * g_w + p[0]] - 1026) / 8.0f;
-        if (std::fabs(z - ground.at(p[0] + g_left + 0.5f, p[1] + g_top + z)) > PICTURE_RELIEF) return true;
+        const size_t j = static_cast<size_t>(p[1]) * g_w + p[0];
+        const float z = (g_heights[j] - 1026) / 8.0f;
+        if (std::fabs(z - ground.at(p[0] + g_left + 0.5f, p[1] + g_top + z)) <= PICTURE_RELIEF) continue;
+        bool band = false;
+        shown_y(p[0], p[1], j, &ground, &band);
+        if (!band) return true;
     }
     return false;
 }
@@ -1702,6 +1783,7 @@ void ground_paint(float x, float y, float radius, int texture, bool restore, flo
         return;
     const Grid ground{grid, gw, gh};
     bool land = land_on(gw, gh);
+    if (grid && !restore && g_border_follows && gh > past_rows::ROWS) band_liquids(ground, gh - past_rows::ROWS);
     // the colours pixel i (px, py) gets: an own PNG's alpha there, the picture's colour and the land's
     auto work_out = [&](int px, int py, size_t i, int& alpha, uint16_t& colour, uint16_t& land_colour) {
         // an own PNG's transparency: a transparent texel paints nothing (the ground stays as it was), a half
@@ -1722,9 +1804,16 @@ void ground_paint(float x, float y, float radius, int texture, bool restore, flo
             // keeps its light and shade; it came out flat, as a cut-out (lit from the GRID read 140 px below it, flat
             // ground there or not). Elsewhere, as before
             const float pz = (g_heights[i] - 1026) / 8.0f;
-            const float gx = px + g_left + 0.5f, gy = py + g_top + pz;
-            const bool off = grid && !restore && std::fabs(pz - ground.at(gx, gy)) > PICTURE_RELIEF;
-            const bool shore = grid && !restore && (off || off_nearby(px, py, ground)) &&
+            const float gx = px + g_left + 0.5f;
+            // (the rows between the GRID's last row and the first past it on the editor's own ground - ground_relief_border -
+            // have no relief of the picture's own: a depth off there is a fault, and Paint lights them by the GRID; until
+            // 2026-12-17 a ridge there lent its light to the grass painted over it, the maintainer's map. A texel off there
+            // by more than those rows' 8 px is taken at the GRID's own point, `band`: shown_y)
+            bool band = false;
+            const float gy = grid && !restore ? shown_y(px, py, i, &ground, &band) : py + g_top + pz;
+            const bool border = band || (g_border_follows && gh > past_rows::ROWS && std::fabs(gy - (gh - past_rows::ROWS) * 8.0f) <= 8);
+            const bool off = grid && !restore && !border && std::fabs(pz - ground.at(gx, gy)) > PICTURE_RELIEF;
+            const bool shore = grid && !restore && !band && (off || off_nearby(px, py, ground)) &&
                                shore_pixel(px, py, i, pz, grid, gw, gh, gx, gy);
             const bool relief = off || shore;
             const float relief_light = shore ? surface_light(px, py, i) : off ? picture_shading(px, py) : 1.0f;
@@ -2328,8 +2417,20 @@ int ground_depth_follow_cells(float x, float y, float radius, const std::functio
     return n;
 }
 
+// The rows between the GRID's last row and the first row past it (map y within 4 px of the GRID's edge, from the last
+// row's middle to the first band row's): there a picture's offset from its ground is carried as its own relief only when
+// the picture is a mission's (ground_relief_border, asked by the editor where a change reaches the GRID's last rows); on
+// the editor's own ground those rows follow the cells. Until 2026-12-17 an offset there was carried by every stroke, so a
+// ridge along the border - 4-8 levels on the maintainer's map, its origin not found - moved with each RAISE,
+// FLATTEN and SMOOTH and was never taken away.
+void ground_relief_border(bool follows) { g_border_follows = follows; }
+namespace {
+int border_colours(const Grid& t, const Grid& before, float edge, int cx0, int cx1);   // below
+}
+
 void ground_relief(const short* from, const short* to, int gw, int gh, int cx0, int cy0, int cx1, int cy1, int z_lo,
                    int z_hi, const int* rows_lo, const int* rows_hi) {
+    const float border_y = (gh - past_rows::ROWS) * 8.0f;   // the GRID's edge on the map (gh: the GRID's rows and the band's)
     if (!g_ready || !g_stroke || g_stroke_pixels.size() != g_pixels.size() || !from || !to) return;
     const double began = ground_clock();
     const Grid f{from, gw, gh}, t{to, gw, gh};
@@ -2557,6 +2658,7 @@ void ground_relief(const short* from, const short* to, int gw, int gh, int cx0, 
                                 ((fine < 0 && g_water_lowered.size() == g_heights.size() && (g_water_lowered[src] & WATER_LOWERED)) ||
                                  water::held_wet(x, static_cast<float>(row))))
                                 fine = 0;
+                            if (g_border_follows && gh > past_rows::ROWS && y >= border_y - 4 && y <= border_y + 4) fine = 0;
                             height = round_int(1026 + 8 * zt + (std::fabs(fine) <= 1.0f ? 0.0f : fine));
                         } else {
                             // hidden there (behind ground in front that the stroke brought down): the texel
@@ -2580,7 +2682,13 @@ void ground_relief(const short* from, const short* to, int gw, int gh, int cx0, 
                         // of its crest's pixels along its old outline (lit from the sun, the crest's far side is the
                         // darkest of the hill: dark dots that a flattening kept). The Water tool's bed, which only a
                         // kept pixel holds, is lower than its point, never higher.
-                        const bool kept = seen && std::fabs(zt - zf) < 0.01f && g_stroke_heights[src] <= 1026 + 8 * zt + 16;
+                        // (and only a point whose light stays: one whose height stayed while the ground beside it moved - the
+                        // middle of a cell row FLATTEN left at its aim between rows it moved - kept its old pixel, lit for the old
+                        // slope and drawn stretched on it: a row of stale light across the stroke, one pixel high, until
+                        // 2026-12-17 - the faint line at a map's bottom edge after RAISE and FLATTEN there, the maintainer's
+                        // map; a moved point's light goes through the land as every other's)
+                        const bool still = std::fabs(zt - zf) < 0.01f && std::fabs(T.light(y) - F.light(y)) < 0.004f;
+                        const bool kept = seen && still && g_stroke_heights[src] <= 1026 + 8 * zt + 16;
                         long long j = -1;
                         if (land && !kept) {   // land_index, down the column
                             const int land_row = floor_int(y - LG.at(y) - g_top + 0.5f);
@@ -2594,7 +2702,7 @@ void ground_relief(const short* from, const short* to, int gw, int gh, int cx0, 
                         else {
                             // the texel relit by the new slope against the slope the shown point had (worked out only here,
                             // where it is used): seen and moved, or hidden; seen and left where it was, as it is
-                            const float light = beyond || (seen && std::fabs(zt - zf) < 0.01f) ? 1.0f : T.light(y) / F.light(shown_y);
+                            const float light = beyond || (seen && still) ? 1.0f : T.light(y) / F.light(shown_y);
                             g_pixels[i] = lit(g_stroke_pixels[src], (std::max)(0.55f, (std::min)(1.4f, light)));
                         }
                         if (g_shaded.size() == g_pixels.size())
@@ -2628,6 +2736,8 @@ void ground_relief(const short* from, const short* to, int gw, int gh, int cx0, 
     touch(px0, py0);
     touch(px1, py1);
     upload(px0, py0, px1 + 1, py1 + 1);
+    // the border rows' colours on the editor's own ground, where this redraw moved their depth (border_colours)
+    if (g_border_follows && gh > past_rows::ROWS) border_colours(t, f, border_y, cx0, cx1);
 }
 
 void ground_band_unseen(const short* grid, int gw, int gh, short* out, int rows) {
@@ -3007,6 +3117,265 @@ template <typename F> void each_seen(const Grid& t, int x0, int x1, int w, int h
     }
 }
 
+// A pixel in a liquid tile's drawn square is the water's - the water seen, its bed or its shore - unless the square is
+// buried: every point of the ground it shows on the screen (the tile at level L drawn over the map's rows shifted up by L)
+// stands more than BURIED_OVER levels over the highest level the water reaches (its level, a mission's rising water its
+// top). The tile's own square (`LiquidTiles`): its place and the level it is drawn at - a rising water's is drawn at its
+// level now, judged against its top; a water moved off the 128 grid has its squares where its tiles are. A point under
+// several tiles is the liquid's when any of them is not buried. The rows past the GRID count with both grounds that can show there: their own and the GRID's last row
+// carried on. A square showing a single point within that keeps all its pixels - a dug lake's bed and its banks at any
+// height; the margin is the Water tool's: its shore stands up to some 10 levels over the water, and a tile of a lake's edge
+// whose square shows only that shore (a light water at 50 showing ground from 59.9 up, the rig's --waters seed 1) is the
+// lake's - judged at the level alone, 5 to 51 of a run's checkpoints counted that shore again. REPAIR MAP,
+// Check the track, the count at a load and the strict count judge by this one rule (tools/ground_fuzz.py border_check by
+// the same). Until 2026-12-17 the square alone decided: on the maintainer's map a ridge of 4-8 levels along the GRID's
+// last row, over a dark-water sheet at 25 (rising to 55) buried under ground at 79, was left by REPAIR MAP and not counted
+// by the track's check. For a day after that a pixel was the water's only within 16 levels of that level, which took the
+// banks from a lake dug 20 levels into a new map's ground: Check the track counted them and REPAIR MAP lowered them (the
+// test rig's random series on the combined build).
+constexpr float BURIED_OVER = 12;
+class LiquidOwner {
+public:
+    // `tiles`: every liquid tile over a point, each judged in its own drawn square; none given, `liquid` alone decides (a
+    // point is the liquid's where it gives a level - the eraser's stroke passes its own reach so)
+    LiquidOwner(const std::function<int(float, float)>& liquid, const LiquidTiles& tiles, const Grid& t, int grid_rows)
+        : liquid_(liquid), tiles_(tiles), t_(t), rows_((std::max)(1, (std::min)(t.h, grid_rows))) {}
+    // the screen point (the map's x, the screen row) a liquid's: under a liquid's tile whose square is not buried - any of
+    // the tiles over it, not only the highest
+    bool owns(int gx, int r) {
+        if (!tiles_) return liquid_ && liquid_(static_cast<float>(gx), static_cast<float>(r)) >= 0;
+        tiles_(gx + 0.5f, static_cast<float>(r), over_);
+        for (const LiquidTile& q : over_) {
+            const std::tuple<int, int, int, int> key{round_int(q.l), round_int(q.t), round_int(q.r), q.reach};
+            auto it = buried_.find(key);
+            if (it == buried_.end()) it = buried_.emplace(key, buried(q)).first;
+            if (!it->second) return true;
+        }
+        return false;
+    }
+
+private:
+    bool buried(const LiquidTile& q) {
+        const int x0 = (std::max)(0, floor_int(q.l)), x1 = (std::min)(t_.w * 8, static_cast<int>(std::ceil(q.r)));
+        const float top = q.reach + BURIED_OVER;
+        bool low = false;
+        const auto look = [&](const Grid& g) {
+            each_seen(g, x0, x1, 1 << 30, 1 << 30, 0.0f, -1.0e6f, [&](int, int, int, int r, float, float z) {
+                if (r >= q.t && r < q.b && z <= top) low = true;
+            });
+        };
+        look(t_);
+        if (!low && t_.h > rows_) {   // the rows past the GRID as its last row carried on
+            if (carried_.empty()) {
+                carried_.assign(t_.z, t_.z + static_cast<size_t>(t_.w) * t_.h);
+                for (int cy = rows_; cy < t_.h; ++cy)
+                    std::copy(t_.z + static_cast<size_t>(rows_ - 1) * t_.w, t_.z + static_cast<size_t>(rows_) * t_.w,
+                              carried_.begin() + static_cast<size_t>(cy) * t_.w);
+            }
+            look(Grid{carried_.data(), t_.w, t_.h});
+        }
+        return !low;
+    }
+    std::function<int(float, float)> liquid_;
+    LiquidTiles tiles_;
+    Grid t_;
+    int rows_;
+    std::vector<short> carried_;
+    std::vector<LiquidTile> over_;
+    std::map<std::tuple<int, int, int, int>, bool> buried_;
+};
+
+// Paint's band rule (shown_y): the liquids' tiles editor_edit.cpp gives (ground_paint_liquids) judged as REPAIR MAP judges
+// them, once a stroke (Paint changes neither the GRID nor the waters); a dab's rows on the pool's threads ask it in turn.
+LiquidTiles g_band_tiles;
+std::unique_ptr<LiquidOwner> g_band_owner;
+std::mutex g_band_lock;
+bool g_band_built = false;
+void band_liquids_forget() {
+    g_band_owner.reset();
+    g_band_built = false;
+}
+void band_liquids(const Grid& ground, int grid_rows) {
+    if (g_band_built && g_stroke) return;
+    g_band_owner.reset(g_band_tiles ? new LiquidOwner(nullptr, g_band_tiles, ground, grid_rows) : nullptr);
+    g_band_built = true;
+}
+bool band_liquid(int gx, int r) {
+    if (!g_band_owner) return true;
+    std::lock_guard<std::mutex> hold(g_band_lock);
+    return g_band_owner->owns(gx, r);
+}
+}  // namespace
+void ground_paint_liquids(const LiquidTiles& tiles) {
+    g_band_tiles = tiles;
+    band_liquids_forget();
+}
+namespace {
+
+// The colours of the rows between the GRID's last row and the first row past it (the ground points within 4 px of the
+// GRID's edge `edge`, map y) made again where their depth changed since the stroke began (REPAIR MAP, a stroke's redraw)
+// and stood more than 2 levels off its ground before (`before`: the GRID then) - a ridge's rows; nowhere else, so a map
+// whose border was right is drawn as any other row. A texture this session painted: its texel, lit by the ground. Any
+// other pixel keeps its colour with the ridge's light taken out - its row's brightness against the rows 10-25 px above
+// and below in the same columns (over 25 px along the row), held to 0.7-1.4 -, or where the ridge tore the texture (a
+// texel repeated down 3 rows or more) a grain of the rows 10-25 px above, at an x that varies. A baked shadow kept; the
+// land given the colour too (a later stroke draws from it). The maintainer's map (2026-12-17): a ridge 4-8 levels
+// over its ground there had its light and a torn texture baked into those rows - the line of coarse pixels 70 px from
+// the bottom - which REPAIR MAP's depth and a stroke's redraw left in the colours.
+int border_colours(const Grid& t, const Grid& before, float edge, int cx0, int cx1) {
+    if (!g_ready || g_stroke_heights.size() != g_heights.size()) return 0;
+    const int x0 = (std::max)(0, cx0) * 8, x1 = (std::min)(t.w - 1, cx1) * 8 + 8;
+    if (x1 <= x0) return 0;
+    const int cols = x1 - x0;
+    std::vector<float> ys(static_cast<size_t>(cols) * g_h, std::numeric_limits<float>::quiet_NaN());
+    std::vector<int> pxs(static_cast<size_t>(cols), -1);
+    each_seen(t, x0, x1, g_w, g_h, g_left, g_top, [&](int px, int py, int gx, int, float gy, float) {
+        const int c = gx - x0;
+        if (c < 0 || c >= cols) return;
+        pxs[static_cast<size_t>(c)] = px;
+        ys[static_cast<size_t>(c) * g_h + py] = gy;
+    });
+    auto lum = [](uint16_t c) { return 2.0f * (c >> 11) + ((c >> 5) & 63) + 2.0f * (c & 31); };
+    auto plain = [&](size_t j) { return g_shaded.size() > j && g_shaded[j] ? unlit(g_pixels[j], BAKED_SHADE) : g_pixels[j]; };
+    // which pixels to make again, and the runs' rows per picture column
+    struct Run {
+        int px, ra, rb, c;
+    };
+    std::vector<Run> runs;
+    std::vector<uint8_t> remake(static_cast<size_t>(g_w) * g_h, 0);
+    for (int c = 0; c < cols; ++c) {
+        const int px = pxs[static_cast<size_t>(c)];
+        if (px < 0) continue;
+        const float* y = &ys[static_cast<size_t>(c) * g_h];
+        int ra = -1, rb = -1;
+        for (int r = 0; r < g_h; ++r)
+            if (!std::isnan(y[r]) && std::fabs(y[r] - edge) <= 4) {
+                if (ra < 0) ra = r;
+                rb = r;
+            }
+        if (ra < 0) continue;
+        bool any = false;
+        const float gx = x0 + c + 0.5f;
+        for (int r = ra; r <= rb; ++r) {
+            const size_t i = static_cast<size_t>(r) * g_w + px;
+            if (g_heights[i] == g_stroke_heights[i]) continue;   // its depth not changed by this step
+            const float old_level = (g_stroke_heights[i] - 1026) / 8.0f, old_y = r + g_top + old_level;
+            if (std::fabs(old_level - before.at(gx, old_y)) <= DEPTH_AGREE) continue;   // it was right
+            remake[i] = 1;
+            any = true;
+        }
+        if (any) runs.push_back({px, ra, rb, c});
+    }
+    if (runs.empty()) return 0;
+    // the rows' brightness against the rows around, per column (before anything is written)
+    std::vector<float> ratio(static_cast<size_t>(g_w) * 16, 1.0f);   // [k * g_w + px] for the run's row ra + k
+    std::vector<float> calm(static_cast<size_t>(g_w) * 16, 1.0f);    // the grain of the rows around over the row's, 0.4-1
+    std::vector<uint8_t> seen_line(static_cast<size_t>(g_w), 0);     // the column's rows show a line: their grain 1.3 times
+    for (const Run& u : runs) {
+        // the rows 10-25 px above and below (over 25 px along x): their brightness each side, their grain
+        float above = 0, below = 0, around_grain = 0;
+        int nu = 0, nd = 0, ng = 0;
+        for (int d = 10; d <= 25; ++d)
+            for (int side = 0; side < 2; ++side) {
+                const int r = side ? u.rb + d : u.ra - d;
+                if (r < 0 || r >= g_h) continue;
+                for (int x = (std::max)(0, u.px - 12); x <= (std::min)(g_w - 1, u.px + 12); ++x) {
+                    const size_t j = static_cast<size_t>(r) * g_w + x;
+                    (side ? below : above) += lum(plain(j));
+                    ++(side ? nd : nu);
+                    if (x + 1 < g_w) {
+                        around_grain += std::fabs(lum(plain(j + 1)) - lum(plain(j)));
+                        ++ng;
+                    }
+                }
+            }
+        if (!nu && !nd) continue;
+        above = nu ? above / nu : below / nd;
+        below = nd ? below / nd : above;
+        around_grain /= (std::max)(1, ng);
+        float worst = 0;
+        for (int r = u.ra; r <= u.rb && r - u.ra < 16; ++r) {
+            float s = 0, gs = 0;
+            int n = 0, m = 0;
+            for (int x = (std::max)(0, u.px - 12); x <= (std::min)(g_w - 1, u.px + 12); ++x) {
+                const size_t j = static_cast<size_t>(r) * g_w + x;
+                s += lum(plain(j));
+                ++n;
+                if (x + 1 < g_w) {
+                    gs += std::fabs(lum(plain(j + 1)) - lum(plain(j)));
+                    ++m;
+                }
+            }
+            const size_t k = static_cast<size_t>(r - u.ra) * g_w + u.px;
+            // the light's target between the rows above and below by the row's place (on a lit slope they differ)
+            const float f = (r - (u.ra - 17.5f)) / ((u.rb + 17.5f) - (u.ra - 17.5f));
+            const float target = above + (below - above) * (std::max)(0.0f, (std::min)(1.0f, f));
+            ratio[k] = n && target > 0 ? (std::max)(0.7f, (std::min)(1.4f, (s / n) / target)) : 1.0f;
+            const float row_grain = m ? gs / m : 0;
+            calm[k] = row_grain > 0 ? (std::max)(0.4f, (std::min)(1.0f, around_grain / row_grain)) : 1.0f;
+            if (around_grain > 0) worst = (std::max)(worst, row_grain / around_grain);
+        }
+        seen_line[static_cast<size_t>(u.px)] = worst >= 1.3f;
+    }
+    const std::vector<uint16_t> snapshot(g_pixels);   // the colours read as they were (a written pixel lends nothing)
+    auto snap_plain = [&](size_t j) { return g_shaded.size() > j && g_shaded[j] ? unlit(snapshot[j], BAKED_SHADE) : snapshot[j]; };
+    const bool land = land_on();
+    int n = 0;
+    for (const Run& u : runs) {
+        const float* y = &ys[static_cast<size_t>(u.c) * g_h];
+        const float gx = x0 + u.c + 0.5f;
+        for (int r = u.ra; r <= u.rb; ++r) {
+            const size_t i = static_cast<size_t>(r) * g_w + u.px;
+            if (!remake[i] || std::isnan(y[r]) || !seen_line[static_cast<size_t>(u.px)]) continue;   // no line seen: only the depth moves
+            const float light = t.light(gx, y[r]);
+            uint16_t base;
+            const uint8_t painted = i < g_textures_of.size() ? g_textures_of[i] : NO_TEXTURE;
+            if (painted < g_textures.size() && g_textures[painted].sampled) {
+                base = lit(sample(g_textures[painted], u.px, r), (std::max)(0.55f, (std::min)(1.4f, light)));
+            } else {
+                // torn: the same texel down 3 rows or more around this one
+                const uint16_t own = snap_plain(i);
+                int same = 1;
+                for (int k = 1; k <= 2 && r - k >= 0 && snap_plain(i - static_cast<size_t>(k) * g_w) == own; ++k) ++same;
+                for (int k = 1; k <= 2 && r + k < g_h && snap_plain(i + static_cast<size_t>(k) * g_w) == own; ++k) ++same;
+                if (same >= 3) {
+                    const int rs = u.ra - 10 - static_cast<int>((static_cast<unsigned>(r) * 7u + static_cast<unsigned>(u.px) * 3u) % 16u);
+                    const int xs = (std::max)(0, (std::min)(g_w - 1, u.px + static_cast<int>((static_cast<unsigned>(r) * 5u + static_cast<unsigned>(u.px)) % 9u) - 4));
+                    base = rs >= 0 ? snap_plain(static_cast<size_t>(rs) * g_w + xs) : own;
+                } else {
+                    // the ridge's light out (the row's brightness against the rows around), and its grain brought to the
+                    // rows around's: each channel's step from the mean of the 9 px around it along the row, scaled by `calm`
+                    const size_t k = static_cast<size_t>((std::min)(15, r - u.ra)) * g_w + u.px;
+                    const float f = 1.0f / ratio[k], q = calm[k];
+                    float mr = 0, mg = 0, mb = 0;
+                    int mn = 0;
+                    for (int x = (std::max)(0, u.px - 4); x <= (std::min)(g_w - 1, u.px + 4); ++x) {
+                        const uint16_t c = snap_plain(static_cast<size_t>(r) * g_w + x);
+                        mr += c >> 11;
+                        mg += (c >> 5) & 63;
+                        mb += c & 31;
+                        ++mn;
+                    }
+                    mr /= mn;
+                    mg /= mn;
+                    mb /= mn;
+                    auto ch = [&](float v, float mean, int top) {
+                        return static_cast<uint16_t>((std::max)(0L, (std::min)(static_cast<long>(top), std::lround((mean + (v - mean) * q) * f))));
+                    };
+                    base = static_cast<uint16_t>((ch(static_cast<float>(own >> 11), mr, 31) << 11) | (ch(static_cast<float>((own >> 5) & 63), mg, 63) << 5) |
+                                                 ch(static_cast<float>(own & 31), mb, 31));
+                }
+            }
+            if (land) land_paint(u.px, r, i, lit(base, (std::max)(0.55f, (std::min)(1.4f, land_light().light(gx, y[r]) / light))), 1.0f);
+            g_pixels[i] = g_shaded.size() > i && g_shaded[i] ? lit(base, BAKED_SHADE) : base;
+            touch(u.px, r);
+            ++n;
+        }
+    }
+    if (n) upload(0, 0, g_w, g_h);
+    return n;
+}
+
 // The rows past a map's last row as a picture (pw x ph, its top left corner at left, top on the map's screen;
 // `height(px, py)`: its height texel, < 0 none) shows them: each column's rows from the frame up give the ground points
 // they show (the point x, y at level z is at the screen row y - z, so a row shows y = its screen row + z), a cell's
@@ -3236,7 +3605,7 @@ DepthSource ground_depth_source(const std::function<bool(int, std::vector<short>
 
 DepthRepair ground_depth_repair(const std::string& image, float x, float y, const short* grid, int gw, int gh, int map_rows,
                                 const std::vector<DepthRail>& rails, const std::function<int(float, float)>& liquid, bool fix,
-                                const DepthSource* whole) {
+                                const DepthSource* whole, const LiquidTiles& tiles) {
     DepthRepair d;
     if (!grid) return d;
     if (whole) {   // REPAIR MAP: the whole map, the rows past the last one too, on the picture in memory
@@ -3278,6 +3647,7 @@ DepthRepair ground_depth_repair(const std::string& image, float x, float y, cons
             return nearest;
         };
         int px0 = g_w, py0 = g_h, px1 = -1, py1 = -1;
+        LiquidOwner owner(liquid, tiles, t, map_rows);
         each_seen(t, 0, gw * 8, g_w, g_h, g_left, g_top, [&](int px, int py, int gx, int r, float gy, float z) {
             const size_t i = static_cast<size_t>(py) * g_w + px;
             ++d.seen;
@@ -3292,7 +3662,7 @@ DepthRepair ground_depth_repair(const std::string& image, float x, float y, cons
             // and those showing a cell lowered under a lake (lake_cell): the eraser takes a square's tile away when no water
             // is left in it, and its lake's shore and bed beside it then lay in a dry square - 128 px up to 10 levels over
             // their ground that REPAIR MAP left and the check counted (the test rig's random series, seed 21)
-            if (liquid && liquid(static_cast<float>(gx), static_cast<float>(r)) >= 0) {
+            if (owner.owns(gx, r)) {
                 ++d.by_liquid;
                 return;
             }
@@ -3335,6 +3705,9 @@ DepthRepair ground_depth_repair(const std::string& image, float x, float y, cons
             touch(px0, py0);
             touch(px1, py1);
             upload(px0, py0, px1 + 1, py1 + 1);
+            // the rows between the GRID's last row and the first past it whose depth it put right: their colours too, on
+            // the editor's own ground (a mission's picture keeps its own)
+            if (!s.mission && !s.doubtful && map_rows > 0) border_colours(t, t, map_rows * 8.0f, 0, gw - 1);
         }
         return d;
     }
@@ -3423,6 +3796,12 @@ DepthRepair ground_depth_repair(const std::string& image, float x, float y, cons
         if (rail_hit[n]) ++d.rails_over;
     }
     int px0 = w, py0 = h, px1 = -1, py1 = -1;
+    // the bed and banks of a water changed in the editor (moved, its level, copied, a RECTANGLE: its tiles marked, `tiles`
+    // gives those only): its own picture, drawn by the Water tool and carried with it, in a square of its that is not
+    // buried. A water moved off the grid has its banks in squares that agree with the ground around, and the load put them
+    // down - 579 px of a lake moved by 50, 30 px, saved and loaded, "an older version's levelling" and the map changed
+    // (the test rig, 2026-12-17). A water no tool changed is left to the rules above, as before (no older map has one).
+    LiquidOwner changed(nullptr, tiles, Grid{grid, gw, gh}, own);
     each_seen(t, 0, gw * 8, w, h, left, top, [&](int px, int py, int gx, int r, float, float z) {
         const size_t i = static_cast<size_t>(py) * w + px, q = static_cast<size_t>(py / 128) * sw + px / 128;
         if (!past.empty() && past[i]) return;   // it shows the rows past the GRID: left
@@ -3431,6 +3810,10 @@ DepthRepair ground_depth_repair(const std::string& image, float x, float y, cons
         if (over <= DEPTH_AGREE && !rail) return;
         if (!good[q] && !rail) {
             ++d.left;
+            return;
+        }
+        if (!rail && tiles && changed.owns(gx, r)) {
+            ++d.by_changed_water;
             return;
         }
         // a liquid over this point: the pixel stays over its surface (the liquid shows where the picture
@@ -3587,7 +3970,7 @@ DepthRepair ground_rails_put_down(const short* grid, int gw, int gh, const std::
 
 DepthTruth ground_depth_true(const short* grid, int gw, int gh, int cx0, int cy0, int cx1, int cy1, float x, float y, float radius,
                              bool fix, const std::function<int(float, float)>& liquid, float square_agree,
-                             const std::function<bool(int, int)>& cell) {
+                             const std::function<bool(int, int)>& cell, const LiquidTiles& tiles) {
     DepthTruth d;
     if (!g_ready || !grid) return d;
     cx0 = (std::max)(0, cx0);
@@ -3616,6 +3999,7 @@ DepthTruth ground_depth_true(const short* grid, int gw, int gh, int cx0, int cy0
         for (size_t q = 0; q < seen.size(); ++q) good[q] = seen[q] && agree[q] >= seen[q] * square_agree;
     }
     int px0 = g_w, py0 = g_h, px1 = -1, py1 = -1;
+    LiquidOwner owner(liquid, tiles, t, gh > past_rows::ROWS ? gh - past_rows::ROWS : gh);   // (gh: the GRID's rows and the ones past it)
     each_seen(t, cx0 * 8, (cx1 + 1) * 8, g_w, g_h, g_left, g_top, [&](int px, int py, int gx, int r, float gy, float z) {
         if (!inside(gx, r, gy)) return;
         ++d.seen;
@@ -3626,7 +4010,7 @@ DepthTruth ground_depth_true(const short* grid, int gw, int gh, int cx0, int cy0
             ++d.by_square;
             return;
         }
-        if (liquid && liquid(static_cast<float>(gx), static_cast<float>(r)) >= 0) {   // a lake's shore as the Water tool draws it
+        if (owner.owns(gx, r)) {   // a lake's shore as the Water tool draws it (by its level)
             ++d.by_liquid;
             return;
         }
@@ -3655,8 +4039,8 @@ DepthTruth ground_depth_true(const short* grid, int gw, int gh, int cx0, int cy0
 // agreeing under `square_agree` left; on the file's picture when the picture is not in memory (a load: the tools have not
 // read it), read and given back here - the load's repair reads it so too (ground_depth_repair).
 DepthTruth ground_depth_count(const std::string& image, float x, float y, const short* grid, int gw, int gh,
-                              const std::function<int(float, float)>& liquid, float square_agree) {
-    if (g_ready) return ground_depth_true(grid, gw, gh, 0, 0, gw - 1, gh - 1, 0, 0, 0, false, liquid, square_agree);
+                              const std::function<int(float, float)>& liquid, float square_agree, const LiquidTiles& tiles) {
+    if (g_ready) return ground_depth_true(grid, gw, gh, 0, 0, gw - 1, gh - 1, 0, 0, 0, false, liquid, square_agree, nullptr, tiles);
     DepthTruth d;
     if (!grid || gw <= 0 || gh <= 0) return d;
     int w = 0, h = 0;
@@ -3683,6 +4067,7 @@ DepthTruth ground_depth_count(const std::string& image, float x, float y, const 
         good.assign(seen.size(), 0);
         for (size_t q = 0; q < seen.size(); ++q) good[q] = seen[q] && agree[q] >= seen[q] * square_agree;
     }
+    LiquidOwner owner(liquid, tiles, t, gh > past_rows::ROWS ? gh - past_rows::ROWS : gh);
     each_seen(t, 0, gw * 8, w, h, left, top, [&](int px, int py, int gx, int r, float gy, float z) {
         if (!inside(gy)) return;
         ++d.seen;
@@ -3692,7 +4077,7 @@ DepthTruth ground_depth_count(const std::string& image, float x, float y, const 
             ++d.by_square;
             return;
         }
-        if (liquid && liquid(static_cast<float>(gx), static_cast<float>(r)) >= 0) {
+        if (owner.owns(gx, r)) {
             ++d.by_liquid;
             return;
         }
