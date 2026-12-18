@@ -1320,7 +1320,7 @@ arrival logged the same lines at the same seconds for 90 s. A map gets the new r
 again in the editor; one not saved again keeps its old runner and the old behaviour.
 
 **The armies' fight rules** (2026-11-05, the same request: every side keeps its own ways by default and can
-be set otherwise). `factions.cpp` reads `#define FACTIONS_PEACEFUL <mask>` beside FACTIONS (bit n army n,
+be set otherwise). The roles' table (`army_roles.cpp`, armies.md; `factions.cpp` asks it) reads `#define FACTIONS_PEACEFUL <mask>` beside FACTIONS (bit n army n,
 4 - the neutrals - without it; only the neutrals' and pirates' bits count: ours and the enemy always fight
 each other): a peaceful army fires only at an army it holds a grudge against (one that hit it, `note_hit`,
 now for any peaceful army), and is fired at first only by an army against all sides (a non-peaceful army 2

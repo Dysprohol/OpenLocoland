@@ -491,14 +491,16 @@ match uses the local army in the interface and the object's own army in the rule
 - **The interface:** `Player_CanSelect` (one's own trains and factories), `Player_HandleMouse`'s idea of an enemy for
   an attack order, `Player_CanBuild`'s money check (every army), the flagman's highlight, route and unit numbers,
   `Unit_DrawInfo` (enemy mines), `World_ShowsUnitInfo`.
-- **Targets:** nobody targets neutral trains on its own (`factions.cpp`'s `may_target` ignores
-  `SetEnemyCanAttackNeutralTrains`, and the engine's test at 0x449fd1 always jumps); an order to attack a neutral
-  train still works. A shooter of army 0 or 1 spares a car of a train that takes its own army's orders (the cars
+- **Targets:** who fires at whom on its own is the roles' table in every game (`factions.cpp`'s `may_target`,
+  armies.md): in a match no army is the computer's that builds and attacks, so nobody targets neutral trains on
+  its own whatever `SetEnemyCanAttackNeutralTrains` says; an order to attack a neutral train still works. A match
+  does not start on the engine's own army test (`factions_army_test`). A shooter of army 0 or 1 spares a car of a
+  train that takes its own army's orders (the cars
   its side's locomotive tows) and a car of the train it stands on, nothing else (`mp_own_cars` / `mp_spare` in
   place of 0x44a120 ... 0x44a13d). The engine's rule for army 0 - every train with a car of one's own in it - made
   a train that towed one car of the other player safe from all that player's fire that is not ordered, the forts'
-  too (changes.md 333). The four enemy tests go through
-  `g_factions_enemy_bits` (`factions.cpp`).
+  too (changes.md 333). The four enemy tests are `factions.cpp`'s `enemy_test` in every game: what the local
+  player's click attacks in the roles' table - in a match the other player's army.
 - **Coupling another army's car:** orders against the coupled cars are cancelled for the cars whose army differs
   from the coupling train's (`mp_coupling_army` in place of 0x40acfc); in the engine only cars not of army 0.
 - **Orders to couple to a train another army coupled:** right after a coupling that leaves the train with a

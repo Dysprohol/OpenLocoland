@@ -182,9 +182,9 @@ std::vector<MapObject> map_objects(const std::string& map) {
 // A citadel of the authors' records (l04, l18): army 0, the tower in its socket (within 20 px, as the runner finds
 // it) of another army. The editor places a citadel in its faction's army, the tower's, so it never makes one.
 bool authors_citadel(const MapObject& c, const std::vector<MapObject>& all) {
-    if (c.nvid != 149 || c.army != 0) return false;
+    if (c.nvid != 149 || c.army != 0) return false;   // not a role: the shape of the authors' record
     for (const MapObject& t : all)
-        if (t.nvid == VID_TOWER && std::hypot(t.x - c.x, t.y - c.y) < 20 && t.army != 0) return true;
+        if (t.nvid == VID_TOWER && std::hypot(t.x - c.x, t.y - c.y) < 20 && t.army != 0) return true;   // not a role: as above
     return false;
 }
 

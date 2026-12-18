@@ -59,8 +59,11 @@ jobs:
       - name: Match maps (the script's mark, the path rule, the joiner's lookup)
         run: python tools/test_mp_maps.py
 
-      - name: The armies' roles (the defaults, FACTIONS, a match; the scripts' money by role)
+      - name: The armies' roles (a map without a table as before, a map's own table; the scripts' money by role)
         run: python tools/test_army_roles.py
+
+      - name: No new place that ties a role to an army's number
+        run: python tools/test_army_numbers.py
 
       - name: An update keeps the player's lines of maps\pvp.lst
         run: python tools/test_player_lists.py

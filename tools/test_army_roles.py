@@ -1,7 +1,8 @@
 r"""Tests of the armies' roles (src/LocoFix/army_roles.cpp, docs/dev/armies.md) without the game:
 
-- tools/test_army_roles.cpp built and run: the roles of the single game's defaults, of a map with FACTIONS and
-  FACTIONS_PEACEFUL and of a network match;
+- tools/test_army_roles.cpp built and run: a map without a table of its own plays as LocoFix's rules by army number
+  did (who fires at whom, the grudges, the click, the repair classes: every pair of armies, every FACTIONS_PEACEFUL
+  mask, the single game and a network match), then a map's own table and the reader of a map's script;
 - the scripts' money goes through them: in the repository's script changes and the editor's runner no money is
   given to or taken from an army by its number (SetMoney / GetMoney of a literal army), the changes that took the
   original's "army 0" lines away are there, and the creatures' coins go to the army that clicked them;

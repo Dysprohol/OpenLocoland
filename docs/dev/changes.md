@@ -4003,6 +4003,35 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       the Desert stroke, SMOOTH / RAISE x 3 / SMOOTH, the strokes' redraw traced): every one of the 167 green pixels
       traced took its colour from such a land row; in a model of that stroke 132 land rows of its columns were left
       unpainted, 0 now. On a new map's ground (texels on the GRID) a pixel's rows are as before.
+  404. The armies' roles: one table, and LocoFix's own rules ask it (armies.md; nothing a player sees changes). What
+      each army is - its controller, how the computer plays it, how it stands to each other army - was worked out at
+      each question and only for money (397), while the fight rules had their own reading of `FACTIONS` and their own
+      tests of an army's number (`factions.cpp`), a match had a third set (`mp.cpp`: the four tests of "the enemy is
+      army 1" patched to the other army, the neutrals' trains switched off in the engine's test), and the repair
+      point, the exit of the car to bring and the targets' marks each named army 0, 1 or 2. Now `army_roles.cpp` holds
+      a table of the four armies, computed when a level loads and when a match's players are known, and read from
+      then on: per army the controller, the player's number, the computer's way, and for each ordered pair of armies
+      a stance - fights (fires on its own), answers (only who attacked it), never - with the bits `fires`, `answers`,
+      `trains`, `attacks` (a player's click), `allies` and `foes` (the enemy in the goals and the score, a thing apart
+      from the stance). `FACTIONS` / `FACTIONS_PEACEFUL` are read there and nowhere else, and the script's
+      `SetEnemyCanAttackNeutralTrains` is asked by it alone. `factions.cpp` plays the table in every game (`may_target` through `army_target_rule`, the grudge where a
+      stance is "answers", the click by `attacks` of the local player's army) and has no army number left; the
+      match's own patches of those tests are gone (a match is the same table with two players: nobody fires at
+      nobody's trains there because no army is the computer's that builds and attacks), and a match does not start
+      when the engine's army test could not be taken over. `repair_choice.cpp` (the points nobody controls are the
+      ones to capture), `red_lights.cpp` (the first player's car to bring) and `target_mark.cpp` (a target taken by
+      the player, or by the player's enemy) ask the table. A map may now carry a table of its own - `ROLE_ARMY<n>`,
+      `ARMY_STANCE<n>` (how army n treats each other army: a map author's choice for each ordered pair), `ARMY_ALLIES`,
+      and for a computer's army `ROLE_CAPTURES<n>`, `ROLE_MONEY<n>`, `ROLE_INCOME<n>`
+      (armies.md "A map's own table"; `ArmyRole` answers 6-11 for them) - which only this module reads so far: no
+      map has one, the editor writes none, and the interface, the scripts and the computer's AI still play the
+      original's armies. A map without a table plays exactly as before, the uneven parts of the old rules kept:
+      `tools/test_army_roles.py` holds the old rules by number as they were and compares them with the table for
+      every pair of armies, every `FACTIONS_PEACEFUL` mask, the single game and a match, every kind of shooter and
+      target (13,575 checks). `tools/test_army_numbers.py` (in CI) counts the places that still tie a role to an
+      army's number and fails when a file gets more: LocoFix 149 before, 134 now. In the test rig each of the 20
+      missions, run 2400 steps on a fixed step with one seed and no input, gave the same line of the step hash at
+      every step as the build before the change.
   Every fix checks the expected bytes; when something doesn't match, it skips the fix and
   writes the reason to `logs\LocoFix.log` of the game folder. The library works only with the exe
   from 2003-10-07 (date in the PE header).

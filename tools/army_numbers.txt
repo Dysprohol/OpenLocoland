@@ -1,0 +1,21 @@
+# Places that tie a role to an army's number, per file (tools/test_army_numbers.py --write).
+# A file may only go down: a new rule asks the roles' table (src/LocoFix/army_roles.h).
+1 game/maps/script/ai_default_event.lgc.patch
+10 game/maps/script/ai_default_event_inherit.lgc.patch
+6 game/maps/script/dokeys.lgc.patch
+1 game/maps/script/gametact.lgc.patch
+1 game/maps/script/pvp_on.lgc
+1 game/maps/script/pvp_tact.lgc
+1 game/maps/script/reinforcement.lgc.patch
+6 game/maps/script/wholes.lgc
+4 src/LocoFix/army_colours.cpp
+1 src/LocoFix/depot_rows.cpp
+2 src/LocoFix/determinism.cpp
+1 src/LocoFix/editor.cpp
+7 src/LocoFix/editor_arrivals.cpp
+40 src/LocoFix/editor_edit.cpp
+6 src/LocoFix/editor_factory.cpp
+61 src/LocoFix/editor_mission.cpp
+2 src/LocoFix/editor_panel.cpp
+1 src/LocoFix/minimap.cpp
+9 src/LocoFix/mp.cpp

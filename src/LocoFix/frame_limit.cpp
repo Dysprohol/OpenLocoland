@@ -61,7 +61,8 @@ void water_level_loaded(void* world, bool held);         // water_play.cpp: the 
 void mods_level_loaded(void* world);   // mods.cpp
 bool editor_level_held();                // editor.cpp
 void restart_level_loading(const char* map);   // restart.cpp
-void factions_level_loading(const char* map);  // factions.cpp
+void army_roles_level_loading(const char* map);   // army_roles.cpp: the roles' table of the level, from its map's script
+void factions_level_loading();  // factions.cpp: no grudge outlives its level
 void red_lights_level_loading(const char* map);  // red_lights.cpp
 void delivery_mark_level_loading(const char* map);  // delivery_mark.cpp
 void goals_level_loading();                         // goals_block.cpp: no goals' lines in a new level
@@ -215,7 +216,8 @@ int __fastcall LevelLoad_measured(void* world, void* edx, const char* name) {
     lstrcpynA(g_level, map ? map : "?", sizeof g_level);
     lstrcpynA(g_level_map, g_level, sizeof g_level_map);
     restart_level_loading(map);
-    factions_level_loading(map);
+    army_roles_level_loading(map);   // first: what follows may ask the roles
+    factions_level_loading();
     red_lights_level_loading(map);
     delivery_mark_level_loading(map);
     target_mark_level_loading(map);   // WIN CONDITIONS' targets: shown in play when the script has the condition

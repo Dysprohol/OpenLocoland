@@ -12,7 +12,8 @@
 //
 // Here, for every side (the maintainer, 2026-12-10: "own before the not captured, the same for everyone, it is a
 // repair of the game's mechanics", "the nearest one logically by the route"): the classes in order - the train's own
-// army's repair points, then the neutral ones (army 2), then the ruins of both - and the first class that has any
+// army's repair points, then nobody's (the points still to be captured: the armies no one controls in the roles'
+// table, army_roles.h - the original's neutrals), then the ruins of both - and the first class that has any
 // gives the point; within it the nearest by the route the train would really drive, measured by the engine's own
 // route search (RailPos_GetRouteLength 0x4352e0 from the first car's front, as Train_StartRoute measures a route
 // when the train sets off: one-way lines, dead ends, room to reverse, other moving trains' links). A point the
@@ -33,6 +34,7 @@
 // of a match, where the key is a command of its army that runs here at the turn's step (mp.cpp's C_REPAIR). The
 // search writes the train's route (Engine.path) - put back after the measuring - and the search's own globals, which
 // every search sets again.
+#include "army_roles.h"
 #include "editor_text.h"
 #include "patch.h"
 
@@ -72,7 +74,6 @@ constexpr int B_ENGINE = 21;
 constexpr int VID_REPAIR = 104, VID_RUIN = 105;
 constexpr int COM_ENGINE_MOVE = 0x17;
 constexpr int NO_ROUTE = 0xffff;               // g_searchBestCost when the search did not reach the point
-constexpr int ARMY_NEUTRAL = 2;
 constexpr float RANGE = 15000.0f;              // the original's range
 constexpr int MAX_POINTS = 64;
 
@@ -156,10 +157,12 @@ Pick pick_point(uint8_t* car, bool own_only) {
     if (!first) first = car;
     uint8_t* locomotive = reinterpret_cast<First_t>(ENGINE_FIND_LOCOMOTIVE)(car, nullptr);
     const int army = p.army = army_of(locomotive ? locomotive : first);
+    // nobody's points are the ones still to be captured (the roles' table, army_roles.h: read once per search)
+    const uint32_t nobodys = armies_of(ArmyControl::Nobody);
     const Class classes[3] = {
         {"own", VID_REPAIR, 1u << army},
-        {"not captured", VID_REPAIR, army == ARMY_NEUTRAL ? 0u : 1u << ARMY_NEUTRAL},
-        {"ruin", VID_RUIN, (1u << army) | (1u << ARMY_NEUTRAL)},
+        {"not captured", VID_REPAIR, nobodys & ~(1u << army)},
+        {"ruin", VID_RUIN, (1u << army) | nobodys},
     };
     const int count = own_only ? 1 : 3;
     uint8_t* points[MAX_POINTS];

@@ -46,6 +46,7 @@
 // line to its first point, and a line whose first point lies within 100 px of a factory (the campaign's
 // lines start 22-79 px from theirs) is not passed. A repair point's (VID 104) line runs through the
 // building, which a train may drive through either way: it stays passable.
+#include "army_roles.h"
 #include "mods.h"
 #include "patch.h"
 #include <cstdint>
@@ -234,7 +235,7 @@ bool carries(const void* car) {
 // stand on the track past the edge (where an arrival through that entry would wait for it for ever).
 int __cdecl passes(const void* d, int army, const void* car) {
     if (((g_mask >> army) & 1) && !exit_point(d)) return 1;
-    return army == 0 && out_point(d) && carries(car);
+    return army == player_army(0) && out_point(d) && carries(car);   // the first player's (army_roles.h)
 }
 int(__cdecl* g_passes)(const void*, int, const void*) = &passes;
 

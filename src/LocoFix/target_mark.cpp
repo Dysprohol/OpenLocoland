@@ -20,6 +20,7 @@
 // tried first: a train's targets ran into one red chain and the maintainer wanted something quieter (2026-12-11). Only
 // drawn: nothing here is read by the simulation.
 #include "target_mark.h"
+#include "army_roles.h"
 #include "patch.h"
 #include "editor_text.h"
 
@@ -79,6 +80,7 @@ using ShowsInfo_t = int(__fastcall*)(void* w, void* edx, uint8_t* o);
 using ObjInt_t = int(__fastcall*)(uint8_t* o, void* edx);   // the targets of each kind the last frame counted (-1: not yet, a level loaded)
 
 template <typename T> T& at(void* p, size_t offset) { return *reinterpret_cast<T*>(static_cast<uint8_t*>(p) + offset); }
+int army_of(void* o) { return static_cast<int>((at<uint32_t>(o, O_FLAGS) >> 10) & (ARMY_COUNT - 1)); }
 
 using PushBottom_t = void(__fastcall*)(void* list, void* edx, int act, int v1, int v2, int v3);
 using FillRect_t = void(__fastcall*)(void* g, void* edx, float l, float t, float r, float b, uint32_t colour);
@@ -155,7 +157,7 @@ int buildings_not_players() {
         uint8_t* v = at<uint8_t*>(o, O_VID);
         if (!v || (at<uint32_t>(o, O_FLAGS) & REMOVED)) return;
         const int nvid = at<int>(v, V_NVID);
-        if ((nvid == 102 || nvid == 104 || nvid == 162 || nvid == 165) && ((at<uint32_t>(o, O_FLAGS) >> 10) & 3) != 0) ++n;
+        if ((nvid == 102 || nvid == 104 || nvid == 162 || nvid == 165) && army_of(o) != player_army(0)) ++n;
     });
     return n;
 }
@@ -178,7 +180,7 @@ void target_mark_level_loaded(void* w, bool held) {
         take_mark(o);
         uint8_t* v = at<uint8_t*>(o, O_VID);
         if (v && k <= 2 && g_show[k] && !(at<uint32_t>(o, O_FLAGS) & REMOVED))
-            g_shown.push_back({o, at<int>(v, V_NVID), k, static_cast<int>((at<uint32_t>(o, O_FLAGS) >> 10) & 3)});
+            g_shown.push_back({o, at<int>(v, V_NVID), k, army_of(o)});
     });
     g_seen[1] = g_seen[2] = -1;
     g_drawn_logged = false;
@@ -229,8 +231,12 @@ void target_mark_draw() {
             if (!v || at<int>(v, V_NVID) != t.nvid) continue;
             if (reinterpret_cast<ObjInt_t>(OBJECT_GET_HP255)(t.o, nullptr) <= 0) continue;
             if (t.kind == target_mark::DESTROY && !reinterpret_cast<ShowsInfo_t>(WORLD_SHOWS_UNIT_INFO)(w, nullptr, t.o)) continue;
-            const int army = static_cast<int>((at<uint32_t>(t.o, O_FLAGS) >> 10) & 3), captor = t.kind == target_mark::DESTROY ? 0 : 1;
-            if (army == captor && t.army != captor) continue;
+            // taken by the side it counts for: one to destroy by the player (the first player's army), one to
+            // defend by the player's enemy in the goals (the roles' foes, army_roles.h)
+            const int army = army_of(t.o), player = player_army(0);
+            if (t.kind == target_mark::DESTROY ? army == player && t.army != player
+                                               : army_foe_of(player, army) && !army_foe_of(player, t.army))
+                continue;
             drawn.push_back({t.o, t.kind});
         }
     }

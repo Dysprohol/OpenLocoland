@@ -40,7 +40,8 @@
 //   never waited for. A different hash is written to the log as DESYNC (LOCOFIX_MP_STRICT=1: the game ends).
 // - The interface's "the player is army 0" (docs/dev/lockstep-design.md, section 7), the local army's instead (as
 //   before for army 0): Player_CanSelect, Player_HandleMouse's own target, Player_CanBuild's money check (every
-//   army), and the four enemy tests (through factions.cpp's g_factions_enemy_bits). Train_GoToNearestRepair is
+//   army). The four enemy tests are factions.cpp's in every game: the roles' table (army_roles.h) says what the
+//   local player's click attacks - in a match the other player's army. Train_GoToNearestRepair is
 //   repair_choice.cpp's always: the train's own army's repair points first, the same rule for both armies.
 // - PvP in the scripts: maps\script\pvp.lgc opens as pvp_on.lgc (#define PVP 1, options.cpp), pvp_tact.lgc has
 //   the match's rules and result; LocalArmy() (extern 199, restart.cpp) only picks the end screen. The script
@@ -92,7 +93,6 @@
 
 extern "C" int g_det_phase;           // determinism.cpp: the phase of the frame ('i' while Player_HandleInput runs)
 extern "C" int g_mp_army = 0;         // the local army, for the naked stubs below
-extern "C" uint32_t g_factions_enemy_bits;   // factions.cpp: the army bits of the player's enemy (its enemy tests)
 
 // The match held (docs/dev/lockstep-design.md section 14): GameWorld_Run's choice between the world's objects and
 // the menu's alone (0x423afb: test byte [edi+4],0x10 / je 0x423b1d - the engine's paused game) takes the menu's also
@@ -1221,6 +1221,8 @@ bool g_mp_installing = false;
 std::string g_hook_error;
 bool mp_installing() { return g_mp_installing; }
 bool factions_enemy_tests();   // factions.cpp: its enemy_test answers the player's four tests of the enemy
+bool factions_army_test();     // factions.cpp: its may_target answers Object_FindTarget's army test
+void army_roles_players_changed();   // army_roles.cpp: the roles' table computed again, with the match's players
 void mp_hook_missing(const char* what) {
     patch::log("mp: %s - the match will not start", what);
     if (g_hook_error.empty()) g_hook_error = what;
@@ -4337,19 +4339,16 @@ void install_mp() {
     if (patch::check(0x4323b7, money_army0, sizeof money_army0)) { const uint8_t nops[] = {0x90, 0x90}; patch::write(0x4323b7, nops, 2); ++fixes; }
     else mp_hook_missing("Player_CanBuild's money of army 0 is not as expected");
     // the simulation's rules of army 0 for both armies (docs/dev/lockstep-design.md, section 7): a car of one's own
-    // army spares its train, and no one fires at the neutrals' trains on its own (factions.cpp's may_target; here also
-    // the engine's own test, in case factions.cpp did not take it over: je -> jmp, the neutral is not a target)
+    // army spares its train. Who fires at whom on its own is the roles' table in every game (factions.cpp's
+    // may_target): in a match no army is the computer's that builds and attacks, so no one fires at the neutrals'
+    // trains on its own. The engine's own army test knows one player - no match on it
     int sim = 0;
+    if (factions_army_test()) ++sim;
+    else mp_hook_missing("Object_FindTarget's army test is not as expected");
     const uint8_t own_cars[] = {0x8B, 0x47, 0x28, 0xF6, 0xC4, 0x0C, 0x75, 0x16, 0x8B, 0x46, 0x1C, 0x83, 0x78, 0x10, 0x15,
                                 0x75, 0x0D, 0x6A, 0x00, 0x8B, 0xCE, 0xE8, 0xA6, 0xDE, 0xFB, 0xFF, 0x85, 0xC0, 0x75, 0x25};
     if (patch::check(0x44a120, own_cars, sizeof own_cars)) { patch::write_call(0x44a120, nullptr, 0, reinterpret_cast<void*>(&mp_own_cars), 5, true); ++sim; }
     else mp_hook_missing("Object_FindTarget's test of army 0's cars is not as expected");
-    const uint8_t neutral_trains[] = {0x0F, 0x84, 0x8C, 0x01, 0x00, 0x00};   // je 0x44a163 (World flag 2 off)
-    if (patch::check(0x449fd1, neutral_trains, sizeof neutral_trains)) {
-        const uint8_t never[] = {0xE9, 0x8D, 0x01, 0x00, 0x00, 0x90};          // jmp 0x44a163
-        patch::write(0x449fd1, never, sizeof never);
-        ++sim;
-    } else mp_hook_missing("Object_FindTarget's test of the neutrals' trains is not as expected");
     const uint8_t coupling[] = {0x8B, 0x43, 0x28, 0xF6, 0xC4, 0x0C, 0x74, 0x07};   // ... / je 0x40ad0b
     if (patch::check(0x40acfc, coupling, sizeof coupling)) { patch::write_call(0x40acfc, nullptr, 0, reinterpret_cast<void*>(&mp_coupling_army), 6); ++sim; }
     else mp_hook_missing("Engine_HandleContact's test of army 0's cars is not as expected");
@@ -4423,19 +4422,14 @@ void install_mp() {
             ++fixes;
         else mp_hook_missing("GameWorld_Run's vtable slot is not as expected - one step a picture");
     }
-    g_factions_enemy_bits = static_cast<uint32_t>(1 - g_army) << 10;   // the four tests factions.cpp took over
-    const uint8_t enemy_army1[] = {0x3D, 0x00, 0x04, 0x00, 0x00};   // cmp eax,0x400: "the enemy is army 1" -> the other army
-    for (uintptr_t site : {uintptr_t(0x431919), uintptr_t(0x431a1c), uintptr_t(0x4320be), uintptr_t(0x432125)})
-        if (patch::check(site, enemy_army1, sizeof enemy_army1)) {
-            const uint32_t enemy = static_cast<uint32_t>(1 - g_army) << 10;
-            patch::write(site + 1, &enemy, 4);
-            ++fixes;
-        } else if (!factions_enemy_tests())   // factions.cpp takes the four over in every game, from g_factions_enemy_bits
-            mp_hook_missing("a test of the enemy army 1 is not as expected");
+    // "the enemy is army 1" (0x431919, 0x431a1c, 0x4320be, 0x432125): factions.cpp's four tests in every game, by
+    // what the local player's click attacks in the roles' table - a match's other player
+    if (!factions_enemy_tests()) mp_hook_missing("a test of the enemy army 1 is not as expected");
     g_mp_installing = false;
     g_on = true;
-    patch::log("mp: %d interface checks of army 0 made the local army's here, the enemy tests through factions.cpp (%s); "
-               "%d of 5 rules of army 0 for both armies (targeting, coupling)", fixes, g_factions_enemy_bits ? "army 1" : "army 0", sim);
+    army_roles_players_changed();   // the match's players are the level's (mp_player_army)
+    patch::log("mp: %d interface checks of army 0 made the local army's here, the enemy tests by the roles (factions.cpp); "
+               "%d of 5 rules of army 0 for both armies (targeting, coupling)", fixes, sim);
     patch::log("mp: army %d, %s, seed %s, turn %u steps, delay %s; %d of %zu functions and %zu Action slots as commands",
                g_army, g_net ? (g_hosting ? "hosting" : "joining") : "loopback", seed.c_str(), TURN_STEPS,
                g_net ? "at the handshake" : (std::to_string(DELAY) + " turns").c_str(), hooked,

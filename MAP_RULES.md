@@ -576,8 +576,8 @@ no mission script makes one fight back; a neutral fort or mining plant changes a
 captured (`F162_0` of `ai_default_event.lgc`, to the army of the train that took it).
 
 **A map of the editor** (`#define FACTIONS 1` in its settings - the editor writes it, the template
-has it - read by LocoFix `factions.cpp` as the level loads; a map without it keeps the engine's
-rules):
+has it - read by LocoFix as the level loads, into the armies' roles (`army_roles.cpp`; `factions.cpp`
+plays them); a map without it keeps the engine's rules):
 - **A neutral never fires first.** When a unit of another army damages a neutral object (a shot's
   explosion, `Object_Action` 15, the projectile has its shooter's army), that object and every armed
   neutral that sees it (within its weapon's detect range) answer that army - only that one, as a

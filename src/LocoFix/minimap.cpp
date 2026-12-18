@@ -74,6 +74,7 @@
 // a map of the editor (FACTIONS, factions.cpp) army 3 is the pirates, who fight every side: their dots are a mid grey
 // there (their colour; black, as first chosen, hardly showed on the dark green) (pirate_color, at the two loads of the colour of armies 2 and 3); what is drawn of them stays the engine's.
 // In the campaign army 3 is the money crates and the reinforcements' point locomotive: the engine's colour.
+#include "army_roles.h"
 #include "patch.h"
 #include "perf.h"
 #include "profile.h"
@@ -88,7 +89,6 @@ int interface_scale_for_window();
 bool zoom_view_world_view(float& w, float& h);   // zoom_view.cpp: the world's view while drawn in its second pass
 bool zoom_view_defer_brighten(float l, float t, float r, float b, uint32_t color);
 double zoom_view_room();
-bool factions_pirates();   // factions.cpp
 int player_side();         // army_colours.cpp
 int army_shows(int army);  // army_colours.cpp
 // the car to bring's place (delivery_mark.cpp) among the dots
@@ -695,7 +695,7 @@ constexpr uintptr_t DRAW_OTHER_BUILDING = 0x405c08;   // mov edx,[0x4a95a0] (a b
 uint32_t __cdecl other_army_color(const uint8_t* o) {
     const int army = (at<uint32_t>(const_cast<uint8_t*>(o), 0x28) >> 10) & 3;
     const int colour = army_shows(army);
-    if (colour == 3 && army == 3 && !factions_pirates()) return exe_colour(OTHER_ARMY_COLOR);   // the campaign's
+    if (colour == 3 && army == 3 && !army_roles_editor_rules()) return exe_colour(OTHER_ARMY_COLOR);   // the campaign's
     return side_dot(colour, false);
 }
 

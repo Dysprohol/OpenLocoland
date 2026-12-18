@@ -1,7 +1,6 @@
-// The factions of an editor map: the neutrals (army 2) fight only whoever attacks them, the
-// pirates (army 3) fight every side. Only on a map whose script has `#define FACTIONS 1` (the
-// editor writes it into the settings' block of every map it saves, editor_mission.cpp; the
-// template has it); the campaign's maps keep the engine's rules.
+// The fight between the armies, as the roles' table has it (army_roles.h): who a unit firing on its own may take
+// as its target, the grudge of an army that only answers, and what the player's click attacks. The table says how
+// each army stands to each other - Fires, Answers or Never; nothing here tests an army's number.
 //
 // The engine's rules. Object_FindTarget (0x449ea0) is where a unit firing on its own (behave bit
 // 0, BEH_AGGRESSIVE: Unit_Action, Engine_UpdateAttack, the balloons and the planes) picks its
@@ -9,26 +8,27 @@
 // candidate of another army - or of any army when the shooter's weapon has flag 0x80 -, not one
 // whose VID has flag 0x20000 (hidden), and of army 2 only with that weapon flag, or for a shooter
 // of army 1 at a train (spriteClass 0x15) after script SetEnemyCanAttackNeutralTrains (World
-// flags 0x2). (In the network mode never: neither player's units fire at the neutrals on their
-// own, mp.cpp.) So no one fires at a neutral on its own, a neutral with BEH_AGGRESSIVE fires at
-// ours, the enemy and the pirates alike, and the pirates fire at ours and the enemy but not at the
-// neutrals. A shot hurts through the death explosion of its projectile, Object_Action case 15
+// flags 0x2). So in the original no one fires at a neutral on its own, a neutral with BEH_AGGRESSIVE
+// fires at ours, the enemy and the pirates alike, and the pirates fire at ours and the enemy but not at
+// the neutrals. A shot hurts through the death explosion of its projectile, Object_Action case 15
 // (0x447cc3 ...): every object in the explosion's box gets ACT_DAMAGE 85 (var1 the damage, var2
 // the projectile, created with its shooter's army by Object_Construct) at 0x447ea0 (with a damage
 // radius, Vid flag 0x4000000) or 0x447eb2 (the whole damage).
 //
-// On a map with FACTIONS:
-//  - the army test is ours (may_target): a neutral shooter takes only a candidate of an army that
-//    provoked it (grudge, below); a neutral candidate is taken by the pirates always and by an
-//    army it holds a grudge against; the rest is the engine's test, unchanged;
-//  - a hit of a neutral by another army (note_hit, before each ACT_DAMAGE of an explosion) gives
-//    the neutral object hit, and every armed neutral that sees it (within its weapon's
-//    detectRange, the octagonal distance of Object_FindTarget), a grudge against that army: they
-//    answer that army - only that one - from then on, and its units may take them as targets
-//    too. A grudge lasts to the end of the level. A neutral without BEH_AGGRESSIVE (the editor's
-//    NEVER) never fires on its own.
-// A map without FACTIONS runs the original test exactly (may_target's last lines) and records no
-// grudges.
+// Here, in every game:
+//  - the army test is the table's (may_target, army_target_rule): a unit takes a candidate of an army its
+//    own Fires at; of an army it only Answers when the unit holds a grudge against that army (below); of an
+//    army it Counters (a map without a table: the war's sides at an army that only answers) when the candidate
+//    holds a grudge against the unit's army; of an army it Never fires at, never - and the computer's
+//    guns nobody's trains where the level's script lets them. A map without a table of its own has the
+//    original's stances, with the editor's FACTIONS / FACTIONS_PEACEFUL where it has them (army_roles.cpp);
+//  - a hit by an army that the object's army only Answers (note_hit, before each ACT_DAMAGE of an
+//    explosion) gives the object hit, and every armed unit of its army that sees it (within its weapon's
+//    detectRange, the octagonal distance of Object_FindTarget), a grudge against that army: they answer
+//    that army - only that one - from then on, and its units may take them as targets too. A grudge lasts
+//    to the end of the level. A unit without BEH_AGGRESSIVE (the editor's NEVER) never fires on its own.
+// The original's table has no army that Answers, so a map without FACTIONS runs the engine's test exactly
+// and records no grudges.
 //
 // The player's mouse. Player_HandleMouse picks the cursor and the right click's order by the army of
 // the object under the cursor: an object of the enemy (army 1) - or a train of the neutrals - of
@@ -37,22 +37,18 @@
 // clash 0x97); a repair point (VID 104) of any army but the enemy's is a place to be repaired at
 // (cursor 4, a move there). Player_HandleInput does not take a hidden object of the enemy (VID flag
 // 0x20000: the mines) as the one under the cursor, and a click on an object of the enemy does not
-// send it ACT 9 (the click it answers). The four tests are `and eax,0xc00 / cmp eax,0x400`; on a map
-// with FACTIONS army 3 - the pirates, who fight every side - passes them as the enemy
-// (enemy_test), so the player sees and handles the pirates as an enemy: the same cursors and
-// orders, the attack cursor exactly where the right click attacks. The pirates that answer only
-// whoever attacks them (FACTIONS_PEACEFUL) are attacked by a right click as well (the hit gives
-// them the grudge above), so they get the attack cursor too. The neutrals and every army of a map
-// without FACTIONS keep the engine's tests.
+// send it ACT 9 (the click it answers). The four tests are `and eax,0xc00 / cmp eax,0x400`; here "the
+// enemy" is an army the local player's click attacks (enemy_test: the table's `attacks` of the local
+// player's army) - in the single game the computer's enemy, and the pirates of a map with FACTIONS
+// whichever way they fight (a hit gives the peaceful ones their grudge); in a network match the other
+// player's army as well. The neutrals keep the engine's own test of their trains.
 #include "patch.h"
 
 #include <cstdint>
-#include <cstdlib>
-#include <fstream>
-#include <string>
 #include <unordered_map>
 
-bool mp_on();   // mp.cpp: the network mode
+#include "army_roles.h"
+#include "local_army.h"
 
 namespace {
 
@@ -69,22 +65,14 @@ constexpr size_t V_CLASS = 0x10, V_FLAGS = 0x14, V_LINK = 0x5c, V_WEAPON = 0x404
 constexpr size_t W_KIND = 0x00, W_FLAGS = 0x04, W_DETECT = 0x14;
 constexpr size_t MAP_UNITS_COUNT = 0x38, MAP_UNITS = 0x40;   // the ObjectList at +0x34
 constexpr size_t WORLD_FLAGS = 0x04;
-constexpr int NEUTRAL = 2, PIRATES = 3;
 
 template <typename T> T& at(void* p, size_t offset) {
     return *reinterpret_cast<T*>(static_cast<uint8_t*>(p) + offset);
 }
 
-int army(void* o) { return (at<uint32_t>(o, O_FLAGS) >> 10) & 3; }
+int army(void* o) { return (at<uint32_t>(o, O_FLAGS) >> 10) & (ARMY_COUNT - 1); }
 
-bool g_on = false;   // the level's script has FACTIONS
-// The armies that answer only whoever attacks them (bit n: army n): `#define FACTIONS_PEACEFUL <mask>`
-// of the script, else 4 - the neutrals; the editor sets the neutrals' and the pirates' bits
-// (AiKnobs.peaceful). Ours and the enemy always fight each other.
-unsigned g_peaceful = 4;
-bool peaceful(int a) { return ((g_peaceful >> a) & 1) != 0 && a > 1; }
-
-// The armies a neutral object answers (bit n: army n), with its VID: an object made later at the
+// The armies an object answers (bit n: army n), with its VID: an object made later at the
 // same address is another one. The entry goes with its object (factions_object_deleted, from
 // script_refs.cpp's Object_Destruct): with only the VID as a check, a new object of the same VID at a
 // freed object's address took its grudge - where an address is free again differs between two
@@ -135,13 +123,14 @@ float distance(void* a, void* b) {   // Object_FindTarget's: the longer side and
     return dx > dy ? dx + dy * 0.5f : dy + dx * 0.5f;
 }
 
-// Before an explosion damages `target`: a neutral hit by another army holds a grudge against it,
-// and so does every armed neutral that sees it.
+// Before an explosion damages `target`: an object hit by an army that its own army only answers holds a
+// grudge against it, and so does every armed unit of its army that sees it. Per object damaged: one read of
+// the table (no army of the original's table answers: nothing more is done there).
 void __cdecl note_hit(void* target, void* source) {
-    if (!g_on || !target || !source || !peaceful(army(target))) return;
+    if (!target || !source) return;
     const int side = army(target);
     const int by = army(source);
-    if (by == side) return;
+    if (by == side || army_stance(side, by) != ArmyStance::Answers) return;
     add_grudge(target, by);
     void* map = *reinterpret_cast<void**>(G_OBJECT_MAP);
     if (!map) return;
@@ -160,25 +149,24 @@ void __cdecl note_hit(void* target, void* source) {
 // it keeps the engine's test. Before 2026-12-03 a map whose pirates answer only whoever attacks them
 // (FACTIONS_PEACEFUL with bit 3) made every crate of army 3 one of those pirates - no train could ever take it.
 constexpr int VID_CRATE = 169;
+constexpr int B_ENGINE = 0x15;   // a train's car
 
-// Object_FindTarget's army test: 1 when `shooter` may take `target` (see above).
+// Object_FindTarget's army test: 1 when `shooter` may take `target` (see above). Per candidate of every unit that
+// looks for a target: a few reads of the two objects and one of the roles' table; the grudges are looked up only
+// for a pair that does not fire on its own, and only while the level has any.
 int __cdecl may_target(void* shooter, void* target) {
     const int from = army(shooter), to = army(target);
     void* vid = at<void*>(target, O_VID);
-    const bool any_army = (at<uint32_t>(at<void*>(at<void*>(shooter, O_VID), V_WEAPON), W_FLAGS) & 0x80) != 0;
+    void* own = at<void*>(shooter, O_VID);
+    const bool any_army = (at<uint32_t>(at<void*>(own, V_WEAPON), W_FLAGS) & 0x80) != 0;
     if (from == to && !any_army) return 0;
     if (at<uint32_t>(vid, V_FLAGS) & 0x20000) return 0;
-    // the network mode: no side fires at the neutrals' trains on its own - army 1 is a player there, not the computer
-    const bool neutral_trains = !mp_on() && (at<uint32_t>(*reinterpret_cast<void**>(G_WORLD), WORLD_FLAGS) & 2) != 0 &&
-                                from == 1 && at<int>(vid, V_CLASS) == 0x15;
-    const bool crate = at<int>(at<void*>(shooter, O_VID), 4) == VID_CRATE;   // Vid.nvid
-    if (g_on && !crate) {   // a peaceful army fires only at whom it holds a grudge against; an army against all sides
-                  // (neither ours nor the enemy, not peaceful) fires at the peaceful ones too
-        if (peaceful(from)) return holds_grudge(shooter, to);
-        if (peaceful(to)) return from > 1 || any_army || (to == NEUTRAL && neutral_trains) || holds_grudge(target, from);
-        return 1;
+    switch (army_target_rule(from, to, any_army, at<int>(own, 4) == VID_CRATE, at<int>(vid, V_CLASS) == B_ENGINE)) {   // Vid.nvid
+    case ArmyTarget::Yes: return 1;
+    case ArmyTarget::ShooterGrudge: return !g_grudges.empty() && holds_grudge(shooter, to);
+    case ArmyTarget::TargetGrudge: return !g_grudges.empty() && holds_grudge(target, from);
+    default: return 0;
     }
-    return to != NEUTRAL || any_army || neutral_trains;
 }
 
 uintptr_t g_army_test_passed = ARMY_TEST_PASSED, g_not_a_target = NOT_A_TARGET;
@@ -228,14 +216,19 @@ __declspec(naked) void hit_whole() {
     }
 }
 
-// The army bits of the player's enemy: army 1 (0x400); the network mode (mp.cpp) makes it the other army's, so
-// the player of army 1 sees and handles army 0 as the enemy.
-extern "C" uint32_t g_factions_enemy_bits = 0x400;
-bool g_enemy_tests_taken = false;   // ENEMY_TESTS below go through enemy_test (mp.cpp asks: factions_enemy_tests())
+bool g_army_test_taken = false;     // Object_FindTarget's army test goes through may_target
+bool g_enemy_tests_taken = false;   // ENEMY_TESTS below go through enemy_test
 
-// The player's tests of the enemy, `and eax,0xc00 / cmp eax,0x400` (eax the object's flags): the same
-// flags for the jumps after it, with the pirates of a FACTIONS map as the enemy. eax is the army's
-// bits after it, as there (0x400 for the pirates; only the tests use it).
+// Whether the local player's click attacks an object with these army bits (its flags & 0xc00). The interface's
+// question, of the local player's army (local_army.h): asked for the object under the cursor, once a frame and at
+// a click - two reads of the table.
+int __cdecl click_attacks(uint32_t army_bits) {
+    return army_attacks(local_army(), static_cast<int>(army_bits >> 10)) ? 1 : 0;
+}
+
+// The player's tests of the enemy, `and eax,0xc00 / cmp eax,0x400` (eax the object's flags): the zero flag for the
+// je / jne after each, set when the local player's click attacks the object's army. eax is the object's army bits
+// after it, as there: two of the places go on to test them for the neutrals' trains.
 constexpr uintptr_t ENEMY_TESTS[] = {
     0x431914,   // Player_HandleMouse: a repair point not of the enemy repairs
     0x431a17,   // Player_HandleMouse: the enemy's object, or the neutrals' train, is attacked
@@ -246,72 +239,37 @@ constexpr uintptr_t ENEMY_TESTS[] = {
 __declspec(naked) void enemy_test() {
     __asm {
         and eax, 0xc00
-        cmp eax, 0xc00
-        jne compare
-        cmp byte ptr [g_on], 0
-        je compare
-        mov eax, g_factions_enemy_bits
-    compare:
-        cmp eax, g_factions_enemy_bits
+        push ecx
+        push edx
+        push eax            // kept: the army bits
+        push eax
+        call click_attacks
+        add esp, 4
+        cmp eax, 1          // the zero flag: attacked
+        pop eax             // (pop leaves the flags)
+        pop edx
+        pop ecx
         ret
     }
 }
 
-// The value of `#define FACTIONS_PEACEFUL <n>` of the map's script, `fallback` without it.
-unsigned script_peaceful(const char* map, unsigned fallback) {
-    std::string path = map ? map : "";
-    const size_t dot = path.find_last_of('.');
-    if (dot == std::string::npos) return fallback;
-    std::ifstream in(patch::game_folder() + path.substr(0, dot) + ".lgc");
-    static const std::string KEY = "#define FACTIONS_PEACEFUL";
-    std::string line;
-    while (std::getline(in, line)) {
-        const size_t start = line.find_first_not_of(" \t");
-        if (start == std::string::npos || line.compare(start, KEY.size(), KEY) != 0) continue;
-        const std::string rest = line.substr(start + KEY.size());
-        if (!rest.empty() && (rest[0] == ' ' || rest[0] == '\t')) return static_cast<unsigned>(std::strtoul(rest.c_str(), nullptr, 0)) & 15u;
-    }
-    return fallback;
-}
-
-// `#define FACTIONS 1` on a line of its own in the map's script (<map>.lgc).
-bool script_has_factions(const char* map) {
-    std::string path = map ? map : "";
-    const size_t dot = path.find_last_of('.');
-    if (dot == std::string::npos) return false;
-    std::ifstream in(patch::game_folder() + path.substr(0, dot) + ".lgc");
-    std::string line;
-    while (std::getline(in, line)) {
-        while (!line.empty() && (line.back() == '\r' || line.back() == ' ' || line.back() == '\t')) line.pop_back();
-        size_t start = line.find_first_not_of(" \t");
-        if (start != std::string::npos && line.compare(start, std::string::npos, "#define FACTIONS 1") == 0) return true;
-    }
-    return false;
-}
-
 }  // namespace
 
-// mp.cpp: the four tests of the enemy (ENEMY_TESTS) go through enemy_test, so its own patch of them is not needed.
+// army_roles.cpp: whether the level's script let the computer's guns take nobody's trains (the script's
+// SetEnemyCanAttackNeutralTrains: World flags 0x2 - the engine's state, which nothing but the roles' rule asks).
+bool engine_neutral_trains() {
+    void* world = *reinterpret_cast<void**>(G_WORLD);
+    return world && (at<uint32_t>(world, WORLD_FLAGS) & 2) != 0;
+}
+
+// mp.cpp: a match needs both - the engine's own tests know one player, army 0, and one enemy, army 1.
+bool factions_army_test() { return g_army_test_taken; }
 bool factions_enemy_tests() { return g_enemy_tests_taken; }
 
 void factions_object_deleted(void* object) { g_grudges.erase(object); }
 
-// Whether army 3 of this level is the editor's pirates (FACTIONS): minimap.cpp draws them black.
-// In the campaign army 3 is the money crates and the reinforcements' point locomotive.
-bool factions_pirates() { return g_on; }
-// The armies that answer only whoever attacks them (army_roles.cpp), 0 on a map without FACTIONS.
-unsigned factions_peaceful() { return g_on ? g_peaceful : 0; }
-
-// frame_limit.cpp's Level_Load wrapper, before a level loads.
-void factions_level_loading(const char* map) {
-    g_grudges.clear();
-    const bool was = g_on;
-    g_on = script_has_factions(map);
-    g_peaceful = g_on ? script_peaceful(map, 4) : 4;
-    if (g_on || was)
-        patch::log("factions: %s %s, peaceful armies mask %u", map ? map : "?", g_on ? "- the editor's rules (FACTIONS)" : "- the engine's rules",
-                   g_peaceful);
-}
+// frame_limit.cpp's Level_Load wrapper, before a level loads: no grudge outlives its level.
+void factions_level_loading() { g_grudges.clear(); }
 
 void install_factions() {
     // mov ecx,[edi+0x28] / mov eax,[esi+0x28] / mov ebp,ecx / xor ebp,eax / test ebp,0xc00 / jne +0x13
@@ -331,12 +289,13 @@ void install_factions() {
     patch::write_call(ARMY_TEST, nullptr, 0, reinterpret_cast<void*>(&army_test), 5, true);   // the rest is never reached
     patch::write_call(HIT_RADIUS, nullptr, 0, reinterpret_cast<void*>(&hit_radius), sizeof radius, false);
     patch::write_call(HIT_WHOLE, nullptr, 0, reinterpret_cast<void*>(&hit_whole), sizeof whole, false);
+    g_army_test_taken = true;
 
     // and eax,0xc00 / cmp eax,0x400
     const uint8_t enemy[] = {0x25, 0x00, 0x0C, 0x00, 0x00, 0x3D, 0x00, 0x04, 0x00, 0x00};
     for (uintptr_t a : ENEMY_TESTS)
         if (!patch::check(a, enemy, sizeof enemy)) {
-            patch::log("skipped the pirates as the player's enemy: unexpected bytes at %08X", static_cast<unsigned>(a));
+            patch::log("skipped the player's enemy by the roles: unexpected bytes at %08X", static_cast<unsigned>(a));
             return;
         }
     for (uintptr_t a : ENEMY_TESTS) patch::write_call(a, nullptr, 0, reinterpret_cast<void*>(&enemy_test), sizeof enemy, false);
