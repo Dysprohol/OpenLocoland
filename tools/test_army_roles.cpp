@@ -320,10 +320,30 @@ static void own_table() {
           "out of the range");
 }
 
+// The hidden objects (unit_info.cpp, changes.md 403): a player is shown its own army's and its allies', never
+// another's - in a match the other player's, alone the enemy's, the neutrals' and the pirates'.
+void hidden_objects() {
+    g_mp = true;
+    army_roles_set(ArmyMapRules());
+    check(army_sees_hidden(0, 0) && !army_sees_hidden(0, 1) && army_sees_hidden(1, 1) && !army_sees_hidden(1, 0) &&
+              !army_sees_hidden(0, 2) && !army_sees_hidden(1, 3) && !army_sees_hidden(0, 4) && !army_sees_hidden(0, -1),
+          "match: the hidden objects");
+    g_mp = false;
+    army_roles_set(ArmyMapRules());
+    check(army_sees_hidden(0, 0) && !army_sees_hidden(0, 1) && !army_sees_hidden(0, 2) && !army_sees_hidden(0, 3),
+          "single game: the hidden objects (army 1's unseen as the original's test; 2 and 3 had no info at all)");
+    // a map's own table: allies are one side, whoever plays them and whichever way the question goes
+    army_roles_set(read("#define ROLE_ARMY0 1\n#define ROLE_ARMY1 2\n#define ROLE_ARMY2 2\n#define ROLE_ARMY3 0\n#define ARMY_ALLIES \"02\"\n"));
+    check(army_sees_hidden(0, 2) && army_sees_hidden(2, 0) && !army_sees_hidden(0, 1) && !army_sees_hidden(0, 3) &&
+              !army_sees_hidden(1, 2) && army_sees_hidden(3, 3),
+          "a table: an ally's hidden objects are seen, both ways");
+    army_roles_set(ArmyMapRules());
+}
 int main() {
     old_maps();
     reader();
     own_table();
+    hidden_objects();
     std::printf("%d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }

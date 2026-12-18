@@ -74,6 +74,9 @@ bool army_fires_at(int army, int other);  // army's units fire on their own at o
 bool army_attacks(int army, int other);   // army's player's click attacks other's objects
 bool armies_allied(int army, int other);
 bool army_foe_of(int army, int other);    // other is army's enemy in the goals and the score
+// What a player of army `viewer` is shown of army's hidden objects (a mine on the rails, VID flag 0x20000; the
+// interface only, unit_info.cpp): its own side's - its own army's and its allies' -, never an enemy's or a third's.
+bool army_sees_hidden(int viewer, int army);
 unsigned armies_of(ArmyControl control);  // the armies with that controller, bit a: army a
 bool army_roles_editor_rules();           // the level's map has the editor's fight rules (FACTIONS); a look asks it
 

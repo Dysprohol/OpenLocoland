@@ -490,7 +490,8 @@ match uses the local army in the interface and the object's own army in the rule
 
 - **The interface:** `Player_CanSelect` (one's own trains and factories), `Player_HandleMouse`'s idea of an enemy for
   an attack order, `Player_CanBuild`'s money check (every army), the flagman's highlight, route and unit numbers,
-  `Unit_DrawInfo` (enemy mines), `World_ShowsUnitInfo`.
+  `World_ShowsUnitInfo`; the units' numbers and activity points and the enemy's hidden mines by the viewing army
+  (`local_army()`) in every game since changes.md 403 (`unit_info.cpp`, armies.md "What a player sees").
 - **Targets:** who fires at whom on its own is the roles' table in every game (`factions.cpp`'s `may_target`,
   armies.md): in a match no army is the computer's that builds and attacks, so nobody targets neutral trains on
   its own whatever `SetEnemyCanAttackNeutralTrains` says; an order to attack a neutral train still works. A match

@@ -173,6 +173,29 @@ the same. unit_limit.cpp now has it count the player's own army's factories (a c
 for the jump as before), and depot_rows.cpp counts likewise. Only the panel's look: a match's test of an order is
 mp.cpp's `within_limits`, by army.
 
+### What a player sees
+
+Unit_Draw (0x44c240, the drawing method of the units' classes) draws a unit's info only when World_ShowsUnitInfo
+(0x41e8b0) lets it: with the key I (World flag 0x400) every unit, else the one under the player's cursor (the player's
++0x24; a unit selected by a click shows nothing more once the cursor leaves it). The info: the health bar (VID 462 by
+Object_GetHp255; nothing for an object without hit points - a fort, a mine; the factory's and the repair point's, VIDs
+102 and 104, the wide one), the second bar (the ammunition, VID 461 by Unit_GetAmmo255; the factory's progress), the
+unit's number (+0x84) and the activity point (Unit_GetBehaveIndicator, a car of class 0x15). The original drew nothing
+for armies 2 and 3, the bars for army 1, the number and the point for army 0 alone, and hid army 1's hidden objects
+(VID flag 0x20000, a mine on the rails). unit_info.cpp, in every game:
+
+| | the viewing player's army | another army (any of 0-3) |
+|---|---|---|
+| health and second bar | yes | yes (before: army 1 only; 2 and 3 nothing) |
+| number, activity point | yes | no (they are the player's orders; the game never showed another's) |
+| a hidden object | yes | only an ally's (`army_sees_hidden`) |
+
+The viewing army is `local_army()` (`World.army`: 0 alone, the local army in a match), and whose hidden objects it is
+shown is a read of the table: its own army's and its allies' (`ARMY_ALLIES` on a map with a table of its own; no map
+without one has allies). The match's
+own patches of these tests are gone from mp.cpp. Only the drawing changes: the bars' pictures take their random numbers
+from the presentation's generator (draw_random.cpp), so no step of the game differs (changes.md 403).
+
 ### Tests
 
 `tools/test_army_roles.py` builds `tools/test_army_roles.cpp` with the module. It holds the rules as LocoFix had them

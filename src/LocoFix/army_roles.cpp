@@ -373,6 +373,7 @@ bool army_fires_at(int army, int other) { return has(army_role(army).fires, othe
 bool army_attacks(int army, int other) { return has(army_role(army).attacks, other); }
 bool armies_allied(int army, int other) { return has(army_role(army).allies, other); }
 bool army_foe_of(int army, int other) { return has(army_role(army).foes, other); }
+bool army_sees_hidden(int viewer, int army) { return army >= 0 && army < ARMY_COUNT && (army == viewer || armies_allied(viewer, army)); }
 
 unsigned armies_of(ArmyControl control) {
     const Table& t = table();

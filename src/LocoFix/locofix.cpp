@@ -80,6 +80,7 @@ void install_level_save();
 void install_editor();
 void install_delivery_mark();
 void install_target_mark();   // target_mark.cpp
+void install_unit_info();     // unit_info.cpp
 void install_water_regions();   // water_regions.cpp
 void restart_wait();
 void install_options();
@@ -298,6 +299,7 @@ BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID) {
         install_editor();   // after screen scaling: its window procedure goes in front
         install_delivery_mark();   // after the editor: the scene's wrapper of its own out of editor mode (delivery_mark.cpp)
         install_target_mark();     // the WIN CONDITIONS' targets shown in play (target_mark.cpp)
+        install_unit_info();       // the units' bars for every army, the marks for the viewing army (unit_info.cpp)
         install_water_regions();   // a water's region holds no walker (water_regions.cpp)
         install_level_save();
         install_test_map();
