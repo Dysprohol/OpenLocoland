@@ -68,7 +68,7 @@ void show_details(HWND dialog, const Window& w) {
     std::wstring text;
     if (page.rows.empty()) text = page.empty;
     else if (picked >= 0 && picked < static_cast<int>(page.rows.size())) text = page.rows[picked].details;
-    else text = launcher_text("modlist_pick", L"Pick a row to see all about it here.");
+    else text = page.pick.empty() ? launcher_text("modlist_pick", L"Pick a row to see all about it here.") : page.pick;
     SetDlgItemTextW(dialog, ID_DETAILS, text.c_str());
 }
 

@@ -183,6 +183,15 @@ def model_script_pop_object(flags, value, text, count=1):
     return model_pop_object(flags, value, text, count)
 
 
+def model_pop_object_safe(flags, value, text, count=1):
+    """LocoFix's World_PopObject / Script_PopObject (world_script.h, since 2026-12-17): the same, but a value that is
+    not an object gives 0 - the original's number of any value is what the engine then called through -, and so does
+    one marked as an object that is also a text (a forged mark: it reads as the text's digits). Whether the number is a
+    live object is the game's to say (live_objects.cpp); this harness has no world, so every one is taken."""
+    result, left, reported = model_pop_object(flags, value, text, count)
+    return (result if flags & 0x10 and not flags & 1 and value != 0 else 0), left, reported
+
+
 def model_pop_vid(flags, value, text, count=1):
     """World_PopVid: the VID of the number; a number that is not loaded is reported."""
     number, converted = text_number(flags, value, text)
@@ -715,11 +724,13 @@ def main():
             expected = model_pop_vid(*left)
         else:
             expected = model_binary(op, left, right)
-        if cpp[index] != expected:
+        # the deliberate difference: LocoFix's pops of an object give 0 for a value that is no object
+        expected_cpp = model_pop_object_safe(*left) if kind in ("O", "R") else expected
+        if cpp[index] != expected_cpp:
             bad_cpp += 1
             if bad_cpp <= 10:
                 print(f"C++ differs, case {index}: {kind} {op:#x} {left} {right}\n"
-                      f"  expected {expected}\n  got      {cpp[index]}")
+                      f"  expected {expected_cpp}\n  got      {cpp[index]}")
         if not (crashes(op, left, right) or original_undefined(kind, left, right)):
             got = original.run(kind, op, left, right)
             if got != expected:

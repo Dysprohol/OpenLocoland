@@ -61,6 +61,7 @@ int interface_max_for_window();                   // interface_scale.cpp
 int interface_editor_max_for_window();            // interface_scale.cpp: the same for the editor's interface
 bool custom_maps_extern(uint8_t* world, int function);   // custom_maps.cpp: 204-206, the custom maps page
 bool script_safety_extern(uint8_t* world, int function);   // script_safety.cpp: Exec, files and registry of a map's script
+void script_safety_after(uint8_t* world, int function, int count_before);   // script_safety.cpp
 bool briefing_pages_extern(uint8_t* world, int function);   // briefing_pages.cpp: BriefingPages 215, BriefingPageFile 213, BriefingPageText 214
 bool campaigns_extern(uint8_t* world, int function);   // campaigns.cpp: the players' campaigns, 232-236
 bool repair_choice_extern(uint8_t* world, int function);   // repair_choice.cpp: RepairPointFor, 188
@@ -158,7 +159,14 @@ INT_PTR WINAPI DialogBoxParamA_restart(HINSTANCE instance, LPCSTR name, HWND par
 }
 
 // StartEditorMode(string map): pops the map, pushes nothing.
+int __fastcall CallExtern_inner(uint8_t* world, void* edx, int function);
 int __fastcall CallExtern_restart(uint8_t* world, void* edx, int function) {
+    const int before = *reinterpret_cast<int32_t*>(world + WORLD_SCRIPT_COUNT);
+    const int result = CallExtern_inner(world, edx, function);
+    script_safety_after(world, function, before);   // what an order's text named; the values the call took (script_safety.cpp)
+    return result;
+}
+int __fastcall CallExtern_inner(uint8_t* world, void* edx, int function) {
     if (script_safety_extern(world, function)) return 0;   // refused: a map's script reaching outside the game
     if (function == EXTERN_RECALC_GRID_Z) return recalc_grid_z_extern(world);
     if (function == EXTERN_MOUSE_WHEEL) return mouse_wheel_extern(world);

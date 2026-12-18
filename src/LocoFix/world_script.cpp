@@ -11,7 +11,14 @@
 // a text, Script_PopObject the script machine and World_PopVid the text of the caller,
 // so the native versions return 0 there (BUGS.md F9).
 #include "world_script.h"
+#include "guard_time.h"
 #include "patch.h"
+
+#include <string>
+
+bool live_object(uint32_t value);   // live_objects.cpp
+std::string live_object_said(uint32_t value);   // live_objects.cpp
+int script_safety_function();   // script_safety.cpp: the script function being called
 
 namespace {
 
@@ -28,6 +35,17 @@ constexpr uintptr_t CATEGORY_LOGIC = 0x47ed70;         // "LOGIC"
 constexpr uintptr_t TEXT_NOT_UNIT = 0x47f428;         // "this variable is not unit"
 constexpr uintptr_t FORMAT_INVALID_NVID = 0x47f3ec;   // "Invalid nvid %s %i"
 
+// A value marked as an object that is none (world_script.h object_value): said in LocoFix.log, the first ones each.
+long g_not_live = 0;
+void not_live(int32_t value, uint8_t flags) {
+    if (++g_not_live <= 20)
+        patch::log("script safety: a value marked as an object that is %s (0x%08X, flags 0x%02X, %s; function %d) - taken as none",
+                   (flags & 1) ? "a text" : "no live object of the world", static_cast<unsigned>(value), flags,
+                   live_object_said(static_cast<uint32_t>(value)).c_str(), script_safety_function());
+    else if (g_not_live == 21)
+        patch::log("script safety: more values marked as objects that are none - not said");
+}
+
 // The game's log; g_log is read every time, it is set when the game opens the log.
 world::WorldLog game_log() {
     return {*reinterpret_cast<void**>(G_LOG),
@@ -35,7 +53,9 @@ world::WorldLog game_log() {
             reinterpret_cast<world::LogWriteFn>(LOG_WRITE),
             reinterpret_cast<const char*>(CATEGORY_LOGIC),
             reinterpret_cast<const char*>(TEXT_NOT_UNIT),
-            reinterpret_cast<const char*>(FORMAT_INVALID_NVID)};
+            reinterpret_cast<const char*>(FORMAT_INVALID_NVID),
+            &live_object,
+            &not_live};
 }
 
 int __fastcall PopInt(void* ecx_world, void* /*edx*/) {
@@ -47,6 +67,7 @@ char** __fastcall PopString(void* ecx_world, void* /*edx*/) {
 }
 
 int __fastcall PopObject(void* ecx_world, void* /*edx*/) {
+    GuardTimer timer;
     return world::PopObject(static_cast<uint8_t*>(ecx_world), game_log());
 }
 
@@ -56,6 +77,7 @@ void* __fastcall PopVid(void* ecx_world, void* /*edx*/, const char* for_text) {
 }
 
 int __fastcall PopObjectOfScript(void* ecx_script, void* /*edx*/) {
+    GuardTimer timer;
     return world::ScriptPopObject(static_cast<uint8_t*>(ecx_script), game_log());
 }
 

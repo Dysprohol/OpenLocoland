@@ -1544,27 +1544,37 @@ bool import_package(HWND window, const std::string& zip_given, Import mode) {
     // or its objects of those mods would be left out of it - and lost at its next save
     const bool new_mods = mods_found_again_differ();
     if (new_mods) patch::log("exchange: %s brought mods along - they come with the next start of the game", map.c_str());
+    // A map is a script: one short warning, in the import's own message and the status line - no box of its own
+    // (the maintainer's wording of 2026-12-17; script_safety.cpp limits what a script may do, this says why it matters)
+    std::string trust = ui_text("ImportTrust", "Maps contain scripts. Install only maps from people you trust.");
+    bool brings_mods = false;   // a map that brings mods along: the mods' sentence too
+    for (const PackageFile& f : p.files) brings_mods = brings_mods || _strnicmp(f.name.c_str(), "mods\\", 5) == 0;
+    if (brings_mods) trust += std::string(" ") + ui_text("ImportTrustMods", "Mods can contain scripts. Install only mods from people you trust.");
     if (g_menu_import) {   // the main menu's custom maps page: on the page now, nothing to open
+        patch::log("exchange: the import's message adds: %s", trust.c_str());
         if (asks())
             ask(window,
-                new_mods ? ui_printf(ui_format("MenuImportDoneMods", "The map is imported as %s (%s) and is on the custom maps page. "
-                                                                     "It brings mods along, which the game takes in at its next start."),
-                                     map.c_str(), title.c_str())
-                         : ui_printf(ui_format("MenuImportDone", "The map is imported as %s (%s) and is on the custom maps page."),
-                                     map.c_str(), title.c_str()),
+                (new_mods ? ui_printf(ui_format("MenuImportDoneMods", "The map is imported as %s (%s) and is on the custom maps page. "
+                                                                      "It brings mods along, which the game takes in at its next start."),
+                                      map.c_str(), title.c_str())
+                          : ui_printf(ui_format("MenuImportDone", "The map is imported as %s (%s) and is on the custom maps page."),
+                                      map.c_str(), title.c_str())) +
+                    "\n\n" + trust,
                 MB_OK | MB_ICONINFORMATION);
         return true;
     }
+    edit_message_line(trust);
     bool open = !asks() && !new_mods;
     if (asks())
         open = ask(window,
-                   new_mods ? ui_printf(ui_format("ImportDoneMods", "The map is imported as %s (%s) and is on the custom maps page. "
-                                                                    "It brings mods along, which the game takes in as it starts. "
-                                                                    "Start the game again and open the map in the editor now?"),
-                                        map.c_str(), title.c_str())
-                            : ui_printf(ui_format("ImportDone", "The map is imported as %s (%s) and is on the custom maps page. Open it "
-                                                                "in the editor now?"),
-                                        map.c_str(), title.c_str()),
+                   (new_mods ? ui_printf(ui_format("ImportDoneMods", "The map is imported as %s (%s) and is on the custom maps page. "
+                                                                     "It brings mods along, which the game takes in as it starts. "
+                                                                     "Start the game again and open the map in the editor now?"),
+                                         map.c_str(), title.c_str())
+                             : ui_printf(ui_format("ImportDone", "The map is imported as %s (%s) and is on the custom maps page. Open it "
+                                                                 "in the editor now?"),
+                                         map.c_str(), title.c_str())) +
+                       "\n\n" + trust,
                    MB_YESNO | MB_ICONQUESTION) == IDYES;
     if (open && ask_save(window)) {
         if (new_mods) restart_game(true, map, false);
@@ -2309,6 +2319,10 @@ std::string editor_new_map_title() { return ui_text("NewMapTitle", "NEW MAP"); }
 
 // mouse_pan.cpp pans a held level although it is paused.
 bool editor_level_held() { return g_held; }
+
+// script_safety.cpp: while the quick test runs a copy in maps\_run\, the map it is a copy of (a game path), whose folder
+// is its own too (its high scores, its files); "" otherwise.
+std::string editor_run_source() { return g_enabled && g_running ? g_run_origin : std::string(); }
 
 // restart.cpp: the Esc menu's BACK TO THE EDITOR while the level runs inside the editor's own game
 // (Run the level) holds the level again, as Ctrl+R does.

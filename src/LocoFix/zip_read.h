@@ -28,8 +28,9 @@ extern const int DIST_EXTRA[30];
 uint32_t u16(const std::string& d, size_t at);
 uint32_t u32(const std::string& d, size_t at);
 
-// The raw deflate stream `in` unpacked into `out` (`expected`: the size to reserve).
-bool inflate(const std::string& in, std::string& out, size_t expected);
+// The raw deflate stream `in` unpacked into `out` (`expected`: the size to reserve), at most `limit` bytes (more fails).
+bool inflate(const std::string& in, std::string& out, size_t expected, size_t limit);
+bool inflate(const char* in, size_t n, std::string& out, size_t expected, size_t limit);
 
 // Every file of the zip `z` (folders left out), in the order of its central directory; false with
 // `error` ("not a zip file", "a damaged zip file", "a file of the zip ... ") when it cannot be read -

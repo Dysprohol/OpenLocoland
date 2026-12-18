@@ -59,6 +59,12 @@ jobs:
       - name: Match maps (the script's mark, the path rule, the joiner's lookup)
         run: python tools/test_mp_maps.py
 
+      - name: Script safety (what a map's script may write, read and set)
+        run: python tools/test_script_safety.py
+
+      - name: The script functions a script may call (the table of re/symbols.csv and game/)
+        run: python tools/script_externs_table.py --check
+
       - uses: actions/upload-artifact@v4
         with:
           name: LocoFix

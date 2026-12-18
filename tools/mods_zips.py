@@ -48,13 +48,22 @@ def ends_with(name, ext):
     return len(low) > len(ext) and low.endswith(ext)
 
 
+def junk(path):
+    """What a system leaves in a folder it shows (mods_zips.h junk): left out quietly, at any depth."""
+    for part in split(path):
+        low = part.lower()
+        if low in ("__macosx", "desktop.ini", "thumbs.db", "ehthumbs.db", ".ds_store") or low.startswith("._"):
+            return True
+    return False
+
+
 def mod_file(name):
-    return any(ends_with(name, k) for k in MOD_KINDS)
+    return not junk(name) and any(ends_with(name, k) for k in MOD_KINDS)
 
 
 def map_file(name):
     return mod_file(name) or ends_with(name, ".map") or ends_with(name, ".mods") or ends_with(name, ".lst") \
-        or ends_with(name, ".lakes") or ends_with(name, ".band")
+        or ends_with(name, ".lakes") or ends_with(name, ".band") or any(ends_with(name, k) for k in (".ogg", ".dat", ".csv"))
 
 
 def split(name):
@@ -98,9 +107,24 @@ class Zip:
         self.outside = []
 
 
-def scan(z, zf):
+def sizes_fit(method, packed, size):
+    """A file's packed size against its declared size (zip_read.cpp sizes_fit)."""
+    if method == 0:
+        return size == packed
+    if method != 8:
+        return True
+    return size <= packed * 1032 + 1024 and packed <= size + size // 16 + 1024
+
+
+def scan(z, zf, zip_size=None):
     """The zip's mods and maps and their files; z.error when it is not taken at all (mods_zips.h scan)."""
-    infos = [i for i in zf.infolist() if not i.filename.endswith("/")]
+    infos = [i for i in zf.infolist() if not i.filename.endswith("/") and not i.filename.endswith("\\")]
+    packed_total = 0
+    for i in infos:   # zip_read.cpp list_zip: no file's data far from its size, all of them in the zip once
+        packed_total += i.compress_size
+        if not sizes_fit(i.compress_type, i.compress_size, i.file_size) or (zip_size is not None and packed_total > zip_size):
+            z.error = "the zip is damaged"
+            return
     if len(infos) > MAX_FILES:
         z.error = "it has more than 4000 files"
         return
@@ -115,6 +139,8 @@ def scan(z, zf):
         if REFUSED in kinds:
             z.error = "a file's name in it points outside its folder, to a drive or a device: " + i.filename
             return
+        if junk(i.filename):
+            continue
         paths.append((i.filename, parts, SKIPPED in kinds))
     if total > MAX_TOTAL:
         z.error = "it unpacks to more than 200 MB"
@@ -256,7 +282,7 @@ def take(game, take_map):
             z.error = "it cannot be read"
             continue
         with zf:
-            scan(z, zf)
+            scan(z, zf, size)
             if z.error or not z.things:
                 continue
             wanted = {name for t in z.things for _, name in t.files}
@@ -265,6 +291,8 @@ def take(game, take_map):
                 for i in zf.infolist():
                     if i.filename in wanted and i.filename not in data:
                         data[i.filename] = zf.read(i)
+                        if len(data[i.filename]) != i.file_size:
+                            raise zipfile.BadZipFile("not its declared size")
             except (zipfile.BadZipFile, zlib.error, OSError, EOFError, NotImplementedError, RuntimeError):
                 z.error = "the zip is damaged"
                 continue

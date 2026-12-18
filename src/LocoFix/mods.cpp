@@ -1655,6 +1655,12 @@ mods_window::Content window_content() {
     mods.widths = {72, 30, 50, 100, 60};   // the state widest: the longest warnings (Russian) fit
     mods.empty = launcher_text("modlist_no_mods", L"No mods yet. Put a mod's folder, or its zip, into the mods folder: the game takes it in "
                                                   L"at its next start.");
+    // where a mod comes in, one sentence, no box (the maintainer's wording of 2026-12-17): standing in the box under the
+    // list while no row is picked (the window has no free line: its box is the one place with room in every language and
+    // at any DPI), and in the box of a mod taken from a zip at this start, of a zip taken in, of a map whose mods are missing
+    const std::wstring trust = launcher_text("modlist_mods_trust", L"Mods can contain scripts. Install only mods from people you trust.");
+    mods.empty += nl + nl + trust;
+    mods.pick = launcher_text("modlist_pick", L"Pick a row to see all about it here.") + nl + nl + trust;
     for (const Mod& m : g_mods) {
         std::string ignored;
         const auto keys = mods_merge::read_manifest(g_folder + m.rel, ignored).keys;
@@ -1677,12 +1683,16 @@ mods_window::Content window_content() {
             row.tone = Tone::error;
         }
         std::wstring from = launcher_text("modlist_from_folder", L"mods folder");
+        bool from_zip = false;
         if (!m.map.empty()) {
             from = filled("modlist_from_map", L"came with the map %1", utf8(m.map));
         } else {
             for (const mods_zips::ZipSummary& z : g_zips.zips)
                 for (const std::string& id : z.mods)
-                    if (same_id(id, m.folder)) from = filled("modlist_from_zip", L"from %1, at this start", utf8(z.label.substr(z.label.find('\\') + 1)));
+                    if (same_id(id, m.folder)) {
+                        from = filled("modlist_from_zip", L"from %1, at this start", utf8(z.label.substr(z.label.find('\\') + 1)));
+                        from_zip = true;
+                    }
         }
         row.cells = {utf8(m.name), key("version"), key("author"), state, from};
         // why first (logs\mods.txt's line and the warnings), then where it is, its description last: a long
@@ -1692,9 +1702,11 @@ mods_window::Content window_content() {
         size_t shown = 0;
         for (const std::string& n : m.notes)
             if (n.compare(0, 9, "warning: ") == 0 && ++shown <= 20) d += nl + utf8(n);
-        // its script: the launcher comes before any level, so it says when the script is read and where it runs
-        // (mods_scripts.cpp; logs\mods.txt has each map's line once the game has loaded it)
-        if (m.applied) {
+        if (from_zip || !m.map.empty()) d += nl + trust;
+        // its script, whatever the mod's state - so that it is seen before the mod is switched on: the launcher comes
+        // before any level, so it says where it runs (mods_scripts.cpp; logs\mods.txt has each map's line once the game
+        // has loaded it)
+        {
             std::vector<std::string> lgc;
             WIN32_FIND_DATAA fd;
             HANDLE h = FindFirstFileA((g_folder + m.rel + "\\scripts\\*.lgc").c_str(), &fd);
@@ -1710,8 +1722,8 @@ mods_window::Content window_content() {
             std::string files;
             for (const std::string& f : lgc) files += (files.empty() ? "scripts\\" : ", scripts\\") + f;
             if (!files.empty())
-                d += nl + filled("modlist_scripts", L"its script (%1): read as a level loads, again when it has changed; it runs only on "
-                                                    L"the maps that use this mod - logs\\mods.txt says it for each map",
+                d += nl + filled("modlist_scripts", L"Contains a script (%1). It runs only on the maps that use this mod, read again "
+                                                    L"when it has changed - logs\\mods.txt says it for each map.",
                                  utf8(files));
         }
         d += nl + utf8(m.rel) + L" (" + from + L")";
@@ -1758,7 +1770,8 @@ mods_window::Content window_content() {
         if (!problem.empty()) d += nl + utf8(problem);
         if (!missing.empty())
             d += nl + filled("modlist_map_missing_why",
-                             L"Without %1 the map opens without that mod's objects. Put the mod into the mods folder (and tick Mods).", missing);
+                             L"Without %1 the map opens without that mod's objects. Put the mod into the mods folder (and tick Mods).", missing) +
+                 nl + trust;
         row.details = d;
         maps.rows.push_back(row);
     }
@@ -1793,6 +1806,7 @@ mods_window::Content window_content() {
             row.cells = {utf8(z.label), what};
             std::wstring d = utf8(z.label) + L" - " + what;
             for (const std::string& line : z.lines) d += nl + utf8(line);
+            if (!z.mods.empty()) d += nl + trust;
             row.details = d;
             zips.rows.push_back(row);
         }

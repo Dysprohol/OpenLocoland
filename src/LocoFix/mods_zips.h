@@ -74,18 +74,40 @@ inline bool ends_with(const std::string& name, const char* ext) {
     return l.size() > n && l.compare(l.size() - n, n, ext) == 0;
 }
 
+// What a system leaves in a folder it shows, packed along by mistake: a Mac's __MACOSX folder and "._" files, its
+// .DS_Store, and Windows' desktop.ini (a folder's look: an icon it may fetch from another computer) and thumbnail
+// caches. Never a mod's or a map's file: left out quietly, at any depth.
+inline bool junk(const std::string& path) {
+    size_t a = 0;
+    while (a <= path.size()) {
+        size_t b = path.find_first_of("/\\", a);
+        if (b == std::string::npos) b = path.size();
+        const std::string part = lower(path.substr(a, b - a));
+        if (part == "__macosx" || part.compare(0, 2, "._") == 0 || part == "desktop.ini" || part == "thumbs.db" || part == "ehthumbs.db" ||
+            part == ".ds_store")
+            return true;
+        a = b + 1;
+    }
+    return false;
+}
+
 // The kinds of file the game reads from a mod (docs/dev/mods.md "A mod's folder"): tables, texts, scripts, pictures,
-// sounds - nothing that runs.
+// sounds - nothing that runs (nor a system's junk).
 inline bool mod_file(const std::string& name) {
+    if (junk(name)) return false;
     static const char* const kinds[] = {".ini", ".tsv", ".json", ".txt", ".lgc", ".vid", ".png", ".bmp", ".jpg", ".jpeg", ".wav"};
     for (const char* k : kinds)
         if (ends_with(name, k)) return true;
     return false;
 }
 
-// ... and from a map's folder: those and the map, its table of mods' numbers, its lists.
-inline bool map_file(const std::string& name) { return mod_file(name) || ends_with(name, ".map") || ends_with(name, ".mods") || ends_with(name, ".lst") ||
-                                                   ends_with(name, ".lakes") || ends_with(name, ".band"); }
+// ... and from a map's folder: those and the map, its table of mods' numbers, its lists, its waters, and data a map's
+// script reads (.dat, .csv) or plays (.ogg, its music: PlayMusicFile) - nothing that runs. A film (.avi, .wmv), a log
+// (.log) or any other kind stays out.
+inline bool map_file(const std::string& name) {
+    return mod_file(name) || ends_with(name, ".map") || ends_with(name, ".mods") || ends_with(name, ".lst") || ends_with(name, ".lakes") ||
+           ends_with(name, ".band") || ends_with(name, ".ogg") || ends_with(name, ".dat") || ends_with(name, ".csv");
+}
 
 enum class Outcome { None, Taken, Same, Replaced, Older, SameAs, Waits };
 
@@ -264,6 +286,7 @@ inline void scan(Zip& z, const std::string& bytes) {
             }
             p.skip = p.skip || n == Name::Skipped;
         }
+        if (junk(i.name)) continue;   // a system's leftover: neither a mod's, a map's nor outside them
         paths.push_back(p);
     }
     if (total > MAX_TOTAL) {

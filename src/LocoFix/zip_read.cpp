@@ -85,11 +85,14 @@ struct Huffman {
     }
 };
 
-bool inflate_codes(BitReader& r, std::string& out, const Huffman& lit, const Huffman& dist) {
+// `limit`: the most `out` may hold - the size the zip declares for the file; a stream that unpacks to more stops there
+// (a few bytes that claim to be a small file and unpack to gigabytes).
+bool inflate_codes(BitReader& r, std::string& out, const Huffman& lit, const Huffman& dist, size_t limit) {
     for (;;) {
         const int sym = lit.decode(r);
         if (sym < 0 || r.bad) return false;
         if (sym < 256) {
+            if (out.size() >= limit) return false;
             out += static_cast<char>(sym);
         } else if (sym == 256) {
             return true;
@@ -100,16 +103,20 @@ bool inflate_codes(BitReader& r, std::string& out, const Huffman& lit, const Huf
             const int ds = dist.decode(r);
             if (ds < 0 || ds >= 30) return false;
             const size_t d = static_cast<size_t>(DIST_BASE[ds] + r.get(DIST_EXTRA[ds]));
-            if (d > out.size() || r.bad) return false;
+            if (d > out.size() || r.bad || out.size() + static_cast<size_t>(len) > limit) return false;
             for (int i = 0; i < len; ++i) out += out[out.size() - d];
         }
     }
 }
 
-bool inflate(const std::string& in, std::string& out, size_t expected) {
-    BitReader r{reinterpret_cast<const unsigned char*>(in.data()), in.size()};
+bool inflate(const std::string& in, std::string& out, size_t expected, size_t limit) {
+    return inflate(in.data(), in.size(), out, expected, limit);
+}
+
+bool inflate(const char* in, size_t n, std::string& out, size_t expected, size_t limit) {
+    BitReader r{reinterpret_cast<const unsigned char*>(in), n};
     out.clear();
-    out.reserve(expected);
+    out.reserve(expected < limit ? expected : limit);
     for (int last = 0; !last;) {
         last = r.get(1);
         const int type = r.get(2);
@@ -120,7 +127,7 @@ bool inflate(const std::string& in, std::string& out, size_t expected) {
             if (r.at + 4 > r.n) return false;
             const size_t len = r.p[r.at] | (r.p[r.at + 1] << 8);
             r.at += 4;
-            if (r.at + len > r.n) return false;
+            if (r.at + len > r.n || out.size() + len > limit) return false;
             out.append(reinterpret_cast<const char*>(r.p + r.at), len);
             r.at += len;
         } else if (type == 1) {   // fixed
@@ -132,7 +139,7 @@ bool inflate(const std::string& in, std::string& out, size_t expected) {
                 lit.build(l, 288);
                 dist.build(d, 30);
             }
-            if (!inflate_codes(r, out, lit, dist)) return false;
+            if (!inflate_codes(r, out, lit, dist, limit)) return false;
         } else if (type == 2) {   // dynamic
             const int nlen = r.get(5) + 257, ndist = r.get(5) + 1, ncode = r.get(4) + 4;
             static const int ORDER[19] = {16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15};
@@ -165,7 +172,7 @@ bool inflate(const std::string& in, std::string& out, size_t expected) {
             Huffman lit, dist;
             lit.build(all, nlen);
             dist.build(all + nlen, ndist);
-            if (!inflate_codes(r, out, lit, dist)) return false;
+            if (!inflate_codes(r, out, lit, dist, limit)) return false;
         } else {
             return false;
         }
@@ -190,6 +197,15 @@ size_t end_record(const std::string& z) {
     return std::string::npos;
 }
 
+// A file's packed size against its declared size: stored, the same; deflate, at most about 1032 : 1 one way, and at most
+// a little over the file the other (deflate's stored blocks add 5 bytes in 65535) - so no entry's data is far larger
+// than the file it gives, and all of them together lie in the zip once: two files never share their bytes.
+bool sizes_fit(uint32_t method, uint32_t packed, uint32_t size) {
+    if (method == 0) return size == packed;
+    if (method != 8) return true;   // not unpacked: the caller says it cannot be
+    return size <= static_cast<unsigned long long>(packed) * 1032 + 1024 && packed <= static_cast<unsigned long long>(size) + size / 16 + 1024;
+}
+
 bool read_zip_checked(const std::string& z, std::vector<Entry>& entries, std::string& error, const Want& want) {
     const size_t end = end_record(z);
     if (end == std::string::npos) {
@@ -198,6 +214,7 @@ bool read_zip_checked(const std::string& z, std::vector<Entry>& entries, std::st
     }
     const uint32_t count = u16(z, end + 10);
     size_t at = u32(z, end + 16);
+    unsigned long long packed_total = 0;
     for (uint32_t k = 0; k < count; ++k) {
         // the record's fixed part and its name, extra field and comment inside the file
         if (!fits(z, at, 46) || u32(z, at) != 0x02014b50 ||
@@ -222,16 +239,16 @@ bool read_zip_checked(const std::string& z, std::vector<Entry>& entries, std::st
             error = "a damaged zip file";
             return false;
         }
-        // a size no data of that length can unpack to (deflate packs at most about 1032 : 1)
-        if ((method == 0 && size != packed) || (method == 8 && size > static_cast<unsigned long long>(packed) * 1032 + 1024)) {
+        // a size no data of that length can unpack to, or data far larger than its file
+        packed_total += packed;
+        if (!sizes_fit(method, packed, size) || packed_total > z.size()) {
             error = "a file of the zip is damaged: " + e.name;
             return false;
         }
-        // inflate reserves room for what is usual, not for the declared size: that is checked against the result
-        const std::string raw = z.substr(data, packed);
+        // inflate reserves room for what is usual, not for the declared size, and stops past the declared size
         if (method == 0) {
-            e.data = raw;
-        } else if (method != 8 || !inflate(raw, e.data, std::min<size_t>(size, raw.size() * 16 + 1024))) {
+            e.data = z.substr(data, packed);
+        } else if (method != 8 || !inflate(z.data() + data, packed, e.data, std::min<size_t>(size, static_cast<size_t>(packed) * 16 + 1024), size)) {
             error = "a file of the zip cannot be unpacked: " + e.name;
             return false;
         }
@@ -268,6 +285,7 @@ bool list_zip(const std::string& z, std::vector<Info>& files, std::string& error
         }
         const uint32_t count = u16(z, end + 10);
         size_t at = u32(z, end + 16);
+        unsigned long long packed_total = 0;
         for (uint32_t k = 0; k < count; ++k) {
             if (!fits(z, at, 46) || u32(z, at) != 0x02014b50 ||
                 !fits(z, at + 46, static_cast<size_t>(u16(z, at + 28)) + u16(z, at + 30) + u16(z, at + 32))) {
@@ -282,9 +300,10 @@ bool list_zip(const std::string& z, std::vector<Info>& files, std::string& error
             i.crc = crc;
             at += 46 + name_len + u16(z, at + 30) + u16(z, at + 32);
             if (i.name.empty() || i.name.back() == '/' || i.name.back() == '\\') continue;   // a folder
+            packed_total += packed;
             if (!fits(z, local, 30) || u32(z, local) != 0x04034b50 ||
                 !fits(z, static_cast<size_t>(local) + 30 + u16(z, local + 26) + u16(z, local + 28), packed) ||
-                (method == 0 && size != packed) || (method == 8 && size > static_cast<unsigned long long>(packed) * 1032 + 1024)) {
+                !sizes_fit(method, packed, size) || packed_total > z.size()) {
                 error = "a damaged zip file";
                 return false;
             }

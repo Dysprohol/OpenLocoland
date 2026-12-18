@@ -887,21 +887,26 @@ def script_lex(t):
                 i += 1
             kind = "comment"
         elif c == "/" and i + 1 < n and t[i + 1] == "*":
-            i += 2
-            while i < n and not (t[i] == "*" and i + 1 < n and t[i + 1] == "/"):
+            i += 2   # the engine's rule: the comment ends at a '/' whose previous character is '*' ("/*/" is one)
+            while i < n and not (t[i] == "/" and t[i - 1] == "*"):
                 line += t[i] == "\n"
                 i += 1
-            i = i + 2 if i < n else n
+            i = i + 1 if i < n else n
             kind = "comment"
-        elif c in "\"'":
+        elif c == '"':   # to the next '"', over line ends; '\' takes the next character with it
             i += 1
-            while i < n and t[i] != c and t[i] != "\n":
-                if t[i] == "\\" and i + 1 < n and t[i + 1] != "\n":
+            while i < n and t[i] != '"':
+                if t[i] == "\\" and i + 1 < n:
                     i += 1
+                line += t[i] == "\n"
                 i += 1
-            if i < n and t[i] == c:
+            if i < n:
                 i += 1
-            kind = "string" if c == '"' else "char"
+            kind = "string"
+        elif c == "'" and i + 2 < n and t[i + 2] == "'":   # exactly one character, no escape
+            line += t[i + 1] == "\n"
+            i += 3
+            kind = "char"
         elif "0" <= c <= "9":
             while i < n and _word_char(t[i]):
                 i += 1

@@ -37,6 +37,8 @@
 #include <string>
 #include <vector>
 
+void engine_acts_level_released();   // engine_acts.cpp
+
 namespace {
 
 constexpr uintptr_t GAMEWORLD_RELEASE_LEVEL = 0x423d20;
@@ -229,6 +231,7 @@ int g_loads = 0;   // Level_Loads begun
 
 void __fastcall release_level(uint8_t* world, void* edx) {
     g_release(world, edx);
+    engine_acts_level_released();   // the rail points kept under a car (engine_acts.cpp) go with the level
     if (!world) return;
     if (!g_taken) {
         take(world);
