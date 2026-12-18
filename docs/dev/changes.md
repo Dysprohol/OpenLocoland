@@ -3974,6 +3974,35 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       still one of the versions we shipped is simply replaced, and an update over its own result writes nothing.
       `maps\custom.lst` was never written by an update (LocoFix makes it); `Locoland.cfg` is still ours and overwritten.
       `tools/test_player_lists.py` checks the merge.
+  400. Editor, Paint: a fresh stroke no longer brings back an old seam along a map's bottom edge (editor-ground.md "Paint the
+      ground"; the maintainer's ChokePoint, 2026-12-17: a Desert stroke with a seam of dark and light specks along its middle,
+      gently curved). The seam was in the map as loaded: a ridge of an older version's along the rows between the GRID's last
+      row and the first past it, its depth 8-14 levels over its ground (821 px in that place; REPAIR MAP finds it) and its
+      light in the colours. Paint keeps the light a picture drew into its own relief where the depth stands more than 2
+      levels off the GRID (`picture_shading`), and since 396 lights those border rows by the GRID instead - but it judged a
+      pixel to be in those rows by the point its damaged depth gave, so a pixel the ridge lifted past their 8 px was taken for
+      the picture's own relief and the new texture got the ridge's old light. Now such a pixel (on the editor's own ground,
+      its depth more than 2 levels off) takes the point the GRID gives it (`shown_y`): in those rows or past them, it is lit
+      by the GRID; and a pixel beside it is not lit as a shore by its slope (`off_nearby`). A liquid's own pixel stays as
+      before - a lake's bed and shore at the bottom edge, judged as REPAIR MAP judges them (`LiquidOwner`, the stroke's
+      tiles). On the map's copy as loaded: the ridge's 821 px - 815 lit by the GRID now, the 6 left are its upper fringe 2
+      levels over, its ground's points just above the rows - and 1,233 px of old vertical smears under the last row, all
+      covered; a dotted piece by the left end stays where the ridge lies in the square of the mission's rising water (its
+      tile not buried, so its pixels are the water's, and REPAIR MAP leaves them too). A new map's strokes at its bottom edge give the same picture, depth and GRID as before (the test rig);
+      a mission's own relief is not on the editor's own ground and is painted as before. The green specks after SMOOTH and
+      RAISE over that stroke are another matter (401).
+  401. Editor, Paint: SMOOTH, RAISE or any Ground height stroke over fresh paint no longer brings back specks of the
+      ground's colours from before it (editor-ground.md "The relief and the heights of objects", the land; the
+      maintainer's ChokePoint, 2026-12-17: green specks in a Desert stroke after SMOOTH / RAISE / SMOOTH). Paint writes
+      the land - the ground's own colours a Ground height stroke draws moved ground from - at the ground points its
+      pixels show, a level apart from a pixel's own to the next row's. Where the ground falls toward the viewer a level
+      is more than a row of the land, and where the height texels stand a little off the GRID (the rising water's bed
+      and shore along the map's bottom edge, which REPAIR MAP leaves; a picture's fine relief) the land rows of two
+      pixels in a column were two apart: the row between kept the old grass, and the stroke over the paint drew it. Now
+      Paint also writes every land row between them (`land_rows_of`). In the test rig (his map as loaded, REPAIR MAP,
+      the Desert stroke, SMOOTH / RAISE x 3 / SMOOTH, the strokes' redraw traced): every one of the 167 green pixels
+      traced took its colour from such a land row; in a model of that stroke 132 land rows of its columns were left
+      unpainted, 0 now. On a new map's ground (texels on the GRID) a pixel's rows are as before.
   Every fix checks the expected bytes; when something doesn't match, it skips the fix and
   writes the reason to `logs\LocoFix.log` of the game folder. The library works only with the exe
   from 2003-10-07 (date in the PE header).

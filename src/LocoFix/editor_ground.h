@@ -325,6 +325,10 @@ struct LiquidTile {
     int reach;
 };
 using LiquidTiles = std::function<void(float, float, std::vector<LiquidTile>&)>;
+// Paint's liquids (ground_paint, a stroke's first dab): in the rows past the GRID's last and between them and it, a pixel
+// whose height texel an older version left off is painted by the GRID's point - but not one a liquid owns, as REPAIR MAP
+// judges it; none given, that rule is off.
+void ground_paint_liquids(const LiquidTiles& tiles);
 DepthRepair ground_depth_repair(const std::string& image, float x, float y, const short* grid, int gw, int gh, int map_rows,
                                 const std::vector<DepthRail>& rails, const std::function<int(float, float)>& liquid, bool fix,
                                 const DepthSource* whole = nullptr, const LiquidTiles& tiles = nullptr);

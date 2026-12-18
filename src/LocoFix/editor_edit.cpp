@@ -11290,6 +11290,7 @@ void lay_dab(float sx, float sy, float r, const WaterKind& k) {
     }
 }
 
+LiquidTiles liquid_tiles_over_map();   // the liquids' tiles over a screen point (below)
 void ground_dab(float sx, float sy, bool first) {
     const float r = static_cast<float>(g_paint_radius);
     g_gstroke.last_x = sx;
@@ -11316,8 +11317,10 @@ void ground_dab(float sx, float sy, bool first) {
             const short* all = ground_rows_grid();
             rows.assign(all, all + static_cast<size_t>(grid_width()) * ground_rows());
         }
-        // the border rows' light by the GRID on the editor's own ground (ground_relief_border; asked near the bottom only)
+        // the border rows' light by the GRID on the editor's own ground (ground_relief_border; asked near the bottom only),
+        // and the liquids whose pixels there stay as they are (ground_paint_liquids; once a stroke)
         ground_relief_border(grid() && sy + r + 400 >= grid_height() * 8.0f && !ground_is_terrain());
+        if (first) ground_paint_liquids(liquid_tiles_over_map());
         ground_paint(sx, sy, r, g_texture, erase, erase ? 1.0f : g_paint_strength / static_cast<float>(MAX_STRENGTH),
                      erase || g_paint_hard, rows.data(), grid_width(), ground_rows());
         return;
