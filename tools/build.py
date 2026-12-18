@@ -314,6 +314,18 @@ PLAYER_LISTS = {
     },
 }
 PLAYER_LISTS_NC = {os.path.normcase(rel): known for rel, known in PLAYER_LISTS.items()}
+# The game's settings file a player may change by hand - Locoland.cfg, read by the game at its start (the first
+# resolution, the start dialog): an update keeps a changed one and adds only the keys a version of ours brings new
+# (merge_player_settings); a file still one of the versions we shipped ("shipped", their SHA-256 as PLAYER_LISTS'; a
+# change of ours adds its own, tools/test_player_lists.py checks it) is replaced by ours.
+PLAYER_SETTINGS = {
+    "Locoland.cfg": {
+        "shipped": {
+            "dfdcffca27dbd5e3521103795095943a3c5d0924c913f2e8f18c602ca29aef4d",   # 0.1 - 0.2.x
+        },
+    },
+}
+PLAYER_SETTINGS_NC = {os.path.normcase(rel): known for rel, known in PLAYER_SETTINGS.items()}
 OBJECTS_OVERRIDE = "objects.override"   # in game/: changed values of objects.res (res_tool.py)
 MAPS_OVERRIDE = "maps.override"         # in game/: changed objects of maps (map_tool.py)
 MAPS_NEW = "maps.new"                   # in game/: whole new maps (map_tool.py new)
@@ -986,15 +998,91 @@ def merged_list(ours, dst, rel):
     return merged
 
 
+def settings_parts(lines):
+    """The lines of a settings file (bytes, no line ends) as its sections in their order: [name (lower case, b"" before
+    the first header), the index of its header (-1 for b""), the index after its last line that is not empty, its
+    keys (lower case; also of a line commented out with ; or #, so a key the player switched off counts as theirs)]."""
+    parts = [[b"", -1, 0, set()]]
+    for i, line in enumerate(lines):
+        text = line.strip()
+        if text.startswith(b"[") and b"]" in text:
+            parts.append([text[1:text.index(b"]")].strip().lower(), i, i + 1, set()])
+            continue
+        if text:
+            parts[-1][2] = i + 1
+        if b"=" in text:
+            parts[-1][3].add(text.lstrip(b";#").split(b"=", 1)[0].strip().lower())
+    return parts
+
+
+def merge_player_settings(ours, theirs, shipped=()):
+    """The settings file an update writes (PLAYER_SETTINGS) when the player's folder has `theirs` (bytes, None for
+    none). A file never changed (equal to ours or to a version we shipped) is replaced by ours. A changed one stays
+    as it is - every line, value and comment of theirs, their line ends and bytes - with only what a version of ours
+    brings new put in: a key of ours their section does not have (not even commented out) after that section's last
+    line, a section of ours they do not have at the end. Nothing of theirs is taken away or changed."""
+    if theirs is None or theirs == ours or hashlib.sha256(theirs).hexdigest() in shipped:
+        return ours
+    eol = b"\r\n" if b"\r\n" in theirs else b"\n" if b"\n" in theirs else b"\r\n"
+    their_lines = theirs.replace(b"\r\n", b"\n").split(b"\n")
+    last_eol = their_lines[-1] == b""
+    if last_eol:
+        their_lines.pop()
+    our_lines = ours.replace(b"\r\n", b"\n").split(b"\n")
+    their_parts = {}
+    for part in settings_parts(their_lines):
+        known = their_parts.setdefault(part[0], part)   # a section twice: its first place, the keys of both
+        known[3] |= part[3]
+    inserts, new_sections = [], []   # (the index to put lines at, the lines), the lines of whole sections
+    for name, header, end, _ in settings_parts(our_lines):
+        mine = their_parts.get(name)
+        if mine is None:
+            new_sections.append(our_lines[max(header, 0):end])
+            continue
+        missing = [line for line in our_lines[header + 1:end]
+                   if b"=" in line and not line.strip().startswith((b";", b"#")) and
+                   line.split(b"=", 1)[0].strip().lower() not in mine[3]]
+        if missing:
+            inserts.append((mine[2], missing))
+    if not inserts and not new_sections:
+        return theirs
+    out = list(their_lines)
+    for at, lines in sorted(inserts, key=lambda x: -x[0]):
+        out[at:at] = lines
+    for lines in new_sections:
+        if out and out[-1].strip():
+            out.append(b"")
+        out.extend(lines)
+    return eol.join(out) + (eol if last_eol else b"")
+
+
+def merged_settings(ours, dst, rel):
+    """Ours (bytes) merged with the player's file `dst` of PLAYER_SETTINGS' `rel` (merge_player_settings), with a
+    line for the log when the player's file stays."""
+    theirs = patch_text.read(dst)
+    merged = merge_player_settings(ours, theirs, PLAYER_SETTINGS_NC[os.path.normcase(rel)]["shipped"])
+    if merged != ours:
+        print(f"{rel}: the player's own settings kept" + (" (new keys of ours added)" if merged != theirs else ""))
+    return merged
+
+
+def copy_settings(src, dst, rel, counter):
+    """A file of PLAYER_SETTINGS into the game: the player's changed one kept (merge_player_settings)."""
+    if not os.path.isfile(dst):
+        copy(src, dst, counter)
+        return
+    counter[0] += write(dst, merged_settings(patch_text.read(src), dst, rel))
+
+
 def merge_player_lists(staged, target):
     """Setup's update (installer.py commit): the build went into a work folder `staged`, so its lists of PLAYER_LISTS
-    are merged there with the install folder's before the files that differ are put in - a merged list equal to the
-    install's is then left as it is."""
-    for rel in PLAYER_LISTS:
+    and its settings files of PLAYER_SETTINGS are merged there with the install folder's before the files that differ
+    are put in - a merged file equal to the install's is then left as it is."""
+    for rel in list(PLAYER_LISTS) + list(PLAYER_SETTINGS):
         src, dst = os.path.join(staged, rel), os.path.join(target, rel)
         if os.path.isfile(src) and os.path.isfile(dst):
             ours = patch_text.read(src)
-            merged = merged_list(ours, dst, rel)
+            merged = merged_list(ours, dst, rel) if rel in PLAYER_LISTS else merged_settings(ours, dst, rel)
             if merged != ours:
                 write(src, merged)
 
@@ -1253,6 +1341,9 @@ def build(steam, target, locofix=None, captured=None, progress=None, version=Non
                 continue
             if os.path.normcase(rel) in PLAYER_LISTS_NC:   # with the player's own lines (merge_player_list)
                 copy_list(os.path.join(game, rel), os.path.join(a.target, rel), rel, copied)
+                continue
+            if os.path.normcase(rel) in PLAYER_SETTINGS_NC:   # the player's changed one kept (merge_player_settings)
+                copy_settings(os.path.join(game, rel), os.path.join(a.target, rel), rel, copied)
                 continue
             copy(os.path.join(game, rel), os.path.join(a.target, rel), copied)
         elif os.path.normcase(os.path.join(game, rel)) in unplaced:

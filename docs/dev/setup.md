@@ -140,9 +140,17 @@ map is not among ours; their line ends and bytes stay. A file still byte for byt
 (their SHA-256 in `PLAYER_LISTS`; a change of the list adds its own, `tools/test_player_lists.py` checks it) is simply
 replaced, so is one equal to ours, and a second update writes nothing. Before this an update overwrote the list and a
 player's line was lost (changes.md 398). The other files a player might touch: `maps\custom.lst` is LocoFix's (written
-from the folders of `maps\`, never by a build), the high scores are never overwritten, `Locoland.cfg` (the original's
-settings file, which the game reads and our launcher does not use) is ours and an update overwrites a change to it,
-the mods' folder and the players' own maps and campaigns are never written.
+from the folders of `maps\`, never by a build), the high scores are never overwritten, the mods' folder and the
+players' own maps and campaigns are never written.
+
+`Locoland.cfg` (the original's settings file, which the game reads at its start: the first resolution, the start
+dialog, `DebugMode`) is kept when the player changed it (`PLAYER_SETTINGS`, `merge_player_settings`, at the same
+three places as the lists): a file still byte for byte a version we shipped is replaced by ours; a changed one stays
+as it is - every line, value and comment, its line ends - and gets only what a version of ours brings new: a key
+their section does not have, after that section's last line (a key they commented out with `;` counts as theirs
+and stays out; one they deleted comes back with our value), and a section they do not have, at the end. A changed
+default of ours never replaces their value. An install into an empty folder writes ours; an uninstall still takes
+the file away as the game's own (`GENERATED_FILES`). Until changes.md 408 every update overwrote it.
 
 The Steam copy has to be the original. `build.py` (and so Setup) stops when `Steam.exe` is not
 the exe of 2003-10-07 that LocoFix is made for (its SHA-256 in `build.py`; the same exe for every

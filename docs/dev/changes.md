@@ -4155,6 +4155,16 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       match's patches of those tests moved from mp.cpp to `unit_info.cpp`, for every game. Only the drawing: in the test
       rig a map with trains of the four armies alone ran 2671 steps the same as before, and a match on it compared SAME.
       `tools/test_army_roles.py` checks the hidden objects' rule and that only unit_info.cpp patches these tests.
+  408. Setup: an update keeps a `Locoland.cfg` the player changed (setup.md, beside the lists of 398, which left it
+      "still ours and overwritten"). It is the original's settings file the game reads at its start - the first
+      resolution, the start dialog, `DebugMode` - and every update wrote ours over it. Now (`PLAYER_SETTINGS`,
+      `merge_player_settings` in build.py; Setup merges in its work folder before it puts the files in, as for
+      `maps\pvp.lst`): a file still byte for byte a version we shipped (one so far, its SHA-256 listed) is replaced
+      by ours; a changed one stays as it is, every line and value, and gets only a key or a section a version of ours
+      brings new - a key the player commented out stays out, a changed default of ours never replaces their value;
+      an install into an empty folder writes ours. The uninstall is as it was (the file goes as the game's own).
+      `tools/test_player_lists.py` has the cases: unchanged, another resolution, LF line ends, a version of ours
+      with a new key and a new section, the second update writing nothing, Setup's own way.
   Every fix checks the expected bytes; when something doesn't match, it skips the fix and
   writes the reason to `logs\LocoFix.log` of the game folder. The library works only with the exe
   from 2003-10-07 (date in the PE header).
