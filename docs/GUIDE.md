@@ -1038,9 +1038,12 @@ The enemy builds one train at a time, while fewer of its trains attack than **AI
 
 **AI...** has the authors' other settings for the enemy, one line each: whether a lost start train is
 built again and after how long, the start trains' raids, when raids begin and how long they last, the
-clever attack, and whether its guns fire at neutral trains (**NEUTRAL TRAINS: FIRES** or **ONLY WHEN
-HIT**). That last one is also on the **ENEMY** page of Mission settings, so a map without an enemy factory
-has it too; it is one setting, shown in both places.
+clever attack, and whether its guns fire at neutral trains (**NEUTRAL TRAINS: FIRES**, **ONLY WHEN
+HIT** or **NEVER**). FIRES: on their own, at any neutral train in range. ONLY WHEN HIT (the default): only
+once a fight between them has begun - its shell hit an armed neutral, which answers. NEVER: not at all, not
+even at a neutral train that fires at it; an explosion beside a neutral train still damages it. That
+setting is also on the **ENEMY** page of Mission settings, so a map without an enemy factory has it too; it
+is one setting, shown in both places.
 
 On a map that does not run arrivals, a plan's train can only come **AT** a time, and only once. An
 older map gets the rest with CONVERT in the Arrivals panel.

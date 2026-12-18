@@ -122,7 +122,7 @@ const char* const SETTINGS[][2] = {
 const char* const OWN[] = {"CUSTOM_MAP", "MONEY", "START_DAYNIGHT", "RAIN", "NUKE", "OBJECTIVES_FILE",
                            "WIN_FILE", "LOOSE_FILE", "BRIEF_LIST", "BRIEF_HEADER", "HISCORES_FILE",
                            "PLAYER_REINFORCEMENT", "LIMIT_ATACKERS", "ARRIVALS", "UNLOCKS", "UNIT_LIMITS", "ORDERS",
-                           "PLANS", "CLEVER_ATTACK", "PRICES", "FACTIONS", "PASS_RED_LIGHTS", "NEUTRAL_TRAINS", "FACTIONS_PEACEFUL",
+                           "PLANS", "CLEVER_ATTACK", "PRICES", "FACTIONS", "PASS_RED_LIGHTS", "NEUTRAL_TRAINS", "NEUTRAL_TRAINS_NEVER", "FACTIONS_PEACEFUL",
                            "PUSH_LINES",
                            // written only when set (the weather, the water's level): not on this list they stayed from the
                            // map's last save as "the author's own" and the editor wrote them again - twice in the script, the
@@ -3953,7 +3953,7 @@ Mission read_mission(const Parsed& p, bool block, const std::string& map) {
     ai.all_attack = to_int(m.settings["STG_DESTROY_TIME"], 20);
     ai.clever = to_int(get("CLEVER_ATTACK", "1"), 1) != 0;
     ai.red_lights = to_int(get("PASS_RED_LIGHTS", "0"), 0) & 15;
-    ai.neutral_trains = to_int(get("NEUTRAL_TRAINS", "0"), 0) != 0;
+    ai.neutral_trains = to_int(get("NEUTRAL_TRAINS_NEVER", "0"), 0) ? 2 : to_int(get("NEUTRAL_TRAINS", "0"), 0) != 0;
     ai.peaceful = to_int(get("FACTIONS_PEACEFUL", "4"), 4) & 12;
     ai.renew = ai.raid = -1;
     for (size_t i = 0; i < m.start.size(); ++i) {
@@ -4411,7 +4411,8 @@ std::vector<std::string> settings_block(const Mission& m, const ArrivalsState& a
                     }
         define("PRICES", std::to_string(prices.size()));
         define("CLEVER_ATTACK", std::to_string(ai.clever));
-        if (ai.neutral_trains) define("NEUTRAL_TRAINS", "1");   // SetEnemyCanAttackNeutralTrains(1), by the runner
+        if (ai.neutral_trains == 2) define("NEUTRAL_TRAINS_NEVER", "1");   // NEVER: read by factions.cpp as the level loads
+        else if (ai.neutral_trains) define("NEUTRAL_TRAINS", "1");   // FIRES: SetEnemyCanAttackNeutralTrains(1), by the runner
     }
     define("FACTIONS", "1");   // the neutrals' and the pirates' rules, read as the level loads (factions.cpp)
     if (m.factories.ai.peaceful != 4)   // the armies that answer only whoever attacks them, if not the neutrals alone (factions.cpp)

@@ -184,9 +184,10 @@ const std::vector<RowInfo>& rows() {
          {"MwTipPlan", "The enemy factory's plan: its panel, with the AI's settings"}},
         {R_ATTACKERS, PAGE_ENEMY, {"MwAttackers", "ATTACKERS"}, {{"MissionAttackers", "Enemy attackers at once:"}},
          {"MwTipAttackers", "How many of the AI's trains attack at once: its factory builds while fewer do (- +, with Shift 5)"}},
-        {R_NEUTRAL_TRAINS, PAGE_ENEMY, {"MwNeutralTrains", "NEUTRAL TRAINS"}, {{"AiNeutralHit", "FIRES"}, {"AiNeutralSpare", "ONLY WHEN HIT"}},
-         {"MwTipNeutralTrains", "The enemy at the neutrals' trains: its guns fire at them on their own, or leave them alone until a fight "
-                                "has begun (the default) - one rule for every neutral train of the map"}},
+        {R_NEUTRAL_TRAINS, PAGE_ENEMY, {"MwNeutralTrains", "NEUTRAL TRAINS"},
+         {{"AiNeutralHit", "FIRES"}, {"AiNeutralSpare", "ONLY WHEN HIT"}, {"CtxFiresNever", "NEVER"}},
+         {"MwTipNeutralTrains", "The enemy at the neutrals' trains: its guns fire at them on their own, only once a fight between them "
+                                "has begun (the default), or never - one rule for every neutral train of the map"}},
         {R_TIME, PAGE_WORLD, {"MwTime", "TIME OF DAY"}, {{"MissionStartAt", "Time of day at the start:"}, TIMES[0], TIMES[1], TIMES[2], TIMES[3]},
          {"MissionDayNote", "Then it goes on: day, evening, night, morning, 5 minutes each."}},
         {R_WEATHER, PAGE_WORLD, {"MwWeather", "WEATHER"},
@@ -1243,19 +1244,20 @@ float draw_enemy_page(float y) {
     number(x, y, R_ATTACKERS, MS_LIMIT, std::to_string(value_of(MS_LIMIT)), 1, 5, 0, 16);
     y += ROW;
     // whether the enemy's guns take the neutrals' trains as targets on their own: the value of NEUTRAL TRAINS: on an
-    // enemy factory's AI screen (AiKnobs.neutral_trains, `#define NEUTRAL_TRAINS 1`, which the runner turns into
-    // SetEnemyCanAttackNeutralTrains(1)) - one value, two places to set it, this one on every map: a map without an
-    // enemy factory had none (a player's report, 2026-12-18)
+    // enemy factory's AI screen (AiKnobs.neutral_trains: FIRES `#define NEUTRAL_TRAINS 1`, which the runner turns into
+    // SetEnemyCanAttackNeutralTrains(1); NEVER `#define NEUTRAL_TRAINS_NEVER 1`, read by factions.cpp) - one value, two
+    // places to set it, this one on every map: a map without an enemy factory had none (a player's report, 2026-12-18)
     x = label(y, R_NEUTRAL_TRAINS);
-    const bool fires = mission_factories().ai.neutral_trains != 0;
+    const int stance = mission_factories().ai.neutral_trains;   // 0 ONLY WHEN HIT, 1 FIRES, 2 NEVER
     const auto set = [](int on) {
         end_step();
         const FactoryState before = mission_factories();
         mission_factories().ai.neutral_trains = on;
         if (!(mission_factories() == before)) edit_commit_factories({"OpAiKnob", "AI setting"}, before);
     };
-    x = choice(x, y, ui_text("AiNeutralHit", "FIRES"), fires, [set] { set(1); });
-    choice(x, y, ui_text("AiNeutralSpare", "ONLY WHEN HIT"), !fires, [set] { set(0); });
+    x = choice(x, y, ui_text("AiNeutralHit", "FIRES"), stance == 1, [set] { set(1); });
+    x = choice(x, y, ui_text("AiNeutralSpare", "ONLY WHEN HIT"), stance == 0, [set] { set(0); });
+    choice(x, y, ui_text("CtxFiresNever", "NEVER"), stance == 2, [set] { set(2); });
     return y + ROW;
 }
 float draw_world_page(float y) {

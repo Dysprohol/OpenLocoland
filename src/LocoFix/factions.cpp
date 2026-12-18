@@ -31,6 +31,11 @@
 //    locomotive, a building) takes no grudge: it cannot answer, so no hit makes it a target, neither
 //    a stray shell's nor one aimed at it. Before 2026-12-18 it took one, and cars standing as
 //    decoration beside a fight were shot to pieces by the side whose shell had touched them.
+//  - the enemy and the neutrals' trains (enemy_stance, the one place of it): the map's NEUTRAL TRAINS - ONLY WHEN
+//    HIT (the grudges above), FIRES (the script's SetEnemyCanAttackNeutralTrains, the engine's own switch) or NEVER
+//    (`#define NEUTRAL_TRAINS_NEVER 1`: no gun of the enemy takes a neutral train's car as its target on its own,
+//    whatever that train did - a grudge, a weapon of flag 0x80 and the engine's switch count for nothing; the
+//    damage of an explosion beside it and an order to attack it are not the pick of a target and stay).
 // A map without FACTIONS runs the original test exactly (may_target's last lines) and records no
 // grudges.
 //
@@ -98,6 +103,7 @@ bool g_on = false;   // the level's script has FACTIONS
 // (AiKnobs.peaceful). Ours and the enemy always fight each other.
 unsigned g_peaceful = 4;
 bool peaceful(int a) { return ((g_peaceful >> a) & 1) != 0 && a > 1; }
+bool g_trains_never = false;   // the map's NEUTRAL TRAINS is NEVER (`#define NEUTRAL_TRAINS_NEVER 1` of the script)
 
 // The armies a neutral object answers (bit n: army n), with its VID: an object made later at the
 // same address is another one. The entry goes with its object (factions_object_deleted, from
@@ -186,6 +192,26 @@ void __cdecl note_hit(void* target, void* source) {
 // (FACTIONS_PEACEFUL with bit 3) made every crate of army 3 one of those pirates - no train could ever take it.
 constexpr int VID_CRATE = 169;
 
+// How the enemy's guns stand to a neutral train - THE place of the editor's NEUTRAL TRAINS, asked by may_target for
+// a shooter of army 1 and a car of army 2 (or what rides on it) and by nothing else: ANSWERS (ONLY WHEN HIT: a
+// target only through a grudge, as any neutral), FIGHTS (FIRES: a target always - the engine's switch, World flag
+// 2, script SetEnemyCanAttackNeutralTrains) or NEVER (no target at all). Today the map's one value; the table of
+// each pair of armies (army_roles.h, FIGHTS / ANSWERS / NEVER) is to answer here in its place - the two lines of
+// the map's value are that one line then.
+enum Stance { ANSWERS, FIGHTS, NEVER };
+Stance enemy_stance(void* /*car*/) {
+    if (g_trains_never) return NEVER;
+    return (at<uint32_t>(world(), WORLD_FLAGS) & 2) != 0 ? FIGHTS : ANSWERS;
+}
+
+// The neutrals' train car a candidate is, or rides on (a combat car's turret has hit points of its own and holds
+// its car's grudge: NEVER is the whole car's), else nullptr.
+void* neutral_car(void* o) {
+    for (int depth = 0; o && depth < 4; ++depth, o = at<void*>(o, O_UPLINK))
+        if (army(o) == NEUTRAL && at<int>(at<void*>(o, O_VID), V_CLASS) == 0x15) return o;
+    return nullptr;
+}
+
 // Object_FindTarget's army test: 1 when `shooter` may take `target` (see above).
 int __cdecl may_target(void* shooter, void* target) {
     const int from = army(shooter), to = army(target);
@@ -194,8 +220,10 @@ int __cdecl may_target(void* shooter, void* target) {
     if (from == to && !any_army) return 0;
     if (at<uint32_t>(vid, V_FLAGS) & 0x20000) return 0;
     // the network mode: no side fires at the neutrals' trains on its own - army 1 is a player there, not the computer
-    const bool neutral_trains = !mp_on() && (at<uint32_t>(world(), WORLD_FLAGS) & 2) != 0 &&
-                                from == 1 && at<int>(vid, V_CLASS) == 0x15;
+    void* car = !mp_on() && from == 1 && to == NEUTRAL ? neutral_car(target) : nullptr;
+    const Stance stance = car ? enemy_stance(car) : ANSWERS;
+    if (stance == NEVER) return 0;
+    const bool neutral_trains = stance == FIGHTS && car == target;   // the engine's switch: the cars themselves
     const bool crate = at<int>(at<void*>(shooter, O_VID), 4) == VID_CRATE;   // Vid.nvid
     if (g_on && !crate) {   // a peaceful army fires only at whom it holds a grudge against; an army against all sides
                   // (neither ours nor the enemy, not peaceful) fires at the peaceful ones too
@@ -282,19 +310,19 @@ __declspec(naked) void enemy_test() {
     }
 }
 
-// The value of `#define FACTIONS_PEACEFUL <n>` of the map's script, `fallback` without it.
-unsigned script_peaceful(const char* map, unsigned fallback) {
+// The value of `#define <name> <n>` of the map's script, `fallback` without it.
+unsigned script_number(const char* map, const char* name, unsigned fallback) {
     std::string path = map ? map : "";
     const size_t dot = path.find_last_of('.');
     if (dot == std::string::npos) return fallback;
     std::ifstream in(patch::game_folder() + path.substr(0, dot) + ".lgc");
-    static const std::string KEY = "#define FACTIONS_PEACEFUL";
+    const std::string KEY = std::string("#define ") + name;
     std::string line;
     while (std::getline(in, line)) {
         const size_t start = line.find_first_not_of(" \t");
         if (start == std::string::npos || line.compare(start, KEY.size(), KEY) != 0) continue;
         const std::string rest = line.substr(start + KEY.size());
-        if (!rest.empty() && (rest[0] == ' ' || rest[0] == '\t')) return static_cast<unsigned>(std::strtoul(rest.c_str(), nullptr, 0)) & 15u;
+        if (!rest.empty() && (rest[0] == ' ' || rest[0] == '\t')) return static_cast<unsigned>(std::strtoul(rest.c_str(), nullptr, 0));
     }
     return fallback;
 }
@@ -332,10 +360,11 @@ void factions_level_loading(const char* map) {
     g_grudges.clear();
     const bool was = g_on;
     g_on = script_has_factions(map);
-    g_peaceful = g_on ? script_peaceful(map, 4) : 4;
+    g_peaceful = g_on ? script_number(map, "FACTIONS_PEACEFUL", 4) & 15u : 4;
+    g_trains_never = g_on && script_number(map, "NEUTRAL_TRAINS_NEVER", 0) != 0;
     if (g_on || was)
-        patch::log("factions: %s %s, peaceful armies mask %u", map ? map : "?", g_on ? "- the editor's rules (FACTIONS)" : "- the engine's rules",
-                   g_peaceful);
+        patch::log("factions: %s %s, peaceful armies mask %u%s", map ? map : "?", g_on ? "- the editor's rules (FACTIONS)" : "- the engine's rules",
+                   g_peaceful, g_trains_never ? ", the enemy never fires at the neutrals' trains" : "");
 }
 
 void install_factions() {

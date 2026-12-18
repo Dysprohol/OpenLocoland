@@ -4177,6 +4177,18 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       an install into an empty folder writes ours. The uninstall is as it was (the file goes as the game's own).
       `tools/test_player_lists.py` has the cases: unchanged, another resolution, LF line ends, a version of ours
       with a new key and a new section, the second update writing nothing, Setup's own way.
+  409. Editor: NEUTRAL TRAINS has a third value, NEVER (the maintainer on seeing 407's page: "where is the NO FIRE
+      option?"): [FIRES] [ONLY WHEN HIT] [NEVER], on Mission settings' ENEMY page and the enemy factory's AI screen,
+      one value. At NEVER no gun of the enemy takes a neutral train's car or its turret as a target on its own - not
+      one its shell has hit, not an armed one that fires at it (the neutral still answers; "never" means never, an
+      author who wants that fight picks one of the other two); an explosion beside the train damages it as before.
+      Stored as `#define NEUTRAL_TRAINS_NEVER 1`, read by factions.cpp as the level loads; no line is ONLY WHEN HIT
+      and `#define NEUTRAL_TRAINS 1` FIRES, as before. A name of its own, not `NEUTRAL_TRAINS 2`: the runner's
+      `#ifdef NEUTRAL_TRAINS` would make a game older than this read NEVER as FIRES; with its own name an older
+      game runs the map as ONLY WHEN HIT and an older editor keeps the line. The rule is one function,
+      `enemy_stance` (ANSWERS / FIGHTS / NEVER), which `may_target` asks; not asked in a network match.
+      `tools/test_factions.py`: 825 checks (NEVER with and without a hit, armed and unarmed, a turret, the
+      engine's switch on as well, a weapon of every army, the other armies' guns and a match as before).
   Every fix checks the expected bytes; when something doesn't match, it skips the fix and
   writes the reason to `logs\LocoFix.log` of the game folder. The library works only with the exe
   from 2003-10-07 (date in the PE header).

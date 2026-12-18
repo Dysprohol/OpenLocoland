@@ -143,6 +143,7 @@ void level(bool factions, unsigned mask, bool trains = false, bool match = false
     g_grudge_lines = 0;
     g_on = factions;
     g_peaceful = factions ? mask : 4;
+    g_trains_never = false;
     g_mp = match;
     at<uint32_t>(g_test_world, WORLD_FLAGS) = trains ? 2u : 0u;
 }
@@ -254,6 +255,49 @@ void the_settings() {
         check(may_target(red.turret, crates) && !may_target(red.turret, house) && !may_target(green.turret, crates), "NEUTRAL TRAINS: FIRES");
         g_mp = true;
         check(!may_target(red.turret, crates), "NEUTRAL TRAINS: FIRES in a match");
+    }
+    {   // ONLY WHEN HIT: the turret of an armed car that was hit is a target with its car (what NEVER takes away below)
+        level(true, 4);
+        const GunCar yellow = gun_car(2, 150, 0), red = gun_car(1, 0, 0);
+        check(!may_target(red.turret, yellow.turret), "ONLY WHEN HIT: a turret, no hit");
+        note_hit(yellow.car, shell(1));
+        check(may_target(red.turret, yellow.turret) && may_target(red.turret, yellow.car), "ONLY WHEN HIT: the car and its turret after the hit");
+    }
+    // NEUTRAL TRAINS at NEVER: no gun of the enemy takes a car of the neutrals - not an unarmed one, not an armed one
+    // it has hit (the car holds its grudge and answers; the enemy does not fire back), not with the engine's switch
+    // on as well, not with a weapon that fires at every army. The rest is as without it: the neutrals' guns on the
+    // ground and their buildings, the player's and the pirates' guns, a match (army 1 is a player there)
+    for (const bool trains : {false, true}) {
+        level(true, 4, trains);
+        g_trains_never = true;
+        void* crates = object(V_CAR, 2, 100, 0);
+        void* tower = object(V_GUN, 2, 120, 0);
+        const GunCar yellow = gun_car(2, 150, 0), red = gun_car(1, 0, 0), green = gun_car(0, 0, 50), black = gun_car(3, 50, 50);
+        void* any = object(V_GUN_ANY, 1, 0, 20);
+        check(!may_target(red.turret, crates) && !may_target(red.turret, yellow.car), "NEUTRAL TRAINS: NEVER, no hit (switch %d)", trains);
+        note_hit(crates, shell(1));
+        note_hit(yellow.car, shell(1));
+        check(holds_grudge(yellow.car, 1) && may_target(yellow.turret, red.car), "NEVER: the armed car that was hit still answers (switch %d)", trains);
+        check(!may_target(red.turret, crates) && !may_target(red.turret, yellow.car) && !may_target(any, yellow.car),
+              "NEVER: the enemy's guns take no car of the neutrals, hit or not (switch %d)", trains);
+        check(!may_target(red.turret, yellow.turret) && !may_target(any, yellow.turret), "NEVER: nor the turret of a car that was hit (switch %d)", trains);
+        check(holds_grudge(tower, 1) && may_target(red.turret, tower), "NEVER: a neutral gun on the ground that answers is fought as before");
+        check(may_target(black.turret, crates) && may_target(black.turret, yellow.car), "NEVER: the pirates' guns as before");
+        check(!may_target(green.turret, yellow.car), "NEVER: the player's guns, no hit of theirs");
+        note_hit(yellow.car, shell(0));
+        check(may_target(green.turret, yellow.car) && !may_target(green.turret, crates), "NEVER: the player's guns after their hit, as before");
+        g_mp = true;
+        check(may_target(red.turret, yellow.car) && !may_target(red.turret, crates), "NEVER in a match: army 1 is a player, the grudges alone");
+    }
+    {   // the neutrals in a fight with every side, the enemy at NEVER: its guns still take no car of theirs
+        level(true, 0);
+        g_trains_never = true;
+        void* crates = object(V_CAR, 2, 100, 0);
+        void* house = object(V_HOUSE, 2, 120, 0);
+        const GunCar yellow = gun_car(2, 150, 0), red = gun_car(1, 0, 0), green = gun_car(0, 0, 50);
+        check(!may_target(red.turret, crates) && !may_target(red.turret, yellow.car) && may_target(red.turret, house) &&
+                  may_target(yellow.turret, red.car) && may_target(green.turret, crates),
+              "NEVER with the neutrals against all sides");
     }
     // the neutrals in a fight with every side: every army's guns take them, armed or not; a hit records nothing
     {

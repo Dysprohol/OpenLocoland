@@ -1202,6 +1202,18 @@ editor_mission_panel.cpp; 2026-12-19, a player's report: a map without an enemy 
 one value, two places to set it, each a step of the history; the saved form is the same
 `#define NEUTRAL_TRAINS 1`, so older maps and the factory's screen read and write it as before. It was first
 tried as a row of a neutral car's panel: that panel is full at 1024x768, a row more runs into the tool's bar.
+NEVER is its third value (the maintainer, 2026-12-19: "where is the NO FIRE option?"): no gun of the enemy takes
+a car of a neutral train as its target - not one its shell has hit, not an armed one that fires at it (the
+neutral still answers; a map's author who wants that fight picks one of the other two), not a weapon that fires
+at every army. An explosion beside the train damages it as before, and so does an order to attack it: neither
+is the pick of a target. Stored as `#define NEUTRAL_TRAINS_NEVER 1` (`AiKnobs.neutral_trains` 2), a name of its
+own and not `NEUTRAL_TRAINS 2`: the runner's `#ifdef NEUTRAL_TRAINS` would switch the engine's flag on, and a
+game older than this would read the map as FIRES - the opposite. With its own name an older game reads ONLY WHEN
+HIT (it knows no such line), an older editor keeps the line as the author's own and writes it back. The rule is
+`enemy_stance` in factions.cpp, the one function `may_target` asks for the enemy's gun and a neutral train's car
+(or its turret): ANSWERS / FIGHTS / NEVER, the words of the armies' table that is to answer there. In a network
+match it is not asked: army 1 is a player there. The AI screen lays the three choices on the knob's second row,
+where the others name their script switch (46 characters a row do not hold them beside the label).
 Not offered: "hold
 until something happens" beyond the start time (each would be a condition of `MissionIf` on a train;
 cheap to add per condition when wanted), the AI's aggressiveness beyond CLEVER ATTACK and LIMIT_ATACKERS
