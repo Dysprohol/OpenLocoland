@@ -44,6 +44,9 @@ int army_players();                       // how many players the level has
 bool army_fires_at(int army, int other);  // army's units fire on their own at other's (army_role(army).fires)
 bool army_attacks(int army, int other);   // army's player's click attacks other's objects
 bool armies_allied(int army, int other);
+// What a player of army `viewer` is shown of army's hidden objects (a mine on the rails, VID flag 0x20000; the
+// interface only, unit_info.cpp): its own side's - its own army's and its allies' -, never an enemy's or a third's.
+bool army_sees_hidden(int viewer, int army);
 
 // The scripts' functions (restart.cpp's hook of Script_CallExtern; maps\script\armies.lgc declares them):
 //   ArmyRole(army, what) 193 - what 0 the control (0 nobody, 1 a player, 2 the computer), 1 the player's number

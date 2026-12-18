@@ -90,6 +90,15 @@ int main() {
     check(army_fires_at(0, 1) && army_fires_at(1, 0) && !army_fires_at(0, 2) && !armies_allied(0, 1) &&
               army_attacks(1, 0) && !army_attacks(1, 1),
           "match: the questions", -1);
+    // the hidden objects (unit_info.cpp): each player sees its own army's, never another's - in a match the other
+    // player's, alone the enemy's, the neutrals' and the pirates'
+    check(army_sees_hidden(0, 0) && !army_sees_hidden(0, 1) && army_sees_hidden(1, 1) && !army_sees_hidden(1, 0) &&
+              !army_sees_hidden(0, 2) && !army_sees_hidden(1, 3) && !army_sees_hidden(0, 4) && !army_sees_hidden(0, -1),
+          "match: the hidden objects", -1);
+    g_mp = false;
+    g_factions = 0;
+    check(army_sees_hidden(0, 0) && !army_sees_hidden(0, 1) && !army_sees_hidden(0, 2) && !army_sees_hidden(0, 3),
+          "single game: the hidden objects (army 1's unseen as the original's test; 2 and 3 had no info at all)", -1);
     std::printf("%d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }

@@ -136,6 +136,8 @@ bool army_fires_at(int army, int other) { return has(army_role(army).fires, othe
 bool army_attacks(int army, int other) { return has(army_role(army).attacks, other); }
 bool armies_allied(int army, int other) { return has(army_role(army).allies, other); }
 
+bool army_sees_hidden(int viewer, int army) { return army >= 0 && army < ARMY_COUNT && (army == viewer || armies_allied(viewer, army)); }
+
 bool army_roles_extern(unsigned char* world, int function) {
     if (function == EXTERN_ARMY_ROLE) {
         const int what = pop_int(world);   // the arguments: the last on top

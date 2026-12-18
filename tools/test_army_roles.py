@@ -124,13 +124,35 @@ def check_externs():
     return 3
 
 
+# Unit_Draw's tests of an army (docs/dev/armies.md "What a player sees"): patched by unit_info.cpp in every game and by
+# nothing else - not by mp.cpp's match alone, not twice
+UNIT_DRAW_SITES = ["0x44c25d", "0x44c46c", "0x44c561", "0x44c282"]
+
+
+def check_unit_info():
+    info = open(os.path.join(LOCOFIX, "unit_info.cpp"), encoding="utf-8").read()
+    for site in UNIT_DRAW_SITES[:3]:
+        if site not in info.lower():
+            fail(f"unit_info.cpp does not patch Unit_Draw's test at {site}")
+    if "army_sees_hidden(" not in info:
+        fail("unit_info.cpp does not ask army_sees_hidden for a hidden object")
+    for name in os.listdir(LOCOFIX):
+        if name.endswith(".cpp") and name != "unit_info.cpp":
+            text = open(os.path.join(LOCOFIX, name), encoding="utf-8", errors="replace").read().lower()
+            for site in UNIT_DRAW_SITES:
+                if re.search(r"\bpatch::\w+\(\s*(?:uintptr_t\()?" + site, text) or \
+                        re.search(r"uintptr_t\(" + site + r"\)", text):
+                    fail(f"{name} patches Unit_Draw at {site} (unit_info.cpp's)")
+    return 1
+
+
 def main():
     build()
     run = subprocess.run([TEST_EXE], capture_output=True, text=True)
     print(run.stdout, end="")
     if run.returncode != 0:
         failures.append("the roles")
-    checks = check_scripts() + check_externs()
+    checks = check_scripts() + check_externs() + check_unit_info()
     print(f"{checks} checks of the scripts' money and the externs, {len(failures)} failed")
     print("all passed" if not failures else "FAILED")
     return 1 if failures else 0

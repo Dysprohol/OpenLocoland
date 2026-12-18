@@ -204,19 +204,6 @@ extern "C" __declspec(naked) void mp_flagman_army() {
         ret
     }
 }
-// Unit_DrawInfo (0x44c46c, 0x44c561: mov eax,[esi+0x28] / test ah,0xc - "the unit is army 0"): the local army's
-// units get their numbers and the flagman's marker. ZF for the jne, eax as before.
-extern "C" __declspec(naked) void mp_info_army() {
-    __asm {
-        mov eax, [esi + 0x28]
-        push eax
-        shr eax, 10
-        and eax, 3
-        cmp eax, g_mp_army
-        pop eax
-        ret
-    }
-}
 // GameWorld_Run (0x423729: test [eax+0x28],esi / jne 0x4238e2 and 0x423a34: test [eax+0x28],esi / jne 0x423a9e,
 // esi = 0xc00, eax the local flagman): the route markers kept up for the local army's flagman.
 extern "C" uintptr_t g_mp_route1_take = 0x423732, g_mp_route1_skip = 0x4238e2;
@@ -4401,16 +4388,8 @@ void install_mp() {
     const uint8_t route2[] = {0x85, 0x70, 0x28, 0x75, 0x65};                           // test [eax+0x28],esi / jne 0x423a9e
     if (patch::check(0x423a34, route2, sizeof route2)) { patch::write_call(0x423a34, nullptr, 0, reinterpret_cast<void*>(&mp_route2), 5, true); ++fixes; }
     else mp_hook_missing("the second route markers' test is not as expected");
-    const uint8_t info_army0[] = {0x8B, 0x46, 0x28, 0xF6, 0xC4, 0x0C};
-    for (uintptr_t site : {uintptr_t(0x44c46c), uintptr_t(0x44c561)})
-        if (patch::check(site, info_army0, sizeof info_army0)) { patch::write_call(site, nullptr, 0, reinterpret_cast<void*>(&mp_info_army), 6); ++fixes; }
-        else mp_hook_missing("a test of the units' info of army 0 is not as expected");
-    const uint8_t info_hidden_army1[] = {0x81, 0xF9, 0x00, 0x04, 0x00, 0x00};   // cmp ecx,0x400: a mine (VID 0x20000) of army 1 shows no info
-    if (patch::check(0x44c282, info_hidden_army1, sizeof info_hidden_army1)) {
-        const uint32_t enemy = static_cast<uint32_t>(1 - g_army) << 10;
-        patch::write(0x44c284, &enemy, 4);
-        ++fixes;
-    } else mp_hook_missing("the hidden mines' test of army 1 is not as expected");
+    // the units' numbers and activity points and the hidden mines (Unit_Draw): unit_info.cpp's, in every game, by
+    // World.army - which mp_level_start sets to the local army
     // the steps' own pace (run_steps; LOCOFIX_MP_STEPLOCK=1: one step a picture, as before)
     if (!(GetEnvironmentVariableA("LOCOFIX_MP_STEPLOCK", value, sizeof value) && value[0] == '1')) {
         LARGE_INTEGER f;

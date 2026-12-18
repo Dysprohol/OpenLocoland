@@ -4003,6 +4003,14 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       the Desert stroke, SMOOTH / RAISE x 3 / SMOOTH, the strokes' redraw traced): every one of the 167 green pixels
       traced took its colour from such a land row; in a model of that stroke 132 land rows of its columns were left
       unpainted, 0 now. On a new map's ground (texels on the GRID) a pixel's rows are as before.
+  403. The health and ammunition bars over the units of every army (a player's report of 2026-12-13: no bar with the
+      key I for the neutrals and the pirates; armies.md "What a player sees"). Unit_Draw (0x44c240) drew nothing for
+      armies 2 and 3. Now the bars show for any army's unit wherever army 0's would (the key I, the cursor over it);
+      the unit's number and the activity point stay the viewing player's own army's (World.army: alone army 0, in a
+      match the local army), and a hidden mine stays hidden from every army not on its side (`army_sees_hidden`) - the
+      match's patches of those tests moved from mp.cpp to `unit_info.cpp`, for every game. Only the drawing: in the test
+      rig a map with trains of the four armies alone ran 2671 steps the same as before, and a match on it compared SAME.
+      `tools/test_army_roles.py` checks the hidden objects' rule and that only unit_info.cpp patches these tests.
   Every fix checks the expected bytes; when something doesn't match, it skips the fix and
   writes the reason to `logs\LocoFix.log` of the game folder. The library works only with the exe
   from 2003-10-07 (date in the PE header).
