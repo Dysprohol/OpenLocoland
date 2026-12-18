@@ -22,5 +22,10 @@
 @@ -12,3 +28,3 @@
    for( i=FirstUnit(u_monster);i;i=NextUnit() )
 -    if( GetUnitVid(i)==5 && Action(i,act_getarmy,0,0)==3 )
-+    if( GetUnitVid(i)==5 && Action(i,act_getarmy,0,0)==3 && !PirateEngineKept(i) )
++    if( GetUnitVid(i)==5 && Action(i,act_getarmy,0,0)==3 && !PirateEngineKept(i) )   // not a role: the authors' mark of the place, a small engine of army 3
      {
+@@ -30,3 +46,3 @@
+       l=Create(player_reinforcement_train[i],player_x,player_y,player_z);
+-      Action(l,act_setarmy,0,0);
++      Action(l,act_setarmy,PlayerArmy(0),0);   // the first player's army (armies.lgc)
+     }

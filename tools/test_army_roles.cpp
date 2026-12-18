@@ -284,8 +284,11 @@ static void own_table() {
     army_roles_set(read("#define FACTIONS 1\n#define ROLE_ARMY0 2\n#define ROLE_ARMY1 1\n#define ROLE_ARMY2 0\n#define ROLE_ARMY3 3\n"
                         "#define ARMY_STANCE0 \"-FAF\"\n#define ARMY_STANCE1 \"F-AF\"\n#define ARMY_STANCE3 \"FFA-\"\n#define ARMY_ALLIES \"\"\n"));
     check(player_army(0) == 1 && army_players() == 1 && army_is_player(1) && !army_is_player(0), "red player: the player's army");
-    check(first_player_army() == 1 && army_pays(1) && !army_pays(0) && !army_pays(2) && !army_pays(3) && !army_train_by_locomotive(),
+    check(first_player_army() == 1 && army_pays(1) && !army_pays(0) && !army_pays(2) && !army_pays(3),
           "red player: the player pays, the computer on endless money does not");
+    // a train of several armies' cars: with a table of the map's own it is its locomotive's army's, one player or
+    // more (the table is the switch, not the kind of game); the original's rule stands only with the original's roles
+    check(army_train_by_locomotive(), "red player: a mixed train is its locomotive's army's on a map with a table");
     // with a table the click follows the stance alone: yellow answers, so red's click attacks all of yellow's
     check(army_role(1).train_clicks == 0 && army_attacks_trains(1, 2) && army_attacks(1, 2), "red player: no click on trains apart");
     check(army_role(0).control == ArmyControl::Computer && army_role(0).ai == ArmyAI::Full && army_role(0).endless_money &&

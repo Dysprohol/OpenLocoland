@@ -5,6 +5,7 @@
 extern ArmyRole(int army,int what) 193;   // what: ARMYROLE_CONTROL ... _TRAINS; any army 0-3
 extern PlayerArmy(int player) 194;        // the army of a player's number (0 the first), -1 none
 extern SaluteArmy(int unit) 195;          // the army whose player made the unit salute (a click), -1 none
+extern LocalArmy() 199;                   // the army of this machine's player (LocoFix restart.cpp) - only for what is shown
 #define ARMIES 4
 #define ARMYROLE_CONTROL 0   // ARMYCONTROL_NOBODY, _PLAYER, _COMPUTER
 #define ARMYROLE_PLAYER  1   // the player's number, -1 for none
@@ -39,6 +40,91 @@ ArmyAddMoney(int army,int n)
 {
   if( ArmyIsPlayer(army) )
     SetMoney(army,GetMoney(army)+n);
+}
+// Is army b an enemy of army a - in the goals, the score and the messages (the roles' foes)?
+ArmyIsFoe(int a,int b)
+{
+  return (ArmyRole(a,ARMYROLE_FOES)&(1<<b))!=0;
+}
+// An army as this machine's player sees it - only for what is shown (a message, the end's screen; both machines of
+// a match run the events, each shows them from its own side): 0 its own, 1 an enemy's, 2 nobody's, 3 any other. With
+// the original roles that is the army's own number, as the game's messages are named (0 ours, 1 the enemy, 2 the
+// neutrals, 3 the pirates); in a match the other player's army is 1.
+ArmySide(int army)
+{
+  int me;
+  me=LocalArmy();
+  if( army==me ) return 0;
+  if( ArmyIsFoe(me,army) ) return 1;
+  if( ArmyRole(army,ARMYROLE_CONTROL)==ARMYCONTROL_NOBODY ) return 2;
+  return 3;
+}
+// ... and whether it is that player's own
+ArmyIsLocal(int army)
+{
+  return army==LocalArmy();
+}
+// (its name while only a match asked: the maps saved then call it)
+PvpSide(int army)
+{
+  return ArmySide(army);
+}
+// The difficulty's hit points (SetHpCoeff: a per cent of a kind's own) by the roles: one value for every army a
+// player's, one for every army the computer's; nobody's keeps the game's. With the original roles armies 0, 1 and 3,
+// in that order.
+ArmiesHpCoeff(int nvid,int players,int computers)
+{
+  int a;
+  for( a=0; a<ARMIES; a++ )
+    if( ArmyIsPlayer(a) )
+      SetHpCoeff(nvid,a,players);
+    else if( ArmyRole(a,ARMYROLE_CONTROL)==ARMYCONTROL_COMPUTER )
+      SetHpCoeff(nvid,a,computers);
+}
+// What stands of an army, for "the enemy is beaten" on a map with a table of its own: every train car and every
+// building it has (one that was captured is its captor's), and the kinds the game itself counts as an army
+// (constants.lgc ARMY1_NVID_ARRAY: the turrets and the fort's guns among them). Not its mines in the ground, its
+// robots or its crates. The level's units are walked once: for the goals' check, not for every frame.
+ArmyStands(int army)
+{
+  int u,n,c,v,i;
+  n=0;
+  for( u=FirstUnit(U_UNIT); u; u=NextUnit() )
+    if( Action(u,ACT_GET_ARMY)==army && GetAnimation(u)<ANI_DEATH )
+    {
+      v=GetUnitVid(u);
+      c=GetVid(v,VID_CLASS);
+      if( c==B_ENGINE || c==B_BUILDING || c==B_DEPO )
+        n++;
+      else
+        for( i=0; ARMY1_NVID_ARRAY[i]; i++ )
+          if( ARMY1_NVID_ARRAY[i]==v )
+          {
+            n++;
+            break;
+          }
+    }
+  return n;
+}
+// ... of every enemy of an army
+FoesStand(int army)
+{
+  int a,n;
+  n=0;
+  for( a=0; a<ARMIES; a++ )
+    if( ArmyIsFoe(army,a) )
+      n=n+ArmyStands(a);
+  return n;
+}
+// A player's units for "everything is lost": the game's list of the player's army (constants.lgc ARMY0_NVID_ARRAY -
+// without its factories: it can build again, IsNoDepo asks about them apart), counted for the army given.
+PlayerUnits(int army)
+{
+  int i,n;
+  n=0;
+  for( i=0; ARMY0_NVID_ARRAY[i]; i++ )
+    n=n+GetVid(ARMY0_NVID_ARRAY[i],VID_COUNT0+army);
+  return n;
 }
 // (A file of its own must end with a declaration: the compiler reads one after the last directive.)
 int option_armies=1;

@@ -162,10 +162,54 @@ helpers the scripts use:
 - `PlayerArmy(player)` (194): the army of a player's number, -1;
 - `SaluteArmy(unit)` (195): the army whose player made the unit salute (below);
 - `ArmyIsPlayer(army)`, `ArmyIsFullAI(army)`, `ArmyAddMoney(army, n)`: money only into an army with a player - the
-  computer's full AI builds on endless money, the neutrals and the pirates buy nothing.
+  computer's full AI builds on endless money, the neutrals and the pirates buy nothing;
+- `LocalArmy()` (199, restart.cpp): the army of this machine's player - **only for what is shown**. `ArmyIsLocal(army)`
+  and `ArmySide(army)` are built on it: an army as that player sees it, 0 its own, 1 an enemy's (the foes), 2
+  nobody's, 3 any other. With the original roles that is the army's own number, which is how the game's messages
+  are named (`TrainDestroy0` ... `3`); in a match the other player's army is 1. Every message of
+  ai_default_event*.lgc asks it, in every game - the two texts they had (`#ifdef PVP` with `PvpSide`, else the
+  army's number) are one. `PvpSide` stays as a name for it: maps saved while only a match asked call it;
+- `ArmyIsFoe(a, b)`: b is an enemy of a in the goals, the score and the messages (the `foes` bits);
+- `ArmiesHpCoeff(nvid, players, computers)`: the difficulty's hit points, one value for every army a player's and
+  one for every army the computer's (InitDefault, and a match's PvpInit, which had armies 0, 1 and 3 written out);
+- `ArmyStands(army)`, `FoesStand(army)`, `PlayerUnits(army)`: what the mission's end counts (below).
+
+In menuend.lgc: `ArmyNoDepo(army)` (`IsNoDepo()` is the first player's) and the score's `ScoreLost`, `ScoreKilled`,
+`ScoreTaken`, `ScoreNeutral`, `ScoreDestroyed` (below). A language pack that has its own copy of a shared script
+(`lang/<code>/game/scripts/*.lgc.patch`: menuend.lgc in en and pl) is read in the place of the game's, so a change to
+such a script is made in each copy.
 
 The scripts never read role defines of their own: the game's compiler ends a skipped `#ifdef` at the first `#endif`
 inside it, so a role is a run-time call.
+
+### The mission's end and the score
+
+**The score** (menuend.lgc) goes by the roles of this machine's player: what it lost (`ScoreLost`), what it
+destroyed and took of its enemies' (`ScoreKilled`, `ScoreTaken`: the foes), less what it destroyed of nobody's
+(`ScoreNeutral`); the losses' table shows in its middle column everything destroyed that was not nobody's
+(`ScoreDestroyed`). The difficulty's two weights are the player's and the enemy's. With the original roles these are
+armies 0, 1 and 2 (and 1 + 3 in the column), as the game counted - there the pirates' units still count for nothing,
+by the maintainer's word for old maps; on a map with a table every enemy counts as the red army did.
+
+**"The enemy is beaten" and "everything is lost"** are tested by the map's own `main()`, which asks about armies 1
+and 0 (the template's text, in every map saved so far; the editor does not write main()), so a map plays them as it
+always did. On a map with a table of its own the editor gives those two questions to the roles, in the goals' block
+it writes at each save (editor_mission.cpp `goals_block`, always written for such a map: two defines put
+`GoalsUnits` and `GoalsToCome` in the place of the template's `NoArmyUnits` and `ArrivalsLeft`):
+
+- "the enemy" is every enemy of the first player's army: beaten when `FoesStand(PlayerArmy(0))` had something
+  and has nothing, and none of their trains is still to arrive. What stands of an army (`ArmyStands`) is every
+  train car and every building it has - a captured one is its captor's - and the kinds the game itself counts as
+  an army (the turrets, a fort's guns); not its mines in the ground, its robots or its crates;
+- "the player" is the first player's army: lost when it had units (`PlayerUnits`: the game's list for the player)
+  and has none, no factory that can build (`IsNoDepo`, the first player's) and no train to arrive.
+
+The check is the template's, every 5 seconds; `FoesStand` walks the level's units once then.
+
+So an author makes the pirates a proper enemy with one line (`#define ROLE_ARMY3 3` makes the table: the player's
+army and the pirates both have a controller, so they fight and are each other's foes) and a save in the editor. The
+other conditions of the goals' block (the car to bring, the targets, capture, destroy all of a kind) still name
+armies 0 and 1: on a map whose player is not army 0 they are not usable yet.
 
 ### Money
 
@@ -271,20 +315,36 @@ and it gives the mouse to `players[0]`. It also keeps "the army of this machine'
   colour is painted for the local army wherever the game's scripts do not paint it themselves (they paint for the
   first army's player: setarmygamma.lgc, armyside.lgc).
 
-**Whose orders a unit takes** (`unit_commander.cpp`) is a rule of the game, asked by the click, by a match's check of
-a command and by what a match's guns spare. A unit is its own army's; the one case to decide is a train with cars of
-several armies, and here two rules still stand side by side, chosen by the table (`army_train_by_locomotive`):
-with one player in the level each car is its own army's, as the original has it (a player may select and drive off
-the enemy's train that took a car of his - the missions were made with it); with several players the whole train is
-its locomotive's army's (changes 329, 332, 333: two players cannot both drive one train). Making them one rule would
-change either the missions or the matches; it is left for the maintainer to decide.
+**Whose orders a unit takes** (`unit_commander.cpp`) is a rule of the game, asked by the click and by a match's check
+of a command. A unit is its own army's; the one case to decide is a train with cars of several armies, and here two
+rules stand side by side. The switch is the table, not the kind of game (`army_train_by_locomotive`):
 
-Still by number here, for the next steps: the keys the game's own scripts handle ask `Flagman(0)` (dokeys.lgc: the
-repair key's script path, the debug keys) and the scripts' messages go to army 0's player; the engine's two rules of
-a train with a car of army 0 in it (Object_FindTarget 0x44a120: army 0's guns spare it; Engine_HandleContact
-0x40acfc: who lets a coupled car go) are a match's for the players' armies and the original's for army 0 alone.
+- the original's roles (a map without a table of its own, outside a match): each car is its own army's, as the
+  original has it - the player may select and drive off the enemy's train that took a car of his, and the missions
+  were made with it;
+- roles somebody chose (the map's author in a table, a match in its players - with one player or several): the whole
+  train is its locomotive's army's (changes 329, 332, 333: two players cannot both drive one train).
 
-**Cost.** Nothing runs per object per frame that did not before: the selection test and the click's tests run for the
+The engine's three rules of such a train are in the same file and go by the same switch, installed in every game
+(`install_train_sides`; a match does not start without them): which candidate a player's guns spare
+(Object_FindTarget 0x44a120, `train_spared`), which cars keep their pursuers after a coupling (Engine_HandleContact
+0x40acfc, `train_keeps_pursuers`), and whether a car of one's own in a train is enough to couple to it
+(Player_HandleMouse 0x431839, `train_couples_own`). With the original's roles each answers what the engine did, for
+the player's army in the place of army 0. One thing stays a match's own: stopping the other trains already on their
+way to couple to a train another army just coupled (`mp_cancel_links`) - it gives an order as a match's turn does,
+and against the computer nobody else is on such a way by a player's click.
+
+A train without a locomotive is each car's own army's under both rules (in a match Ctrl+D ends only one's own cars
+and a player uncouples only a car of their own, change 334).
+
+The keys the game's own scripts handle act for this machine's player (dokeys.lgc: `Flagman(LocalArmy())` for the
+repair key's script path and the debug keys, which make their units for that army and damage its enemies), and the
+scripts' messages are shown from that player's side (`ArmySide`, "The scripts' questions").
+
+**Cost.** `train_spared` is a call for a candidate of Object_FindTarget whose army the shooter fires at, in the place
+of the engine's own test and call there (a shooter of the computer's or nobody's returns at once; a candidate that
+is no train car after one read). The other two run at a coupling and at a click. Else nothing runs per object per
+frame that did not before: the selection test and the click's tests run for the
 object under the cursor, once a frame and at a click (a call and two reads of the table); Player_CanBuild's two for
 the factory panel's rows; the selection's player and the route's flagman are a few instructions in place of the
 engine's own (a load of `World.army` and a compare, no call) at the places the engine already ran them - once a
@@ -317,7 +377,26 @@ click goes; alone ACT 9 on it); the four armies' money to LocoFix.log (`MONEYTES
 The table is whole and LocoFix's own rules ask it - who a unit fires at and the grudges, what a click attacks, the
 repair point a train goes to, the exit of the car to bring, the targets' marks - and the interface follows the local
 player's army in every game ("The player of any army"). Still by an army's number, each to be
-moved onto the table and none to get a second answer beside it: the scripts and the map's runner (income is done; the keys, messages, capture,
-goals, score, hit points, reinforcements), the computer's AI (written for army 1 against army 0), the editor (which
+moved onto the table and none to get a second answer beside it: the map's runner the editor writes (the arrivals'
+conditions, capture, the car to bring, the goals' other conditions, the copies of the wholes' rules - the shared
+scripts' income, messages, keys, score, hit points and reinforcement are done), a match's kept factory lists
+(ai_default_event_inherit.lgc, armies 0 and 1) and its end (pvp_tact.lgc), the authors' capture functions
+(Captures.lgc, whose callers name the armies), the wholes (wholes.lgc), the computer's AI (written for army 1
+against army 0), `NEUTRAL_TRAINS` (the AI window's knob), the editor (which
 writes no table yet), the player's side as colours (`PLAYER_SIDE`), choosing an army in a match's lobby, more than
 two players. `tools/test_army_numbers.py` follows how many places are left.
+
+**A match is for two.** The table and the rules above take any number of players; the match's own machinery in
+`mp.cpp` does not yet, and these are its places (listed for the step that makes a match of more, not to be patched
+one by one):
+
+- the connection: one socket (`g_sock`), one packet a turn from "the other side" (`g_received`), the wait and the
+  loss of the connection are that one peer's; the menu's match has one host and one joiner (`LOCOFIX_MP_PEER`);
+- a turn's commands are put in order as "army 0's, then army 1's" (`a0` / `a1` where a turn is run) and a command
+  of an army above 1 is refused (`Command.army > 1`);
+- `g_army` is at once this machine's player number and its army (`--mp-army`, one bit; `MATCH_ARMIES` = 0, 1;
+  `mp_local_player`), the match's result is `1 + army` of the winner and the end's text asks `1 + g_army`;
+- the pause: `mp_pause.h` keeps its state per player (`MAX_PLAYERS`), but mp.cpp asks it about "the other" player
+  (`other_asks`, `other_in_menu`) and so do the texts on screen;
+- the test modes (the stress and cheat tests: `engines[2]`, `1 - g_army`, `army < 2`, `stress_rand() & 1`);
+- the match's scripts: `pvp_tact.lgc` (the side that lost its factories loses - of two).

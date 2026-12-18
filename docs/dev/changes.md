@@ -4059,6 +4059,11 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       too" (0x431a30, 0x432138) asks the table (`train_clicks`), so on a map with a table NEVER stops the click on a
       train as well; a match's check of an attack command and of a salute asks the same two answers as the click (on
       a `FACTIONS` map a click on a pirate was let through by the cursor and then left out by the check).
+      Two things a match plays otherwise by this, both by the same rule as the single game: the second player's
+      train that carries the car to bring leaves through the "out" point as the first player's does (red_lights.cpp
+      `passes` asked `army == player_army(0)`; it asks `army_is_player`), and on a `FACTIONS` map an order to attack
+      a pirate is taken by the match's check while a salute to a pirate that is no golem is left out (mp.cpp `owned`,
+      cases 9 and 32: the click's own two answers, `army_attacks` / `army_attacks_trains`).
       The table's reader, after a reading of step 404: one pass over a line; a stance is exactly four of the signs
       `- F A N`, a list of sides takes groups of any size (`"012"`, `"01 23"`), and a line with anything else is not
       read at all and said in the log (`ArmyMapRules::refused`), the first line of a name counting also when it is
@@ -4077,6 +4082,41 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       the wider, the built game's 111 and 140 - the scripts are the next step's), with 13 places exempt by their own
       word: 9 lines of bytes of the engine's tests that a patch takes out and answers from the roles, the two of the
       authors' record (wholes.cpp), the army the engine's glow test picks, the scripts' own player in the bar's colours.
+  406. The shared scripts ask the roles: messages, keys, hit points, reinforcement, the score, and the mission's end
+      on a map with a table (armies.md "The scripts' questions", "The mission's end and the score"; a map without a
+      table and the 20 missions play as before, step for step). `armies.lgc` has the questions: `LocalArmy()` (moved
+      from pvp_on.lgc, in every game), `ArmySide` / `ArmyIsLocal` (an army as this machine's player sees it),
+      `ArmyIsFoe`, `ArmiesHpCoeff`, `ArmyStands` / `FoesStand`, `PlayerUnits`. The fifteen messages of
+      ai_default_event*.lgc had two texts each (`#ifdef PVP` with `PvpSide`, else the army's number): one now
+      (`PvpSide` stays as a name, for maps saved with it). InitDefault's and a match's PvpInit's hit points are one
+      function by the roles (armies 0, 1 and 3 were written out, three times and once). The authors' reinforcement
+      train is the first player's; the keys of dokeys.lgc act for this machine's player. The score (menuend.lgc, and
+      the en and pl packs' copies of it) counts what the player lost, what it destroyed and took of its enemies' and
+      what it destroyed of nobody's by the roles - three blocks by the difficulty are one; `IsNoDepo()` is
+      `ArmyNoDepo` of the first player's army. With the original roles every one of these answers what the game's
+      numbers did. A map with a table of the armies always gets the goals' block when the editor saves it, and there
+      two more defines hand the template's own questions about "the enemy" and "the player" (`NoArmyUnits(1)`,
+      `ArrivalsLeft(1)`, `NoArmyUnits(0)`, `ArrivalsLeft(0)` in main(), the map's own text) to the roles: the enemy
+      is every enemy of the first player's army and what stands of it - every train car and every building, and
+      the kinds the game counts as an army -, so with `#define ROLE_ARMY3 3` and a save the pirates are an enemy to
+      beat and their units count in the score as the red army's do (asked for on Discord with the map Detour,
+      2026-12-13). Not in this change: the rest of the runner the editor
+      writes (the arrivals' conditions, capture, the car to bring, the goals' other conditions, the wholes' rules),
+      which still names armies 0, 1 and 2.
+      Completing 405: the three rules of a train with several armies' cars (which cars a player's guns
+      spare, which keep their pursuers after a coupling, coupling to a train with a car of one's own) are
+      unit_commander.cpp's, installed in every game, and go by one switch - the level has a table of its own or a
+      match's players - instead of "more than one player"; with the original roles each is the engine's own rule for
+      the player's army (mp.cpp's three copies are gone, a match does not start without them). The hover glow has no
+      test of the army's number left (the engine's `cmp edx,0x400` at 0x42390a is taken out; every object under the
+      cursor asks the roles). `World.army` has one writer (own_army.cpp; determinism.cpp's `LOCOFIX_DET_ARMY` is
+      asked by it, mp.cpp no longer sets it), set once at a level's start. `tools/test_army_numbers.py` also counts
+      one of two armies by arithmetic (`^ 1`, `& 1`, `1 + army`, `% n`), a state kept per seat of two, players[0]
+      by its offset and more of the engine's tests in a patch's bytes; by it LocoFix had 197 places before this
+      change and has 195 (the goals' runner names the template's 1 and 0), the repository's scripts 44 and 16, the
+      built game's scripts 140 and 107, with 19 lines exempt by their own word (13 before: the four byte lists of
+      own_army.cpp and the glow test's bytes are marked now, the two unjustified ones are gone - one removed with
+      its test, one counted).
   Every fix checks the expected bytes; when something doesn't match, it skips the fix and
   writes the reason to `logs\LocoFix.log` of the game folder. The library works only with the exe
   from 2003-10-07 (date in the PE header).

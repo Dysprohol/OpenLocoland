@@ -111,32 +111,6 @@ extern "C" __declspec(naked) void mp_objects_or_menu() {
     }
 }
 
-// Object_FindTarget (0x44a120 ... 0x44a13d): a shooter of army 0 does not take a train with a car of army 0 in it (the
-// player's car the enemy coupled to its train - it is to be got back, to a repair point, not shot at); army 1 has no
-// such test. In a match that rule, given to both players, made any train that towed one car of the other player safe
-// from all of that player's fire that is not ordered - the forts' guns too, which take no orders (the maintainer saw
-// it in a game, 2026-12-13: "coupling another's car gives a complete shield"). So in a match a shooter of a player's army
-// spares (mp_spare, below) only a car of a train that takes its own army's orders - the cars its side's locomotive
-// tows, to be taken over at a repair point - and a car of the train it stands on itself (a towed car's gun does not
-// fire at its own train). Every other car of the other army is a target, whatever train it is in: the cars of a
-// player's train that tows the other's car are shot at one by one, and with all of them gone the car is its first
-// army's train again. The neutrals and the pirates keep the engine's rule, which never applied to them. edi the
-// shooter, esi the candidate; eax, ecx and edx are free.
-extern "C" int __cdecl mp_spare(void* shooter, void* candidate);
-extern "C" uintptr_t g_mp_own_cars_take = 0x44a13e, g_mp_own_cars_skip = 0x44a163;
-extern "C" __declspec(naked) void mp_own_cars() {
-    __asm {
-        push esi
-        push edi
-        call mp_spare
-        add esp, 8
-        test eax, eax
-        jnz skip
-        jmp dword ptr [g_mp_own_cars_take]
-    skip:
-        jmp dword ptr [g_mp_own_cars_skip]
-    }
-}
 // GameWorld_Run's gate (0x42367a-0x423694: the window not active and no debug flag, or g_graphics flag 0x1 - the GDI
 // mode of WM_ENTERMENULOOP / WM_ENTERSIZEMOVE - holds the game time back and returns before the frame). It comes after
 // Game_Step, where the network mode already counted the step and ran its turn's commands (determinism.cpp's wrapper,
@@ -162,19 +136,6 @@ extern "C" __declspec(naked) void mp_gate() {
         mov g_mp_nodraw, 1
     run:
         jmp dword ptr [g_mp_gate_run]
-    }
-}
-// Engine_HandleContact (0x40acfc: mov eax,[ebx+0x28] / test ah,0xc / je): after a coupling of two armies' trains every
-// car of the new train that is not of army 0 gets Car_ReleasePursuers (0x40b050: whoever has it as its target loses
-// that order) - green coupling a red car makes green's units let the car go, red coupling a green car does nothing
-// for red's. In the network mode the cars not of the coupling train's army (esi, the one that drove in) - army 0's
-// rule for both. ZF set: keep the car's pursuers (the je that follows); eax as the original leaves it is not used.
-extern "C" __declspec(naked) void mp_coupling_army() {
-    __asm {
-        mov eax, [ebx + 0x28]
-        xor eax, [esi + 0x28]
-        test ah, 0x0c
-        ret
     }
 }
 // Engine_HandleContact (0x40acd0: call Engine_SetTrainCommand(0, 0, 0, 0), ecx = esi, the train that drove in - right
@@ -612,45 +573,21 @@ constexpr uintptr_t TRAIN_HAS_ARMY = 0x407fe0, TRAIN_IS_UNPOWERED = 0x408970, TR
 constexpr size_t O_ANIMATION = 0x48, VID_SPRITE_TYPE = 0x0c, VID_FLAGS = 0x14;
 constexpr uint32_t VID_INVISIBLE_FOR_ENEMY = 0x20000;   // Object_Construct hides such an object from the other armies
 constexpr int ANI_DEATH = 15, VID_GOLEM = 409, VID_AIRSHIP_CART = 35, CLASS_DEPO = 0x18, QUEUE_ENTRIES = 100;
-// Coupling (Player_HandleMouse 0x431804): to a train with a car of one's own army in it (Train_HasArmy), or to one
-// without a working locomotive (Train_IsUnpowered, called by the input alone: Engine_CanCoupleWith 0x40ab30 couples
-// whatever has the link command, so a train of the other player with its locomotive could be coupled and towed off).
-// In a match a car of one's own is not enough when another army's car with power is in the train (the original let
-// the player couple to the enemy's train that had taken a car of his): the other player coupled the car, and one's
-// own locomotive coupled to it would make one train of both players' locomotives, driven by both (changes.md 329).
-// couple_own stands in for Train_HasArmy in the input (0x431839), so the cursor offers what the rule lets through.
-int __fastcall couple_own(void* other, void*, uint32_t army) {
-    if (!reinterpret_cast<F1>(TRAIN_HAS_ARMY)(other, nullptr, army)) return 0;
-    void* p = other;
-    for (int k = 0; k < 256 && at<void*>(p, 0xa4); ++k) p = at<void*>(p, 0xa4);
-    for (int k = 0; p && k < 256; ++k, p = at<void*>(p, 0xa8)) {
-        void* vid = at<void*>(p, O_VID);
-        void* weapon = vid ? at<void*>(vid, 0x404) : nullptr;
-        if (weapon && at<float>(weapon, 0x10) != 0.0f && army_of(p) != army) return 0;   // power, as Train_IsUnpowered reads it
-    }
-    return 1;
-}
+// Coupling (Player_HandleMouse 0x431804): to a train with a car of one's own army in it - unit_commander.h's
+// train_couples_own, the input's own test in every game, so the cursor offers what this check lets through - or to
+// one without a working locomotive (Train_IsUnpowered, called by the input alone: Engine_CanCoupleWith 0x40ab30
+// couples whatever has the link command, so a train of the other player with its locomotive could be coupled and
+// towed off).
 bool may_couple(void* other, uint32_t army) {
-    return couple_own(other, nullptr, army) || reinterpret_cast<F0>(TRAIN_IS_UNPOWERED)(other, nullptr);
+    return train_couples_own(other, nullptr, army) || reinterpret_cast<F0>(TRAIN_IS_UNPOWERED)(other, nullptr);
 }
-// Whose orders a unit takes is unit_commander.h's rule, in every game. In a match - a level of several players - a
+// Whose orders a unit takes is unit_commander.h's rule, in every game. In a match - its players are roles chosen - a
 // train is its locomotive's army's (Engine_FindLocomotive 0x407fa0: the first car that pulls), whatever army its
 // other cars have: the cars a player's locomotive tows are that player's to select, to order and to destroy, and
 // the player they came from has no say in the train while the locomotive is coupled (the car's own army gave both
 // players the train: the one whose car was towed could drive it off or end all of it with Ctrl+D, changes.md 332).
 // A train without a locomotive, and anything that is no train, is its own army's.
 uint32_t mp_commander(void* unit) { return unit_commander(unit); }
-}   // namespace
-// Object_FindTarget's candidate a shooter leaves alone (mp_own_cars, above): a car of a train that takes the
-// shooter's army's orders, or of the train the shooter is on (a gun is linked to its car: the top of its links).
-extern "C" int __cdecl mp_spare(void* shooter, void* candidate) {
-    if (!shooter || !candidate || !army_is_player(static_cast<int>(army_of(shooter))) || !is_train(candidate)) return 0;
-    if (mp_commander(candidate) == army_of(shooter)) return 1;
-    void* top = shooter;
-    for (int k = 0; k < 8 && at<void*>(top, 0x44); ++k) top = at<void*>(top, 0x44);
-    return is_train(top) && same_train(top, candidate);
-}
-namespace {
 // A player whose selected unit no longer takes their orders (the other player's locomotive coupled the train) has
 // nothing selected: at the step it happens, on both machines (the flagman is the world's).
 void drop_lost_flagmen(uint8_t* w, unsigned step) {
@@ -1114,9 +1051,7 @@ std::string g_hook_error;
 bool mp_installing() { return g_mp_installing; }
 bool factions_enemy_tests();   // factions.cpp: its enemy_test answers the player's four tests of the enemy
 bool factions_army_test();     // factions.cpp: its may_target answers Object_FindTarget's army test
-void own_army_level_start();         // own_army.cpp: World.army and the players' types from the roles
-int own_army_installed();            // own_army.cpp: how many of the engine's tests of army 0 ask the player's army
-constexpr int OWN_ARMY_TESTS = 8;
+bool own_army_installed();           // own_army.cpp: every one of the engine's tests of army 0 asks the player's army
 void mp_hook_missing(const char* what) {
     patch::log("mp: %s - the match will not start", what);
     if (g_hook_error.empty()) g_hook_error = what;
@@ -3212,14 +3147,11 @@ void nodraw_test(unsigned step) {
     if (step == static_cast<unsigned>(from) && g_log) std::fprintf(g_log, "NODRAWTEST mode %d from step %u for %d\n", mode, step, count);
 }
 
-// determinism.cpp's Level_Load start: the numbers and the turns begin again with the level.
-// The local player reads this machine's mouse, the other one does not: World.army and the players' types, set from
-// the roles as in every game (own_army.cpp; the match says which player is this machine's - mp_local_player).
-void set_player_types() { own_army_level_start(); }
-
+// determinism.cpp's Level_Load start: the numbers and the turns begin again with the level. (The local player
+// reads this machine's mouse, the other one does not: World.army and the players' types are own_army.cpp's, set
+// from the roles before every level loads; the match says only which player is this machine's - mp_local_player.)
 void mp_level_start() {
     if (!g_on) return;
-    set_player_types();
     g_id_of.clear();
     g_obj_of.clear();
     g_next_id = 1;
@@ -3299,7 +3231,7 @@ void mp_step(uint8_t* w) {
     }
     if (evil_test() == 6 && step == evil_step())   // LOCOFIX_MP_EVILTEST=6[,<step>]: this side's money +1 - a desync
         if (void* player = at<void*>(w, WORLD_PLAYERS + 4 * g_army)) ++at<uint32_t>(player, 0x04);
-    if (step == 0) { set_player_types(); share_build_lists(); }
+    if (step == 0) share_build_lists();
     // the game speed stays the match's (the host's --mp-speed, 0.5-2.0, 1.0 when not
     // given): a change made by the keys (GameWorld_Run, after the input) is taken back - in PvP neither player changes
     // the pace of both during the match. (C_SPEED stays in the protocol, unused.)
@@ -4155,9 +4087,6 @@ void install_mp() {
                                "menu_editor_dark4,menu_editor_plate"}};   // this machine's own: the music, the menus, the end screen
     for (const auto& e : env)
         if (!GetEnvironmentVariableA(e.name, value, sizeof value)) SetEnvironmentVariableA(e.name, e.value);
-    char army_text[8];
-    std::snprintf(army_text, sizeof army_text, "%d", g_army);
-    SetEnvironmentVariableA("LOCOFIX_DET_ARMY", army_text);
     install_recorder();
     install_determinism();
     // the matches before this one stay for a problem report (report.cpp): logs\mp-1.txt the last, mp-2.txt the one before
@@ -4232,28 +4161,21 @@ void install_mp() {
     // the interface's "the player is army 0" (docs/dev/lockstep-design.md, section 7): own_army.cpp's, in every
     // game - what may be selected, one's own target, whose army pays, whose selection and route are drawn. A match
     // needs every one of them
-    int fixes = own_army_installed();
-    if (fixes != OWN_ARMY_TESTS) mp_hook_missing("a test of the player's own army is not as expected (own_army.cpp)");
-    // the simulation's rules of army 0 for both armies (docs/dev/lockstep-design.md, section 7): a car of one's own
-    // army spares its train. Who fires at whom on its own is the roles' table in every game (factions.cpp's
-    // may_target): in a match no army is the computer's that builds and attacks, so no one fires at the neutrals'
-    // trains on its own. The engine's own army test knows one player - no match on it
+    int fixes = 0;
+    if (!own_army_installed()) mp_hook_missing("a test of the player's own army is not as expected (own_army.cpp)");
+    // the simulation's rules that knew one player (docs/dev/lockstep-design.md, section 7). Who fires at whom on its
+    // own is the roles' table in every game (factions.cpp's may_target): in a match no army is the computer's that
+    // builds and attacks, so no one fires at the neutrals' trains on its own. The three rules of a train with
+    // several armies' cars - the cars a player's guns spare, the pursuers after a coupling, coupling to one's own
+    // car - are unit_commander.cpp's, in every game, by the roles. A match needs every one of them
     int sim = 0;
     if (factions_army_test()) ++sim;
     else mp_hook_missing("Object_FindTarget's army test is not as expected");
-    const uint8_t own_cars[] = {0x8B, 0x47, 0x28, 0xF6, 0xC4, 0x0C, 0x75, 0x16, 0x8B, 0x46, 0x1C, 0x83, 0x78, 0x10, 0x15,
-                                0x75, 0x0D, 0x6A, 0x00, 0x8B, 0xCE, 0xE8, 0xA6, 0xDE, 0xFB, 0xFF, 0x85, 0xC0, 0x75, 0x25};
-    if (patch::check(0x44a120, own_cars, sizeof own_cars)) { patch::write_call(0x44a120, nullptr, 0, reinterpret_cast<void*>(&mp_own_cars), 5, true); ++sim; }
-    else mp_hook_missing("Object_FindTarget's test of army 0's cars is not as expected");
-    const uint8_t coupling[] = {0x8B, 0x43, 0x28, 0xF6, 0xC4, 0x0C, 0x74, 0x07};   // ... / je 0x40ad0b
-    if (patch::check(0x40acfc, coupling, sizeof coupling)) { patch::write_call(0x40acfc, nullptr, 0, reinterpret_cast<void*>(&mp_coupling_army), 6); ++sim; }
-    else mp_hook_missing("Engine_HandleContact's test of army 0's cars is not as expected");
+    if (train_sides_installed()) sim += 3;
+    else mp_hook_missing("a rule of a train with several armies' cars is not as expected (unit_commander.cpp)");
     const uint8_t coupled[] = {0xE8, 0x1B, 0xCC, 0xFF, 0xFF};   // call Engine_SetTrainCommand
     if (patch::check(0x40acd0, coupled, sizeof coupled)) { patch::write_call(0x40acd0, nullptr, 0, reinterpret_cast<void*>(&mp_coupled), 5); ++sim; }
     else mp_hook_missing("Engine_HandleContact's stop after a coupling is not as expected");
-    const uint8_t couple_own_call[] = {0xE8, 0xA2, 0x67, 0xFD, 0xFF};   // call Train_HasArmy
-    if (patch::check(0x431839, couple_own_call, sizeof couple_own_call)) { patch::write_call(0x431839, nullptr, 0, reinterpret_cast<void*>(&couple_own), 5); ++sim; }
-    else mp_hook_missing("Player_HandleMouse's test of one's own car in the train to couple is not as expected");
     // the frame's gate: the simulation always runs, a frame that cannot be drawn is not drawn (g_mp_nodraw)
     const uint8_t gate[] = {0x8B, 0x47, 0x04, 0xA8, 0x08, 0x75, 0x09, 0xF6, 0x87, 0x9C, 0x22, 0x00, 0x00, 0x02, 0x74, 0x0B,
                             0x8B, 0x0D, 0x14, 0x9A, 0x4A, 0x00, 0xF6, 0x01, 0x01, 0x74, 0x19};

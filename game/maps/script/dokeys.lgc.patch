@@ -1,5 +1,5 @@
---- dokeys.lgc
-+++ dokeys.lgc
+--- maps/script/dokeys.lgc
++++ maps/script/dokeys.lgc
 @@ -1,289 +1,362 @@
 -#define SCR_X  72              //коорд от центра помощи по строительству
 -#define SCR_Y 167              //коорд от центра помощи по строительству
@@ -356,7 +356,7 @@
 +{
 +  int i;
 +#ifdef PVP
-+  return;   // a match: the keys act on Flagman(0) and the cheats - none of them
++  return;   // a match: the keys act on Flagman(LocalArmy()) and the cheats - none of them
 +#endif
 +  if(!BuildMode){
 +#ifdef KEYS_ENABLE
@@ -365,38 +365,38 @@
 +        //if(GetKey()==KEY_SET_NUKE) {Effect(eff_nuke,0x6633aa);PlaySFX(5);}//Молния
 +        //if(GetKey()==KEY_SET_SQUALL) { SetEnvironment(ENV_SQUALL);PlaySFX(4); }//Порыв ветра
 +        //if(GetKey()==KEY_SET_QUAKE)  { Quake(3000,1);}//Землетрясение
-+        if(GetKey()==KEY_REPAIR) Action(Flagman(0),act_repair,0,0);//Починить юнит
++        if(GetKey()==KEY_REPAIR) Action(Flagman(LocalArmy()),act_repair,0,0);//Починить юнит
 +        if(GetKey()==KEY_SET_MONEY && PlayerArmy(0)>=0) SetMoney(PlayerArmy(0),1000);   // the first player (armies.lgc)
 +        if(GetKey()==KEY_EXPLOSION) Explode();
 +        if(GetKey()==KEY_VICTORY) Win();
 +        if(GetKey()==KEY_CREATE_BIG_TRAIN) 
 +        {
-+            Action(CreateSprite(75,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,0);
-+            Action(CreateSprite(75,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,0);
-+            Action(CreateSprite(45,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,0);
-+            Action(CreateSprite(25,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,0);
-+            Action(CreateSprite(45,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,0);
-+            Action(CreateSprite(25,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,0);
-+            Action(CreateSprite(45,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,0);
-+            Action(CreateSprite(25,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,0);
-+            Action(CreateSprite(85,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,0);
-+            Action(CreateSprite(80,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,0);
-+            Action(CreateSprite(85,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,0);
-+            Action(CreateSprite(80,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,0);
-+            Action(CreateSprite(85,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,0);
-+            Action(CreateSprite(80,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,0);
-+            Action(CreateSprite(85,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,0);
-+            Action(CreateSprite(80,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,0);
++            Action(CreateSprite(75,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,LocalArmy());
++            Action(CreateSprite(75,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,LocalArmy());
++            Action(CreateSprite(45,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,LocalArmy());
++            Action(CreateSprite(25,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,LocalArmy());
++            Action(CreateSprite(45,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,LocalArmy());
++            Action(CreateSprite(25,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,LocalArmy());
++            Action(CreateSprite(45,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,LocalArmy());
++            Action(CreateSprite(25,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,LocalArmy());
++            Action(CreateSprite(85,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,LocalArmy());
++            Action(CreateSprite(80,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,LocalArmy());
++            Action(CreateSprite(85,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,LocalArmy());
++            Action(CreateSprite(80,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,LocalArmy());
++            Action(CreateSprite(85,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,LocalArmy());
++            Action(CreateSprite(80,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,LocalArmy());
++            Action(CreateSprite(85,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,LocalArmy());
++            Action(CreateSprite(80,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,LocalArmy());
 +        }
 +        if(GetKey()==KEY_KILLEM_ALL){
 +           for( i=FirstUnit(U_UNIT); i; i=NextUnit())
-+             if(Action(i,ACT_GET_ARMY)==1) Action(i,ACT_DAMAGE,3000);
++             if(ArmyIsFoe(LocalArmy(),Action(i,ACT_GET_ARMY))) Action(i,ACT_DAMAGE,3000);
 +        }
 +        static string Buffer="";
 +        if(GetKey()==KEY_SHOW_AIDEBUG) aidebug_mode=~aidebug_mode;
 +        if(GetKey()==KEY_CHANGE_ARMY) //переключение армии по кругу
 +        {
-+          Action(Flagman(0),act_setarmy,Action(Flagman(0),act_getarmy,0,0) ^ 1,0);
++          Action(Flagman(LocalArmy()),act_setarmy,Action(Flagman(LocalArmy()),act_getarmy,0,0) ^ 1,0);
 +
 +        }
 +        if(GetKey()==KEY_BUILD_MODE)
@@ -414,13 +414,13 @@
 +#endif
 +     if(GetKey()==KEY_UNIT_DELETE || GetKey()==KEY_UNIT_DELETE+32) 
 +     {
-+          Action(Flagman(0),act_death,0,0);//убить юнит
++          Action(Flagman(LocalArmy()),act_death,0,0);//убить юнит
 +     }
 +     if(GetKey()==KEY_TRAIN_DELETE)
 +     {
 +       //убить состав
 +       int ii;
-+       for(ii=Action(Flagman(0),ACT_FIRST_ENGINE);ii;ii=Action(ii,ACT_NEXT_ENGINE))
++       for(ii=Action(Flagman(LocalArmy()),ACT_FIRST_ENGINE);ii;ii=Action(ii,ACT_NEXT_ENGINE))
 +         Action(ii,act_death,0,0);
 +     }
 +     if(GetKey()==KEY_OBJECTIVES || GetKey()==KEY_OBJECTIVES+32) PrintObjectives();

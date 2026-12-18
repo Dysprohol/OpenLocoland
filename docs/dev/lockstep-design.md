@@ -468,7 +468,7 @@ machine has:
 
 | Order | The input's rule | Without it |
 |---|---|---|
-| couple (ACT 150) | another train that has a car of one's own army (`Train_HasArmy`) and no other army's car with power (`couple_own`, a match's own rule, changes.md 329), or no working locomotive (`Train_IsUnpowered`, called at 0x43187d only) | `Engine_CanCoupleWith` (0x40ab30) couples whatever has the link command: the other player's train, locomotive and all, could be coupled and towed to a repair point |
+| couple (ACT 150) | another train that has a car of one's own army (`Train_HasArmy`) and no other army's car with power (`unit_commander.cpp` `train_couples_own`, the rule of a level whose roles somebody chose, changes.md 329), or no working locomotive (`Train_IsUnpowered`, called at 0x43187d only) | `Engine_CanCoupleWith` (0x40ab30) couples whatever has the link command: the other player's train, locomotive and all, could be coupled and towed to a repair point |
 | ram (ACT 151) | another train, not one that takes one's own orders (0x431503, by the locomotive's army), by a train that can drive (`TrainStats` power not below mass) or the airship's cart (VID 35) | one's own trains rammed |
 | attack (ACT 32), attack of a point (ACT 37) | given to the selected train | a fort's guns, a mine or a robot ordered where to fire |
 | attack's target | a sprite type over 2, not hidden from the other armies by its type (flag 0x20000 `P_InvisibleForEnemy`: a mine), not what the cursor captures instead (`Object_HasTowerNearby` 0x432240: a fort or mining plant with no tower) | the other player's mines shot without being seen |
@@ -502,21 +502,23 @@ match uses the local army in the interface and the object's own army in the rule
   command's target is checked by the same table as the click: `army_attacks`, `army_attacks_trains`). A match
   does not start on the engine's own army test (`factions_army_test`). A shooter of a player's army spares a car of a
   train that takes its own army's orders (the cars
-  its side's locomotive tows) and a car of the train it stands on, nothing else (`mp_own_cars` / `mp_spare` in
-  place of 0x44a120 ... 0x44a13d). The engine's rule for army 0 - every train with a car of one's own in it - made
+  its side's locomotive tows) and a car of the train it stands on, nothing else (`unit_commander.cpp`
+  `train_spared` in place of 0x44a120 ... 0x44a13d, in every game; the original's roles keep the engine's rule
+  there). The engine's rule for army 0 - every train with a car of one's own in it - made
   a train that towed one car of the other player safe from all that player's fire that is not ordered, the forts'
   too (changes.md 333). The four enemy tests are `factions.cpp`'s `enemy_test` in every game: what the local
   player's click attacks in the roles' table - in a match the other player's army.
 - **Coupling another army's car:** orders against the coupled cars are cancelled for the cars whose army differs
-  from the coupling train's (`mp_coupling_army` in place of 0x40acfc); in the engine only cars not of army 0.
+  from the coupling train's (`unit_commander.cpp` `train_keeps_pursuers` in place of 0x40acfc, in every game); in
+  the engine, and with the original's roles, only cars not of the player's army.
 - **Orders to couple to a train another army coupled:** right after a coupling that leaves the train with a
   locomotive, every train of another army than the coupling train's on its way to couple to it (`COM_ENGINE_LINK`,
   the goal in the new train) is stopped (`mp_cancel_links`, called by `mp_coupled` in place of the call at
   0x40acd0): the order was allowed for cars standing alone, and the engine asks nothing more at the contact, so
   two players ordered to the same cars made one train of both (changes.md 329). An order given afterwards is
-  left out by the rule of section 6 (`couple_own`: no other army's car with power in the train).
+  left out by the rule of section 6 (`train_couples_own`: no other army's car with power in the train).
 - **Whose train it is:** a train takes the orders of its locomotive's army (`unit_commander.cpp`, the rule of a
-  level with several players - armies.md "The player of any army";
+  level whose roles somebody chose, a match's players among them - armies.md "The player of any army";
   `Engine_FindLocomotive` 0x407fa0), not of each car's own: `Player_CanSelect`, the input's own train to ram and
   every train command's check go by it. The player whose locomotive tows another army's cars selects them, orders
   through them and may destroy them; the player they came from cannot select them, and commands on them are left

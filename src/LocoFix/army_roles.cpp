@@ -75,6 +75,7 @@ struct Table {
     int players = 0;
     int first = -1;              // the army of the lowest player's number
     bool editor_rules = false;
+    bool own_roles = false;      // the roles are not the original game's own: the map's table, or a match's players
 };
 
 ArmyMapRules g_rules;   // the loaded level's
@@ -142,6 +143,10 @@ void build() {
         t.seat[p] = a;
         ++t.players;
     }
+    // the original game's one player against the computer, or a level whose roles somebody chose: the map's author
+    // in its table, a match in its list of players (the engine's rules made for the first stand only there -
+    // army_train_by_locomotive)
+    t.own_roles = rules.table || t.players > 0;
     if (!t.players)
         for (int a = 0; a < ARMY_COUNT && !t.players; ++a)
             if (base[a].control == ArmyControl::Player) {
@@ -493,7 +498,7 @@ int first_player_army() { return table().first; }
 
 int army_players() { return table().players; }
 
-bool army_train_by_locomotive() { return table().players > 1; }
+bool army_train_by_locomotive() { return table().own_roles; }
 
 bool army_pays(int army) {
     const ArmyRole& r = army_role(army);

@@ -85,11 +85,14 @@ bool army_attacks_trains(int army, int other);   // ... or other's trains at lea
 // Whether the army pays for what its depots build (Player_CanBuild's money test, local_view.cpp): a player's army,
 // and the computer's that has an account; the computer with endless money, the pirates and nobody's do not.
 bool army_pays(int army);
-// A train of several armies' cars: whose orders it takes (unit_commander.cpp). With one player in the level each
-// car is its own army's, as in the original game; with several the whole train is its locomotive's army's (a
-// match's rule, docs/dev/changes.md 329, 332, 333). The one place where two rules of the game stand side by side:
-// the original's lets a player drive off the enemy's train that took a car of his, which a level against the
-// computer was made with and two players cannot have. Decided when the table is computed.
+// A train of several armies' cars: whose it is (unit_commander.cpp - whose orders it takes, which of its cars a
+// player's guns spare, which keep their pursuers after a coupling, whether one's own car in it is enough to couple
+// to it). With the original game's roles - a map without a table of its own, outside a match - each car is its own
+// army's and the engine's rules stand as they are: the original lets the player drive off the enemy's train that
+// took a car of his, and the levels against the computer were made with that. Where somebody chose the roles - the
+// map's author in a table, a match in its players - the whole train is its locomotive's army's (docs/dev/changes.md
+// 329, 332, 333: what two players cannot share). The one place where two rules of the game stand side by side; the
+// table is the switch, not the kind of game. Decided when the table is computed.
 bool army_train_by_locomotive();
 bool armies_allied(int army, int other);
 bool army_foe_of(int army, int other);    // other is army's enemy in the goals and the score

@@ -6,7 +6,7 @@ r"""Tests of the armies' roles (src/LocoFix/army_roles.cpp, docs/dev/armies.md) 
 - the scripts' money goes through them: in the repository's script changes and the editor's runner no money is
   given to or taken from an army by its number (SetMoney / GetMoney of a literal army), the changes that took the
   original's "army 0" lines away are there, and the creatures' coins go to the army that clicked them;
-- armies.lgc declares the externs with the numbers army_roles.cpp answers.
+- armies.lgc declares the externs with the numbers army_roles.cpp (and, for LocalArmy, restart.cpp) answers.
 
     python tools\test_army_roles.py
 """
@@ -115,8 +115,11 @@ def check_externs():
     declared = dict(re.findall(r"^extern (\w+)\([^)]*\)\s*(\d+);", lgc, re.M))
     answered = {name: number for name, number in re.findall(r"constexpr int EXTERN_\w+ = (\d+);\s*// (\w+)\(", cpp)}
     answered = {v: k for k, v in answered.items()}
+    # LocalArmy() - who is looking, only for what is shown - is restart.cpp's, with the other externs of the interface
+    restart = open(os.path.join(LOCOFIX, "restart.cpp"), encoding="utf-8").read()
+    answered.update({name: number for number, name in re.findall(r"constexpr int EXTERN_\w+ = (\d+);\s*// (LocalArmy)\(", restart)})
     if declared != answered:
-        fail(f"armies.lgc declares {declared}, army_roles.cpp answers {answered}")
+        fail(f"armies.lgc declares {declared}, army_roles.cpp and restart.cpp answer {answered}")
     if not re.search(r"\nint \w+=\d+;\s*$", lgc):
         fail("armies.lgc must end with a declaration (the compiler reads one after the last directive)")
     header = open(os.path.join(SCRIPTS, "header.lgc.patch"), "rb").read()

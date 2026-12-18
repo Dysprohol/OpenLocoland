@@ -38,6 +38,7 @@ void install_shadow_stencil();
 void install_unit_limit();
 void install_factions();
 void install_own_army();      // own_army.cpp: the engine's tests of army 0 ask the player's army
+void install_train_sides();   // unit_commander.cpp: the engine's rules of a train with several armies' cars ask the roles
 void install_player_orders();
 void install_red_lights();
 void install_fast_ftol();
@@ -257,6 +258,7 @@ BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID) {
         install_unit_limit();
         install_factions();
         install_own_army();        // before install_mp, which needs every one of its tests
+        install_train_sides();     // the same
         install_player_orders();   // a player's own order to an arrival's train the runner leads (player_orders.cpp), before mp's wrapper
         install_red_lights();
         install_fast_ftol();

@@ -20,7 +20,10 @@ What is a place (each match is one; two patterns on the same characters count on
   with a number (side, from, to, by, captor, taker, owner, viewer, other, a, b), a choice between literal armies
   (? 0 : 1; not ? 1 : 0, which makes a number of a truth value), a case of a switch;
   the engine's own tests of the army bits - in the bytes a patch expects or writes (test ah,0xc; cmp r32,0x400 /
-  0x800 / 0xc00; and r32,3 / cmp al,n) and in the assembly of a stub (test ah,0xc; cmp after shr 10 / and 3);
+  0x800 / 0xc00; and r32,3 / cmp al,n; test [r+0x28],r32; Player.army tested for 0; players[0] by its offset
+  0x220) and in the assembly of a stub (test ah,0xc; cmp after shr 10 / and 3; [r + 0x220]);
+  one of two armies by arithmetic (army ^ 1, & 1, 1 + army, an army made of a number % 3) and a state kept per
+  seat of two (x[g_army]);
   in the scripts also ACT_SET_ARMY with a number and GETSPRITE_ARMY<n>.
 It is a count by pattern: it also takes some lines that are no role (a loop bound near the word army), and still
 misses an army that travels through a register or a table. It is meant to err on the high side.
@@ -72,7 +75,7 @@ NARROW_SCRIPT = [
                r"SetCleverEnemyAttack|IsNoDepo)\(\s*[0-3]\s*[,)]"),
     re.compile(r"\bVID_COUNT[0-3]\b"),
 ]
-# ---- what the first count missed (a reviewer's list, 2026-12-18) ----
+# ---- what the first count missed (added 2026-12-18) ----
 # Anywhere in C++: a literal army given to a variable or a function of an army, a list of armies written out, an
 # army used as a truth value, and the engine's own tests of the army bits in the bytes a patch expects or writes and
 # in the assembly of a stub.
@@ -86,6 +89,17 @@ WIDE_CPP = [
     re.compile(r"0x(?:3D|F[89ABDEF]),\s*0x00,\s*0x0[48C],\s*0x00,\s*0x00\b", re.I),  # cmp r32,0x400 / 0x800 / 0xc00
     re.compile(r"0x83,\s*0xE[0-7],\s*0x03,\s*0x3C,\s*0x0[0-3]\b", re.I),              # and r32,3 / cmp al,n
     re.compile(r"\btest\s+[a-d]h,\s*0x0?[cC]\b"),                                     # asm: test ah,0xc
+    # what the second count missed (added 2026-12-18): one of two armies by arithmetic, the
+    # two-seat state of a match, players[0] by its offset, and more of the engine's tests in a patch's bytes
+    re.compile(r"(?<!>> )(?<!>>)\b\w*army\w*(?:\.c_str\(\))?\s*\)*\s*[\^&]\s*1\b", re.I),   # army ^ 1, atoi(army) & 1 (not a mask's bit: >> army) & 1)
+    re.compile(r"\b1\s*\+\s*\w*army\w*", re.I),                                       # 1 + g_army: a result named by one of two
+    re.compile(r"\b\w*army\w*\s*(?<![=!<>])=(?!=)[^;]*(?:&\s*1|%\s*[234])\b", re.I),  # army = rand() & 1, ... % 3
+    re.compile(r"\[\s*g_army\s*\]"),                                                  # a state kept per seat of two
+    re.compile(r"\bWORLD_PLAYERS\s*\)"),                                              # players[0]: the array read at its base
+    re.compile(r"\[\s*e[a-ds][xi]\s*\+\s*0x220\s*\]", re.I),                          # asm: [ecx + 0x220], players[0]
+    re.compile(r"0x20,\s*0x02,\s*0x00,\s*0x00\b", re.I),                              # ... in bytes: the offset 0x220
+    re.compile(r"0x85,\s*0x[4-7][0-9A-F],\s*0x28\b", re.I),                           # test [r+0x28],r32: the flags' army bits
+    re.compile(r"0x0C,\s*0x85,\s*0xC[09]\b", re.I),                                   # mov r,[r+0xc] / test r,r: Player.army is 0
 ]
 # In C++ only near the word army (the line or the two before it): a variable that holds an army under another name
 # compared with a number, and a choice between literal armies.

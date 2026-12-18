@@ -23,6 +23,7 @@
 #include "unit_commander.h"
 
 int mp_local_player();   // mp.cpp: the number of this machine's player in a match, -1 outside one
+int det_local_army();    // determinism.cpp: a test's LOCOFIX_DET_ARMY - the army to look from, -1 without it
 
 namespace {
 
@@ -37,14 +38,17 @@ T& at(void* base, size_t offset) {
     return *reinterpret_cast<T*>(static_cast<uint8_t*>(base) + offset);
 }
 
-int g_installed = 0;
+int g_installed = 0, g_sites = 0;
 int g_logged_army = -1;
 
 }  // namespace
 
 // The army of this machine's player, by the roles: in a match the one of its player's number, else the level's
-// first player's. (A table always has a player's army: army_rules_read refuses one that has none.)
+// first player's. (A table always has a player's army: army_rules_read refuses one that has none.) A test may look
+// from another army (the determinism probe's LOCOFIX_DET_ARMY).
 int local_seat_army() {
+    const int probe = det_local_army();
+    if (probe >= 0 && probe < ARMY_COUNT) return probe;
     const int seat = mp_local_player();
     const int army = seat >= 0 ? player_army(seat) : first_player_army();
     return army >= 0 ? army : 0;
@@ -191,8 +195,8 @@ struct Site {
 
 }  // namespace
 
-// frame_limit.cpp's Level_Load wrapper (after the roles are read, before the level loads) and mp.cpp (a match's
-// level start): this machine's player is the one the roles say.
+// frame_limit.cpp's Level_Load wrapper, in every game (after the roles are read, before the level loads): this
+// machine's player is the one the roles say. The one writer of World.army and of the players' types.
 void own_army_level_start() {
     void* world = *reinterpret_cast<void**>(G_WORLD);
     if (!world) return;
@@ -212,17 +216,17 @@ void own_army_level_start() {
     }
 }
 
-// How many of the engine's "ours is army 0" tests ask the player's army (mp.cpp: a match needs all of them).
-int own_army_installed() { return g_installed; }
+// Every one of the engine's "ours is army 0" tests asks the player's army (mp.cpp: a match needs all of them).
+bool own_army_installed() { return g_sites > 0 && g_installed == g_sites; }
 
 void install_own_army() {
     static const uint8_t SELECT[] = {0x8B, 0x50, 0x28, 0xF6, 0xC6, 0x0C};   // mov edx,[eax+0x28] / test dh,0xc - not a role: the engine's test this patch takes out
     static const uint8_t TARGET[] = {0x8B, 0x47, 0x28, 0xF6, 0xC4, 0x0C};   // mov eax,[edi+0x28] / test ah,0xc - not a role: as above
-    static const uint8_t PAYS[] = {0x8B, 0x4F, 0x0C, 0x85, 0xC9};                    // mov ecx,[edi+0xc] / test ecx,ecx
-    static const uint8_t INFO[] = {0x8B, 0x81, 0x20, 0x02, 0x00, 0x00};              // mov eax,[ecx+0x220]
+    static const uint8_t PAYS[] = {0x8B, 0x4F, 0x0C, 0x85, 0xC9};           // mov ecx,[edi+0xc] / test ecx,ecx - not a role: as above (the player's army is 0)
+    static const uint8_t INFO[] = {0x8B, 0x81, 0x20, 0x02, 0x00, 0x00};     // mov eax,[ecx+0x220] - not a role: as above (players[0])
     static const uint8_t FLAGMAN[] = {0x8B, 0x48, 0x28, 0xF6, 0xC5, 0x0C};  // mov ecx,[eax+0x28] / test ch,0xc - not a role: as above
-    static const uint8_t ROUTE1[] = {0x85, 0x70, 0x28, 0x0F, 0x85, 0xB0, 0x01, 0x00, 0x00};   // test [eax+0x28],esi / jne 0x4238e2
-    static const uint8_t ROUTE2[] = {0x85, 0x70, 0x28, 0x75, 0x65};                  // test [eax+0x28],esi / jne 0x423a9e
+    static const uint8_t ROUTE1[] = {0x85, 0x70, 0x28, 0x0F, 0x85, 0xB0, 0x01, 0x00, 0x00};   // test [eax+0x28],esi / jne 0x4238e2 - not a role: as above
+    static const uint8_t ROUTE2[] = {0x85, 0x70, 0x28, 0x75, 0x65};         // test [eax+0x28],esi / jne 0x423a9e - not a role: as above
     const Site sites[] = {
         {0x432364, SELECT, sizeof SELECT, &can_select, false, "Player_CanSelect's own army"},
         {0x431503, TARGET, sizeof TARGET, &own_target, false, "Player_HandleMouse's own target"},
@@ -233,6 +237,7 @@ void install_own_army() {
         {0x423729, ROUTE1, sizeof ROUTE1, &route1, true, "the first route markers' flagman"},
         {0x423a34, ROUTE2, sizeof ROUTE2, &route2, true, "the second route markers' flagman"},
     };
+    g_sites = static_cast<int>(sizeof sites / sizeof sites[0]);
     for (const Site& s : sites) {
         if (!patch::check(s.address, s.bytes, s.size)) {
             patch::log("skipped the player's own army in %s @ %08X: unexpected bytes", s.what, static_cast<unsigned>(s.address));
@@ -241,5 +246,5 @@ void install_own_army() {
         patch::write_call(s.address, nullptr, 0, s.stub, s.size, s.jump);
         ++g_installed;
     }
-    patch::log("own army: %d of %d tests of army 0 ask the player's army", g_installed, static_cast<int>(sizeof sites / sizeof sites[0]));
+    patch::log("own army: %d of %d tests of army 0 ask the player's army", g_installed, g_sites);
 }

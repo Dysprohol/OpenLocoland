@@ -100,3 +100,31 @@
    SetReg("SOFTWARE\\Gromada\\steam\\Players","return","1");
 +#endif
    SetArmyGamma();
+@@ -68,2 +93,4 @@
+   time_game_total=GetTime();
++  // the difficulty's hit points: the players' armies and the computer's, by the roles (armies.lgc ArmiesHpCoeff -
++  // the original's armies 0, and 1 and 3)
+   for( i=0; i<255 && DIFF_NVID_ARRAY[i]; i++ )
+@@ -71,19 +98,7 @@
+       if(GetDifficulty()==DIFF_EASY)
+-      {
+-            SetHpCoeff(DIFF_NVID_ARRAY[i],0,DIFF_EASY_ARMY0);
+-            SetHpCoeff(DIFF_NVID_ARRAY[i],1,DIFF_EASY_ARMY1);
+-            SetHpCoeff(DIFF_NVID_ARRAY[i],3,DIFF_EASY_ARMY1);
+-      }
++            ArmiesHpCoeff(DIFF_NVID_ARRAY[i],DIFF_EASY_ARMY0,DIFF_EASY_ARMY1);
+       else if(GetDifficulty()==DIFF_NORMAL)
+-      {
+-            SetHpCoeff(DIFF_NVID_ARRAY[i],0,DIFF_NORMAL_ARMY0);
+-            SetHpCoeff(DIFF_NVID_ARRAY[i],1,DIFF_NORMAL_ARMY1);
+-            SetHpCoeff(DIFF_NVID_ARRAY[i],3,DIFF_NORMAL_ARMY1);
+-      }
++            ArmiesHpCoeff(DIFF_NVID_ARRAY[i],DIFF_NORMAL_ARMY0,DIFF_NORMAL_ARMY1);
+       else if(GetDifficulty()==DIFF_HARD)
+-      {
+-            SetHpCoeff(DIFF_NVID_ARRAY[i],0,DIFF_HARD_ARMY0);
+-            SetHpCoeff(DIFF_NVID_ARRAY[i],1,DIFF_HARD_ARMY1);
+-            SetHpCoeff(DIFF_NVID_ARRAY[i],3,DIFF_HARD_ARMY1);
+-      }
++            ArmiesHpCoeff(DIFF_NVID_ARRAY[i],DIFF_HARD_ARMY0,DIFF_HARD_ARMY1);
+   }

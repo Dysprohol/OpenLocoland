@@ -763,7 +763,9 @@ compile without errors, the game closes normally.
 pull request): the Python tools compile, `LocoFix.dll` builds with MSVC x86 (`build_locofix.py`,
 the DLL is kept as the run's artifact) and `test_rail_rules.py` passes - there without the
 installed game's maps, which it skips. What needs the game stays local: `test_script_value.py`
-(Steam.exe), `check_lang.py` (the captured fonts), `test_missions.ps1` and `test_game.ps1`.
+(Steam.exe), `check_lang.py` (the captured fonts), `test_missions.ps1` and `test_game.ps1`, and
+`test_army_numbers.py --game <built game>` (the count of the built game's scripts, the game's own lines too:
+CI has no game files and only shows the recorded number - run it after a change to a shared script).
 The release build is a workflow of its own, `.github/workflows/release.yml` (a pushed tag `v*` or
 by hand): `LocoFix.dll` and `Setup.exe` as the run's artifacts, nothing published - see
 `release.md` "Built by GitHub Actions".

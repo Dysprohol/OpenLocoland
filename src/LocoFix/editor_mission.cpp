@@ -45,6 +45,7 @@
 #include "editor_vid_colour.h"
 #include "target_mark.h"
 #include "water_layers.h"
+#include "army_roles.h"
 
 #include <algorithm>
 #include <cctype>
@@ -57,6 +58,7 @@
 #include <functional>
 #include <map>
 #include <set>
+#include <sstream>
 
 std::vector<TrainPatrol> edit_train_patrols();   // editor_edit.cpp: the trains' patrols of the held level
 void edit_message_text(const char* key, const char* english);   // editor_edit.cpp: a message of the status line
@@ -5193,6 +5195,15 @@ std::vector<std::string> delivery_tact(const std::string& indent, bool exit, boo
 // by the two #defines at the block's end (the script's lexer puts a define's text in place of the name from there
 // on; the runner above them, the scripts of header.lgc and the cheat key W keep the game's own). The car lost is not
 // counted once the car was brought (an exit's car leaves the map).
+//
+// A map with a table of the armies (army_roles.h - `roles`) always has the block. The template's test in main()
+// asks about "the enemy" and "the player" as armies 1 and 0 - NoArmyUnits(1), ArrivalsLeft(1), NoArmyUnits(0),
+// ArrivalsLeft(0) - and that text stands in every map saved so far, outside what the editor writes. On such a map
+// two more defines at the block's end give those two questions to the roles (GoalsUnits, GoalsToCome): the enemy is
+// every enemy of the first player's army (the roles' foes) and what stands of it - every train car and building,
+// armies.lgc FoesStand -, the player is that player's army. So BEAT and EVERYTHING are reached as on any map, by the
+// script's own Win() and Loose(), and an author's own Win() counts as it always did. A map without a table is
+// written as before, byte for byte.
 struct GoalSlots {
     int beat = -1, car = -1, survive = -1, destroy_all = -1, targets = -1, capture = -1, everything = -1, car_lost = -1, defend = -1;
 };
@@ -5238,7 +5249,7 @@ std::string goal_sentence(const Mission& m, int kind) {
     return ui_upper(t);
 }
 
-std::vector<std::string> goals_block(const Mission& m) {
+std::vector<std::string> goals_block(const Mission& m, bool roles, bool arrivals_left) {
     const GoalSlots g = goal_slots(m);
     const bool always = m.end.shown == 2;
     std::vector<std::pair<int, int>> used;   // slot, kind
@@ -5258,6 +5269,7 @@ std::vector<std::string> goals_block(const Mission& m) {
         "int goal_state[]={0,0,0,0,0,0,0,0};",
         "int goals_on=0,goals_end=0,goals_i=0,goals_k=0,goals_m=0;",
     };
+
     // DESTROY THE TARGETS / THE TARGETS LOST: the marked objects as the map was saved (target_mark.h: by type and place),
     // found by the first tact and followed; their count lost, and the line with it
     struct Side {
@@ -5308,6 +5320,17 @@ std::vector<std::string> goals_block(const Mission& m) {
     out.insert(out.end(), {"}", "// the template's own Loose() in main(): everything lost", "GoalsLoose()", "{"});
     if (g.everything >= 0) out.push_back("  GoalHit(" + std::to_string(g.everything) + ");");
     out.push_back("}");
+    if (roles) {   // the template's two questions, "the enemy" (1) and "the player" (0), answered by the roles
+        out.insert(out.end(), {
+            "// the script's own questions about \"the enemy\" and \"the player\" - the template asks them as armies 1 and 0 -",
+            "// answered by the map's table of the armies (armies.lgc): every enemy of the first player's army, and that army",
+            "GoalsUnits(int army)", "{", "  if( army==1 )", "    return FoesStand(PlayerArmy(0));", "  if( army==0 )",
+            "    return PlayerUnits(PlayerArmy(0));", "  return NoArmyUnits(army);", "}"});
+        if (arrivals_left)
+            out.insert(out.end(), {"GoalsToCome(int army)", "{", "  int a,n;", "  if( army==0 )", "    return ArrivalsLeft(PlayerArmy(0));",
+                                   "  if( army!=1 )", "    return ArrivalsLeft(army);", "  n=0;", "  for( a=0; a<ARMIES; a++ )",
+                                   "    if( ArmyIsFoe(PlayerArmy(0),a) )", "      n=n+ArrivalsLeft(a);", "  return n;", "}"});
+    }
     for (const Side& sd : sides) {   // the targets: found by type and place (24 px round it: a train may have moved), followed
         const std::string p = sd.p, s = std::to_string(sd.slot), captor = std::to_string(sd.captor);
         const std::string need = std::to_string(sd.need), what = sd.kind == target_mark::DESTROY ? "to destroy" : "to defend";
@@ -5378,6 +5401,7 @@ std::vector<std::string> goals_block(const Mission& m) {
     if (g.destroy_all >= 0)
         out.push_back("    if( WIN_DESTROY_ALL>0 ) Log(\"GOALS: destroy all of VID \"+itoa(WIN_DESTROY_ALL)+\" - the enemy has \"+itoa(GetVid(WIN_DESTROY_ALL,VID_COUNT1)));");
     out.insert(out.end(), {"  }"});
+
     if (g.survive >= 0)   // SURVIVE: met when the mission's own time (GetTime, the simulation's) reaches the minutes
         out.insert(out.end(), {"  if( goal_state[" + std::to_string(g.survive) + "]==1 && GetTime()>=" +
                                    std::to_string(m.end.survive) + "*60000 )",
@@ -5392,6 +5416,10 @@ std::vector<std::string> goals_block(const Mission& m) {
     count(4, 3, m.end.lose_all, "Loose", m.end.lose_all ? "every way to lose happened - lost" : "lost");
     count(0, 2, m.end.win_all, "Win", m.end.win_all ? "every condition met - won" : "won");
     out.insert(out.end(), {"}", "#define Win GoalsWin", "#define Loose GoalsLoose"});
+    if (roles) {
+        out.push_back("#define NoArmyUnits GoalsUnits");
+        if (arrivals_left) out.push_back("#define ArrivalsLeft GoalsToCome");
+    }
     return out;
 }
 
@@ -6537,7 +6565,12 @@ void mission_save(const std::string& map, const std::string& from) {
     const bool delivery = delivery_placed(g_mission.delivery);   // a car to bring, with its place
     const bool can_tact = tact_block || (b.header >= 0 && b.trains_tact > b.header);
     const bool pumpkins = g_mission.pumpkins;   // their sowing at the start (pumpkins_tact)
-    const bool goals = end_rules_written(g_mission.end) && can_tact;   // how the mission ends (goals_block)
+    // how the mission ends (goals_block): when not as the game always had it, and always on a map with a table of
+    // the armies - there the script's own two questions are answered by the roles
+    std::istringstream table_text(text);
+    const bool roles = army_rules_read(table_text).table;
+    const bool arrivals_left = arrivals.on || text.find("ArrivalsLeft(int army)") != std::string::npos;
+    const bool goals = (end_rules_written(g_mission.end) || roles) && can_tact;
     auto tact = [&](const std::string& indent) {
         std::vector<std::string> lines;
         if (goals) lines.push_back(indent + "GoalsTact();   // how the mission ends - first: the conditions opened");
@@ -6623,14 +6656,14 @@ void mission_save(const std::string& map, const std::string& from) {
     // whose conditions came back to the game's own loses the block, markers and all, and is as it was
     if (b.goals_open >= 0 && b.goals_close > b.goals_open) {
         if (goals) {
-            std::vector<std::string> body = goals_block(g_mission);
+            std::vector<std::string> body = goals_block(g_mission, roles, arrivals_left);
             splices.push_back({b.goals_open, b.goals_close, body});
         } else {
             splices.push_back({b.goals_open - 1, b.goals_close + 1, {}});
         }
     } else if (goals) {
         std::vector<std::string> block{GOALS_OPEN};
-        const std::vector<std::string> body = goals_block(g_mission);
+        const std::vector<std::string> body = goals_block(g_mission, roles, arrivals_left);
         block.insert(block.end(), body.begin(), body.end());
         block.push_back(GOALS_CLOSE);
         const int after = b.arrivals_close > b.arrivals_open && b.arrivals_open >= 0 ? b.arrivals_close : b.header;

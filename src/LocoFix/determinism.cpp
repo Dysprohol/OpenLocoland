@@ -1164,9 +1164,10 @@ int __fastcall GameStep_det(void* world_, void* edx) {
 }  // namespace
 
 // Level_Load's timeGetTime for the seed (0x41d1a9, ebx = the world): g_realTime starts at a fixed value before
-// anything of the level is made, and LOCOFIX_DET_ARMY=<n> makes army n the local player's (World +0x21c) for the
-// load and all of the level - what a second player's machine would have.
-extern "C" int g_det_army = -1;
+// anything of the level is made. LOCOFIX_DET_ARMY=<n> makes army n the local player's for the load and all of the
+// level - what another player's machine would have: own_army.cpp, the one writer of World.army, asks det_local_army.
+int g_det_army = -1;
+int det_local_army() { return g_det_army; }
 extern "C" void __cdecl det_mark_ui_vids(uint8_t* world) {
     if (!g_ui_fix || !world) return;
     for (int n = 0; n < 0x800; ++n) {
@@ -1206,11 +1207,6 @@ extern "C" __declspec(naked) void det_level_start() {
     __asm {
         call det_fpu_set
         call det_mp_level_start
-        mov eax, g_det_army
-        cmp eax, -1
-        je keep
-        mov [ebx + 0x21c], eax
-    keep:
         push ebx
         call det_mark_ui_vids
         add esp, 4

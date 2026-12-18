@@ -10,7 +10,7 @@
 #define PVP_MONEY 1000
 #endif
 #ifdef PVP
-// LocalArmy() (extern 199): declared in pvp_on.lgc
+// LocalArmy() (extern 199): declared in armies.lgc
 int pvp_result=0;       // 0 the match goes on, 1 army 0 won, 2 army 1 won, 3 a draw (both lost in one check)
 int pvp_check_time=0;   // the game time of the last check of the result
 int pvp_shown=0;        // this machine's end screen is on (only shown)
@@ -27,11 +27,7 @@ PvpInit()
     if( ArmyIsPlayer(i) )
       SetMoney(i,money);
   for( i=0; i<255 && DIFF_NVID_ARRAY[i]; i++ )
-  {
-    SetHpCoeff(DIFF_NVID_ARRAY[i],0,DIFF_HARD_ARMY0);
-    SetHpCoeff(DIFF_NVID_ARRAY[i],1,DIFF_HARD_ARMY0);
-    SetHpCoeff(DIFF_NVID_ARRAY[i],3,DIFF_HARD_ARMY1);
-  }
+    ArmiesHpCoeff(DIFF_NVID_ARRAY[i],DIFF_HARD_ARMY0,DIFF_HARD_ARMY1);   // every player's army alike (armies.lgc)
 }
 
 // The units and factories of an army: the same list for both armies (NoArmyUnits counts army 0 without its

@@ -97,7 +97,7 @@ constexpr size_t O_VID = 0x1c, V_CLASS = 0x10;
 constexpr int B_ENGINE = 21;
 constexpr int EXTERN_MATCH_MONEY = 198;  // MatchMoney(): each army's money at the start of the match (--mp-money, HOST
                                          // GAME's; mp.cpp), -1 when not given (pvp_tact.lgc: the map's PVP_MONEY)
-constexpr int EXTERN_LOCAL_ARMY = 199;   // LocalArmy(): the army of this machine's player (pvp_tact.lgc: only to show); 240, its
+constexpr int EXTERN_LOCAL_ARMY = 199;   // LocalArmy(): the army of this machine's player (armies.lgc: only to show); 240, its
                                          // first number, is the engine's FirstTrain (export.lgc) - taken from every script
 constexpr uintptr_t SCRIPT_PUSH_INT = 0x442700;  // void __thiscall Script_PushInt(Script*, int)
 constexpr size_t WORLD_SCRIPT = 0x14c;

@@ -283,7 +283,7 @@ constexpr uintptr_t G_OPTIONS = 0x489918;   // Options* g_options (CNST of objec
 constexpr int OPT_OURS_HIGHLIGHT = 0x50, OPT_ENEMY_HIGHLIGHT = 0x54;
 constexpr uintptr_t FLAGMAN_HIGHLIGHT = 0x423732;   // mov eax,[g_options] / xor edx,edx / xor ecx,ecx / mov eax,[eax+0x50]
 constexpr uintptr_t LINKED_HIGHLIGHT = 0x42381d;    // mov ecx,[g_options] / xor edx,edx / mov eax,[ecx+0x50] / xor ecx,ecx
-constexpr uintptr_t ENEMY_HIGHLIGHT = 0x423912;     // mov eax,[g_options] / mov eax,[eax+0x54] (jmp follows)
+constexpr uintptr_t GLOW_ARMY_TEST = 0x42390a;      // cmp edx,0x400 / jne 0x42391c: the engine's "the enemy's glow for army 1"
 constexpr uintptr_t OTHER_HIGHLIGHT = 0x42391c;     // mov ecx,[g_options] / mov eax,[ecx+0x58] (eax was the object)
 constexpr int OPT_OTHER_HIGHLIGHT = 0x58;
 
@@ -325,8 +325,9 @@ uint32_t __cdecl ours_highlight() { return glow(army_shows(local_army())); }
 // 0x6e: a median brightness of about 134 against the selected locomotive's 100). The neutrals, the pirates and
 // anything else keep CNST 22.
 constexpr uint32_t OWN_HOVER[4] = {0xE7C7E7, 0x9FFADC, 0xAAD205, 0xE3E5C8};
-// One answer for both of the engine's loads: the local player's own army its hover shade, its enemy in the roles
-// (army_roles.h, the foes) the full glow in that army's shown colour, any other army the game's pale yellow.
+// One answer for every object under the cursor: the local player's own army its hover shade, its enemy in the roles
+// (army_roles.h, the foes) the full glow in that army's shown colour, any other army the game's pale yellow. (The
+// engine had two loads, chosen by the object's army: its test is taken out, every object goes the second way.)
 uint32_t hover_glow(int army) {
     const int local = local_army();
     if (army == local) return OWN_HOVER[army_shows(local) & 3];
@@ -336,9 +337,7 @@ uint32_t hover_glow(int army) {
 uint32_t __cdecl other_highlight(const uint8_t* object) {
     return hover_glow(object ? static_cast<int>((at<uint32_t>(const_cast<uint8_t*>(object), 0x28) >> 10) & 3) : -1);
 }
-// The engine fires this load for objects of one army only, by its number (the cmp at 0x423910).
-constexpr int ENGINE_GLOW_ARMY = 1;   // not a role: the army the engine's own test at 0x423910 picks; the roles answer for it
-uint32_t __cdecl enemy_highlight() { return hover_glow(ENGINE_GLOW_ARMY); }
+
 // In place of the load of CNST 22: the object (eax) in, the glow out in eax; ecx and edx are cleared after it.
 __declspec(naked) void other_highlight_stub() {
     __asm {
@@ -352,10 +351,10 @@ __declspec(naked) void other_highlight_stub() {
 void install_highlights() {
     const uint8_t flagman[] = {0xA1, 0x18, 0x99, 0x48, 0x00, 0x33, 0xD2, 0x33, 0xC9, 0x8B, 0x40, 0x50};
     const uint8_t linked[] = {0x8B, 0x0D, 0x18, 0x99, 0x48, 0x00, 0x33, 0xD2, 0x8B, 0x41, 0x50, 0x33, 0xC9};
-    const uint8_t enemy[] = {0xA1, 0x18, 0x99, 0x48, 0x00, 0x8B, 0x40, 0x54};
+    const uint8_t army_test[] = {0x81, 0xFA, 0x00, 0x04, 0x00, 0x00, 0x75, 0x0A};   // not a role: the engine's test this patch takes out
     const uint8_t other[] = {0x8B, 0x0D, 0x18, 0x99, 0x48, 0x00, 0x8B, 0x41, 0x58};
     if (!patch::check(FLAGMAN_HIGHLIGHT, flagman, sizeof flagman) || !patch::check(LINKED_HIGHLIGHT, linked, sizeof linked) ||
-        !patch::check(ENEMY_HIGHLIGHT, enemy, sizeof enemy) || !patch::check(OTHER_HIGHLIGHT, other, sizeof other)) {
+        !patch::check(GLOW_ARMY_TEST, army_test, sizeof army_test) || !patch::check(OTHER_HIGHLIGHT, other, sizeof other)) {
         patch::log("skipped the sides' highlights: unexpected bytes");
         return;
     }
@@ -364,7 +363,8 @@ void install_highlights() {
     patch::write(FLAGMAN_HIGHLIGHT + 5, clear, sizeof clear);
     patch::write_call(LINKED_HIGHLIGHT, nullptr, 0, reinterpret_cast<void*>(&ours_highlight), sizeof linked);
     patch::write(LINKED_HIGHLIGHT + 5, clear, sizeof clear);
-    patch::write_call(ENEMY_HIGHLIGHT, nullptr, 0, reinterpret_cast<void*>(&enemy_highlight), sizeof enemy);
+    const uint8_t always[] = {0xEB};   // jne -> jmp: no object is told apart by its army's number here
+    patch::write(GLOW_ARMY_TEST + 6, always, sizeof always);
     patch::write_call(OTHER_HIGHLIGHT, nullptr, 0, reinterpret_cast<void*>(&other_highlight_stub), sizeof other);
 }
 
@@ -484,7 +484,7 @@ bool is_state_bar_picture(int nvid) {
 // The game's scripts paint the bar for the single game's player as they always did (setarmygamma.lgc, armyside.lgc's
 // SetPlayerSide) - they know one player, of the first army; for any other local player the rows are painted here.
 static bool bar_painted_by_scripts() {
-    return !mp_on() && local_army() == 0;   // not a role: the scripts' own player, until they ask the roles
+    return !mp_on() && local_army() == 0;   // a rule by the army's number, counted: the scripts' own player (docs/dev/armies.md, Not yet)
 }
 void match_bar_colours() {
     if (bar_painted_by_scripts()) return;

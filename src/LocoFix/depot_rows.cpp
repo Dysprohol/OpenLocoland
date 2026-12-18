@@ -156,7 +156,9 @@ T& at(void* base, int offset) {
 
 uint8_t* world() { return *reinterpret_cast<uint8_t**>(G_WORLD); }
 // The build checks and the limits counted in this file are the local player's own (local_army.h), whichever
-// player's panel the engine is drawing.
+// player's panel the engine is making: Player_UpdateStateBar runs for this machine's player alone (its one caller,
+// Player_HandleInput, returns for a player whose type is not 1 or 3), Player_SetPanel also from Player_ObjectDeleted
+// of any Player.
 void* local_player(void* player) {
     if (!player) return player;
     void* lp = ::local_player();
