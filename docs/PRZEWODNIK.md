@@ -1150,7 +1150,7 @@ działo, fortyfikację albo pociąg, ono i neutralni, którzy to widzą, odpowia
 stronie, do końca misji. Ta strona może wtedy strzelać do nich. Piraci (armia 3) walczą ze wszystkimi,
 a wszyscy z nimi. Panel jednostki neutralnych albo piratów zmienia to dla całej jej armii: **W WALCE:
 ODPOWIADA NAPASTNIKOM** (zwyczaj neutralnych) albo **WSZYSCY** (zwyczaj piratów). Dla ciebie piraci są
-wrogiem w obu przypadkach: na minimapie są ciemnoszarzy, nad nimi masz kursor ataku, a prawy klik z
+wrogiem w obu przypadkach: na minimapie są ciemnofioletowi, nad nimi masz kursor ataku, a prawy klik z
 zaznaczonym pociągiem ich atakuje. Misje kampanii mają dawne zasady gry.
 
 Neutralną fabrykę przejmujesz jak w misjach kampanii: gdy twój pociąg dojedzie do jej świateł na końcu

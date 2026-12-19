@@ -4345,6 +4345,9 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       With the armies' roles (404) the train's value is the `own` argument of the table's `army_target_rule`
       (`may_target` looks it up for the car a target is or rides on), taken before the map's for a pair of
       `neutral_trains`; the panel's row shows for a car of nobody's army (`army_role(..).control`), not of army 2.
+  415. Minimap: the pirates' dots (army 3 on an editor's map, and the black side's) are a deep purple, #39156B, their planes
+      and balloons a lighter one, #6A3FB0 (a player's suggestion on Discord, 2026-12-19: the dark grey of before was hard to tell
+      from the minimap's dark green). `minimap.cpp` PIRATES_COLOR and BLACK_AIR_COLOR only; the campaign's colours are the engine's.
   Every fix checks the expected bytes; when something doesn't match, it skips the fix and
   writes the reason to `logs\LocoFix.log` of the game folder. The library works only with the exe
   from 2003-10-07 (date in the PE header).

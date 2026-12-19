@@ -1258,7 +1258,7 @@ and stops.
 
 A neutral's or a pirate's panel changes that for its whole army: **IN A FIGHT: ANSWERS ATTACKERS** (the
 neutrals' way) or **ALL SIDES** (the pirates' way).
-For you the pirates look and handle like an enemy: dark grey on the minimap, the attack cursor over
+For you the pirates look and handle like an enemy: deep purple on the minimap, the attack cursor over
 them, and a right click with a train attacks them.
 
 The campaign's missions keep the game's old rules.

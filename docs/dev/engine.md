@@ -1337,10 +1337,10 @@ buildings and factories as 4 x 4 (`Minimap_PutBigDot`), each scaled by `mapWidth
 into the rectangle - by army: ours (trains, armed units, buildings, factories; planes and balloons in a
 colour of their own) green, the enemy's the same kinds red, armies 2 and 3 only their trains, buildings and
 factories, yellow (the money crates, army 3 in the campaign, are not drawn; on an editor map LocoFix draws
-army 3, the pirates, a dark grey: editor-mission.md "The pirates for the player"; on a map whose script gives the
+army 3, the pirates, a deep purple: editor-mission.md "The pirates for the player"; on a map whose script gives the
 player another side's colour the player's dots take that colour and that army's ours - the red player's red and
-the enemy's green, the yellow player's yellow and the neutrals' green, the black player's dark grey and the pirates'
-green; the player's planes and balloons light yellow or grey - `side_colours`, below), and brightens the view (`Graphics_BrightenRect`, a Direct3D quad that
+the enemy's green, the yellow player's yellow and the neutrals' green, the black player's deep purple and the pirates'
+green; the player's planes and balloons light yellow or light purple - `side_colours`, below), and brightens the view (`Graphics_BrightenRect`, a Direct3D quad that
 multiplies the screen by 1.8: the rails in it turn white). The menu item under the cursor being VID
 464 (`MenuNVidUnderCursor`) makes a left click move the camera there (`Minimap_Click`,
 `SetPosition` mode 2; holding the button and dragging does not scroll, in the original either), a right click an order to that
@@ -1376,9 +1376,9 @@ planes and balloons 0x4a95c8), of armies 2 and 3 0x4a95a0; `Minimap_Draw`'s six 
 read LocoFix's copies (`side_colours`) and its two of armies 2 and 3 are a call (`other_army_color`): each
 army's dot is the one of the colour it shows - read from the locomotive's (VID 5) `armyGamma`
 (`army_side_colour`, `player_side`, `army_shows`, `army_colours.cpp`): with army 0 given another army's
-colour (red 0xe83917, yellow 0xf40059, dark 0x2e451f) and that army none, the two swap; the black colour's dot is a dark grey
-(0xff303030, the editor maps' pirates' too: pure black hardly showed on the dark green), the player's planes and
-balloons light yellow (0xffffff90) or a step lighter grey (0xff505050) - and the engine's otherwise, so maps that swap the sides by hand are covered as well and every
+colour (red 0xe83917, yellow 0xf40059, dark 0x2e451f) and that army none, the two swap; the black colour's dot is a deep purple
+(0xff39156b, the editor maps' pirates' too: pure black and then a dark grey hardly showed on the dark green), the player's planes and
+balloons light yellow (0xffffff90) or a lighter purple (0xff6a3fb0) - and the engine's otherwise, so maps that swap the sides by hand are covered as well and every
 other map is drawn as before.
 
 **The interface's size** (LocoFix `interface_scale.cpp`): the bar, its texts and the minimap at two or
