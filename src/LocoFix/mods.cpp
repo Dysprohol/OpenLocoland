@@ -2191,6 +2191,11 @@ std::string mods_id(int nvid) {
 
 int mods_number(const std::string& id) { return number_now(id); }
 
+int mods_events_of(int nvid) {
+    const auto e = g_events.find(nvid);
+    return in_use() && e != g_events.end() ? e->second : -1;
+}
+
 namespace {
 
 // A mod's name as the editor shows it: mod.ini's name= (UTF-8) in the language pack's code page, and its folder's name

@@ -80,6 +80,7 @@ int map_water_level(int nvid);   // editor_edit.cpp: the level of the map's shee
 int map_flood_region(int nvid);  // editor_edit.cpp: the VID of a kind's splash region (752 or 751)
 bool map_flood_refuge(int& x, int& y);   // editor_edit.cpp: where the enemy's trains run from the rising water
 int map_mine_chances();   // editor_edit.cpp: the mines whose chance is not ALWAYS
+std::vector<std::string> map_mod_mines();   // editor_edit.cpp: the mods' mines among them (mod:name)
 int map_objects_of(int nvid);   // editor_edit.cpp: the map's objects of a VID
 std::string edit_wholes_line(const std::string& names);   // editor_edit.cpp: the wholes the map's own script works
 void wholes_script_kinds(const std::string& script, unsigned& editor, unsigned& authors);   // wholes.cpp
@@ -4649,7 +4650,7 @@ std::vector<std::string> mine_block(const std::string& indent) {
         "  ed_mine_rolled=0;",
         "  ed_mine_left=0;",
         "  for( ed_mine=FirstUnit(U_UNIT); ed_mine; ed_mine=NextUnit() )",
-        "    if( GetUnitVid(ed_mine)==86 )",
+        "    if( ED_IS_MINE )",
         "    {",
         "      ed_mine_d=GetDirection(ed_mine);",
         "      if( ed_mine_d==128 || (ed_mine_d>0 && ed_mine_d<=100) )",
@@ -4676,14 +4677,31 @@ std::vector<std::string> mine_block(const std::string& indent) {
         "      }",
         "    }",
         "  for( ed_mine=FirstUnit(U_UNIT); ed_mine; ed_mine=NextUnit() )",
-        "    if( GetUnitVid(ed_mine)==86 )",
+        "    if( ED_IS_MINE )",
         "      if( Action(ed_mine,ACT_GET_BEHAVE)&BEH_AGGRESSIVE )",
         "        SetSemaphore(GetX(ed_mine),GetY(ed_mine)-GetZ(ed_mine),Action(ed_mine,ACT_GET_ARMY)+4,0);",
         "  Log(\"MINES \"+itoa(ed_mine_left)+\" of \"+itoa(ed_mine_rolled)+\" rolled stay; the armies' mines: \"+itoa(GetVid(86,VID_COUNT0))+\" \"+itoa(GetVid(86,VID_COUNT1))+\" \"+itoa(GetVid(86,VID_COUNT2))+\" \"+itoa(GetVid(86,VID_COUNT3)));",
         "}",
     };
+    // a mod's mine (a type that takes 86's script events, editor_edit.cpp is_mine) by the number GetModVid gives it in
+    // this game - "mod:name" written as a text, so the map uses its mod
+    const std::vector<std::string> mods = map_mod_mines();
+    std::string is_mine = "GetUnitVid(ed_mine)==86";
+    for (size_t i = 0; i < mods.size(); ++i) is_mine += " || GetUnitVid(ed_mine)==ed_mine_mod" + std::to_string(i);
     std::vector<std::string> out;
-    for (const char* l : LINES) out.push_back(indent + l);
+    for (const char* l : LINES) {
+        std::string line = l;
+        if (const size_t at = line.find("ED_IS_MINE"); at != std::string::npos) line.replace(at, 10, is_mine);
+        out.push_back(indent + line);
+        if (line == "  ed_mine_left=0;")
+            for (size_t i = 0; i < mods.size(); ++i)
+                out.push_back(indent + "  ed_mine_mod" + std::to_string(i) + "=GetModVid(\"" + mods[i] + "\");");
+        if (line.rfind("  int ed_mine,", 0) == 0 && !mods.empty()) {
+            std::string decl = "  int ";
+            for (size_t i = 0; i < mods.size(); ++i) decl += (i ? ",ed_mine_mod" : "ed_mine_mod") + std::to_string(i);
+            out.push_back(indent + decl + ";");
+        }
+    }
     return out;
 }
 

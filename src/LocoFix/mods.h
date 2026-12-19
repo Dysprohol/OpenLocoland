@@ -54,6 +54,10 @@ std::string mods_id(int nvid);
 // The number a mod's type ("folder:name") has now, -1 when its mod is not in use.
 int mods_number(const std::string& id);
 
+// The game's type whose script events a mod's type takes (its events.tsv, docs/dev/mods.md "A type's script events"),
+// -1 when it takes none or its mod is not in use: the editor tells a mod's mine by it (86).
+int mods_events_of(int nvid);
+
 // The mods a map uses (mods_merge.h map_mods, docs/dev/mods.md "The mods a map uses"), as the editor says them at a save
 // and packs them at File > Export map.
 struct MapModUse {
