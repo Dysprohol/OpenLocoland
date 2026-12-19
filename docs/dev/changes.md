@@ -4189,6 +4189,22 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       `enemy_stance` (ANSWERS / FIGHTS / NEVER), which `may_target` asks; not asked in a network match.
       `tools/test_factions.py`: 825 checks (NEVER with and without a hit, armed and unarmed, a turret, the
       engine's switch on as well, a weapon of every army, the other armies' guns and a match as before).
+﻿  410. Editor: a neutral train can have its own NEUTRAL TRAINS (the maintainer: "why can it still not be set per train
+      as well?"). A neutral car's panel has THE ENEMY: [AS MAP] [FIRES] [ONLY WHEN HIT] [NEVER] - one value for the
+      train, set on any of its cars, a step of the history; only on a car of the neutrals of an editor's map. The rule
+      stays one function: factions.cpp's `enemy_stance` asks the car's own value first, then the map's (409). Kept in
+      each car's command stack, `{ACT_TRAIN_STANCE 175, value, 0, "Stnc"}` (`train_stance.cpp`), as a car's life is
+      kept (253): the map's file saves it, the script has no line of it, a car without it is AS MAP - old maps are
+      unchanged. As a level that is played loads, `frame_limit.cpp`'s Level_Load wrapper (where unit_state's runs)
+      calls `train_stance_level_loaded`, which names the cars to factions.cpp and takes the command out of the stack.
+      A game older than this runs such a map with the map's value (in the test rig: no crash, both trains as the map).
+      Not reached: a train built again in a factory (the map's value), a match (not asked). The object panels' rows
+      are now as high as the room lets them be (`context_shape`): a car's panel of 15 rows ends at the tool's rows,
+      38 px a row at 1024x768 and 25 px at 800x600 (before, its 13 rows of 41 px already ran over the tool's rows).
+      In the test rig, a map at ONLY WHEN HIT with the enemy factory deleted, two neutral trains beside the standing
+      enemy train: the one at NEVER (a combat car and a car of crates; the combat car was hit and answers) untouched
+      for two minutes, the one at FIRES gone after 12 and 13 s; the map opened again shows NEVER on the panel.
+      `tools/test_factions.py`: 835 checks.
   Every fix checks the expected bytes; when something doesn't match, it skips the fix and
   writes the reason to `logs\LocoFix.log` of the game folder. The library works only with the exe
   from 2003-10-07 (date in the PE header).

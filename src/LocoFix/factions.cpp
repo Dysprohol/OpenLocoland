@@ -35,7 +35,8 @@
 //    HIT (the grudges above), FIRES (the script's SetEnemyCanAttackNeutralTrains, the engine's own switch) or NEVER
 //    (`#define NEUTRAL_TRAINS_NEVER 1`: no gun of the enemy takes a neutral train's car as its target on its own,
 //    whatever that train did - a grudge, a weapon of flag 0x80 and the engine's switch count for nothing; the
-//    damage of an explosion beside it and an order to attack it are not the pick of a target and stay).
+//    damage of an explosion beside it and an order to attack it are not the pick of a target and stay). A train
+//    can have a value of its own in the map's place (its panel's THE ENEMY:, train_stance.h): asked first.
 // A map without FACTIONS runs the original test exactly (may_target's last lines) and records no
 // grudges.
 //
@@ -197,10 +198,15 @@ constexpr int VID_CRATE = 169;
 // target only through a grudge, as any neutral), FIGHTS (FIRES: a target always - the engine's switch, World flag
 // 2, script SetEnemyCanAttackNeutralTrains) or NEVER (no target at all). Today the map's one value; the table of
 // each pair of armies (army_roles.h, FIGHTS / ANSWERS / NEVER) is to answer here in its place - the two lines of
-// the map's value are that one line then.
+// the map's value are that one line then. Before the map's value the train's own, when it has one: kept with each
+// of its cars (train_stance.cpp names them as the level loads, from the cars' command stacks; an entry goes with
+// its object, as a grudge does - factions_object_deleted).
 enum Stance { ANSWERS, FIGHTS, NEVER };
-Stance enemy_stance(void* /*car*/) {
-    if (g_trains_never) return NEVER;
+std::unordered_map<void*, Stance> g_own_stance;
+Stance enemy_stance(void* car) {
+    const auto own = g_own_stance.find(car);
+    if (own != g_own_stance.end()) return own->second;   // the train's own
+    if (g_trains_never) return NEVER;                    // the map's
     return (at<uint32_t>(world(), WORLD_FLAGS) & 2) != 0 ? FIGHTS : ANSWERS;
 }
 
@@ -347,7 +353,17 @@ bool script_has_factions(const char* map) {
 // mp.cpp: the four tests of the enemy (ENEMY_TESTS) go through enemy_test, so its own patch of them is not needed.
 bool factions_enemy_tests() { return g_enemy_tests_taken; }
 
-void factions_object_deleted(void* object) { g_grudges.erase(object); }
+void factions_object_deleted(void* object) {
+    g_grudges.erase(object);
+    g_own_stance.erase(object);
+}
+
+// train_stance.cpp, after a level that is played is loaded: a neutral train's car with its train's own NEUTRAL TRAINS
+// (train_stance.h: 1 FIRES, 2 ONLY WHEN HIT, 3 NEVER).
+void factions_train_stance(void* car, int value) {
+    if (!g_on || !car || value < 1 || value > 3) return;
+    g_own_stance[car] = value == 1 ? FIGHTS : value == 2 ? ANSWERS : NEVER;
+}
 
 // Whether army 3 of this level is the editor's pirates (FACTIONS): minimap.cpp draws them black.
 // In the campaign army 3 is the money crates and the reinforcements' point locomotive.
@@ -358,6 +374,7 @@ unsigned factions_peaceful() { return g_on ? g_peaceful : 0; }
 // frame_limit.cpp's Level_Load wrapper, before a level loads.
 void factions_level_loading(const char* map) {
     g_grudges.clear();
+    g_own_stance.clear();
     const bool was = g_on;
     g_on = script_has_factions(map);
     g_peaceful = g_on ? script_number(map, "FACTIONS_PEACEFUL", 4) & 15u : 4;

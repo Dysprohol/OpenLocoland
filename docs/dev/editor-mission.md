@@ -1214,6 +1214,29 @@ HIT (it knows no such line), an older editor keeps the line as the author's own 
 (or its turret): ANSWERS / FIGHTS / NEVER, the words of the armies' table that is to answer there. In a network
 match it is not asked: army 1 is a player there. The AI screen lays the three choices on the knob's second row,
 where the others name their script switch (46 characters a row do not hold them beside the label).
+
+**A train's own NEUTRAL TRAINS** (the maintainer, 2026-12-19: "why can it still not be set per train as well?").
+A neutral car's panel has THE ENEMY: [AS MAP] [FIRES] [ONLY WHEN HIT] [NEVER] under IN A FIGHT (`enemy_at_row`,
+editor_edit.cpp; only for a car of the neutrals on a map of the editor) - one value for the train, set on any of
+its cars for all of them, a step of the history, copied with the train. `enemy_stance` asks the car's value
+first, then the map's: the same function, no second mechanism; an armed train at NEVER still answers whoever hit
+it and is still not fired at by the enemy.
+Where it is kept: in each car's own command stack, `{ACT_TRAIN_STANCE 175, value, 0, "Stnc"}` at its bottom
+(`train_stance.cpp`), as a car's life and ammunition are (`unit_state.cpp`). The map's file saves the stack with
+the object, so a map loaded again in the editor has the value with nothing to find by a place, and the script has
+no line of it (the runner is not involved: it could name a train to LocoFix only through a function of ours, which
+a game older than the map does not have). When a level that is played is loaded LocoFix names every such car to
+factions.cpp and takes the command out of the stack. A car without the command is AS MAP: old maps are unchanged
+and a train set back to AS MAP is saved as it always was. A game older than this meets the command when the car's
+stack runs and logs an act it does not have, as with a car's life; the train then has the map's value.
+What it does not reach: a train built again in a factory (REBUILT WHEN LOST, a plan's train) is new cars with the
+map's value; a car coupled to the train later in the editor keeps the value it came with until the row is set
+again (the row shows the value of the car the panel is of); in a network match no value is asked.
+The panel's height: its rows were 41 px each whatever their number and the panel ended at the bar, so a car's
+twelve rows already ran over the tool's rows above the bar at 1024x768 and over the bar at 800x600. Now
+(`context_shape`) the panel ends at the top of the tool's rows and its rows are as high as the room lets them
+be: 41 px while they fit, closer when they do not, down to the text's height with its underline (19 px); a row
+of two lines keeps its two lines. Every object's panel is laid out so, not the cars' alone.
 Not offered: "hold
 until something happens" beyond the start time (each would be a condition of `MissionIf` on a train;
 cheap to add per condition when wanted), the AI's aggressiveness beyond CLEVER ATTACK and LIMIT_ATACKERS

@@ -53,6 +53,7 @@ const char* editor_level_redirect(const char* map);
 void editor_level_loaded(void* world);
 void frozen_level_loaded(void* world);   // frozen.cpp
 void unit_state_level_loaded(void* world, bool held);   // unit_state.cpp
+void train_stance_level_loaded(void* world, bool held);   // train_stance.cpp
 void mirrored_level_loaded(void* world, bool held);   // mirrored.cpp
 void target_mark_level_loaded(void* world, bool held);   // target_mark.cpp
 void target_mark_level_loading(const char* map);         // target_mark.cpp
@@ -232,6 +233,7 @@ int __fastcall LevelLoad_measured(void* world, void* edx, const char* name) {
     frozen_level_loaded(world);
     editor_level_loaded(world);
     unit_state_level_loaded(world, editor_level_held());
+    train_stance_level_loaded(world, editor_level_held());   // the neutral trains' own NEUTRAL TRAINS, to factions.cpp
     mirrored_level_loaded(world, editor_level_held());
     target_mark_level_loaded(world, editor_level_held());   // WIN CONDITIONS' targets: their marks out of the way in play
     shadow_bake_level_loaded(world, editor_level_held());

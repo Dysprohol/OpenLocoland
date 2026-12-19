@@ -144,6 +144,7 @@ void level(bool factions, unsigned mask, bool trains = false, bool match = false
     g_on = factions;
     g_peaceful = factions ? mask : 4;
     g_trains_never = false;
+    g_own_stance.clear();
     g_mp = match;
     at<uint32_t>(g_test_world, WORLD_FLAGS) = trains ? 2u : 0u;
 }
@@ -255,6 +256,51 @@ void the_settings() {
         check(may_target(red.turret, crates) && !may_target(red.turret, house) && !may_target(green.turret, crates), "NEUTRAL TRAINS: FIRES");
         g_mp = true;
         check(!may_target(red.turret, crates), "NEUTRAL TRAINS: FIRES in a match");
+    }
+    // a train's own NEUTRAL TRAINS before the map's: on a map at ONLY WHEN HIT one train NEVER, one FIRES, one without
+    // a value; then the same trains with the map at NEVER and at FIRES; an entry goes with its object
+    {
+        level(true, 4);
+        const GunCar never = gun_car(2, 100, 0), fires = gun_car(2, 150, 0), plain = gun_car(2, 200, 0), hit = gun_car(2, 250, 0);
+        const GunCar red = gun_car(1, 0, 0), green = gun_car(0, 0, 50);
+        void* crates = object(V_CAR, 2, 120, 0);
+        factions_train_stance(never.car, 3);
+        factions_train_stance(fires.car, 1);
+        factions_train_stance(crates, 1);
+        factions_train_stance(hit.car, 2);
+        factions_train_stance(plain.car, 0);
+        check(g_own_stance.size() == 4, "own values: four cars named, none for a car as the map");
+        check(!may_target(red.turret, never.car) && may_target(red.turret, fires.car) && may_target(red.turret, crates) &&
+                  !may_target(red.turret, plain.car) && !may_target(red.turret, hit.car),
+              "own values on a map at ONLY WHEN HIT, no hit");
+        check(!may_target(green.turret, fires.car) && !may_target(green.turret, never.car), "own values are the enemy's: the player's guns as before");
+        note_hit(never.car, shell(1));
+        note_hit(plain.car, shell(1));
+        note_hit(hit.car, shell(1));
+        check(!may_target(red.turret, never.car) && !may_target(red.turret, never.turret) && may_target(never.turret, red.car),
+              "own NEVER after a hit: it answers, the enemy takes neither the car nor its turret");
+        check(may_target(red.turret, plain.car) && may_target(red.turret, hit.car), "the others after a hit: targets");
+        g_trains_never = true;   // the map at NEVER
+        check(!may_target(red.turret, never.car) && may_target(red.turret, fires.car) && may_target(red.turret, crates) &&
+                  !may_target(red.turret, plain.car) && may_target(red.turret, hit.car),
+              "own values on a map at NEVER: FIRES and ONLY WHEN HIT (hit) are the trains' own, the train without a value never");
+        g_trains_never = false;
+        at<uint32_t>(g_test_world, WORLD_FLAGS) = 2;   // the map at FIRES
+        void* spared = object(V_CAR, 2, 300, 0);
+        void* other = object(V_CAR, 2, 320, 0);
+        factions_train_stance(spared, 2);
+        check(!may_target(red.turret, never.car) && !may_target(red.turret, spared) && may_target(red.turret, other),
+              "own values on a map at FIRES: NEVER and ONLY WHEN HIT (no hit) are spared, a car without a value is not");
+        g_mp = true;
+        check(!may_target(red.turret, crates) && !may_target(red.turret, spared) && may_target(red.turret, never.car), "own values in a match: not asked, the grudges alone");
+        g_mp = false;
+        factions_object_deleted(never.car);
+        factions_object_deleted(fires.car);
+        check(g_own_stance.size() == 3 && may_target(red.turret, never.car), "an own value goes with its object");
+        level(false, 4);
+        void* car = object(V_CAR, 2, 100, 0);
+        factions_train_stance(car, 3);
+        check(g_own_stance.empty(), "a map without FACTIONS: no own values");
     }
     {   // ONLY WHEN HIT: the turret of an armed car that was hit is a target with its car (what NEVER takes away below)
         level(true, 4);

@@ -63,6 +63,7 @@
 #include "editor_mission.h"
 #include "editor_text.h"
 #include "frozen.h"
+#include "train_stance.h"
 #include "unit_state.h"
 #include "ground.h"
 #include "mirrored.h"
@@ -483,6 +484,7 @@ struct State {
     int behave = 0;
     // a train car: its life in percent and its shells as the author set them (unit_state.h), -1 full
     int life = -1, shells = -1;
+    int enemy_at = 0;   // a neutral train's own NEUTRAL TRAINS (train_stance.h), 0 as the map
     // a factory: its build list (Unit.items, the order of its F keys)
     bool factory = false;
     std::vector<short> items;
@@ -678,6 +680,7 @@ State state_of(uint8_t* o) {
         s.chase = s.patrol ? order.chase : 0;
         s.life = unit_state::life(o);
         s.shells = unit_state::shells(o);
+        s.enemy_at = train_stance::value(o);
     }
     if (is_region(o)) {
         s.region = true;
@@ -828,6 +831,7 @@ void apply(uint8_t* o, const State& s) {
     if (s.present && s.unit && at<int>(o, O_BEHAVE) != s.behave) act(o, ACT_SET_BEHAVE, s.behave);
     if (s.present && s.car && class_of(o) == B_ENGINE && (s.life != unit_state::life(o) || s.shells != unit_state::shells(o)))
         unit_state::set(o, s.life, s.shells);
+    if (s.present && s.car && class_of(o) == B_ENGINE && s.enemy_at != train_stance::value(o)) train_stance::set(o, s.enemy_at);
     if (s.present && s.frozen != frozen::held(o)) frozen::hold(o, s.frozen);
     if (s.present && s.mirrored != mirrored::is(o)) mirrored::set(o, s.mirrored);
     if (s.present && s.goal_target != target_mark::kind(o)) target_mark::set(o, s.goal_target);
@@ -14673,6 +14677,7 @@ TrainPut put_copy_train(const Copy& copy, const std::vector<int>& train, size_t 
         unlink_car(o);
         if (c.state.unit && at<int>(o, O_BEHAVE) != c.state.behave) act(o, ACT_SET_BEHAVE, c.state.behave);
         if (is_car(o) && (c.state.life >= 0 || c.state.shells >= 0)) unit_state::set(o, c.state.life, c.state.shells);
+        if (is_car(o) && c.state.enemy_at) train_stance::set(o, c.state.enemy_at);
         made.push_back(o);
         index.push_back(i);
     }
@@ -14911,6 +14916,7 @@ void paste_at(const Copy& copy, float x, float y, const UiText& what, Aim aim) {
             }
             if (c.state.unit && at<int>(o, O_BEHAVE) != c.state.behave) act(o, ACT_SET_BEHAVE, c.state.behave);
             if (is_car(o) && (c.state.life >= 0 || c.state.shells >= 0)) unit_state::set(o, c.state.life, c.state.shells);
+            if (is_car(o) && c.state.enemy_at) train_stance::set(o, c.state.enemy_at);
             made.push_back(o);
             made_of[ci] = o;
         }
@@ -21912,6 +21918,30 @@ void activity_row(uint8_t* o, const UiText& tip, std::vector<ContextRow>& rows) 
                     tip});
 }
 
+// A neutral train's own NEUTRAL TRAINS (train_stance.h; the map's value is Mission settings' ENEMY page's and the enemy
+// factory's AI screen's): how the enemy's guns stand to this train - AS MAP, or its own FIRES / ONLY WHEN HIT / NEVER.
+// One value for the train: set on any of its cars for all of them, kept with each car. A car coupled to it later has
+// the one it came with until the row is set again; the row shows the value of the car the panel is of.
+void enemy_at_row(uint8_t* o, std::vector<ContextRow>& rows) {
+    const int now = train_stance::value(o);
+    auto set = [o](int value) {
+        const std::vector<uint8_t*> cars = train_of(o);
+        if (std::all_of(cars.begin(), cars.end(), [value](uint8_t* c) { return train_stance::value(c) == value; })) return;
+        const std::vector<State> before = states(cars);
+        for (uint8_t* c : cars) train_stance::set(c, value);
+        commit({"OpFight", "fight rule"}, cars, before);
+        patch::log("edit: the enemy at the train of VID %d at %.0f,%.0f: %d (%u cars)", nvid_of(o), at<float>(o, O_X), at<float>(o, O_Y), value,
+                   static_cast<unsigned>(cars.size()));
+    };
+    rows.push_back({{"CtxEnemyAt", "THE ENEMY:"},
+                    {{{"CtxEnemyAsMap", "AS MAP"}, now == train_stance::AS_MAP, [set] { set(train_stance::AS_MAP); }},
+                     {{"AiNeutralHit", "FIRES"}, now == train_stance::FIRES, [set] { set(train_stance::FIRES); }},
+                     {{"AiNeutralSpare", "ONLY WHEN HIT"}, now == train_stance::ONLY_WHEN_HIT, [set] { set(train_stance::ONLY_WHEN_HIT); }},
+                     {{"CtxFiresNever", "NEVER"}, now == train_stance::NEVER, [set] { set(train_stance::NEVER); }}},
+                    {"TipEnemyAt", "The enemy's guns at this train: as the map's NEUTRAL TRAINS says, or this train's own rule - they fire at "
+                                   "it on their own, only once a fight between them has begun, or never"}});
+}
+
 void faction_rows(uint8_t* o, std::vector<ContextRow>& rows) {
     const std::vector<uint8_t*> group = group_of(o);
     if (std::none_of(group.begin(), group.end(), in_fights)) return;
@@ -21959,6 +21989,7 @@ void faction_rows(uint8_t* o, std::vector<ContextRow>& rows) {
                                    : "In a fight: the pirates fight all sides (the default), or answer only whoever attacks them - one rule for "
                                      "every pirate of the map"}});
     }
+    if (army == 2 && is_car(o)) enemy_at_row(o, rows);   // the neutral train's own NEUTRAL TRAINS
     if (members.empty()) return;
     if (is_car(o)) {
         activity_row(o,
@@ -22976,21 +23007,28 @@ std::vector<ContextRow> context_rows(uint8_t* o) {
 
 // Where the panel goes: beside the object and what goes with it (a fort's guns stay in sight), inside
 // the view.
-void context_box(uint8_t* o, int rows, float& x, float& y);
+void context_box(uint8_t* o, float height, float& x, float& y);
+// Where the open panel's rows are (context_shape, below): the panel's left, the top of its title's row, of each row,
+// and its bottom (rows + 2 values).
+struct ContextShape {
+    float x = 0;
+    std::vector<float> tops;
+};
+ContextShape context_shape(const std::vector<ContextRow>& rows);
+// The lowest a panel reaches: the top of the tool's rows above the bar (the bar's own top with none).
+float context_bottom() { return (std::min)(ui_view().b - BASE_HEIGHT - SLOT, rows_top()); }
 std::vector<ContextRow> open_rows();   // below
 
 // The object's (or push line's) panel on the screen, false when none is open.
 bool context_rect(Box& b) {
     if (g_context && removed(g_context)) return false;
     if (!g_context && (g_context_line < 0 || g_context_line >= static_cast<int>(mission_push_lines().size()))) return false;
-    float x, y;
-    const size_t n = open_rows().size();
-    context_box(g_context, static_cast<int>(n), x, y);
-    b = {x, y, x + CONTEXT_WIDTH, y + (n + 1) * CONTEXT_ROW};
+    const ContextShape s = context_shape(open_rows());
+    b = {s.x, s.tops.front(), s.x + CONTEXT_WIDTH, s.tops.back()};
     return true;
 }
 
-void context_box(uint8_t* o, int rows, float& x, float& y) {
+void context_box(uint8_t* o, float height, float& x, float& y) {
     uint8_t* w = world();
     const Box v = ui_view();
     float sx, sy;
@@ -23021,11 +23059,10 @@ void context_box(uint8_t* o, int rows, float& x, float& y) {
     float right_y = sy;   // the map's screen pixels in the interface's
     map_to_ui(left, sy);
     map_to_ui(right, right_y);
-    const float height = (rows + 1) * CONTEXT_ROW;
     x = right;
     if (x + CONTEXT_WIDTH > v.r) x = left - CONTEXT_WIDTH;
     x = (std::max)(v.l, (std::min)(x, v.r - CONTEXT_WIDTH));
-    y = (std::max)(v.t + 2 * LINE_HEIGHT, (std::min)(sy - height / 2, v.b - BASE_HEIGHT - SLOT - height));
+    y = (std::max)(v.t + 2 * LINE_HEIGHT, (std::min)(sy - height / 2, context_bottom() - height));
 }
 
 // A push line's panel: its way, what it does, delete.
@@ -24372,6 +24409,50 @@ std::vector<ContextPiece> context_pieces(const ContextRow& row, float first, flo
     return out;
 }
 
+// Where the open panel's rows are. A row is CONTEXT_ROW high while the panel fits between the status lines and the
+// tool's rows above the bar; a panel of more rows than fit so has them closer, down to the text's height and its
+// underline - a row of two lines never under its two lines. (Until 2026-12-19 every row was CONTEXT_ROW high and the
+// panel ended at the bar: a car's twelve rows ran over the tool's rows at 1024x768 and over the bar at 800x600.)
+ContextShape context_shape(const std::vector<ContextRow>& rows) {
+    float cw = 8, ch = 13;
+    if (uint8_t* font = vid_by_number(CONTEXT_FONT)) {
+        cw = at<float>(font, V_SIZE_X);
+        ch = at<float>(font, V_SIZE_Y);
+    }
+    std::vector<int> lines;
+    for (const ContextRow& row : rows) {
+        const std::vector<ContextPiece> pieces = context_pieces(row, 10 + CONTEXT_LABEL * cw, 10 + CONTEXT_LABEL * cw, CONTEXT_WIDTH - 8, cw);
+        lines.push_back(pieces.empty() ? 1 : pieces.back().line + 1);
+    }
+    const float room = context_bottom() - (ui_view().t + 2 * LINE_HEIGHT);
+    auto row_height = [ch](float pitch, int l) { return l <= 1 ? pitch : (std::max)(pitch, l * (ch + 4) + 2); };
+    auto height = [&](float pitch) {
+        float h = pitch;   // the title's row
+        for (int l : lines) h += row_height(pitch, l);
+        return h;
+    };
+    float pitch = CONTEXT_ROW;
+    while (pitch > ch + 6 && height(pitch) > room) pitch -= 1;
+    ContextShape s;
+    float y = 0;
+    context_box(g_context, height(pitch), s.x, y);
+    s.tops.push_back(y);
+    y += pitch;
+    for (int l : lines) {
+        s.tops.push_back(y);
+        y += row_height(pitch, l);
+    }
+    s.tops.push_back(y);
+    if (g_test) {   // a test's log line at each change of the panel's place: its rows and the room it has
+        static std::string said;
+        const std::string now = ui_printf("%u rows, a row %.0f px, %.0f-%.0f in the room %.0f-%.0f%s", static_cast<unsigned>(rows.size()), pitch,
+                                          s.tops.front(), s.tops.back(), ui_view().t + 2 * LINE_HEIGHT, context_bottom(),
+                                          s.tops.back() > context_bottom() + 0.5f ? " - PAST THE ROOM" : "");
+        if (now != said) patch::log("edit: context panel: %s", (said = now).c_str());
+    }
+    return s;
+}
+
 void draw_context() {
     UiDrawing ui;
     g_context_hits.clear();
@@ -24380,8 +24461,8 @@ void draw_context() {
     if (g_context_line >= static_cast<int>(mission_push_lines().size())) g_context_line = -1;
     if (!g_context && g_context_line < 0) return;
     const std::vector<ContextRow> rows = open_rows();
-    float x, y;
-    context_box(g_context, static_cast<int>(rows.size()), x, y);
+    const ContextShape shape = context_shape(rows);
+    const float x = shape.x, y = shape.tops.front();
     float cw = 8, ch = 13;
     if (uint8_t* font = vid_by_number(CONTEXT_FONT)) {
         cw = at<float>(font, V_SIZE_X);
@@ -24405,22 +24486,22 @@ void draw_context() {
     const float right = x + CONTEXT_WIDTH - 8;   // where a row's texts end
     const POINT m = ui_mouse();
     for (size_t r = 0; r <= rows.size(); ++r) {   // the title's row, then the rows
-        const float ry = y + r * CONTEXT_ROW;
-        rows_plate({x, ry, x + CONTEXT_WIDTH, ry + CONTEXT_ROW});   // the rows' dark plate (the rows' look)
+        const float ry = shape.tops[r], rh = shape.tops[r + 1] - ry;   // the row's height (context_shape)
+        rows_plate({x, ry, x + CONTEXT_WIDTH, ry + rh});   // the rows' dark plate (the rows' look)
         if (r == 0) {
-            draw_text_shadowed(CONTEXT_LIT, x + 10, ry + (CONTEXT_ROW - ch) / 2, title, CONTEXT_STEP + 1);
+            draw_text_shadowed(CONTEXT_LIT, x + 10, ry + (rh - ch) / 2, title, CONTEXT_STEP + 1);
             continue;
         }
         const ContextRow& row = rows[r - 1];
-        if (row.tip.key || *row.tip.english) g_context_tips.push_back({x, ry, x + CONTEXT_WIDTH, ry + CONTEXT_ROW, wheel_words(row.tip.get())});
+        if (row.tip.key || *row.tip.english) g_context_tips.push_back({x, ry, x + CONTEXT_WIDTH, ry + rh, wheel_words(row.tip.get())});
         const std::vector<ContextPiece> pieces = context_pieces(row, x + 10 + CONTEXT_LABEL * cw, x + 10 + CONTEXT_LABEL * cw, right, cw);
         const int lines = pieces.empty() ? 1 : pieces.back().line + 1;
         // one line in the row's middle as always; a row of two lines (a long one in German or Hungarian) has
         // them 4 px apart, room for the underline under the first
-        const float gap = ch + 4, top = ry + (CONTEXT_ROW - (lines * gap - 4)) / 2;
+        const float gap = ch + 4, top = ry + (rh - (lines * gap - 4)) / 2;
         auto line_top = [&](int l) { return top + l * gap; };
         auto box_top = [&](int l) { return lines == 1 || l == 0 ? ry : line_top(l) - 2; };
-        auto box_bottom = [&](int l) { return lines == 1 || l == lines - 1 ? ry + CONTEXT_ROW : line_top(l) + ch + 2; };
+        auto box_bottom = [&](int l) { return lines == 1 || l == lines - 1 ? ry + rh : line_top(l) + ch + 2; };
         draw_text_shadowed(CONTEXT_FONT, x + 10, line_top(0), row.label.get(), CONTEXT_STEP + 1);
         for (const ContextPiece& p : pieces) {
             const Choice& choice = row.choices[p.choice];
@@ -24444,7 +24525,7 @@ void draw_context() {
             }
         }
     }
-    rows_edge({x, y, x + CONTEXT_WIDTH, y + (rows.size() + 1) * CONTEXT_ROW});   // the panel's thin edge, as the rows'
+    rows_edge({x, y, x + CONTEXT_WIDTH, shape.tops.back()});   // the panel's thin edge, as the rows'
 }
 
 // Every mine and mine marker with its army: a square in the army's colour (ours green, the enemy
@@ -24590,10 +24671,8 @@ bool context_click(POINT m) {
             }
             return true;
         }
-    float x, y;
-    const size_t n = open_rows().size();
-    context_box(g_context, static_cast<int>(n), x, y);
-    const bool inside = m.x >= x && m.x < x + CONTEXT_WIDTH && m.y >= y && m.y < y + (n + 1) * CONTEXT_ROW;
+    const ContextShape s = context_shape(open_rows());
+    const bool inside = m.x >= s.x && m.x < s.x + CONTEXT_WIDTH && m.y >= s.tops.front() && m.y < s.tops.back();
     if (!inside) close_context();   // a click elsewhere closes it
     return true;
 }

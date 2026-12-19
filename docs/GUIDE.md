@@ -1043,7 +1043,10 @@ HIT** or **NEVER**). FIRES: on their own, at any neutral train in range. ONLY WH
 once a fight between them has begun - its shell hit an armed neutral, which answers. NEVER: not at all, not
 even at a neutral train that fires at it; an explosion beside a neutral train still damages it. That
 setting is also on the **ENEMY** page of Mission settings, so a map without an enemy factory has it too; it
-is one setting, shown in both places.
+is one setting, shown in both places. A single neutral train can have its own in the map's place: the panel
+of any of its cars (right click) has **THE ENEMY: AS MAP / FIRES / ONLY WHEN HIT / NEVER**, one value for the
+whole train - a convoy the enemy never touches on a map where it fires at the others, or the one train it
+hunts. A train built again in a factory after it was lost has the map's value.
 
 On a map that does not run arrivals, a plan's train can only come **AT** a time, and only once. An
 older map gets the rest with CONVERT in the Arrivals panel.
