@@ -31,7 +31,7 @@ struct Kind {
     int nvid;
     const char* key;
     const char* english;
-    int bed_texture;             // index in editor\textures.tsv's order: 11 lake bed, 10 swamp, 9 lava
+    int bed_texture;             // index in editor\textures.tsv's order: 3 sand, 10 swamp, 2 forest floor, 8 dark rock
     int effect, effect_spacing;  // the generator over it and how far apart (the missions')
     int second, second_spacing;  // a second one (0: none)
     int splash;                  // the region's pairs: 1 water, 2 lava
@@ -40,12 +40,18 @@ struct Kind {
 // The one table of the kinds: the Water tool (KIND, W), the Region tool's MAKES, the rising water, Mission settings'
 // lists and this model read it. A new kind is one more row here - and its picture in the bar's atlas, VID 944's frames
 // after the rails' in this order (tools/patch_data.py WATER_ICON_KINDS), which the build makes.
+// The beds (the maintainer's decision, 2026-12-19; what BED: ON paints from then on - a map painted before keeps its own):
+// the waters' sand (3, l11: the ground round the authors' lakes there, near l09's river bed; until then 11, l15's purple
+// lake bed, a stain where a shore lay bare), the swamp's own (10), swamp 2's forest floor (2, its bed in l07; until then
+// 10) and the lava's dark rock (8, the scorched ground round the lava in l12 and l13; until then 9, a flat orange that the
+// lava hides and that showed bare at a shore as a patch).
+constexpr int FORMER_BEDS[] = {11, 9};   // the beds the brush painted before: still a bed's pixel to the eraser
 inline constexpr Kind KINDS[] = {
-    {204, "WaterLight", "light water", 11, 504, 60, 510, 600, 1, 20},
-    {199, "WaterDark", "dark water", 11, 504, 60, 510, 600, 1, 20},
+    {204, "WaterLight", "light water", 3, 504, 60, 510, 600, 1, 20},
+    {199, "WaterDark", "dark water", 3, 504, 60, 510, 600, 1, 20},
     {205, "WaterSwamp", "swamp water", 10, 206, 200, 0, 0, 1, 16},
-    {229, "WaterSwamp2", "swamp water 2", 10, 206, 200, 337, 220, 1, 16},
-    {293, "WaterLava", "lava", 9, 441, 300, 206, 400, 2, 12},
+    {229, "WaterSwamp2", "swamp water 2", 2, 206, 200, 337, 220, 1, 16},
+    {293, "WaterLava", "lava", 8, 441, 300, 206, 400, 2, 12},
 };
 inline constexpr int KIND_COUNT = static_cast<int>(sizeof KINDS / sizeof KINDS[0]);
 

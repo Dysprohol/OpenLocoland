@@ -10980,6 +10980,7 @@ void start_ground_stroke(bool water, bool erase = false) {
     if (!water && bed_painting()) start_bed(g_gstroke.erase, false);
     if (water) {
         g_gstroke.ground_back = g_gstroke.erase && g_water_ground_back;
+        ground_bed_bottom(grid_height() * 8.0f);   // no bed past the frame's bottom line: no water lies there
         g_gstroke.kind = g_water_kind;
         const WaterKind& k = WATER_KINDS[g_water_kind];
         const WaterSquares m = water_squares();
@@ -11530,6 +11531,8 @@ void depth_follows_cells(Operation& op, const std::vector<bool>& touched, const 
         [](uint8_t t) {
             for (const WaterKind& k : WATER_KINDS)
                 if (k.bed_texture >= 0 && t == static_cast<uint8_t>(k.bed_texture)) return true;
+            for (int b : water::FORMER_BEDS)
+                if (t == static_cast<uint8_t>(b)) return true;
             return false;
         },
         terrain, up,

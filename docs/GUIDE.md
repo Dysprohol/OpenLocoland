@@ -609,7 +609,8 @@ is saved with the map.
 
 Pick **Water and lava** in the strip. Its row has **KIND** (light water, dark water, swamp, swamp 2,
 lava; `W` cycles them), **SHAPE** (BRUSH or RECTANGLE, `S` switches) and, for the brush, **SIZE** and **BED**
-(ON paints the kind's bed - a lake bed, the swamp's mud, the lava's rock - under the brush; OFF, the default, leaves
+(ON paints the kind's bed - sand under light and dark water, the swamp's mud, forest floor under swamp 2, dark rock
+under lava - under the brush, never below the map's bottom line; OFF, the default, leaves
 the ground's own colours under the water). With the brush, drag to lay it: the tool lowers the ground into a basin with a
 shore, lays the surface and adds its effects (circles on the water, bubbles, lava eruptions) and a
 region where explosions splash.

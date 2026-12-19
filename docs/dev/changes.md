@@ -4170,6 +4170,11 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       until then a square counted as a sheet's or with its cells back went whole however much of its water lay past the
       brush: the lakes cut straight along the squares with their basin and bed left bare, the lava's flat orange bed as an
       L-shaped patch (the maintainer's pictures). Its generators go with it. Texts in the six packs.
+  413. Editor, Water: BED: ON paints sand (textures.tsv 3) under light and dark water - the ground round the authors' lakes
+      in l11 and near l09's river bed, where l15's purple lake bed (11) showed bare at a shore as a stain -, the swamp's
+      own (10), forest floor (2, swamp 2's bed in l07) and dark rock (8, round the lava in l12 and l13; the flat orange
+      9 is hidden under lava and a patch beside it). Maps painted before keep their beds (11 and 9 still count as a bed's
+      pixels to the eraser). No bed is painted below the map's bottom line, where no tile can lie.
   Every fix checks the expected bytes; when something doesn't match, it skips the fix and
   writes the reason to `logs\LocoFix.log` of the game folder. The library works only with the exe
   from 2003-10-07 (date in the PE header).

@@ -2206,14 +2206,20 @@ bool ground_land_window(float x, float y, float reach, int level, int tolerance,
     return nearest >= 0;
 }
 
+namespace {
+float g_bed_bottom = 0;
+}
+void ground_bed_bottom(float bottom) { g_bed_bottom = bottom; }
+
 void ground_lower(float x, float y, float radius, int bed, int texture, bool restore, const LandBack* land,
                   const std::function<bool(float, float)>& skip) {
     read_textures();
     if (!g_ready) return;
-    const bool tex = texture >= 0 && texture < static_cast<int>(g_textures.size()) && g_textures[texture].sampled;
+    const bool any_tex = texture >= 0 && texture < static_cast<int>(g_textures.size()) && g_textures[texture].sampled;
     const float bed_height = picture_height(bed);
     each_pixel(x, y, radius, [&](int px, int py, size_t i, float w) {
         if (skip && skip(px + g_left + 0.5f, py + g_top + 0.5f)) return;   // a square held for another water: not dug
+        const bool tex = any_tex && !(g_bed_bottom > 0 && py + g_top + 0.5f >= g_bed_bottom);   // no bed past the frame
         // the original under a liquid (the bed of a map loaded again, a mission's lake): the land is the
         // original from now on - before 2026-11-29 the original was given back here too, so the bed stayed
         // below the liquid and its tiles with it (issue #20, 14); so is it for a pixel this session had not
