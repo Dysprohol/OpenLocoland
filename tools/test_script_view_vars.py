@@ -49,6 +49,8 @@ SHARED = {
     # constants.lgc
     "this_depo_capture": "the simulation's: set by the factories' events",
     "enemy_depo": "the simulation's: set by the factories' events",
+    # ai_default_event.lgc
+    "fort_hosts_n": "the simulation's: a fort's or mining plant's capture (F162_0) fills it from the map's objects",
     # menutact.lgc
     "BuildMode": "dokeys.lgc's Shift+B list alone sets it, and dokeys.lgc returns at its start under PVP: 0 on both",
     # dokeys.lgc: the developer keys, never in a match (dokeys.lgc returns at its start under PVP)

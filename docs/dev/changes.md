@@ -4375,6 +4375,17 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
   415. Minimap: the pirates' dots (army 3 on an editor's map, and the black side's) are a deep purple, #39156B, their planes
       and balloons a lighter one, #6A3FB0 (a player's suggestion on Discord, 2026-12-19: the dark grey of before was hard to tell
       from the minimap's dark green). `minimap.cpp` PIRATES_COLOR and BLACK_AIR_COLOR only; the campaign's colours are the engine's.
+  416. Game: two forts side by side are captured one at a time (a player's report on Discord, 2026-12-19: over two parallel
+      tracks, capturing one fort took half of the other one as well). The capture (`ai_default_event.lgc` `F162_0`, the
+      mining plant's too) handed over every dead gun socket of the old side within 150 px of the fort, and the map keeps no
+      link between a fort and its guns, so the neighbour's sockets nearer than that changed sides too: its guns came back
+      for two sides and shot each other, and while a gun of the first fort stood within 150 px the neighbour could not be
+      captured at all. Now a gun or socket belongs to the fort or mining plant with a socket nearest to it (the places of
+      the editor's sockets); only a fort's own live guns keep it from being captured, and only its own sockets change
+      sides with it. Checked in the test rig with two forts 71 px apart: before, all four sockets went to the player with
+      the first fort and the second could not be taken; now the second fort stays the enemy's, whole, and is captured on
+      its own beside the first one's guns. The campaign's forts and mines stand 198 px apart or more and every gun stands
+      in its own fort's socket, so the missions play as before.
   417. Bars: the money crates and the creatures show no health bar (a player's picture, 2026-12-19). 403 gave the bars to
       every army, and the crates, army 3 in the campaign, and the flies, birds, hornets, fish, golems, tornadoes, pumpkins and
       polar bears got them too; `unit_info.cpp` NO_BAR leaves out those VIDs, whatever their army.

@@ -46,7 +46,149 @@
 -     Message("MasterBirth"+itoa(Action(unit,ACT_GET_ARMY)),GetX(unit),GetY(unit));
 +     Message("MasterBirth"+itoa(ArmySide(Action(unit,ACT_GET_ARMY))),GetX(unit),GetY(unit));   // as this machine's player sees the army (armies.lgc)
  }
-@@ -887,5 +892,10 @@
+@@ -605,5 +610,107 @@
+ // для захвата фортов и заводов
++// OpenLocoland: the dead sockets of a fort or a mining plant change sides with it, its own only. The map keeps no
++// link between a host and its towers, and the capture took every dead socket of the old army within
++// TOWERS_FORT_DISTANCE of the host: two forts side by side (over two parallel tracks) are nearer than that, so
++// capturing one handed over the other's sockets nearer than 150 px as well - half or all of the other fort changed
++// sides, its towers rebuilt for two sides that fought each other, and while a live tower of the first fort stood
++// within 150 px the other could not be captured (a player's report, 2026-12-19). Now a tower or a socket is the
++// host's when no other fort or mining plant has one of its sockets nearer to it (the sockets' places are the editor's
++// sockets_of; the missions' 73 towers stand within 4 px of them): only the host's own live towers keep it from being
++// captured, and its own sockets change sides with it - first the ones at its sockets' places, then any others nearest
++// first, up to one of another host. The missions' forts and mines stand 198 px apart or more, so there each one counts
++// and hands over the same towers as before. Nothing here makes groups of forts: each one looks only around itself.
++#define FORT_SOCKET_NEAR 16
++int fort_socket_x[]={-47,47,-32,33,0,0,-33,33};
++int fort_socket_y[]={0,0,-24,23,-33,34,23,-24};
++int mine_socket_x[]={-46,-33,1,34,47,34,-1,-33};
++int mine_socket_y[]={1,-23,-31,-22,2,23,31,24};
++int fort_hosts[16];
++int fort_hosts_n=0;
++int fort_live[16];
++// the place of the host's socket i (a fort has two, a mining plant one)
++FortSocketX(int host,int i)
++{
++  int k;
++  k=((GetDirection(host)+16)&255)/32;
++  if( GetUnitVid(host)==165 ) return(GetX(host)+mine_socket_x[k]);
++  return(GetX(host)+fort_socket_x[(k%4)*2+i]);
++}
++FortSocketY(int host,int i)
++{
++  int k;
++  k=((GetDirection(host)+16)&255)/32;
++  if( GetUnitVid(host)==165 ) return(GetY(host)+mine_socket_y[k]);
++  return(GetY(host)+fort_socket_y[(k%4)*2+i]);
++}
++FortSockets(int host)
++{
++  if( GetUnitVid(host)==165 ) return(1);
++  return(2);
++}
++// how far the tower stands from the host's nearest socket (as SizeTo measures)
++FortSocketGap(int host,int tower)
++{
++  int i,dx,dy,g,best;
++  best=60000;
++  for( i=0; i<FortSockets(host); i++ )
++  {
++    dx=GetX(tower)-FortSocketX(host,i);
++    dy=GetY(tower)-FortSocketY(host,i);
++    if( dx<0 ) dx=-dx;
++    if( dy<0 ) dy=-dy;
++    if( dx>dy ) g=dx+dy/2;
++    else g=dy+dx/2;
++    if( g<best ) best=g;
++  }
++  return(best);
++}
++// the tower is the building's: no other fort or mining plant (of fort_hosts) has a socket nearer to it
++FortOwnsTower(int building,int tower)
++{
++  int i,g;
++  g=FortSocketGap(building,tower);
++  for( i=0; i<fort_hosts_n; i++ )
++    if( fort_hosts[i]!=building && FortSocketGap(fort_hosts[i],tower)<g )
++      return(0);
++  return(1);
++}
++// fort_hosts: the forts and mining plants whose sockets can stand within TOWERS_FORT_DISTANCE of the building's
++FortHosts(int building)
++{
++  int r,u;
++  r=TOWERS_FORT_DISTANCE+100;
++  fort_hosts_n=0;
++  for( u=FirstInBox(GetX(building)-r,GetY(building)-r,GetX(building)+r,GetY(building)+r); u; u=NextInBox() )
++    if( (GetUnitVid(u)==162 || GetUnitVid(u)==165) && fort_hosts_n<16 )
++    {
++      fort_hosts[fort_hosts_n]=u;
++      fort_hosts_n=fort_hosts_n+1;
++    }
++}
++// hands the building's dead sockets (112, 116) of the army `army` over to the army `to` (fort_hosts filled)
++FortSocketsTo(int building,int army,int to)
++{
++  int i,tower;
++  for( i=0; i<FortSockets(building); i++ )
++  {
++    tower=FindNearestSprite(GETSPRITE_VID+112+GETSPRITE_ARMY(army),FortSocketX(building,i),FortSocketY(building,i),FORT_SOCKET_NEAR);
++    if( tower && FortOwnsTower(building,tower) ) Action( tower,ACT_SET_ARMY,to );
++    tower=FindNearestSprite(GETSPRITE_VID+116+GETSPRITE_ARMY(army),FortSocketX(building,i),FortSocketY(building,i),FORT_SOCKET_NEAR);
++    if( tower && FortOwnsTower(building,tower) ) Action( tower,ACT_SET_ARMY,to );
++  }
++  // sockets off the places (a map of the game's own editor): nearest first, up to one of another host
++  while( tower = FindNearestSprite(GETSPRITE_VID+112+GETSPRITE_ARMY(army),GetX(building),GetY(building),TOWERS_FORT_DISTANCE) )
++  {
++    if( !FortOwnsTower(building,tower) ) break;
++    Action( tower,ACT_SET_ARMY,to );
++  }
++  while( tower = FindNearestSprite(GETSPRITE_VID+116+GETSPRITE_ARMY(army),GetX(building),GetY(building),TOWERS_FORT_DISTANCE) )
++  {
++    if( !FortOwnsTower(building,tower) ) break;
++    Action( tower,ACT_SET_ARMY,to );
++  }
++}
+ F162_0(int building)
+ {
+-  int eng,army,tower,unit;
++  int eng,army,tower,unit,live,i;
+   if( !Random(6) )
+@@ -612,2 +719,3 @@
+      eng  = 0;
++     live = 0;
+      for( unit = FirstInBox(GetX(building)-TOWERS_FORT_DISTANCE,GetY(building)-TOWERS_FORT_DISTANCE,GetX(building)+TOWERS_FORT_DISTANCE,GetY(building)+TOWERS_FORT_DISTANCE);
+@@ -618,4 +726,7 @@
+          if( SizeTo(unit,GetX(building),GetY(building)) < TOWERS_FORT_DISTANCE &&
+-             (GetUnitVid(unit)==110 || GetUnitVid(unit)==115) )
+-           return;// если есть целые пушки то захват невозможен
++             (GetUnitVid(unit)==110 || GetUnitVid(unit)==115) && live<16 )
++         {
++           fort_live[live]=unit;   // a live tower: no capture while one of the building's own stands
++           live=live+1;
++         }
+        if( SizeTo(unit,GetX(building),GetY(building)) < FORTS_CAPTURE_RANGE &&
+@@ -625,2 +736,8 @@
+      }
++     if( !live && !eng )
++       return;
++     FortHosts(building);
++     for( i=0; i<live; i++ )
++       if( FortOwnsTower(building,fort_live[i]) )
++         return;// the building's own tower stands (another fort's beside it does not count)
+      if( eng )
+@@ -629,8 +746,3 @@
+        BuildingCapture(building);
+-       //NVID_FORTCANNONDEAD
+-       while( tower = FindNearestSprite(GETSPRITE_VID+112+GETSPRITE_ARMY(army),GetX(building),GetY(building),TOWERS_FORT_DISTANCE) )
+-         Action( tower,ACT_SET_ARMY,Action(eng,ACT_GET_ARMY) );
+-       //NVID_FORTRACKETDEAD
+-       while( tower = FindNearestSprite(GETSPRITE_VID+116+GETSPRITE_ARMY(army),GetX(building),GetY(building),TOWERS_FORT_DISTANCE) )
+-         Action( tower,ACT_SET_ARMY,Action(eng,ACT_GET_ARMY) );
++       FortSocketsTo(building,army,Action(eng,ACT_GET_ARMY));
+      }
+@@ -887,5 +999,10 @@
  }
 -AddDengu()
 +AddDengu()   // a coin to the first player
@@ -59,37 +201,37 @@
 +{
 +   ArmyAddMoney(SaluteArmy(unit),1);
  }
-@@ -893,3 +903,3 @@
+@@ -893,3 +1010,3 @@
  {
 -  AddDengu();
 +  AddDenguOf(unit);
  }
-@@ -897,3 +907,3 @@
+@@ -897,3 +1014,3 @@
  {
 -  AddDengu();
 +  AddDenguOf(unit);
  }
-@@ -901,3 +911,3 @@
+@@ -901,3 +1018,3 @@
  {
 -  AddDengu();
 +  AddDenguOf(unit);
  }
-@@ -905,3 +915,3 @@
+@@ -905,3 +1022,3 @@
  {
 -  AddDengu();
 +  AddDenguOf(unit);
  }
-@@ -909,3 +919,3 @@
+@@ -909,3 +1026,3 @@
  {
 -  AddDengu();
 +  AddDenguOf(unit);
  }
-@@ -913,3 +923,3 @@
+@@ -913,3 +1030,3 @@
  {
 -  AddDengu();
 +  AddDenguOf(unit);
  }
-@@ -917,3 +927,3 @@
+@@ -917,3 +1034,3 @@
  {
 -  AddDengu();
 +  AddDenguOf(unit);
