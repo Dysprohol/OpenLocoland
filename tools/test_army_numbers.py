@@ -24,7 +24,7 @@ What is a place (each match is one; two patterns on the same characters count on
   0x800 / 0xc00; and r32,3 / cmp al,n; test [r+0x28],r32; Player.army tested for 0; players[0] by its offset
   0x220) and in the assembly of a stub (test ah,0xc; cmp after shr 10 / and 3; [r + 0x220]);
   one of two armies by arithmetic (army ^ 1, & 1, 1 + army, an army made of a number % 3) and a state kept per
-  seat of two (x[g_army]);
+  seat of two (x[g_army]), near the word army an array declared for two (x[2]);
   in the scripts also ACT_SET_ARMY with a number and GETSPRITE_ARMY<n>.
 It is a count by pattern: it also takes some lines that are no role (a loop bound near the word army), and still
 misses an army that travels through a register or a table. It is meant to err on the high side.
@@ -113,6 +113,9 @@ WIDE_NEAR = [
     re.compile(r"(?:mp_on\(\)|army\w*)[^?;]*\?(?!\s*1\s*:\s*0\b)[^?;]*:\s*[0-3]\s*[;),]", re.I),   # mp_on() ? ... : 0
 
     re.compile(r"\bcase\s+[0-3]\s*:"),                # a switch over an army
+    # an array declared for two armies: int x[2]; std::vector<void*> engines[2], depots[2]; (not a use: a[2])
+    re.compile(r"^\s*(?:static\s+|const\s+|constexpr\s+)*(?:std::\w+(?:<[^;>]*>)?|int|bool|unsigned|void\s*\*|char|float|u?int\d+_t)"
+               r"\s*\**\s*[A-Za-z_]\w*\s*\[\s*2\s*\]"),
 ]
 # In a stub's assembly only after the army was taken out of the flags (shr 10 / and 3 on the line or the two before).
 NEAR_SHIFT = re.compile(r"\bshr\s+\w+,\s*(?:10|0xa)\b|\band\s+\w+,\s*3\b", re.I)

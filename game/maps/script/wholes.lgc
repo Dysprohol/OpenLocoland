@@ -77,7 +77,7 @@ WholeCitadelFoe(int u,int army)
 {
   int a;
   a=Action(u,ACT_GET_ARMY);
-  return a!=army && (army!=0 || a!=2);
+  return a!=army && !(ArmyIsPlayer(army) && ArmyIsNobodys(a));   // a player's citadel spares nobody's units (armies.lgc)
 }
 WholeGrate(int g,int z)
 {
@@ -103,7 +103,7 @@ WholeCitadelTact()
       {
         c=FindNearestSprite(GETSPRITE_VID+149,GetX(u),GetY(u),20);
 #ifdef CITADEL_BESIDE_AUTHORS
-        if( c && Action(c,ACT_GET_ARMY)==0 && Action(u,ACT_GET_ARMY)!=0 )
+        if( c && Action(c,ACT_GET_ARMY)==0 && Action(u,ACT_GET_ARMY)!=0 )   // not a role: the shape of the authors' own citadel in their maps
         {
           Log("wholes.lgc: CITADEL at "+itoa(GetX(c))+","+itoa(GetY(c))+" is the authors' (their GratesTact works it)");
           c=0;
@@ -222,7 +222,7 @@ WholeCharybdisGuns(int i,int on)
 }
 WholeCharybdisTact()
 {
-  int i,u,v,b,n,found,t,prey;
+  int i,u,v,b,n,found,t;
   if( wh_ch_n<0 )
   {
     wh_ch_n=0;
@@ -289,15 +289,12 @@ WholeCharybdisTact()
           }
         }
         found=0;
-        prey=0;
-        if( wh_ch_army[i]==0 )
-          prey=1;
         for( u=FirstUnit(u_monster); u; u=NextUnit() )
           if( SizeTo(u,wh_ch_x[i],wh_ch_y[i])<90 && Action(u,ACT_GET_ARMY)!=wh_ch_army[i] )
           {
             found=1;
             Action(u,ACT_MOVE,wh_ch_x[i],wh_ch_y[i]);
-            if( SizeTo(u,wh_ch_x[i],wh_ch_y[i])<40 && Action(u,ACT_GET_ARMY)==prey )
+            if( SizeTo(u,wh_ch_x[i],wh_ch_y[i])<40 && ArmyHunts(wh_ch_army[i],Action(u,ACT_GET_ARMY)) )
             {
               Log("wholes.lgc: CHARYBDIS "+itoa(i+1)+" eats vid "+itoa(GetUnitVid(u)));
               Destroy(u);
@@ -647,7 +644,7 @@ WholeScyllaHp(int i,int after)
 {
   int u;
   for( u=FirstUnit(u_monster); u; u=NextUnit() )
-    if( SizeTo(u,wh_sc_x[i],wh_sc_y[i])<50 && (wh_sc_army[i]==2 || Action(u,ACT_GET_ARMY)!=wh_sc_army[i]) )
+    if( SizeTo(u,wh_sc_x[i],wh_sc_y[i])<50 && (ArmyIsNobodys(wh_sc_army[i]) || Action(u,ACT_GET_ARMY)!=wh_sc_army[i]) )
     {
       if( after )
         Log("wholes.lgc: SCYLLA "+itoa(i+1)+" bit vid "+itoa(GetUnitVid(u))+" army "+itoa(Action(u,ACT_GET_ARMY))+": hp now "+itoa(Action(u,ACT_GET_HP)));
@@ -659,7 +656,7 @@ WholeScyllaHits(int i,int damage)
 {
   int u;
   for( u=FirstUnit(u_monster); u; u=NextUnit() )
-    if( SizeTo(u,wh_sc_x[i],wh_sc_y[i])<50 && (wh_sc_army[i]==2 || Action(u,ACT_GET_ARMY)!=wh_sc_army[i]) )
+    if( SizeTo(u,wh_sc_x[i],wh_sc_y[i])<50 && (ArmyIsNobodys(wh_sc_army[i]) || Action(u,ACT_GET_ARMY)!=wh_sc_army[i]) )
     {
       if( damage )
         Action(u,ACT_DAMAGE,damage);

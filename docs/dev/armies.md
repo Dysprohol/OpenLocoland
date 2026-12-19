@@ -123,8 +123,11 @@ What the reader takes, and what it does with anything else:
   It does not look for one inside a text in quotes, so a table's line is not where that happens: a map written by
   hand with `#define ARMY_STANCE1 "F?AN"` starts, the line is refused like any other with a sign outside
   `- F A N` and said in the log, and that army keeps what it has without the line (shown in the test rig,
-  changes.md 405). The table's signs hold no `?` all the same, so nothing the editor writes can meet the compiler's
-  rule in another place.
+  changes.md 405). Inside an `#ifdef` that is skipped the quotes are no shelter: the compiler's walk over what it
+  skips does not know them, and the same line there stops the map before it starts - the custom maps page says
+  "The map's script does not compile: ... line 22: ?: not supported in this version" and the level does not load
+  (shown in the test rig on CLIFFWOOD, changes.md 406). The table's signs hold no `?`, so nothing the editor
+  writes can meet the compiler's rule in either place.
 
 ### No army by its number
 
@@ -201,7 +204,13 @@ helpers the scripts use:
 - `ArmyIsFoe(a, b)`: b is an enemy of a in the goals, the score and the messages (the `foes` bits);
 - `ArmiesHpCoeff(nvid, players, computers)`: the difficulty's hit points, one value for every army a player's and
   one for every army the computer's (InitDefault, and a match's PvpInit, which had armies 0, 1 and 3 written out);
-- `ArmyStands(army)`, `FoesStand(army)`, `PlayerUnits(army)`: what the mission's end counts (below).
+- `ArmyStands(army)`, `FoesStand(army)`, `PlayerUnits(army)`: what the mission's end counts (below);
+- `ArmyIsNobodys(army)`, `ArmyFires(a, b)`, `ArmyCaptures(army)`; `ArmyVid(nvid, army)` and the counts of a kind
+  by role, `PlayerVid(nvid)` (the first player's), `FoesVid(nvid)` (its enemies'), `NobodysVid(nvid)`;
+  `NobodysNearest(flags, x, y, r)` and `CaptorNearest(...)`, FindNearestSprite over the armies of that role;
+  `ArmyHunts(army, a)`, what a trap of an army takes (the Charybdis: its army's enemies, and a trap that is no
+  player's every player's units). The runner the editor writes, wholes.lgc and the game's Captures.lgc
+  (`LDepoCapture`, `LMasterCapture`: "neutral" is an army nobody controls, "ours" a player's) ask these.
 
 In menuend.lgc: `ArmyNoDepo(army)` (`IsNoDepo()` is the first player's) and the score's `ScoreLost`, `ScoreKilled`,
 `ScoreTaken`, `ScoreNeutral`, `ScoreDestroyed` (below). A language pack that has its own copy of a shared script
@@ -237,8 +246,11 @@ The check is the template's, every 5 seconds; `FoesStand` walks the level's unit
 
 So an author makes the pirates a proper enemy with one line (`#define ROLE_ARMY3 3` makes the table: the player's
 army and the pirates both have a controller, so they fight and are each other's foes) and a save in the editor. The
-other conditions of the goals' block (the car to bring, the targets, capture, destroy all of a kind) still name
-armies 0 and 1: on a map whose player is not army 0 they are not usable yet.
+other conditions the editor writes ask the roles as well (changes.md 406): the car to bring is the first player's,
+CAPTURE BUILDINGS counts that player's buildings, DESTROY ALL the kind left to its enemies, an arrival's
+condition reads "the player" as the first player's army, "the enemy" as its enemies and "neutral" as an army nobody
+controls. A building that can be captured is nobody's and goes to the army of the train that takes it - a player's
+always may, the computer's when the map says `ROLE_CAPTURES` (`ArmyCaptures`).
 
 ### Money
 
@@ -363,8 +375,13 @@ the player's army in the place of army 0. One thing stays a match's own: stoppin
 way to couple to a train another army just coupled (`mp_cancel_links`) - it gives an order as a match's turn does,
 and against the computer nobody else is on such a way by a player's click.
 
-A train without a locomotive is each car's own army's under both rules (in a match Ctrl+D ends only one's own cars
-and a player uncouples only a car of their own, change 334).
+A train without a locomotive - its locomotive lost, cars left coupled on the track - is each car's own army's with
+the original roles, and where the roles were chosen (a table, a match) the whole of it is its **first car's**
+army's (`train_owner_car` in unit_commander.cpp, the one place of the rule: the locomotive, else the first car).
+So coupled cars of several armies stay one train with one owner when nothing pulls them: that army's player
+selects it, its guns spare it and the other army's fire at its cars that are not their own. Before 2026-12-19
+each car was its own army's there (change 334: in a match Ctrl+D ended only one's own cars and a player uncoupled
+only a car of their own; now the first car's army has the whole train, as a locomotive's has).
 
 The keys the game's own scripts handle act for this machine's player (dokeys.lgc: `Flagman(LocalArmy())` for the
 repair key's script path and the debug keys, which make their units for that army and damage its enemies), and the
@@ -405,27 +422,35 @@ click goes; alone ACT 9 on it); the four armies' money to LocoFix.log (`MONEYTES
 
 The table is whole and LocoFix's own rules ask it - who a unit fires at and the grudges, what a click attacks, the
 repair point a train goes to, the exit of the car to bring, the targets' marks - and the interface follows the local
-player's army in every game ("The player of any army"). Still by an army's number, each to be
-moved onto the table and none to get a second answer beside it: the map's runner the editor writes (the arrivals'
-conditions, capture, the car to bring, the goals' other conditions, the copies of the wholes' rules - the shared
-scripts' income, messages, keys, score, hit points and reinforcement are done), a match's kept factory lists
-(ai_default_event_inherit.lgc, armies 0 and 1) and its end (pvp_tact.lgc), the authors' capture functions
-(Captures.lgc, whose callers name the armies), the wholes (wholes.lgc), the computer's AI (written for army 1
-against army 0), `NEUTRAL_TRAINS` (the AI window's knob), the editor (which
-writes no table yet), the player's side as colours (`PLAYER_SIDE`), choosing an army in a match's lobby, more than
+player's army in every game ("The player of any army"). The shared scripts ask it too (income, messages, keys,
+score, hit points, reinforcement, the authors' capture functions, the wholes, a match's end and its kept factory
+lists), and so does the runner the editor writes into a map (the arrivals' conditions, capture, the car to bring,
+the goals' conditions, hostility for the orders, the copies of the wholes' rules; a map saved before keeps the text
+it has, which names the armies and plays the same with the original roles). Still by an army's number, each to be
+moved onto the table and none to get a second answer beside it: the computer's AI (trainstact.lgc, ai_events.lgc,
+written for army 1 against army 0) and with it what the runner hands to the AI's queue (`arrival_army[i]==1`,
+`fight_army`, the editor's `AI_ARMY` in editor_mission.h - one name for it), `NEUTRAL_TRAINS` (the AI window's
+knob), the editor's windows (which write no table yet and offer armies by their numbers), the player's side as colours (`PLAYER_SIDE`), choosing an army in a match's lobby, more than
 two players. `tools/test_army_numbers.py` follows how many places are left.
 
-**A match is for two.** The table and the rules above take any number of players; the match's own machinery in
-`mp.cpp` does not yet, and these are its places (listed for the step that makes a match of more, not to be patched
-one by one):
+**A match is for two.** The table and the rules above take any number of players. In `mp.cpp` the players are one
+list, `MATCH_ARMIES` at the file's head (player p plays the army `MATCH_ARMIES[p]`), and what a match keeps per
+player goes by a player's number taken from it (`player_of_army`, `local_player`): the pause's rules
+(`mp_pause.h`, `players` = the list's length), the order of a turn's commands (by the players' numbers) and the army
+each is run for, whose commands are taken at all (`owned`: an army of the list), the factories that share their
+build lists, the army `--mp-army` may name, the test modes (the stress test's lists are per army, its random
+player `% MATCH_PLAYERS`), and the result: `pvp_tact.lgc` counts the players that still have units, the match is over
+when one is left (`pvp_result` = 1 + that player's number, -1 when none is), and a match's kept build lists are one
+per army (`depo_last`, ai_default_event_inherit.lgc). No test of an army for 0 or 1 is left there.
+
+What still makes a match one of two, for the step that gives it a lobby (not to be patched one by one):
 
 - the connection: one socket (`g_sock`), one packet a turn from "the other side" (`g_received`), the wait and the
-  loss of the connection are that one peer's; the menu's match has one host and one joiner (`LOCOFIX_MP_PEER`);
-- a turn's commands are put in order as "army 0's, then army 1's" (`a0` / `a1` where a turn is run) and a command
-  of an army above 1 is refused (`Command.army > 1`);
-- `g_army` is at once this machine's player number and its army (`--mp-army`, one bit; `MATCH_ARMIES` = 0, 1;
-  `mp_local_player`), the match's result is `1 + army` of the winner and the end's text asks `1 + g_army`;
-- the pause: `mp_pause.h` keeps its state per player (`MAX_PLAYERS`), but mp.cpp asks it about "the other" player
-  (`other_asks`, `other_in_menu`) and so do the texts on screen;
-- the test modes (the stress and cheat tests: `engines[2]`, `1 - g_army`, `army < 2`, `stress_rand() & 1`);
-- the match's scripts: `pvp_tact.lgc` (the side that lost its factories loses - of two).
+  loss of the connection are that one peer's; the menu's match has one host and one joiner (`LOCOFIX_MP_PEER`).
+  `peer_player()` is the one name of "the other machine's player": a turn's commands are "mine and the peer's", and
+  the cheat test sends a command in the peer's name;
+- the list itself is fixed (0 and 1), not chosen: the armies a match's players take are to come from the lobby and
+  from the map's table (the armies it gives a player);
+- the pause's texts on screen say "the other player" (`other_asks`, `other_in_menu` are already "any other");
+- a player who lost while others play on: `pvp_tact.lgc` ends the match only when one is left, and nothing yet
+  shows a lost player their end while the match goes on.

@@ -701,8 +701,10 @@ const char* const ARRIVALS_RUNNER[] = {
     CARGO "int cargo_lies=0,cargo_x=0,cargo_y=0,cargo_z=0,cargo_drops=0;",
     "ArrivalTrains(int army)",
     "{",
-    "  return GetVid(5,VID_COUNT0+army)+GetVid(10,VID_COUNT0+army)+GetVid(97,VID_COUNT0+army);",
+    "  return ArmyVid(5,army)+ArmyVid(10,army)+ArmyVid(97,army);",
     "}",
+    "// \"The player\" is the first player's army, \"the enemy\" its enemies, \"neutral\" an army nobody controls",
+    "// (armies.lgc: the map's roles).",
     "// MissionIf(c,n): the condition c (the editor's list: 1 the player has no train, 2 fewer than n,",
     "// 3 fewer units than n, 4 no factory, 5 a neutral factory stands, 6 the enemy has fewer trains than",
     "// n, 7 fewer of the AI's trains attack than n, 8 the player has n money, 9 1 and 5, 10 no locomotive",
@@ -711,17 +713,17 @@ const char* const ARRIVALS_RUNNER[] = {
     "{",
     "  int k,m;",
     "  if( c==1 )",
-    "    return ArrivalTrains(0)==0;",
+    "    return ArrivalTrains(PlayerArmy(0))==0;",
     "  if( c==2 )",
-    "    return ArrivalTrains(0)<n;",
+    "    return ArrivalTrains(PlayerArmy(0))<n;",
     "  if( c==3 )",
-    "    return NoArmyUnits(0)<n;",
+    "    return PlayerUnits(PlayerArmy(0))<n;",
     "  if( c==4 )",
-    "    return GetVid(102,VID_COUNT0)==0;",
+    "    return PlayerVid(102)==0;",
     "  if( c==5 )",
-    "    return GetVid(102,VID_COUNT2)>0;",
+    "    return NobodysVid(102)>0;",
     "  if( c==6 )",
-    "    return ArrivalTrains(1)<n;",
+    "    return FoesVid(5)+FoesVid(10)+FoesVid(97)<n;",
     "  if( c==7 )",
     "  {",
     "    m=0;",
@@ -733,11 +735,11 @@ const char* const ARRIVALS_RUNNER[] = {
     "  if( c==8 )",
     "    return GetMoney(PlayerArmy(0))>=n;   // the first player (armies.lgc); an arrival asks ArrivalPayer",
     "  if( c==9 )",
-    "    return ArrivalTrains(0)==0 && GetVid(102,VID_COUNT2)>0;",
+    "    return ArrivalTrains(PlayerArmy(0))==0 && NobodysVid(102)>0;",
     "  if( c==10 )",
-    "    return GetVid(5,VID_COUNT0)+GetVid(10,VID_COUNT0)==0 && GetVid(102,VID_COUNT0)>0;",
+    "    return PlayerVid(5)+PlayerVid(10)==0 && PlayerVid(102)>0;",
     "  if( c==11 )",
-    "    return ArrivalTrains(0)>n;",
+    "    return ArrivalTrains(PlayerArmy(0))>n;",
     "  return 1;",
     "}",
     "// ArrivalPayer(i): who pays for arrival i (8, THE PLAYER PAYS): its own army when that is a player's (a match:",
@@ -1744,7 +1746,7 @@ const char* const ARRIVALS_RUNNER[] = {
     "  found=0;",
     "  for( u=FirstInBox(x-r,y-r,x+r,y+r+CAPTURE_HIGH); u; u=NextInBox() )",
     "    if( !found && GetVid(GetUnitVid(u),VID_CLASS)==B_ENGINE )",
-    "      if( Action(u,act_getarmy,0,0)==0 && GetAnimation(u)<ANI_DEATH )",
+    "      if( ArmyCaptures(Action(u,act_getarmy,0,0)) && GetAnimation(u)<ANI_DEATH )",
     "      {",
     "        dx=GetX(u)-x;",
     "        dy=GetY(u)-GetZ(u)-y;",
@@ -1783,7 +1785,7 @@ const char* const ARRIVALS_RUNNER[] = {
     "  {",
     "    v=GetUnitVid(b);",
     "    if( (v==102 || v==104) && n<64 )",
-    "      if( Action(b,act_getarmy,0,0)==2 )",
+    "      if( ArmyIsNobodys(Action(b,act_getarmy,0,0)) )",
     "      {",
     "        capture_b[n]=b;",
     "        n++;",
@@ -1795,7 +1797,7 @@ const char* const ARRIVALS_RUNNER[] = {
     "    v=GetUnitVid(b);",
     "    x=GetX(b);",
     "    y=GetY(b);",
-    "    u=FindNearestSprite(GETSPRITE_UNIT+GETSPRITE_CLASS+B_ENGINE+GETSPRITE_ARMY0,x,y,100);",
+    "    u=CaptorNearest(GETSPRITE_UNIT+GETSPRITE_CLASS+B_ENGINE,x,y,100);   // a train of an army that takes buildings (armies.lgc)",
     "#ifdef PUSH_LINES",
     "    i=OwnLine(b);",
     "    if( !u && i && v==102 )",
@@ -1808,7 +1810,7 @@ const char* const ARRIVALS_RUNNER[] = {
     "      PlaySFX(25);",
     "      Effect(eff_nuke,CaptureColour());",
     "      Log(\"CAPTURE vid \"+itoa(v)+\" at \"+itoa(x)+\",\"+itoa(y)+\" by a train at \"+itoa(GetX(u))+\",\"+itoa(GetY(u))+\", \"+itoa(SizeTo(u,x,y))+\" px from it\");",
-    "      Action(b,act_setarmy,0,0);",
+    "      Action(b,act_setarmy,Action(u,act_getarmy,0,0),0);   // its taker's",
     "    }",
     "  }",
     "}",
@@ -1967,29 +1969,27 @@ const char* const ARRIVALS_RUNNER[] = {
     "  Log(\"ORDER \"+itoa(i+1)+\" target gone at \"+itoa(t)+\" s, AI slot \"+itoa(k));",
     "  return 1;",
     "}",
-    "// The armies' hostility as the map's FACTIONS rules have it: ours and the enemy fight each other; an",
-    "// army that answers only whoever attacks it (FACTIONS_PEACEFUL, bit n army n; the neutrals by",
-    "// default) attacks nobody first and is attacked first only by an army against all sides - one that",
-    "// is not peaceful and not ours or the enemy (the pirates by default) - or, the neutrals' trains, by",
-    "// the enemy with NEUTRAL_TRAINS.",
+    "// The armies' hostility as the map's roles have it (armies.lgc; on a map without a table of its own the",
+    "// FACTIONS rules: ours and the enemy fight each other, an army that answers only whoever attacks it -",
+    "// the neutrals by default - attacks nobody first and is attacked first only by an army against all",
+    "// sides, the pirates by default, or, the neutrals' trains, by the enemy with NEUTRAL_TRAINS).",
+    "// OrderPeaceful: an army that fires at no one on its own.",
     "OrderPeaceful(int a)",
     "{",
-    "#ifdef FACTIONS_PEACEFUL",
-    "  return (FACTIONS_PEACEFUL>>a)&1;",
-    "#endif",
-    "  return a==2;",
+    "  return ArmyRole(a,ARMYROLE_FIRES)==0;",
     "}",
+    "// By the map's roles (armies.lgc): an army is hostile to one it fights on its own, and with NEUTRAL_TRAINS",
+    "// to one whose trains its guns take.",
     "OrderHostile(int army,int a)",
     "{",
-    "  if( a==army || OrderPeaceful(army) )",
+    "  if( a==army )",
     "    return 0;",
-    "  if( !OrderPeaceful(a) )",
+    "  if( ArmyFires(army,a) )",
     "    return 1;",
     "#ifdef NEUTRAL_TRAINS",
-    "  if( army==1 && a==2 )",
-    "    return 1;",
+    "  return (ArmyRole(army,ARMYROLE_TRAINS)>>a)&1;",
     "#endif",
-    "  return army>1;",
+    "  return 0;",
     "}",
     "// OrderFoe(army,x,y,r): the train of an army hostile to `army` nearest to x,y within r, 0 none.",
     "OrderFoe(int army,int x,int y,int r)",
@@ -2000,7 +2000,7 @@ const char* const ARRIVALS_RUNNER[] = {
     "  for( a=0; a<4; a++ )",
     "    if( OrderHostile(army,a) )",
     "    {",
-    "      u=FindNearestSprite(GETSPRITE_UNIT+GETSPRITE_CLASS+B_ENGINE+(GETSPRITE_ARMY0<<a),x,y,r);",
+    "      u=FindNearestSprite(GETSPRITE_UNIT+GETSPRITE_CLASS+B_ENGINE+GETSPRITE_ARMY(a),x,y,r);",
     "      if( u )",
     "      {",
     "        d=SizeTo(u,x,y);",
@@ -2268,7 +2268,7 @@ const char* const ARRIVALS_RUNNER[] = {
     FIGHT "  for( a=0; a<4; a++ )",
     FIGHT "    if( ArrivalHostile(army,a,all) )",
     FIGHT "    {",
-    FIGHT "      u=FindNearestSprite(GETSPRITE_UNIT+GETSPRITE_CLASS+B_ENGINE+(GETSPRITE_ARMY0<<a),x,y,r);",
+    FIGHT "      u=FindNearestSprite(GETSPRITE_UNIT+GETSPRITE_CLASS+B_ENGINE+GETSPRITE_ARMY(a),x,y,r);",
     FIGHT "      if( u )",
     FIGHT "      {",
     FIGHT "        d=SizeTo(u,x,y);",
@@ -2499,7 +2499,7 @@ const char* const ARRIVALS_RUNNER[] = {
     "{",
     "  int a;",
     "  a=Action(u,ACT_GET_ARMY);",
-    "  return a!=army && (army!=0 || a!=2);",
+    "  return a!=army && !(ArmyIsPlayer(army) && ArmyIsNobodys(a));   // a player's citadel spares nobody's units (armies.lgc)",
     "}",
     "// The towers (117) of the map, of every army, counted over the units: GetVid(117,VID_COUNT) and FindNearestSprite",
     "// did not see the tower of a citadel of the player's (army 0) in the rig, which then lost its gate on its first frame;",
@@ -2537,7 +2537,7 @@ const char* const ARRIVALS_RUNNER[] = {
     "      {",
     "        c=FindNearestSprite(GETSPRITE_VID+149,GetX(u),GetY(u),20);",
     "#ifdef CITADEL_BESIDE_AUTHORS",
-    "        if( c && Action(c,ACT_GET_ARMY)==0 && Action(u,ACT_GET_ARMY)!=0 )",
+    "        if( c && Action(c,ACT_GET_ARMY)==0 && Action(u,ACT_GET_ARMY)!=0 )",   // not a role: the shape of the authors' own citadel in their maps
     "        {",
     "          Log(\"CITADEL at \"+itoa(GetX(c))+\",\"+itoa(GetY(c))+\" is the authors' (their GratesTact works it)\");",
     "          c=0;",
@@ -2653,7 +2653,7 @@ const char* const ARRIVALS_RUNNER[] = {
     "}",
     "CharybdisTact()",
     "{",
-    "  int i,u,v,b,n,found,t,prey;",
+    "  int i,u,v,b,n,found,t;",
     "  if( ch_n<0 )",
     "  {",
     "    ch_n=0;",
@@ -2720,15 +2720,12 @@ const char* const ARRIVALS_RUNNER[] = {
     "          }",
     "        }",
     "        found=0;",
-    "        prey=0;",
-    "        if( ch_army[i]==0 )",
-    "          prey=1;",
     "        for( u=FirstUnit(u_monster); u; u=NextUnit() )",
     "          if( SizeTo(u,ch_x[i],ch_y[i])<90 && Action(u,ACT_GET_ARMY)!=ch_army[i] )",
     "          {",
     "            found=1;",
     "            Action(u,ACT_MOVE,ch_x[i],ch_y[i]);",
-    "            if( SizeTo(u,ch_x[i],ch_y[i])<40 && Action(u,ACT_GET_ARMY)==prey )",
+    "            if( SizeTo(u,ch_x[i],ch_y[i])<40 && ArmyHunts(ch_army[i],Action(u,ACT_GET_ARMY)) )",
     "            {",
     "              Log(\"CHARYBDIS \"+itoa(i+1)+\" eats vid \"+itoa(GetUnitVid(u)));",
     "              Destroy(u);",
@@ -3064,7 +3061,7 @@ const char* const ARRIVALS_RUNNER[] = {
     "{",
     "  int u;",
     "  for( u=FirstUnit(u_monster); u; u=NextUnit() )",
-    "    if( SizeTo(u,sc_x[i],sc_y[i])<50 && (sc_army[i]==2 || Action(u,ACT_GET_ARMY)!=sc_army[i]) )",
+    "    if( SizeTo(u,sc_x[i],sc_y[i])<50 && (ArmyIsNobodys(sc_army[i]) || Action(u,ACT_GET_ARMY)!=sc_army[i]) )",
     "    {",
     "      if( after )",
     "        Log(\"SCYLLA \"+itoa(i+1)+\" bit vid \"+itoa(GetUnitVid(u))+\" army \"+itoa(Action(u,ACT_GET_ARMY))+\": hp now \"+itoa(Action(u,ACT_GET_HP)));",
@@ -3076,7 +3073,7 @@ const char* const ARRIVALS_RUNNER[] = {
     "{",
     "  int u;",
     "  for( u=FirstUnit(u_monster); u; u=NextUnit() )",
-    "    if( SizeTo(u,sc_x[i],sc_y[i])<50 && (sc_army[i]==2 || Action(u,ACT_GET_ARMY)!=sc_army[i]) )",
+    "    if( SizeTo(u,sc_x[i],sc_y[i])<50 && (ArmyIsNobodys(sc_army[i]) || Action(u,ACT_GET_ARMY)!=sc_army[i]) )",
     "    {",
     "      if( damage )",
     "        Action(u,ACT_DAMAGE,damage);",
@@ -3785,7 +3782,7 @@ void read_arrivals(const Parsed& p, ArrivalsState& s) {
             a.task = TASK_PATROL;
             a.tx2 = value("arrival_to2_x", i);
             a.ty2 = value("arrival_to2_y", i);
-        } else if (a.army != 1 || task == -1) a.task = TASK_NONE;
+        } else if (!ai_army(a.army) || task == -1) a.task = TASK_NONE;
         else if (task == 10) a.task = TASK_ATTACK;
         else if (task == 11) a.task = TASK_FORTS;
         else if (task >= 0 && task < POSTS) {
@@ -4346,7 +4343,7 @@ std::vector<std::string> settings_block(const Mission& m, const ArrivalsState& a
                 a_task.push_back("-8");                                    // (none lying: the enemy attacks, the others stay)
             else if (arrival_fight_task(a))   // the runner's fights: a target, an attack, a guard, the enemy's drive
                 a_task.push_back(std::to_string(arrival_fight_task(a)));
-            else if (a.army != 1)   // no point: no order
+            else if (!ai_army(a.army))   // no point: no order
                 a_task.push_back(a.task == TASK_DRIVE && (a.tx || a.ty)                       ? "-2"
                                  : a.task == TASK_PATROL && (a.tx || a.ty) && (a.tx2 || a.ty2) ? "-3"
                                                                                                : "-1");
@@ -4359,9 +4356,9 @@ std::vector<std::string> settings_block(const Mission& m, const ArrivalsState& a
             std::string task;
             // the enemy's attack, post and patrol are its AI's tasks; the others' (and the enemy's drive, area,
             // target) the runner's: -2 drive, -3 patrol, -4 target, -5 area, -6 hunt (attack), -7 guard a point
-            if (o.army == 1 && o.task == TASK_ATTACK) task = "ATA_FIGHT";
-            else if (o.army == 1 && o.task == TASK_GUARD) task = post(o.to_x, o.to_y);
-            else if (o.army == 1 && o.task == TASK_PATROL && !o.chase) task = patrol(o.from_x, o.from_y, o.to_x, o.to_y);   // RETURNS: its AI's
+            if (ai_army(o.army) && o.task == TASK_ATTACK) task = "ATA_FIGHT";
+            else if (ai_army(o.army) && o.task == TASK_GUARD) task = post(o.to_x, o.to_y);
+            else if (ai_army(o.army) && o.task == TASK_PATROL && !o.chase) task = patrol(o.from_x, o.from_y, o.to_x, o.to_y);   // RETURNS: its AI's
             else if (o.task == TASK_DRIVE) task = "-2";
             else if (o.task == TASK_PATROL) task = "-3";
             else if (o.task == TASK_TARGET && o.target) task = "-4";
@@ -4369,8 +4366,8 @@ std::vector<std::string> settings_block(const Mission& m, const ArrivalsState& a
             else if (o.task == TASK_ATTACK) task = "-6";
             else if (o.task == TASK_GUARD) task = "-7";
             else continue;   // an order of another army (the train's army changed since)
-            orders.push_back({o, task, o.army == 1 ? type_of(o.cars) : "0"});
-            if (o.rebuild && (o.army == 1 || o.fx || o.fy)) {   // built again when lost (any order: PlanReorder gives it again)
+            orders.push_back({o, task, ai_army(o.army) ? type_of(o.cars) : "0"});
+            if (o.rebuild && (ai_army(o.army) || o.fx || o.fy)) {   // built again when lost (any order: PlanReorder gives it again)
                 FactoryTrain t;
                 t.when = WHEN_LOST_TRAIN;
                 t.time = 0;
@@ -4378,9 +4375,9 @@ std::vector<std::string> settings_block(const Mission& m, const ArrivalsState& a
                 t.every = o.rebuild_wait;
                 t.renew = true;
                 t.cars = o.cars;
-                t.fx = o.army == 1 ? 0 : o.fx;
-                t.fy = o.army == 1 ? 0 : o.fy;
-                if (o.army == 1) {   // through the AI's queue: its own task, else attacking until the order takes it
+                t.fx = ai_army(o.army) ? 0 : o.fx;
+                t.fy = ai_army(o.army) ? 0 : o.fy;
+                if (ai_army(o.army)) {   // through the AI's queue: its own task, else attacking until the order takes it
                     plan_types.push_back(type_of(declared_order(o.cars)));
                     plan_tasks.push_back(task[0] == '-' ? "ATA_FIGHT" : task);
                     if (arrivals.on) {
@@ -4470,17 +4467,17 @@ std::vector<std::string> settings_block(const Mission& m, const ArrivalsState& a
                 if (!edit_arrival_home(l[i], to[i].x, to[i].y, to[i].z))
                     patch::log("mission: arrival %d attacks from its entry %d,%d, but no track leads from it into the map - it has no point "
                                "to go to", static_cast<int>(i) + 1, l[i].x, l[i].y);
-            } else if (fight || (l[i].army != 1 && (l[i].task == TASK_DRIVE || l[i].task == TASK_PATROL))) {
+            } else if (fight || (!ai_army(l[i].army) && (l[i].task == TASK_DRIVE || l[i].task == TASK_PATROL))) {
                 to[i] = {l[i].tx, l[i].ty, l[i].tz};
             }
         }
         column("arrival_to_x", [&](size_t i) { return std::to_string(to[i].x); });
         column("arrival_to_y", [&](size_t i) { return std::to_string(to[i].y); });
         column("arrival_to_z", [&](size_t i) { return std::to_string(to[i].z); });
-        auto patrol_end = [&](size_t i) { return l[i].army != 1 && l[i].task == TASK_PATROL; };
+        auto patrol_end = [&](size_t i) { return !ai_army(l[i].army) && l[i].task == TASK_PATROL; };
         column("arrival_to2_x", [&](size_t i) { return std::to_string(patrol_end(i) ? l[i].tx2 : 0); });
         column("arrival_to2_y", [&](size_t i) { return std::to_string(patrol_end(i) ? l[i].ty2 : 0); });
-        column("arrival_raid", [&](size_t i) { return std::to_string(l[i].army == 1 ? l[i].raid : 0); });
+        column("arrival_raid", [&](size_t i) { return std::to_string(ai_army(l[i].army) ? l[i].raid : 0); });
         column("arrival_msg", [&](size_t i) { return std::string(l[i].message && l[i].army < 2 ? "1" : "0"); });
         column("arrival_done", [](size_t) { return std::string("0"); });
         column("arrival_last", [](size_t) { return std::string("0"); });
@@ -4856,14 +4853,14 @@ std::vector<std::string> delivery_point_tact(const std::string& indent) {
         "// a car to bring (Mission settings' TRANSPORT) - written by the map editor",
         "if( DELIVERY_NVID>0 && OneTimeInHalfSecond() )",
         "{",
-        "  delivery_left=GetVid(DELIVERY_NVID,VID_COUNT0);",
+        "  delivery_left=PlayerVid(DELIVERY_NVID);",
         "  if( delivery_left )",
         "    delivery_had=1;",
         "  delivery_unit=0;",
         "  for( delivery_u=FirstInBox(DELIVERY_X-DELIVERY_R,DELIVERY_Y-DELIVERY_R,DELIVERY_X+DELIVERY_R,DELIVERY_Y+DELIVERY_R+400);"
         " delivery_u; delivery_u=NextInBox() )",
         "    if( !delivery_unit && GetUnitVid(delivery_u)==DELIVERY_NVID )",
-        "      if( Action(delivery_u,act_getarmy,0,0)==0 && GetAnimation(delivery_u)<ANI_DEATH )",
+        "      if( Action(delivery_u,act_getarmy,0,0)==PlayerArmy(0) && GetAnimation(delivery_u)<ANI_DEATH )",
         "      {",
         "        delivery_dx=GetX(delivery_u)-DELIVERY_X;",
         "        delivery_dy=GetY(delivery_u)-GetZ(delivery_u)-DELIVERY_Y;",
@@ -4909,17 +4906,17 @@ std::vector<std::string> delivery_exit_tact(const std::string& indent) {
         "// a car to bring out through an exit (Mission settings' TRANSPORT) - written by the map editor",
         "if( DELIVERY_NVID>0 && OneTimeInHalfSecond() )",
         "{",
-        "  delivery_left=GetVid(DELIVERY_NVID,VID_COUNT0);",
+        "  delivery_left=PlayerVid(DELIVERY_NVID);",
         "  if( delivery_left )",
         "    delivery_had=1;",
         "  if( delivery_unit )",
-        "    if( Action(delivery_unit,act_getarmy,0,0)!=0 || GetAnimation(delivery_unit)>=ANI_DEATH )",
+        "    if( Action(delivery_unit,act_getarmy,0,0)!=PlayerArmy(0) || GetAnimation(delivery_unit)>=ANI_DEATH )",
         "      delivery_unit=0;",
         "  if( !delivery_unit )",
         "    for( delivery_u=FirstInBox(DELIVERY_X-DELIVERY_NEAR,DELIVERY_Y-DELIVERY_NEAR,DELIVERY_X+DELIVERY_NEAR,DELIVERY_Y+DELIVERY_NEAR+400);"
         " delivery_u; delivery_u=NextInBox() )",
         "      if( !delivery_unit && GetUnitVid(delivery_u)==DELIVERY_NVID )",
-        "        if( Action(delivery_u,act_getarmy,0,0)==0 && GetAnimation(delivery_u)<ANI_DEATH )",
+        "        if( Action(delivery_u,act_getarmy,0,0)==PlayerArmy(0) && GetAnimation(delivery_u)<ANI_DEATH )",
         "        {",
         "          delivery_dx=GetX(delivery_u)-DELIVERY_X;",
         "          delivery_dy=GetY(delivery_u)-GetZ(delivery_u)-DELIVERY_Y;",
@@ -5027,7 +5024,7 @@ std::vector<std::string> cargo_tact() {
         "  if( !cargo_w && !cargo_lies && delivery_left )",
         "    for( delivery_u=FirstInBox(-4096,-4096,32767,32767); delivery_u; delivery_u=NextInBox() )",
         "      if( !cargo_w && GetUnitVid(delivery_u)==DELIVERY_NVID )",
-        "        if( Action(delivery_u,act_getarmy,0,0)==0 && GetAnimation(delivery_u)<ANI_DEATH )",
+        "        if( Action(delivery_u,act_getarmy,0,0)==PlayerArmy(0) && GetAnimation(delivery_u)<ANI_DEATH )",
         "        {",
         "          cargo_car=delivery_u;",
         "          cargo_w=1;",
@@ -5139,7 +5136,7 @@ std::vector<std::string> cargo_tact() {
         "    }",
         "  }",
         "  if( DELIVERY_LOSE && cargo_car )",
-        "    if( Action(cargo_car,act_getarmy,0,0)!=0 )",
+        "    if( Action(cargo_car,act_getarmy,0,0)!=PlayerArmy(0) )",
         "    {",
         "      Log(\"CARGO: the car carrying it is in a train of army \"+itoa(Action(cargo_car,act_getarmy,0,0))+\" - lost\");",
         "      Loose();",
@@ -5365,9 +5362,9 @@ std::vector<std::string> goals_block(const Mission& m, bool roles, bool arrivals
         const std::string s = std::to_string(g.capture), n = std::to_string(m.end.capture);
         const bool all = m.end.capture >= TARGETS_ALL;
         out.insert(out.end(), {
-            "// the buildings of the four kinds: 0 the player's, 1 everybody else's", "cap_count(int a)", "{", "  int i,n;", "  n=0;",
-            "  for( i=0; i<4; i++ )", "    if( a==0 )", "      n=n+GetVid(cap_v[i],VID_COUNT0);", "    else",
-            "      n=n+GetVid(cap_v[i],VID_COUNT)-GetVid(cap_v[i],VID_COUNT0);", "  return n;", "}",
+            "// the buildings of the four kinds: 0 the player's, 1 everybody else's", "cap_count(int others)", "{", "  int i,n;", "  n=0;",
+            "  for( i=0; i<4; i++ )", "    if( !others )", "      n=n+PlayerVid(cap_v[i]);", "    else",
+            "      n=n+GetVid(cap_v[i],VID_COUNT)-PlayerVid(cap_v[i]);", "  return n;", "}",
             "cap_find()", "{", "  int o;", "  cap_start=cap_count(0);", "  o=cap_count(1);", "  if( " + n + "<o )", "    cap_need=" + n + ";",
             "  else", "    cap_need=o;",
             "  Log(\"GOALS: buildings to capture - the player has \"+itoa(cap_start)+\", the others \"+itoa(o)+\", \"+itoa(cap_need)+\" to count\");",
@@ -5399,7 +5396,7 @@ std::vector<std::string> goals_block(const Mission& m, bool roles, bool arrivals
                                std::string("    ") + end + "();", "    return;", "  }"});
     };
     if (g.destroy_all >= 0)
-        out.push_back("    if( WIN_DESTROY_ALL>0 ) Log(\"GOALS: destroy all of VID \"+itoa(WIN_DESTROY_ALL)+\" - the enemy has \"+itoa(GetVid(WIN_DESTROY_ALL,VID_COUNT1)));");
+        out.push_back("    if( WIN_DESTROY_ALL>0 ) Log(\"GOALS: destroy all of VID \"+itoa(WIN_DESTROY_ALL)+\" - the enemy has \"+itoa(FoesVid(WIN_DESTROY_ALL)));");
     out.insert(out.end(), {"  }"});
 
     if (g.survive >= 0)   // SURVIVE: met when the mission's own time (GetTime, the simulation's) reaches the minutes
@@ -5409,7 +5406,7 @@ std::vector<std::string> goals_block(const Mission& m, bool roles, bool arrivals
     if (g.destroy_all >= 0) {   // DESTROY ALL: met when the enemy has none of the kind (WIN_DESTROY_ALL: -1 without its mod)
         const std::string s = std::to_string(g.destroy_all);
         out.insert(out.end(), {"  if( goal_state[" + s + "]==1 && WIN_DESTROY_ALL>0 )",
-                               "    if( !GetVid(WIN_DESTROY_ALL,VID_COUNT1) )", "      GoalHit(" + s + ");"});
+                               "    if( !FoesVid(WIN_DESTROY_ALL) )", "      GoalHit(" + s + ");"});
     }
     for (const Side& sd : sides) out.push_back("  " + std::string(sd.p) + "_tact();");
     if (g.capture >= 0) out.push_back("  cap_tact();");
@@ -6339,13 +6336,13 @@ void mission_ai_use(int& patrols, int& posts, int& start_trains, int& queue_trai
             posts += t.task == TASK_GUARD;
         }
     for (const Arrival& a : g_arrivals.list)
-        if (a.army == 1) {
+        if (ai_army(a.army)) {
             patrols += a.task == TASK_PATROL;
             posts += a.task == TASK_GUARD;
         }
     if (g_arrivals.on)   // the enemy trains' orders (OrdersTact)
         for (const TrainPatrol& o : edit_train_patrols())
-            if (o.army == 1) {
+            if (ai_army(o.army)) {
                 patrols += o.task == TASK_PATROL;
                 posts += o.task == TASK_GUARD;
             }
@@ -6398,9 +6395,9 @@ int arrival_fight_task(const Arrival& a) {
     const bool point = a.tx || a.ty;
     switch (a.task) {
     case TASK_TARGET: return a.target && point ? -4 : 0;
-    case TASK_ATTACK: return a.from_point && point ? -9 : a.army != 1 ? -6 : 0;
-    case TASK_GUARD: return a.army != 1 && point ? -7 : 0;
-    case TASK_DRIVE: return a.army == 1 && point ? -2 : 0;
+    case TASK_ATTACK: return a.from_point && point ? -9 : !ai_army(a.army) ? -6 : 0;
+    case TASK_GUARD: return !ai_army(a.army) && point ? -7 : 0;
+    case TASK_DRIVE: return ai_army(a.army) && point ? -2 : 0;
     default: return 0;
     }
 }

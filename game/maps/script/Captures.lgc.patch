@@ -1,0 +1,22 @@
+--- maps/script/Captures.lgc
++++ maps/script/Captures.lgc
+@@ -7,3 +7,3 @@
+         if (GetUnitVid(i)==102 )
+-            if (Action(i,act_getarmy,0,0)==2 || Action(i,act_getarmy,0,0)==0 )
++            if( ArmyIsNobodys(Action(i,act_getarmy,0,0)) || ArmyIsPlayer(Action(i,act_getarmy,0,0)) )   // nobody's or a player's (armies.lgc)
+                this_depo_capture=i;
+@@ -12,3 +12,3 @@
+   }
+-  if( GetVid(102,VID_COUNT2) )
++  if( NobodysVid(102) )
+      for( i=FirstUnit(u_monster); i; i=NextUnit() )
+@@ -28,3 +28,3 @@
+ {
+-  if( GetVid(104,VID_COUNT2) )
++  if( NobodysVid(104) )
+         //только ж.д. юнит может захватить депо
+@@ -35,3 +35,3 @@
+            Effect(eff_nuke,0x006000);
+-           Action( FindNearestSprite(GETSPRITE_ARMY2+GETSPRITE_VID+104,capture_x,capture_y,size_tocapture+300),
++           Action( NobodysNearest(GETSPRITE_VID+104,capture_x,capture_y,size_tocapture+300),
+              act_setarmy,army_tocapture,0 );

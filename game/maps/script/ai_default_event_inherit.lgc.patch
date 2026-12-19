@@ -20,13 +20,14 @@
 - if (!Action(depo,act_getarmy,0,0)) Message("DepoAttacked",GetX(depo),GetY(depo));
 + if(ArmyIsLocal(Action(depo,act_getarmy,0,0))) Message("DepoAttacked",GetX(depo),GetY(depo));   // as this machine's player sees the army (armies.lgc)
  }
-@@ -114,2 +114,36 @@
+@@ -114,2 +114,37 @@
  static string depo_com;//сохраненные команды и содержимое строительства для депо игрока при его уничтожеии
-+#ifdef PVP   // a match: army 1 is a player too - its factory comes back with its build list and orders, as army 0's does
-+static string depo_com1;
++#ifdef PVP   // a match: every army's factory comes back with its build list and orders, as army 0's does in the single game
++string depo_last[4];   // each army's factory destroyed last: its list
++int depo_last_on[4];
 +// ... and every factory with its own (two of one army, a captured one, a neutral one, the pirates'): kept by its
-+// place - its ruin, and the factory the ruin turns back into, stand where it stood. depo_com / depo_com1 (the
-+// army's factory destroyed last) only for a factory with nothing kept at its place.
++// place - its ruin, and the factory the ruin turns back into, stand where it stood. depo_last (the army's factory
++// destroyed last) only for a factory with nothing kept at its place.
 +#define DEPO_KEEP 64
 +#define DEPO_KEEP_NEAR 64
 +string depo_keep[64];
@@ -57,17 +58,19 @@
 +}
 +#endif
  
-@@ -117,2 +151,5 @@
+@@ -117,2 +152,5 @@
  {
 +#ifdef PVP
-+  int i;
++  int i,a;
 +#endif
    if(Action(depo,act_getarmy,0,0)==0 || Action(depo,act_getarmy,0,0)==2)
-@@ -121,3 +158,14 @@
+@@ -121,3 +159,16 @@
    }
 -  Message("DepoDestroy"+itoa(Action(depo,act_getarmy)),GetX(depo),GetY(depo));
 +#ifdef PVP
-+  if(Action(depo,act_getarmy,0,0)==1) depo_com1=GetCommands(depo);
++  a=Action(depo,act_getarmy,0,0);
++  depo_last[a]=GetCommands(depo);
++  depo_last_on[a]=1;
 +  i=DepoKeepSlot(GetX(depo),GetY(depo),1);
 +  if( i>=0 )
 +  {
@@ -79,21 +82,21 @@
 +#endif
 +  Message("DepoDestroy"+itoa(ArmySide(Action(depo,act_getarmy))),GetX(depo),GetY(depo));   // as this machine's player sees the army (armies.lgc)
  }
-@@ -125,2 +173,5 @@
+@@ -125,2 +176,5 @@
  {
 +#ifdef PVP
-+  int i;
++  int i,a;
 +#endif
    Action(depo,ACT_SET_ARMY, Action(depo,ACT_GET_ARMY));
-@@ -129,2 +180,3 @@
+@@ -129,2 +183,3 @@
      this_depo_capture=depo;
 +#ifndef PVP
      if( depo_com!="" )
-@@ -133,2 +185,3 @@
+@@ -133,2 +188,3 @@
      }
 +#endif
    }
-@@ -138,3 +191,14 @@
+@@ -138,3 +194,17 @@
    }
 -  Message("DepoBirth"+itoa(Action(depo,ACT_GET_ARMY)),GetX(depo),GetY(depo));
 +#ifdef PVP
@@ -104,12 +107,15 @@
 +    SetCommands(depo,depo_keep[i]);
 +    Log("DEPO BIRTH army "+itoa(Action(depo,act_getarmy,0,0))+" at "+itoa(GetX(depo))+","+itoa(GetY(depo))+": the list kept at its place");
 +  }
-+  else if( (Action(depo,act_getarmy,0,0)==0 || Action(depo,act_getarmy,0,0)==2) && depo_com!="" ) SetCommands(depo,depo_com);
-+  else if( Action(depo,act_getarmy,0,0)==1 && depo_com1!="" ) SetCommands(depo,depo_com1);
++  else
++  {
++    a=Action(depo,act_getarmy,0,0);
++    if( depo_last_on[a] ) SetCommands(depo,depo_last[a]);
++  }
 +#endif
 +  Message("DepoBirth"+itoa(ArmySide(Action(depo,ACT_GET_ARMY))),GetX(depo),GetY(depo));   // as this machine's player sees the army (armies.lgc)
  }
-@@ -142,2 +206,22 @@
+@@ -142,2 +212,22 @@
  
 +// OpenLocoland: on our maps (CUSTOM_MAP) the capture flash of a fort or a mining plant tints the whole screen in
 +// the colour the taking army shows (the player's side swaps army 0's colour with PLAYER_SIDE's; LocoFix's
@@ -132,17 +138,17 @@
 +}
 +#endif
  dBuildingCapture(int building)
-@@ -146,3 +230,3 @@
+@@ -146,3 +236,3 @@
    {
 -    if(!Action(building,act_getarmy,0,0)) Message("DepoCaptured",GetX(building),GetY(building));
 +    if(ArmyIsLocal(Action(building,act_getarmy,0,0))) Message("DepoCaptured",GetX(building),GetY(building));   // as this machine's player sees the army (armies.lgc)
    }
-@@ -150,3 +234,3 @@
+@@ -150,3 +240,3 @@
    {
 -    if(!Action(building,act_getarmy,0,0)) Message("MasterCaptured",GetX(building),GetY(building));
 +    if(ArmyIsLocal(Action(building,act_getarmy,0,0))) Message("MasterCaptured",GetX(building),GetY(building));   // as this machine's player sees the army (armies.lgc)
    }
-@@ -157,3 +241,7 @@
+@@ -157,3 +247,7 @@
      {
 +#ifdef CUSTOM_MAP
 +      Effect(eff_nuke,SideFlash(0));
@@ -150,7 +156,7 @@
        Effect(eff_nuke,0x00ff00);
 +#endif
      }
-@@ -169,6 +257,10 @@
+@@ -169,6 +263,10 @@
            ai_trains_target[ii]=0;
 +#ifdef CUSTOM_MAP
 +      Effect(eff_nuke,SideFlash(Action(building,act_getarmy,0,0)));
@@ -162,7 +168,7 @@
 -      Message("FortCaptured"+itoa(Action(building,ACT_GET_ARMY)),GetX(building),GetY(building));
 +      Message("FortCaptured"+itoa(ArmySide(Action(building,ACT_GET_ARMY))),GetX(building),GetY(building));   // as this machine's player sees the army (armies.lgc)
      else
-@@ -176,3 +268,3 @@
+@@ -176,3 +274,3 @@
        Action(building,ACT_BUILD_UNIT,725);//начать строительство пустого объекта для дыма
 -      Message("FactoryCaptured"+itoa(Action(building,ACT_GET_ARMY)),GetX(building),GetY(building));
 +      Message("FactoryCaptured"+itoa(ArmySide(Action(building,ACT_GET_ARMY))),GetX(building),GetY(building));   // as this machine's player sees the army (armies.lgc)

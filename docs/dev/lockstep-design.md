@@ -448,7 +448,7 @@ else as it is.
 both (`REJECT` in `logs\mp.txt`, `SKIP` when its object has gone):
 - the command's army is the machine it came from (set when the turn is merged, never read from the packet);
 - its object is numbered (never a raw address), takes that army's orders (`mp_commander`: a train's car is its
-  locomotive's army's, whatever its own - section 7; a train without a locomotive and a factory their own army's;
+  locomotive's army's, whatever its own - section 7; a train without a locomotive its first car's army's, a factory its own army's;
   except the salute, which input gives to the clicked unit of any side) and has the class the function needs - a train (`spriteClass` 0x15, vtable 0x47536c)
   for train commands, a factory (VID 102, vtable 0x47533c) for factory commands;
 - the arguments follow the command's schema: object numbers, rail point indexes in range, queue indexes below the
@@ -524,9 +524,9 @@ match uses the local army in the interface and the object's own army in the rule
   through them and may destroy them; the player they came from cannot select them, and commands on them are left
   out (the car's own army let that player drive the train off or end it with Ctrl+D, changes.md 332). A selected
   train that went to the other army is no longer selected, from that step, on both machines (`drop_lost_flagmen`).
-  A train without a locomotive is each car's own army's, as before; it can hold both players' cars, and there
-  Ctrl+D ends only the cars of the army that gave it and a player uncouples only a car of their own
-  (changes.md 334).
+  A train without a locomotive is its first car's army's (unit_commander.cpp `train_owner_car`; since 2026-12-19,
+  changes.md 406): it can hold both players' cars, and the whole of it takes that army's orders, as a
+  locomotive's train does. Before, each car was its own army's there (changes.md 334).
 - **Orders to ram a train one's own army coupled:** the same moment as the orders to couple above, the coupling
   army's other trains on their way to ram a car of the coupled train (`COM_ENGINE_CLASH`) are stopped.
 - **Repair:** R sends a train to its own army's repair point nearest by the route (then a neutral one, then a

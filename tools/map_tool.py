@@ -646,7 +646,7 @@ extern RemoveCar(int unit) 218;
 extern EntryTrain(int x,int y,int reach) 150;
 ArrivalTrains(int army)
 {
-  return GetVid(5,VID_COUNT0+army)+GetVid(10,VID_COUNT0+army)+GetVid(97,VID_COUNT0+army);
+  return ArmyVid(5,army)+ArmyVid(10,army)+ArmyVid(97,army);
 }
 // MissionIf(c,n): the condition c (the editor's list: 1 the player has no train, 2 fewer than n,
 // 3 fewer units than n, 4 no factory, 5 a neutral factory stands, 6 the enemy has fewer trains than
@@ -656,17 +656,17 @@ MissionIf(int c,int n)
 {
   int k,m;
   if( c==1 )
-    return ArrivalTrains(0)==0;
+    return ArrivalTrains(PlayerArmy(0))==0;
   if( c==2 )
-    return ArrivalTrains(0)<n;
+    return ArrivalTrains(PlayerArmy(0))<n;
   if( c==3 )
-    return NoArmyUnits(0)<n;
+    return PlayerUnits(PlayerArmy(0))<n;
   if( c==4 )
-    return GetVid(102,VID_COUNT0)==0;
+    return PlayerVid(102)==0;
   if( c==5 )
-    return GetVid(102,VID_COUNT2)>0;
+    return NobodysVid(102)>0;
   if( c==6 )
-    return ArrivalTrains(1)<n;
+    return FoesVid(5)+FoesVid(10)+FoesVid(97)<n;
   if( c==7 )
   {
     m=0;
@@ -676,13 +676,13 @@ MissionIf(int c,int n)
     return m<n;
   }
   if( c==8 )
-    return GetMoney(0)>=n;
+    return GetMoney(PlayerArmy(0))>=n;
   if( c==9 )
-    return ArrivalTrains(0)==0 && GetVid(102,VID_COUNT2)>0;
+    return ArrivalTrains(PlayerArmy(0))==0 && NobodysVid(102)>0;
   if( c==10 )
-    return GetVid(5,VID_COUNT0)+GetVid(10,VID_COUNT0)==0 && GetVid(102,VID_COUNT0)>0;
+    return PlayerVid(5)+PlayerVid(10)==0 && PlayerVid(102)>0;
   if( c==11 )
-    return ArrivalTrains(0)>n;
+    return ArrivalTrains(PlayerArmy(0))>n;
   return 1;
 }
 ArrivalIf(int i)
@@ -1593,7 +1593,7 @@ CaptureTrain(int x,int y,int r)
   found=0;
   for( u=FirstInBox(x-r,y-r,x+r,y+r+CAPTURE_HIGH); u; u=NextInBox() )
     if( !found && GetVid(GetUnitVid(u),VID_CLASS)==B_ENGINE )
-      if( Action(u,act_getarmy,0,0)==0 && GetAnimation(u)<ANI_DEATH )
+      if( ArmyCaptures(Action(u,act_getarmy,0,0)) && GetAnimation(u)<ANI_DEATH )
       {
         dx=GetX(u)-x;
         dy=GetY(u)-GetZ(u)-y;
@@ -1632,7 +1632,7 @@ CaptureTact()
   {
     v=GetUnitVid(b);
     if( (v==102 || v==104) && n<64 )
-      if( Action(b,act_getarmy,0,0)==2 )
+      if( ArmyIsNobodys(Action(b,act_getarmy,0,0)) )
       {
         capture_b[n]=b;
         n++;
@@ -1644,7 +1644,7 @@ CaptureTact()
     v=GetUnitVid(b);
     x=GetX(b);
     y=GetY(b);
-    u=FindNearestSprite(GETSPRITE_UNIT+GETSPRITE_CLASS+B_ENGINE+GETSPRITE_ARMY0,x,y,100);
+    u=CaptorNearest(GETSPRITE_UNIT+GETSPRITE_CLASS+B_ENGINE,x,y,100);   // a train of an army that takes buildings (armies.lgc)
 #ifdef PUSH_LINES
     i=OwnLine(b);
     if( !u && i && v==102 )
@@ -1657,7 +1657,7 @@ CaptureTact()
       PlaySFX(25);
       Effect(eff_nuke,CaptureColour());
       Log("CAPTURE vid "+itoa(v)+" at "+itoa(x)+","+itoa(y)+" by a train at "+itoa(GetX(u))+","+itoa(GetY(u))+", "+itoa(SizeTo(u,x,y))+" px from it");
-      Action(b,act_setarmy,0,0);
+      Action(b,act_setarmy,Action(u,act_getarmy,0,0),0);   // its taker's
     }
   }
 }
@@ -1805,29 +1805,27 @@ OrderTarget(int i,int t)
   Log("ORDER "+itoa(i+1)+" target gone at "+itoa(t)+" s, AI slot "+itoa(k));
   return 1;
 }
-// The armies' hostility as the map's FACTIONS rules have it: ours and the enemy fight each other; an
-// army that answers only whoever attacks it (FACTIONS_PEACEFUL, bit n army n; the neutrals by
-// default) attacks nobody first and is attacked first only by an army against all sides - one that
-// is not peaceful and not ours or the enemy (the pirates by default) - or, the neutrals' trains, by
-// the enemy with NEUTRAL_TRAINS.
+// The armies' hostility as the map's roles have it (armies.lgc; on a map without a table of its own the
+// FACTIONS rules: ours and the enemy fight each other, an army that answers only whoever attacks it -
+// the neutrals by default - attacks nobody first and is attacked first only by an army against all
+// sides, the pirates by default, or, the neutrals' trains, by the enemy with NEUTRAL_TRAINS).
+// OrderPeaceful: an army that fires at no one on its own.
 OrderPeaceful(int a)
 {
-#ifdef FACTIONS_PEACEFUL
-  return (FACTIONS_PEACEFUL>>a)&1;
-#endif
-  return a==2;
+  return ArmyRole(a,ARMYROLE_FIRES)==0;
 }
+// By the map's roles (armies.lgc): an army is hostile to one it fights on its own, and with NEUTRAL_TRAINS
+// to one whose trains its guns take.
 OrderHostile(int army,int a)
 {
-  if( a==army || OrderPeaceful(army) )
+  if( a==army )
     return 0;
-  if( !OrderPeaceful(a) )
+  if( ArmyFires(army,a) )
     return 1;
 #ifdef NEUTRAL_TRAINS
-  if( army==1 && a==2 )
-    return 1;
+  return (ArmyRole(army,ARMYROLE_TRAINS)>>a)&1;
 #endif
-  return army>1;
+  return 0;
 }
 // OrderFoe(army,x,y,r): the train of an army hostile to `army` nearest to x,y within r, 0 none.
 OrderFoe(int army,int x,int y,int r)
@@ -1838,7 +1836,7 @@ OrderFoe(int army,int x,int y,int r)
   for( a=0; a<4; a++ )
     if( OrderHostile(army,a) )
     {
-      u=FindNearestSprite(GETSPRITE_UNIT+GETSPRITE_CLASS+B_ENGINE+(GETSPRITE_ARMY0<<a),x,y,r);
+      u=FindNearestSprite(GETSPRITE_UNIT+GETSPRITE_CLASS+B_ENGINE+GETSPRITE_ARMY(a),x,y,r);
       if( u )
       {
         d=SizeTo(u,x,y);

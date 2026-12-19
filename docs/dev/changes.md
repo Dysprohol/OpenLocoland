@@ -4203,7 +4203,8 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       too" (0x431a30, 0x432138) asks the table (`train_clicks`), so on a map with a table NEVER stops the click on a
       train as well; a match's check of an attack command and of a salute asks the same two answers as the click (on
       a `FACTIONS` map a click on a pirate was let through by the cursor and then left out by the check).
-      Two things a match plays otherwise by this, both by the same rule as the single game: the second player's
+      Two things a match plays otherwise by this, both by the same rule as the single game and both meant (the
+      maintainer, 2026-12-19): the second player's
       train that carries the car to bring leaves through the "out" point as the first player's does (red_lights.cpp
       `passes` asked `army == player_army(0)`; it asks `army_is_player`), and on a `FACTIONS` map an order to attack
       a pirate is taken by the match's check while a salute to a pirate that is no golem is left out (mp.cpp `owned`,
@@ -4244,9 +4245,34 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       is every enemy of the first player's army and what stands of it - every train car and every building, and
       the kinds the game counts as an army -, so with `#define ROLE_ARMY3 3` and a save the pirates are an enemy to
       beat and their units count in the score as the red army's do (asked for on Discord with the map Detour,
-      2026-12-13). Not in this change: the rest of the runner the editor
-      writes (the arrivals' conditions, capture, the car to bring, the goals' other conditions, the wholes' rules),
-      which still names armies 0, 1 and 2.
+      2026-12-13). In the test rig, on a copy of that map with the one line added and saved by the editor: with
+      every unit of the pirates destroyed the mission is won by itself and scored 822 (52200 for the enemy's
+      losses); before, on the same copy without the line, it was not won and a forced win scored 300 (0); with
+      their repair point alone left standing, or one train car alone, it is not won; with a robot alone left it is
+      (812). A hand-written `"F?AN"` stance inside an `#ifdef` that is skipped stops the map before it loads (the
+      compiler's walk over a skipped block does not know quotes; armies.md "A map's own table").
+      The runner the editor writes into a map asks the roles too (a map saved before keeps its text, which plays
+      the same with the original roles): an arrival's conditions ("the player" is the first player's army, "the
+      enemy" its enemies, "neutral" an army nobody controls), capture (a building nobody controls goes to the army
+      of the train that takes it - a player's always may, the computer's with `ROLE_CAPTURES`; in a match the
+      second player's trains take buildings as the first's do, which only army 0's did), the car to bring, CAPTURE
+      BUILDINGS, DESTROY ALL, which armies an ordered train takes on (`ArmyFires`, the roles' stances, where the
+      script worked `FACTIONS_PEACEFUL` out again), and the copies of the wholes' rules with wholes.lgc itself (a
+      player's citadel spares nobody's units; the Charybdis takes its army's enemies, and one that is no player's
+      every player's units; a Scylla nobody controls takes all). The game's Captures.lgc (`LDepoCapture`,
+      `LMasterCapture`) reads "neutral" as an army nobody controls and "ours" as a player's. What the runner hands
+      to the computer's AI stays by the army the AI is written for, under one name in the editor (`AI_ARMY`).
+      A match's players are one list in mp.cpp (`MATCH_ARMIES`), and what a match keeps per player goes by the
+      player's number from it: the pause's rules, the order of a turn's commands, whose commands are taken, the
+      factories that share build lists, the test modes; pvp_tact.lgc ends the match when one player's army is left
+      (`pvp_result` 1 + that player's number, -1 for none: a draw was 3) and a match keeps the last build list of
+      every army (`depo_last`; army 1 had a second variable, armies 0 and 2 shared one). What still makes a match
+      one of two is listed in armies.md "A match is for two".
+      A train without a locomotive, where the roles were chosen (a map's table, a match): the whole of it is its
+      first car's army's (unit_commander.cpp `train_owner_car`), as a locomotive's train is its locomotive's; each
+      car was its own army's there (334).
+      An unarmed object takes no grudge (399) through the roles' table: `note_hit` asks the pair's stance ANSWERS
+      and then `can_answer`, one rule under any table (tools/test_factions.py, built with army_roles.cpp).
       Completing 405: the three rules of a train with several armies' cars (which cars a player's guns
       spare, which keep their pursuers after a coupling, coupling to a train with a car of one's own) are
       unit_commander.cpp's, installed in every game, and go by one switch - the level has a table of its own or a
@@ -4256,11 +4282,12 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       cursor asks the roles). `World.army` has one writer (own_army.cpp; determinism.cpp's `LOCOFIX_DET_ARMY` is
       asked by it, mp.cpp no longer sets it), set once at a level's start. `tools/test_army_numbers.py` also counts
       one of two armies by arithmetic (`^ 1`, `& 1`, `1 + army`, `% n`), a state kept per seat of two, players[0]
-      by its offset and more of the engine's tests in a patch's bytes; by it LocoFix had 197 places before this
-      change and has 195 (the goals' runner names the template's 1 and 0), the repository's scripts 44 and 16, the
-      built game's scripts 140 and 107, with 19 lines exempt by their own word (13 before: the four byte lists of
-      own_army.cpp and the glow test's bytes are marked now, the two unjustified ones are gone - one removed with
-      its test, one counted).
+      by its offset, more of the engine's tests in a patch's bytes and an array declared for two; by it LocoFix
+      had 199 places before this change and has 134, the repository's scripts 44 and 5, the built game's scripts
+      140 and 91, with 23 lines exempt by their own word (13 before: the four byte lists of own_army.cpp and the
+      glow test's bytes are marked now, the two unjustified ones are gone - one removed with its test, one counted;
+      new are the shape of the authors' own citadel in two places, the engine's count of a kind per army in
+      `ArmyVid`, and a wrong army's number the match's random test sends on purpose).
   Every fix checks the expected bytes; when something doesn't match, it skips the fix and
   writes the reason to `logs\LocoFix.log` of the game folder. The library works only with the exe
   from 2003-10-07 (date in the PE header).

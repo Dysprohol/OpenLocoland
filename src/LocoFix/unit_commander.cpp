@@ -37,6 +37,23 @@ bool same_train(void* engine, void* car) {
     return false;
 }
 
+// The train's first car: the head of its chain.
+void* first_car(void* car) {
+    void* p = car;
+    for (int k = 0; k < 256 && at<void*>(p, E_PREV); ++k) p = at<void*>(p, E_PREV);
+    return p;
+}
+
+// The car that says whose a train is, where the roles were chosen (a table of the map, a match's players): its
+// locomotive - the first car that pulls -, and in a train without one (its locomotive lost, cars left coupled on
+// the track) its first car. So cars of several armies coupled together are one train with one owner also when
+// nothing pulls them: selected, spared and taken over as a whole, not car by car. THE one place of that rule
+// (docs/dev/armies.md "The player of any army").
+void* train_owner_car(void* car) {
+    void* locomotive = reinterpret_cast<FindLocomotive_t>(ENGINE_FIND_LOCOMOTIVE)(car, nullptr);
+    return locomotive ? locomotive : first_car(car);
+}
+
 int g_installed = 0;
 constexpr int SITES = 3;
 
@@ -44,8 +61,7 @@ constexpr int SITES = 3;
 
 uint32_t unit_commander(void* unit) {
     if (!army_train_by_locomotive() || !is_train(unit)) return army_of(unit);
-    void* locomotive = reinterpret_cast<FindLocomotive_t>(ENGINE_FIND_LOCOMOTIVE)(unit, nullptr);
-    return army_of(locomotive ? locomotive : unit);
+    return army_of(train_owner_car(unit));
 }
 
 extern "C" int __cdecl unit_takes_orders(void* unit, uint32_t army) { return unit && unit_commander(unit) == army ? 1 : 0; }
@@ -95,8 +111,7 @@ extern "C" int __cdecl train_keeps_pursuers(void* car, void* coupler) {
 int __fastcall train_couples_own(void* other, void*, uint32_t army) {
     if (!reinterpret_cast<HasArmy_t>(TRAIN_HAS_ARMY)(other, nullptr, army)) return 0;
     if (!army_train_by_locomotive()) return 1;
-    void* p = other;
-    for (int k = 0; k < 256 && at<void*>(p, E_PREV); ++k) p = at<void*>(p, E_PREV);
+    void* p = first_car(other);
     for (int k = 0; p && k < 256; ++k, p = at<void*>(p, E_NEXT)) {
         void* vid = at<void*>(p, O_VID);
         void* weapon = vid ? at<void*>(vid, 0x404) : nullptr;

@@ -5,8 +5,8 @@
 // A unit is its own army's. A train with cars of several armies is the one case to decide, and the roles decide it
 // (army_roles.h, army_train_by_locomotive): with the original game's roles every car is its own army's, as the
 // engine has it; in a level with a table of its own or with a match's players the whole train is its locomotive's
-// army's - the first car that pulls (Engine_FindLocomotive 0x407fa0) -, and one without a locomotive is each car's
-// own again. The same switch decides the three engine rules about such a train (unit_commander.cpp says each):
+// army's - the first car that pulls (Engine_FindLocomotive 0x407fa0) -, and one without a locomotive is its first
+// car's army's (unit_commander.cpp train_owner_car, the one place of it). The same switch decides the three engine rules about such a train (unit_commander.cpp says each):
 // which cars a player's guns spare, which cars keep their pursuers after a coupling, and whether a car of one's own
 // in a train is enough to couple to it.
 #pragma once

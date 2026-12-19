@@ -126,5 +126,107 @@ PlayerUnits(int army)
     n=n+GetVid(ARMY0_NVID_ARRAY[i],VID_COUNT0+army);
   return n;
 }
+
+// An army nobody controls (the original's neutrals).
+ArmyIsNobodys(int army)
+{
+  return ArmyRole(army,ARMYROLE_CONTROL)==ARMYCONTROL_NOBODY;
+}
+
+// Army a's units fire on their own at army b's (the stance FIGHTS).
+ArmyFires(int a,int b)
+{
+  return (ArmyRole(a,ARMYROLE_FIRES)>>b)&1;
+}
+
+// Whether an army takes the buildings that can be captured: a player's always, the computer's when the map says so.
+ArmyCaptures(int army)
+{
+  if( ArmyIsPlayer(army) )
+    return 1;
+  return ArmyRole(army,ARMYROLE_CAPTURES);
+}
+
+// How many objects of a kind an army has, and the first player's army, its enemies, the armies nobody controls.
+ArmyVid(int nvid,int army)
+{
+  return GetVid(nvid,VID_COUNT0+army);   // not a role: the engine's count of each army, by the army given
+}
+PlayerVid(int nvid)
+{
+  return ArmyVid(nvid,PlayerArmy(0));
+}
+FoesVid(int nvid)
+{
+  int a,n;
+  n=0;
+  for( a=0; a<ARMIES; a++ )
+    if( ArmyIsFoe(PlayerArmy(0),a) )
+      n=n+ArmyVid(nvid,a);
+  return n;
+}
+NobodysVid(int nvid)
+{
+  int a,n;
+  n=0;
+  for( a=0; a<ARMIES; a++ )
+    if( ArmyIsNobodys(a) )
+      n=n+ArmyVid(nvid,a);
+  return n;
+}
+
+// What a trap of an army takes (the wholes' Charybdis): its army's enemies, and a trap that is no player's every
+// player's units.
+ArmyHunts(int army,int a)
+{
+  if( ArmyIsFoe(army,a) )
+    return 1;
+  return !ArmyIsPlayer(army) && ArmyIsPlayer(a);
+}
+
+// The nearest object within r of x,y, by FindNearestSprite's flags, of an army nobody controls / that takes
+// buildings; 0 none.
+NobodysNearest(int flags,int x,int y,int r)
+{
+  int a,u,best,d,bd;
+  best=0;
+  bd=r+1;
+  for( a=0; a<ARMIES; a++ )
+    if( ArmyIsNobodys(a) )
+    {
+      u=FindNearestSprite(flags+GETSPRITE_ARMY(a),x,y,r);
+      if( u )
+      {
+        d=SizeTo(u,x,y);
+        if( d<bd )
+        {
+          bd=d;
+          best=u;
+        }
+      }
+    }
+  return best;
+}
+CaptorNearest(int flags,int x,int y,int r)
+{
+  int a,u,best,d,bd;
+  best=0;
+  bd=r+1;
+  for( a=0; a<ARMIES; a++ )
+    if( ArmyCaptures(a) )
+    {
+      u=FindNearestSprite(flags+GETSPRITE_ARMY(a),x,y,r);
+      if( u )
+      {
+        d=SizeTo(u,x,y);
+        if( d<bd )
+        {
+          bd=d;
+          best=u;
+        }
+      }
+    }
+  return best;
+}
 // (A file of its own must end with a declaration: the compiler reads one after the last directive.)
 int option_armies=1;

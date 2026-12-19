@@ -213,9 +213,30 @@ constexpr unsigned MAX_TURN_COMMANDS = 64;
 template <typename T> T& at(void* p, size_t offset) { return *reinterpret_cast<T*>(static_cast<uint8_t*>(p) + offset); }
 uint8_t* world() { return *reinterpret_cast<uint8_t**>(G_WORLD); }
 
+// THE list of a match's players: player p plays the army MATCH_ARMIES[p] (mp_player_army, for the roles' table).
+// How many players a match has is this list's length and nothing else: everything below counts by it.
+constexpr int MATCH_ARMIES[] = {0, 1};
+constexpr int MATCH_PLAYERS = static_cast<int>(sizeof MATCH_ARMIES / sizeof MATCH_ARMIES[0]);
+static_assert(MATCH_PLAYERS <= mp_pause::MAX_PLAYERS && MATCH_PLAYERS <= ARMY_COUNT, "the pause's rules and the armies hold every player");
+
 bool g_on = false;
-int g_army = 0;
+int g_army = MATCH_ARMIES[0];   // this machine's army: its player's of the list (--mp-army, the handshake)
 FILE* g_log = nullptr;
+
+// The match's players, by their numbers (the list above): what a match keeps per player - the pause's asks, the
+// order of a turn's commands, who won - goes by these and tests no army for 0 or 1.
+int player_of_army(int army) {
+    for (int p = 0; p < MATCH_PLAYERS; ++p)
+        if (MATCH_ARMIES[p] == army) return p;
+    return -1;
+}
+int local_player() { return player_of_army(g_army); }
+// The army --mp-army may name: one of the list, else the first player's.
+int seat_army(int asked) { return player_of_army(asked) >= 0 ? asked : MATCH_ARMIES[0]; }
+// The player of the other machine. A match is two machines over one connection (armies.md "A match is for two"):
+// with more of them this is one player for each connection, and the callers below - the turn's commands, taken
+// from "the other machine", and the tests that send another player's command - go over that list.
+int peer_player() { return (local_player() + 1) % MATCH_PLAYERS; }
 
 // ---- object numbers ----
 std::unordered_map<const void*, uint32_t> g_id_of;
@@ -692,7 +713,7 @@ bool within_limits(uint8_t* w, uint32_t army, uint32_t nvid, void* but = nullptr
 }
 
 bool owned(const Command& c, uint32_t self, const uint32_t* a) {
-    if (c.army > 1) return false;
+    if (player_of_army(c.army) < 0) return false;   // no player's army: no machine sends its commands
     uint8_t* w = world();
     if (!w) return false;
     const float map_w = at<float>(w, 0x28), map_h = at<float>(w, 0x2c), margin = 2000.0f;
@@ -2441,7 +2462,7 @@ void rawfuzz(std::vector<Command>& mine) {
             }
         } else {
             c.type = raw_rand() % 5 ? static_cast<uint8_t>(1 + raw_rand() % C_KILL) : static_cast<uint8_t>(raw_rand());
-            c.army = raw_rand() % 4 ? static_cast<uint8_t>(g_army) : static_cast<uint8_t>(raw_rand() % 3);
+            c.army = raw_rand() % 4 ? static_cast<uint8_t>(g_army) : static_cast<uint8_t>(raw_rand() % 3);   // not a role: a wrong number on purpose
             c.nargs = c.type <= C_KILL && raw_rand() % 4 ? NARGS[c.type] : raw_rand() % 20 ? raw_rand() % 9 : static_cast<uint8_t>(raw_rand());
             c.pad = raw_rand() % 8 ? 0 : static_cast<uint8_t>(raw_rand());
             c.self = (c.type == C_FLAGMAN || c.type == C_BARSLOT) && raw_rand() % 2 ? Arg{PLAYER, c.army} : raw_arg(c.army);
@@ -2527,7 +2548,7 @@ void evil_command(const std::vector<void*>& engines, const std::vector<void*>& d
 int fuzz_army() {
     static int cheat = -1;
     if (cheat < 0) { char v[4] = {}; cheat = GetEnvironmentVariableA("LOCOFIX_MP_CHEATTEST", v, sizeof v) && v[0] == '1'; }
-    return cheat ? 1 - g_army : g_army;
+    return cheat ? MATCH_ARMIES[peer_player()] : g_army;   // the cheat test: commands in another player's name
 }
 void fuzz(unsigned step) {
     if (!g_fuzz || step < g_fuzz_next) return;
@@ -2625,15 +2646,15 @@ void stress(unsigned step) {
     if (g_pending.size() >= MAX_TURN_COMMANDS) return;
     if (count > MAX_TURN_COMMANDS - g_pending.size()) count = MAX_TURN_COMMANDS - static_cast<unsigned>(g_pending.size());
     if (!count) return;
-    std::vector<void*> engines[2], depots[2], trains, units;
+    std::vector<void*> engines[ARMY_COUNT], depots[ARMY_COUNT], trains, units;   // of each army; the players' are used
     void* const* list = *reinterpret_cast<void* const* const*>(map + 0x40);
     for (int i = 0; list && i < *reinterpret_cast<const int*>(map + 0x38); ++i) {
         void* u = list[i];
         if (!u || !at<void*>(u, O_VID) || !g_id_of.count(u)) continue;
         units.push_back(u);
         const uint32_t army = army_of(u);
-        if (is_train(u)) { trains.push_back(u); if (army < 2) engines[army].push_back(u); }
-        if (is_factory(u) && army < 2) depots[army].push_back(u);
+        if (is_train(u)) { trains.push_back(u); engines[army].push_back(u); }
+        if (is_factory(u)) depots[army].push_back(u);
     }
     const float map_w = at<float>(w, 0x28), map_h = at<float>(w, 0x2c), margin = 2000.0f;
     const int dots = at<int>(reinterpret_cast<uint8_t*>(G_RAIL_MAP), 0x10 + 0x04);
@@ -2646,7 +2667,7 @@ void stress(unsigned step) {
     auto dot = [&]() -> Arg { return dots > 0 && stress_rand() % 8 ? Arg{DOT, stress_rand() % static_cast<unsigned>(dots)} : Arg{RAW, 0}; };
     auto raw = [](uint32_t v) -> Arg { return {RAW, v}; };
     for (unsigned k = 0; k < count; ++k) {
-        const int army = g_net ? g_army : static_cast<int>(stress_rand() & 1);
+        const int army = g_net ? g_army : MATCH_ARMIES[stress_rand() % MATCH_PLAYERS];   // loopback: any player's
         void* e = pick(engines[army]);
         void* d = pick(depots[army]);
         Command c = {};
@@ -2725,19 +2746,21 @@ void selftest(unsigned step) {
     uint8_t* w = world();
     if (!map || !w) return;
     void* player = at<void*>(w, WORLD_PLAYERS + 4 * g_army);
-    void* trains[2] = {};
+    void* trains[ARMY_COUNT] = {};   // the first train of each army
     void* const* units = *reinterpret_cast<void* const* const*>(map + 0x40);
     for (int i = 0; units && i < *reinterpret_cast<const int*>(map + 0x38); ++i) {
         void* u = units[i];
         void* vid = u ? at<void*>(u, O_VID) : nullptr;
         const int army = u ? static_cast<int>((at<uint32_t>(u, O_FLAGS) >> 10) & 3) : -1;
-        if (vid && at<int>(vid, 0x10) == 21 && army < 2 && !trains[army]) trains[army] = u;
+        if (vid && at<int>(vid, 0x10) == 21 && !trains[army]) trains[army] = u;
     }
     using CanSelect_t = int(__fastcall*)(void*, void*, void*);
-    for (int a = 0; a < 2; ++a)
+    for (int p = 0; p < MATCH_PLAYERS; ++p) {   // each player's train
+        const int a = MATCH_ARMIES[p];
         if (g_log && player && trains[a])
             std::fprintf(g_log, "SELFTEST local army %d: CanSelect(train of army %d) = %d\n", g_army, a,
                          reinterpret_cast<CanSelect_t>(0x432360)(player, nullptr, trains[a]));
+    }
 }
 
 // LOCOFIX_MP_KILL=<army>,<step> (tests, on both machines): every unit, building and factory of the army is damaged
@@ -2761,7 +2784,7 @@ void kill_army(unsigned step) {
 }
 
 // The factories' build lists the same for both armies: a map's enemy factory has none of its own (army 1's AI builds
-// from the script's queue, ACT_ADD_ITEM is never needed), so in PvP every factory (VID 102) of army 0 or 1 gets the
+// from the script's queue, ACT_ADD_ITEM is never needed), so in PvP every factory (VID 102) of a player's army gets the
 // units of every such factory's list it lacks, in the order they are first met (the objects' order, the same on both
 // machines). At step 0, after its hash, through the factory's Action (ACT_ADD_ITEM 54), as a script would.
 void share_build_lists() {
@@ -2773,7 +2796,7 @@ void share_build_lists() {
     for (int i = 0; units && i < *reinterpret_cast<const int*>(map + 0x38); ++i) {
         void* u = units[i];
         void* vid = u ? at<void*>(u, O_VID) : nullptr;
-        if (!vid || at<int>(vid, 0x04) != 102 || ((at<uint32_t>(u, O_FLAGS) >> 10) & 3) > 1) continue;
+        if (!vid || at<int>(vid, 0x04) != 102 || player_of_army(static_cast<int>((at<uint32_t>(u, O_FLAGS) >> 10) & 3)) < 0) continue;
         factories.push_back(u);
         const int n = at<int>(u, 0x94);
         const short* items = at<short*>(u, 0x9c);
@@ -2904,7 +2927,7 @@ void pause_key() {
     if (!g_on || !g_net || g_match_over || !in_level()) return;
     const unsigned turn = det_step() / TURN_STEPS;
     if (g_pause.consent == mp_pause::COUNTING) return;
-    const int me = g_army;   // the player's index in the pause's rules: its army
+    const int me = local_player();   // the player's number in the pause's rules
     if (g_pause.consent == mp_pause::NONE && g_pause.player(me) && !g_pause.asking[me] && !g_pause.other_asks(me) &&
         turn < g_pause.cool_until[me]) {
         pause_note(NOTE_TOO_SOON);
@@ -2956,7 +2979,8 @@ void hold(bool on, unsigned turn, unsigned step) {
 
 // One C_PAUSE of a turn: checked as any command (untrusted: the other machine's), then the rules.
 void pause_run(const Command& c, unsigned turn, unsigned step) {
-    const bool ok = g_pause.player(c.army) && c.self.tag == RAW && c.self.v == 0 && c.nargs == 1 && c.args[0].tag == RAW &&
+    const int asker = player_of_army(c.army);   // the pause's rules go by the player's number
+    const bool ok = g_pause.player(asker) && c.self.tag == RAW && c.self.v == 0 && c.nargs == 1 && c.args[0].tag == RAW &&
                     mp_pause::valid(c.args[0].v);
     if (!ok || g_match_over) {
         if (log_left_out()) log_command("REJECT", step, c, ok ? "the match is decided" : nullptr);
@@ -2964,7 +2988,7 @@ void pause_run(const Command& c, unsigned turn, unsigned step) {
     }
     static const char* const EVENTS[] = {"ask", "agreed", "withdrawn", "too soon", "count", "ignored", "menu"};
     log_command("X", step, c);   // run by the rules on every machine, as any command (its X line: mp-test's summary)
-    const mp_pause::Event e = g_pause.command(c.army, c.args[0].v, turn);
+    const mp_pause::Event e = g_pause.command(asker, c.args[0].v, turn);
     if (g_log) std::fprintf(g_log, "PAUSE %s a%u value %u turn %u step %u\n", EVENTS[e], c.army, c.args[0].v, turn, step);
 }
 
@@ -2976,7 +3000,7 @@ void run_turn(unsigned turn, unsigned step, std::vector<Command>* cmds) {
         for (int p = 0; p < g_pause.players && p < mp_pause::MAX_PLAYERS; ++p)
             if ((lapsed >> p) & 1u) {
                 if (g_log) std::fprintf(g_log, "PAUSE lapsed a%d turn %u\n", p, turn);
-                if (p == g_army) pause_note(NOTE_LAPSED);
+                if (p == local_player()) pause_note(NOTE_LAPSED);
             }
     }
     if (cmds)
@@ -3171,7 +3195,7 @@ void mp_level_start() {
     g_salutes.clear();   // an earlier level's units are gone (an address and a time may come again)
     // the pause's rules from the start
     g_pause = mp_pause::State();
-    g_pause.players = 2;   // a match of two (the rules count per player)
+    g_pause.players = MATCH_PLAYERS;   // the rules count per player of the list
     g_kept.clear();
     g_menu_said = false;
     g_mp_held = 0;
@@ -3301,16 +3325,19 @@ void mp_step(uint8_t* w) {
             } else if (g_log && from % 64 == 0) {
                 std::fprintf(g_log, "T %u step %u hash %08x same\n", from, from_step, ours);
             }
-            // both armies' commands for this turn, army 0's first
+            // every player's commands for this turn, in the order of the players' numbers (the same on each machine)
             const std::vector<Command> own = std::move(g_mine_for[turn]);
             g_mine_for.erase(turn);
             std::vector<Command> merged;
-            const std::vector<Command>& a0 = g_army == 0 ? own : got.second;
-            const std::vector<Command>& a1 = g_army == 0 ? got.second : own;
-            merged.insert(merged.end(), a0.begin(), a0.end());
-            merged.insert(merged.end(), a1.begin(), a1.end());
-            // the army of a command is the machine it came from, whatever its packet says (owned() checks it)
-            for (size_t i = 0; i < merged.size(); ++i) merged[i].army = static_cast<uint8_t>(i < a0.size() ? 0 : 1);
+            const int me = local_player(), peer = peer_player();
+            const std::vector<Command>& first = me < peer ? own : got.second;
+            const std::vector<Command>& second = me < peer ? got.second : own;
+            merged.insert(merged.end(), first.begin(), first.end());
+            merged.insert(merged.end(), second.begin(), second.end());
+            // the army of a command is its machine's player's, whatever its packet says (owned() checks it)
+            const uint8_t first_army = static_cast<uint8_t>(MATCH_ARMIES[me < peer ? me : peer]);
+            const uint8_t second_army = static_cast<uint8_t>(MATCH_ARMIES[me < peer ? peer : me]);
+            for (size_t i = 0; i < merged.size(); ++i) merged[i].army = i < first.size() ? first_army : second_army;
             std::vector<Command>& now_cmds = g_turns[turn];
             now_cmds.insert(now_cmds.end(), merged.begin(), merged.end());
             g_received.erase(from);
@@ -3334,16 +3361,15 @@ bool mp_on() { return g_on; }
 bool mp_net() { return g_on && g_net; }
 bool mp_chat_typing() { return g_on && g_net && g_typing; }   // controls_card.cpp: K goes into the chat's line
 int mp_match_money() { return g_on ? g_match_money : -1; }
-// The match's players (army_roles.cpp): a player's number -> the army it plays, -1 for no such player. The one
-// place that says which armies a match's players have: today two players, the host player 0 with the first of
-// these armies and the joiner player 1 with the second (the handshake gives each machine its army, g_army). A match
-// of more players, or of armies the map's author marked, is a longer list here and nothing else in the roles.
+// The match's players (army_roles.cpp): a player's number -> the army it plays, -1 for no such player, by the list
+// MATCH_ARMIES at this file's head - the one place that says which armies a match's players have: today two
+// players, the host player 0 with the first of these armies and the joiner player 1 with the second (the handshake
+// gives each machine its army, g_army). A match
+// of more players, or of armies the map's author marked, is a longer list there and nothing else in the roles.
 // The players do not change while a match runs: when a player's machine is lost the match ends for both (the
 // result's screen). Were a player to leave a match that goes on, the army would have to become the computer's at
 // one step on every machine - a command of the turn, not a call from this machine - and that command would then
 // change this list and call army_roles_players_changed.
-constexpr int MATCH_ARMIES[] = {0, 1};
-constexpr int MATCH_PLAYERS = static_cast<int>(sizeof MATCH_ARMIES / sizeof MATCH_ARMIES[0]);
 int mp_player_army(int player) {
     if (!g_on || player < 0 || player >= MATCH_PLAYERS) return -1;
     return MATCH_ARMIES[player];
@@ -3351,9 +3377,7 @@ int mp_player_army(int player) {
 // The number of this machine's player in the match, -1 outside one (own_army.cpp: whose mouse this is).
 int mp_local_player() {
     if (!g_on) return -1;
-    for (int p = 0; p < MATCH_PLAYERS; ++p)
-        if (MATCH_ARMIES[p] == g_army) return p;
-    return -1;
+    return local_player();
 }
 // Tests (money_test.cpp): this machine's player clicks the unit - its salute goes as a click's does. False when the
 // match is off or the army is another machine's.
@@ -3509,7 +3533,8 @@ void mp_draw_chat(HDC dc, const RECT& picture, double scale) {
 // line of a moment. Drawn over the picture and over the Esc menu; sized with the window's zoom and the interface's size.
 bool mp_pause_visible() {
     if (!g_on || !g_net || !in_level()) return false;
-    if (g_mp_held || g_pause.asking[g_army] || g_pause.other_asks(g_army) || g_pause.other_in_menu(g_army)) return true;
+    const int me = local_player();
+    if (g_mp_held || (g_pause.player(me) && g_pause.asking[me]) || g_pause.other_asks(me) || g_pause.other_in_menu(me)) return true;
     return g_note && GetTickCount() - g_note_at < NOTE_MS;
 }
 
@@ -3521,7 +3546,7 @@ struct PauseText {
 PauseText pause_text() {
     PauseText p;
     const unsigned turn = det_step() / TURN_STEPS;
-    const int me = g_army;
+    const int me = local_player();
     const COLORREF white = RGB(255, 255, 255), orange = RGB(255, 176, 64);
     if (g_mp_held) {
         p.title = ui_wtext("MpPause", "PAUSE");
@@ -3651,12 +3676,13 @@ std::string mp_map_hash(const std::string& map) {
     return t;
 }
 
-// pvp_tact.lgc's pvp_result (1 army 0 won, 2 army 1 won, 3 a draw) for this side; "" while the match goes on.
+// pvp_tact.lgc's pvp_result (1 + the number of the player who won, -1 a draw) for this side; "" while the match
+// goes on.
 std::string match_result_text() {
     const int result = g_on ? det_script_int("pvp_result") : 0;
     if (result == 0) return "";
-    if (result == 3) return "The match ended in a draw.";
-    return result == 1 + g_army ? "You won the match." : "You lost the match.";
+    if (result < 0) return "The match ended in a draw.";
+    return result - 1 == local_player() ? "You won the match." : "You lost the match.";
 }
 
 // restart.cpp's Level_Load wrapper: a match of the menu left for the main menu (its result shown, or the Esc menu's
@@ -3928,7 +3954,7 @@ void install_mp() {
         mp_enable_dep();
     if (!patch::take_switch("--mp-army", nullptr, &army)) return;
     g_mp_installing = true;
-    g_army = std::atoi(army.c_str()) & 1;
+    g_army = seat_army(std::atoi(army.c_str()));
     if (patch::take_switch("--mp-host", nullptr, &host)) { g_hosting = true; g_net = true; g_port = std::atoi(host.c_str()); }
     if (patch::take_switch("--mp-join", nullptr, &join)) {
         g_net = true;

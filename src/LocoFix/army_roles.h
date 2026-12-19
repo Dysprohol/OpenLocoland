@@ -133,7 +133,7 @@ ArmyTarget army_target_rule(int from, int to, bool any_army, bool crate, bool tr
 //
 // Only these signs. The game's own compiler reads the lines too and ends the game at a ? between a script's words
 // ("? not supported in this version"); inside a line's quotes it does not look, so "F?AN" is this reader's to
-// refuse. A line with anything else - another sign, a role's
+// refuse - but in an #ifdef it skips it does, and such a line there stops the map from loading. A line with anything else - another sign, a role's
 // number that is none, a list that names an army twice - is not read at all (ArmyMapRules::refused, said in the
 // log); the first line of a name counts, refused or not. A line in a comment is not read; one inside an #ifdef is.
 //

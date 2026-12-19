@@ -7,6 +7,12 @@
 #include <string>
 #include <vector>
 
+// The army whose trains the computer's full AI drives (trainstact.lgc's queue, written for one army): an arrival or
+// an order of it is given to the AI with a task, any other army's is the runner's own. The one place that names
+// it in the editor, until the AI itself plays by the roles (docs/dev/armies.md "Not yet").
+constexpr int AI_ARMY = 1;
+inline bool ai_army(int army) { return army == AI_ARMY; }
+
 // SetPushLine(begin_x, begin_y, end_x, end_y, push_flag): screen coordinates (MAP_RULES.md 5).
 // `no_building`: the line's panel says it belongs to no building (BUILDING'S LINE: NO), so it is never a
 // factory's or repair point's own line, whatever it runs through (editor-mission.md "A building's line");
