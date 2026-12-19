@@ -4421,6 +4421,9 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       level starts (the roll's block asks `GetModVid("mod:name")` for it); before, the editor knew the mine by its number
       only and a mod's mine stood where it was clicked, off the track (asked on Discord, a modder's nuclear mine).
       `editor_edit.cpp` `is_mine`, `mods.cpp` `mods_events_of`, `editor_mission.cpp` `mine_block`.
+  423. Bars: the robots that do not fight (class CIV_ROBOT - miners, engineers, the ones on parade) and every creature by
+      its class, a mod's too, show no health bar, in any army (the maintainer, 2026-12-19: they do not matter). The armed
+      robots keep theirs. `unit_info.cpp`.
   Every fix checks the expected bytes; when something doesn't match, it skips the fix and
   writes the reason to `logs\LocoFix.log` of the game folder. The library works only with the exe
   from 2003-10-07 (date in the PE header).

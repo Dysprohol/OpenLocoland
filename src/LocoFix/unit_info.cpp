@@ -30,6 +30,10 @@ constexpr size_t O_VID = 0x1c, O_FLAGS = 0x28, V_NVID = 4, V_FLAGS = 0x14;
 // dragon-fly 268, the bird 416, the winter hornet 422, the fish shoal 418, the golem 409, the tornado 421, the pumpkin
 // 545, the polar bears 511-514 (the maintainer: "the mobs' bars out, all of them", 2026-12-19)
 constexpr int NO_BAR[] = {169, 268, 409, 416, 418, 421, 422, 511, 512, 513, 514, 545};
+// and by class, whatever the VID (a mod's too): the civil robots (20 - miners, engineers, the ones on parade: they do not
+// fight; the maintainer: "the robots that do not attack have bars, though they do not matter", 2026-12-19) and the
+// creatures (25)
+constexpr int V_CLASS = 0x10, B_CIV_ROBOT = 20, B_CREATURE = 25;
 constexpr uint32_t VID_HIDDEN = 0x20000;   // drawn only for its own side (a mine on the rails)
 
 constexpr uintptr_t ARMY_TEST = 0x44c25d;   // mov ecx,[esi+0x28] ... cmp al,2 / jge 0x44c625 ... the hidden test
@@ -56,6 +60,8 @@ extern "C" int __cdecl unit_info_drawn(const uint8_t* unit) {
     const uint8_t* vid = at<const uint8_t*>(unit, O_VID);
     for (int n : NO_BAR)
         if (at<int>(vid, V_NVID) == n) return 0;
+    const int c = at<int>(vid, V_CLASS);
+    if (c == B_CIV_ROBOT || c == B_CREATURE) return 0;
     if (!(at<uint32_t>(vid, V_FLAGS) & VID_HIDDEN)) return 1;
     return army_sees_hidden(viewer, army) ? 1 : 0;
 }
