@@ -406,8 +406,11 @@ struct AiKnobs {
     // PASS_RED_LIGHTS (red_lights.cpp): the armies whose trains pass the one-way lines (bit n: army n;
     // the editor sets 4, the neutrals, and 8, the pirates - a train's panel, one rule for the army)
     int red_lights = 0;
-    // NEUTRAL_TRAINS: the enemy's guns take neutral trains as targets (script SetEnemyCanAttackNeutralTrains,
-    // World flags 2 - Object_FindTarget, factions.cpp may_target); 0: only once a neutral answers them
+    // NEUTRAL TRAINS, how the enemy's guns stand to the neutrals' trains (army_roles.cpp army_target_rule): 0 ONLY WHEN
+    // HIT - only once a neutral answers them (no line in the script); 1 FIRES - they take them as targets
+    // (`#define NEUTRAL_TRAINS 1`: script SetEnemyCanAttackNeutralTrains, World flags 2); 2 NEVER - they never do
+    // (`#define NEUTRAL_TRAINS_NEVER 1`, a name of its own: a game older than it reads the map as ONLY WHEN HIT,
+    // where the runner's `#ifdef NEUTRAL_TRAINS` would have made it FIRES)
     int neutral_trains = 0;
     // FACTIONS_PEACEFUL (factions.cpp): the armies that answer only whoever attacks them (bit n: army n) -
     // the neutrals (4) by default, the pirates (8) fight all sides; a neutral's or a pirate's panel sets it

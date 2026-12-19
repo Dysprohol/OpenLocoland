@@ -917,6 +917,19 @@ float knob_choice(float y, const char* key, const char* english, const char* nam
     return knob_rows(y, key, english, name, note_key, note);
 }
 
+// A knob of more choices than fit beside its label: the label alone, the choices on the second row.
+float knob_choice_below(float y, const char* key, const char* english,
+                        const std::vector<std::pair<std::string, std::function<void()>>>& choices, int current, const char* note_key,
+                        const char* note) {
+    std::vector<RowItem> items;
+    for (size_t i = 0; i < choices.size(); ++i) items.push_back({choices[i].first, static_cast<int>(i) == current, choices[i].second, nullptr, i ? g_cw : 0});
+    const float x = g_px + LEFT + 2 * g_cw;
+    put(g_px + LEFT, y, ui_text(key, english));
+    choices_row(x, x, y + ROW, items);
+    put(x, y + 2 * ROW, fit(paren(ui_text(note_key, note)), x, y + 2 * ROW));
+    return y + 3 * ROW + 4;
+}
+
 void draw_ai() {
     const AiKnobs ai = mission_factories().ai;
     g_ai_page = (std::max)(0, (std::min)(g_ai_page, AI_PAGES - 1));
@@ -952,11 +965,14 @@ void draw_ai() {
                          {ui_text("WordNo", "NO"), [] { change_ai([](AiKnobs& a) { a.clever = 0; }); }}},
                         ai.clever ? 0 : 1, runs() ? "AiCleverNote" : "AiCleverArrivals",
                         runs() ? "THE ENGINE'S, WITH THE WEAPONS' RANGE" : "ONLY IN A MAP WITH ARRIVALS");
-        y = knob_choice(y, "AiNeutralTrains", "NEUTRAL TRAINS:", "SETENEMYCANATTACKNEUTRALTRAINS",
-                        {{ui_text("AiNeutralHit", "FIRES"), [] { change_ai([](AiKnobs& a) { a.neutral_trains = 1; }); }},
-                         {ui_text("AiNeutralSpare", "ONLY WHEN HIT"), [] { change_ai([](AiKnobs& a) { a.neutral_trains = 0; }); }}},
-                        ai.neutral_trains ? 0 : 1, runs() ? "AiNeutralNote" : "AiCleverArrivals",
-                        runs() ? "THE ENEMY'S GUNS TAKE NEUTRAL TRAINS AS TARGETS" : "ONLY IN A MAP WITH ARRIVALS");
+        // three choices do not fit beside the label in every language (46 characters a row): they take the knob's
+        // second row, where the others name their script switch - this one is no single switch (NEVER is ours)
+        y = knob_choice_below(y, "AiNeutralTrains", "NEUTRAL TRAINS:",
+                              {{ui_text("AiNeutralHit", "FIRES"), [] { change_ai([](AiKnobs& a) { a.neutral_trains = 1; }); }},
+                               {ui_text("AiNeutralSpare", "ONLY WHEN HIT"), [] { change_ai([](AiKnobs& a) { a.neutral_trains = 0; }); }},
+                               {ui_text("CtxFiresNever", "NEVER"), [] { change_ai([](AiKnobs& a) { a.neutral_trains = 2; }); }}},
+                              ai.neutral_trains == 1 ? 0 : ai.neutral_trains == 2 ? 2 : 1, runs() ? "AiNeutralNote" : "AiCleverArrivals",
+                              runs() ? "THE ENEMY'S GUNS TAKE NEUTRAL TRAINS AS TARGETS" : "ONLY IN A MAP WITH ARRIVALS");
         y = knob_number(y, "AiAllAttack", "ALL ATTACK:", "STG_DESTROY_TIME", ui_printf(ui_format("AiMinutes", "%d MIN"), ai.all_attack),
                         [](int by) { change_ai([by](AiKnobs& a) { a.all_attack = (std::max)(0, a.all_attack + by); }); }, "AiAllAttackNote",
                         "ONLY MISSION 2 READS IT: NO EFFECT HERE");

@@ -32,6 +32,10 @@
 //    locomotive, a building) takes no grudge: it cannot answer, so no hit makes it a target, neither
 //    a stray shell's nor one aimed at it. Before 2026-12-18 it took one, and cars standing as
 //    decoration beside a fight were shot to pieces by the side whose shell had touched them.
+//  - the neutrals' trains (the editor's NEUTRAL TRAINS): the roles' table answers for them as for any pair - the
+//    computer's army that builds and attacks toward nobody's army (army_roles.cpp army_target_rule): the map's value
+//    (FIRES the script's switch, ONLY WHEN HIT the pair's stance, NEVER `#define NEUTRAL_TRAINS_NEVER 1`) and, before
+//    it, a train's own (its panel's THE ENEMY:, train_stance.h), which may_target looks up here and passes in.
 // The original's table has no army that Answers, so a map without FACTIONS runs the engine's test exactly
 // and records no grudges.
 //
@@ -176,16 +180,36 @@ void __cdecl note_hit(void* target, void* source) {
 constexpr int VID_CRATE = 169;
 constexpr int B_ENGINE = 0x15;   // a train's car
 
+// A neutral train's own NEUTRAL TRAINS (train_stance.cpp names its cars as the level loads; an entry goes with its
+// object, as a grudge does - factions_object_deleted): an ArmyStance, which army_target_rule takes before the map's.
+std::unordered_map<void*, int> g_own_stance;
+
+// The train's car a candidate is, or rides on (a combat car's turret holds its car's grudge and its car's NEUTRAL
+// TRAINS), of the candidate's own army; else nullptr.
+void* carrier_car(void* o) {
+    const int side = army(o);
+    for (int depth = 0; o && depth < 4; ++depth, o = at<void*>(o, O_UPLINK))
+        if (army(o) == side && at<int>(at<void*>(o, O_VID), V_CLASS) == B_ENGINE) return o;
+    return nullptr;
+}
+
 // Object_FindTarget's army test: 1 when `shooter` may take `target` (see above). Per candidate of every unit that
 // looks for a target: a few reads of the two objects and one of the roles' table; the grudges are looked up only
-// for a pair that does not fire on its own, and only while the level has any.
+// for a pair that does not fire on its own, and only while the level has any; a train's own value only while the
+// level has one.
 int __cdecl may_target(void* shooter, void* target) {
     const int from = army(shooter), to = army(target);
     void* vid = at<void*>(target, O_VID);
     void* own = at<void*>(shooter, O_VID);
     const bool any_army = (at<uint32_t>(at<void*>(own, V_WEAPON), W_FLAGS) & 0x80) != 0;
     if (at<uint32_t>(vid, V_FLAGS) & 0x20000) return 0;   // hidden (a mine on the rails): nobody's target
-    switch (army_target_rule(from, to, any_army, at<int>(own, 4) == VID_CRATE, at<int>(vid, V_CLASS) == B_ENGINE)) {   // Vid.nvid
+    void* car = carrier_car(target);
+    int stance = -1;
+    if (car && !g_own_stance.empty()) {
+        const auto it = g_own_stance.find(car);
+        if (it != g_own_stance.end()) stance = it->second;
+    }
+    switch (army_target_rule(from, to, any_army, at<int>(own, 4) == VID_CRATE, car == target, stance, car != nullptr)) {   // Vid.nvid
     case ArmyTarget::Yes: return 1;
     case ArmyTarget::ShooterGrudge: return !g_grudges.empty() && holds_grudge(shooter, to);
     case ArmyTarget::TargetGrudge: return !g_grudges.empty() && holds_grudge(target, from);
@@ -320,10 +344,23 @@ bool engine_neutral_trains() {
 bool factions_army_test() { return g_army_test_taken; }
 bool factions_enemy_tests() { return g_enemy_tests_taken; }
 
-void factions_object_deleted(void* object) { g_grudges.erase(object); }
+void factions_object_deleted(void* object) {
+    g_grudges.erase(object);
+    g_own_stance.erase(object);
+}
 
-// frame_limit.cpp's Level_Load wrapper, before a level loads: no grudge outlives its level.
-void factions_level_loading() { g_grudges.clear(); }
+// train_stance.cpp, after a level that is played is loaded: a neutral train's car with its train's own NEUTRAL TRAINS
+// (train_stance.h: 1 FIRES, 2 ONLY WHEN HIT, 3 NEVER), on a map of the editor's rules.
+void factions_train_stance(void* car, int value) {
+    if (!army_roles_editor_rules() || !car || value < 1 || value > 3) return;
+    g_own_stance[car] = static_cast<int>(value == 1 ? ArmyStance::Fires : value == 2 ? ArmyStance::Answers : ArmyStance::Never);
+}
+
+// frame_limit.cpp's Level_Load wrapper, before a level loads: no grudge and no train's own value outlives its level.
+void factions_level_loading() {
+    g_grudges.clear();
+    g_own_stance.clear();
+}
 
 void install_factions() {
     // mov ecx,[edi+0x28] / mov eax,[esi+0x28] / mov ebp,ecx / xor ebp,eax / test ebp,0xc00 / jne +0x13

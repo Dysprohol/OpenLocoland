@@ -4288,6 +4288,63 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       glow test's bytes are marked now, the two unjustified ones are gone - one removed with its test, one counted;
       new are the shape of the authors' own citadel in two places, the engine's count of a kind per army in
       `ArmyVid`, and a wrong army's number the match's random test sends on purpose).
+  407. Editor: NEUTRAL TRAINS can be set on every map (a player's report of 2026-12-18: the setting sat only on the AI
+      screen of an enemy factory, so a map without one had nowhere to set it and stayed at ONLY WHEN HIT). Mission
+      settings, the ENEMY page, has it under ATTACKERS: NEUTRAL TRAINS: [FIRES] [ONLY WHEN HIT] - the same value as the
+      factory's screen (`AiKnobs.neutral_trains`), a step of the history from either place, saved in the same form
+      (`#define NEUTRAL_TRAINS 1`, which the runner turns into `SetEnemyCanAttackNeutralTrains(1)`); nothing in the
+      saving or the runner changed. In the test rig, the sandbox map with its enemy factory deleted, five neutral cars
+      of crates 71 px beside the standing enemy train, two minutes: left alone or set back to ONLY WHEN HIT the script
+      has no such line and the five cars stand at 100 hit points; at FIRES it has the line and the cars are gone after
+      15, 23, 25, 33 and 41 s. With the factory there, FIRES set on its AI screen by the build before, by this one, and
+      on the new page gives the same script byte for byte, and each place shows what the other set. The label is the
+      page's longest, so its values' column starts 14 px further right ([PLAN...] goes under 2 TRAINS). It was first
+      tried as a row of a neutral car's panel: that panel is full at 1024x768 (editor-mission.md).
+  408. Setup: an update keeps a `Locoland.cfg` the player changed (setup.md, beside the lists of 398, which left it
+      "still ours and overwritten"). It is the original's settings file the game reads at its start - the first
+      resolution, the start dialog, `DebugMode` - and every update wrote ours over it. Now (`PLAYER_SETTINGS`,
+      `merge_player_settings` in build.py; Setup merges in its work folder before it puts the files in, as for
+      `maps\pvp.lst`): a file still byte for byte a version we shipped (one so far, its SHA-256 listed) is replaced
+      by ours; a changed one stays as it is, every line and value, and gets only a key or a section a version of ours
+      brings new - a key the player commented out stays out, a changed default of ours never replaces their value;
+      an install into an empty folder writes ours. The uninstall is as it was (the file goes as the game's own).
+      `tools/test_player_lists.py` has the cases: unchanged, another resolution, LF line ends, a version of ours
+      with a new key and a new section, the second update writing nothing, Setup's own way.
+  409. Editor: NEUTRAL TRAINS has a third value, NEVER (the maintainer on seeing 407's page: "where is the NO FIRE
+      option?"): [FIRES] [ONLY WHEN HIT] [NEVER], on Mission settings' ENEMY page and the enemy factory's AI screen,
+      one value. At NEVER no gun of the enemy takes a neutral train's car or its turret as a target on its own - not
+      one its shell has hit, not an armed one that fires at it (the neutral still answers; "never" means never, an
+      author who wants that fight picks one of the other two); an explosion beside the train damages it as before.
+      Stored as `#define NEUTRAL_TRAINS_NEVER 1`, read by factions.cpp as the level loads; no line is ONLY WHEN HIT
+      and `#define NEUTRAL_TRAINS 1` FIRES, as before. A name of its own, not `NEUTRAL_TRAINS 2`: the runner's
+      `#ifdef NEUTRAL_TRAINS` would make a game older than this read NEVER as FIRES; with its own name an older
+      game runs the map as ONLY WHEN HIT and an older editor keeps the line. The rule is one function,
+      `enemy_stance` (ANSWERS / FIGHTS / NEVER), which `may_target` asks; not asked in a network match.
+      With the armies' roles (404) it rides on their table: `#define NEUTRAL_TRAINS_NEVER 1` is read with the
+      table's lines (`army_rules_read`), and `army_target_rule` answers NEVER for the pairs of `neutral_trains` - the
+      computer's army that builds and attacks toward nobody's army -, FIRES being the table's `trains` (the script's
+      switch) and ONLY WHEN HIT the pair's stance; `enemy_stance` is gone into it, no army's number is tested.
+      `tools/test_factions.py`: 825 checks (NEVER with and without a hit, armed and unarmed, a turret, the
+      engine's switch on as well, a weapon of every army, the other armies' guns and a match as before).
+  410. Editor: a neutral train can have its own NEUTRAL TRAINS (the maintainer: "why can it still not be set per train
+      as well?"). A neutral car's panel has THE ENEMY: [AS MAP] [FIRES] [ONLY WHEN HIT] [NEVER] - one value for the
+      train, set on any of its cars, a step of the history; only on a car of the neutrals of an editor's map. The rule
+      stays one function: factions.cpp's `enemy_stance` asks the car's own value first, then the map's (409). Kept in
+      each car's command stack, `{ACT_TRAIN_STANCE 175, value, 0, "Stnc"}` (`train_stance.cpp`), as a car's life is
+      kept (253): the map's file saves it, the script has no line of it, a car without it is AS MAP - old maps are
+      unchanged. As a level that is played loads, `frame_limit.cpp`'s Level_Load wrapper (where unit_state's runs)
+      calls `train_stance_level_loaded`, which names the cars to factions.cpp and takes the command out of the stack.
+      A game older than this runs such a map with the map's value (in the test rig: no crash, both trains as the map).
+      Not reached: a train built again in a factory (the map's value), a match (not asked). The object panels' rows
+      are now as high as the room lets them be (`context_shape`): a car's panel of 15 rows ends at the tool's rows,
+      38 px a row at 1024x768 and 25 px at 800x600 (before, its 13 rows of 41 px already ran over the tool's rows).
+      In the test rig, a map at ONLY WHEN HIT with the enemy factory deleted, two neutral trains beside the standing
+      enemy train: the one at NEVER (a combat car and a car of crates; the combat car was hit and answers) untouched
+      for two minutes, the one at FIRES gone after 12 and 13 s; the map opened again shows NEVER on the panel.
+      `tools/test_factions.py`: 835 checks.
+      With the armies' roles (404) the train's value is the `own` argument of the table's `army_target_rule`
+      (`may_target` looks it up for the car a target is or rides on), taken before the map's for a pair of
+      `neutral_trains`; the panel's row shows for a car of nobody's army (`army_role(..).control`), not of army 2.
   Every fix checks the expected bytes; when something doesn't match, it skips the fix and
   writes the reason to `logs\LocoFix.log` of the game folder. The library works only with the exe
   from 2003-10-07 (date in the PE header).

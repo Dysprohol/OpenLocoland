@@ -139,17 +139,26 @@ void check(bool ok, const char* format, ...) {
 
 // a new level: `factions` the map has FACTIONS, `mask` its FACTIONS_PEACEFUL, `trains` NEUTRAL TRAINS at FIRES
 // (World flags 2), `match` a network match
+ArmyMapRules g_level_rules;
 void level(bool factions, unsigned mask, bool trains = false, bool match = false) {
     g_objects.clear();
     g_units.clear();
     g_grudges.clear();
     g_grudge_lines = 0;
+    g_own_stance.clear();
     g_mp = match;
     at<uint32_t>(g_test_world, WORLD_FLAGS) = trains ? 2u : 0u;
     ArmyMapRules rules;   // the map's lines, as the roles' table reads them
     rules.factions = factions;
     rules.peaceful = factions ? mask : 4;
+    g_level_rules = rules;
     army_roles_set(rules);
+}
+
+// the level's NEUTRAL TRAINS at NEVER (`#define NEUTRAL_TRAINS_NEVER 1`) or not, the table computed again
+void trains_never(bool on) {
+    g_level_rules.trains_never = on;
+    army_roles_set(g_level_rules);
 }
 
 // the level becomes a network match: the roles are computed again, as when its players are known
@@ -265,6 +274,95 @@ void the_settings() {
         check(may_target(red.turret, crates) && !may_target(red.turret, house) && !may_target(green.turret, crates), "NEUTRAL TRAINS: FIRES");
         match_starts();
         check(!may_target(red.turret, crates), "NEUTRAL TRAINS: FIRES in a match");
+    }
+    // a train's own NEUTRAL TRAINS before the map's: on a map at ONLY WHEN HIT one train NEVER, one FIRES, one without
+    // a value; then the same trains with the map at NEVER and at FIRES; an entry goes with its object
+    {
+        level(true, 4);
+        const GunCar never = gun_car(2, 100, 0), fires = gun_car(2, 150, 0), plain = gun_car(2, 200, 0), hit = gun_car(2, 250, 0);
+        const GunCar red = gun_car(1, 0, 0), green = gun_car(0, 0, 50);
+        void* crates = object(V_CAR, 2, 120, 0);
+        factions_train_stance(never.car, 3);
+        factions_train_stance(fires.car, 1);
+        factions_train_stance(crates, 1);
+        factions_train_stance(hit.car, 2);
+        factions_train_stance(plain.car, 0);
+        check(g_own_stance.size() == 4, "own values: four cars named, none for a car as the map");
+        check(!may_target(red.turret, never.car) && may_target(red.turret, fires.car) && may_target(red.turret, crates) &&
+                  !may_target(red.turret, plain.car) && !may_target(red.turret, hit.car),
+              "own values on a map at ONLY WHEN HIT, no hit");
+        check(!may_target(green.turret, fires.car) && !may_target(green.turret, never.car), "own values are the enemy's: the player's guns as before");
+        note_hit(never.car, shell(1));
+        note_hit(plain.car, shell(1));
+        note_hit(hit.car, shell(1));
+        check(!may_target(red.turret, never.car) && !may_target(red.turret, never.turret) && may_target(never.turret, red.car),
+              "own NEVER after a hit: it answers, the enemy takes neither the car nor its turret");
+        check(may_target(red.turret, plain.car) && may_target(red.turret, hit.car), "the others after a hit: targets");
+        trains_never(true);   // the map at NEVER
+        check(!may_target(red.turret, never.car) && may_target(red.turret, fires.car) && may_target(red.turret, crates) &&
+                  !may_target(red.turret, plain.car) && may_target(red.turret, hit.car),
+              "own values on a map at NEVER: FIRES and ONLY WHEN HIT (hit) are the trains' own, the train without a value never");
+        trains_never(false);
+        at<uint32_t>(g_test_world, WORLD_FLAGS) = 2;   // the map at FIRES
+        void* spared = object(V_CAR, 2, 300, 0);
+        void* other = object(V_CAR, 2, 320, 0);
+        factions_train_stance(spared, 2);
+        check(!may_target(red.turret, never.car) && !may_target(red.turret, spared) && may_target(red.turret, other),
+              "own values on a map at FIRES: NEVER and ONLY WHEN HIT (no hit) are spared, a car without a value is not");
+        match_starts();
+        check(!may_target(red.turret, crates) && !may_target(red.turret, spared) && may_target(red.turret, never.car), "own values in a match: not asked, the grudges alone");
+        g_mp = false;
+        army_roles_players_changed();
+        factions_object_deleted(never.car);
+        factions_object_deleted(fires.car);
+        check(g_own_stance.size() == 3 && may_target(red.turret, never.car), "an own value goes with its object");
+        level(false, 4);
+        void* car = object(V_CAR, 2, 100, 0);
+        factions_train_stance(car, 3);
+        check(g_own_stance.empty(), "a map without FACTIONS: no own values");
+    }
+    {   // ONLY WHEN HIT: the turret of an armed car that was hit is a target with its car (what NEVER takes away below)
+        level(true, 4);
+        const GunCar yellow = gun_car(2, 150, 0), red = gun_car(1, 0, 0);
+        check(!may_target(red.turret, yellow.turret), "ONLY WHEN HIT: a turret, no hit");
+        note_hit(yellow.car, shell(1));
+        check(may_target(red.turret, yellow.turret) && may_target(red.turret, yellow.car), "ONLY WHEN HIT: the car and its turret after the hit");
+    }
+    // NEUTRAL TRAINS at NEVER: no gun of the enemy takes a car of the neutrals - not an unarmed one, not an armed one
+    // it has hit (the car holds its grudge and answers; the enemy does not fire back), not with the engine's switch
+    // on as well, not with a weapon that fires at every army. The rest is as without it: the neutrals' guns on the
+    // ground and their buildings, the player's and the pirates' guns, a match (army 1 is a player there)
+    for (const bool trains : {false, true}) {
+        level(true, 4, trains);
+        trains_never(true);
+        void* crates = object(V_CAR, 2, 100, 0);
+        void* tower = object(V_GUN, 2, 120, 0);
+        const GunCar yellow = gun_car(2, 150, 0), red = gun_car(1, 0, 0), green = gun_car(0, 0, 50), black = gun_car(3, 50, 50);
+        void* any = object(V_GUN_ANY, 1, 0, 20);
+        check(!may_target(red.turret, crates) && !may_target(red.turret, yellow.car), "NEUTRAL TRAINS: NEVER, no hit (switch %d)", trains);
+        note_hit(crates, shell(1));
+        note_hit(yellow.car, shell(1));
+        check(holds_grudge(yellow.car, 1) && may_target(yellow.turret, red.car), "NEVER: the armed car that was hit still answers (switch %d)", trains);
+        check(!may_target(red.turret, crates) && !may_target(red.turret, yellow.car) && !may_target(any, yellow.car),
+              "NEVER: the enemy's guns take no car of the neutrals, hit or not (switch %d)", trains);
+        check(!may_target(red.turret, yellow.turret) && !may_target(any, yellow.turret), "NEVER: nor the turret of a car that was hit (switch %d)", trains);
+        check(holds_grudge(tower, 1) && may_target(red.turret, tower), "NEVER: a neutral gun on the ground that answers is fought as before");
+        check(may_target(black.turret, crates) && may_target(black.turret, yellow.car), "NEVER: the pirates' guns as before");
+        check(!may_target(green.turret, yellow.car), "NEVER: the player's guns, no hit of theirs");
+        note_hit(yellow.car, shell(0));
+        check(may_target(green.turret, yellow.car) && !may_target(green.turret, crates), "NEVER: the player's guns after their hit, as before");
+        match_starts();
+        check(may_target(red.turret, yellow.car) && !may_target(red.turret, crates), "NEVER in a match: army 1 is a player, the grudges alone");
+    }
+    {   // the neutrals in a fight with every side, the enemy at NEVER: its guns still take no car of theirs
+        level(true, 0);
+        trains_never(true);
+        void* crates = object(V_CAR, 2, 100, 0);
+        void* house = object(V_HOUSE, 2, 120, 0);
+        const GunCar yellow = gun_car(2, 150, 0), red = gun_car(1, 0, 0), green = gun_car(0, 0, 50);
+        check(!may_target(red.turret, crates) && !may_target(red.turret, yellow.car) && may_target(red.turret, house) &&
+                  may_target(yellow.turret, red.car) && may_target(green.turret, crates),
+              "NEVER with the neutrals against all sides");
     }
     // the neutrals in a fight with every side: every army's guns take them, armed or not; a hit records nothing
     {

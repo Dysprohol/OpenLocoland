@@ -11,6 +11,16 @@ maps\pvp.lst), without the game:
 - Setup's own way (installer.commit: built into a work folder, then put in): a fresh install, an update over a
   player's line, a second update that writes nothing, an older list of ours replaced.
 
+And of the settings file a player may change (build.py PLAYER_SETTINGS, merge_player_settings: Locoland.cfg):
+
+- no file, ours or a version we shipped: ours; the repository's file is one of the versions listed as shipped;
+- a changed file (another resolution) stays byte for byte while ours brings nothing new, with any line ends;
+- a version of ours with a new key and a new section: the key goes after the last line of their section, the section
+  to the end, in their line ends; their values, their comments and a key they commented out stay; the merge of its
+  own result changes nothing;
+- copy_settings into a folder and Setup's own way: a fresh install, an update over a changed file that is not
+  written at all, an update over an untouched older one that is replaced.
+
     python tools\test_player_lists.py
 """
 import hashlib
@@ -33,6 +43,10 @@ HEAD = (b"; The maps a network match (HOST GAME on the MULTIPLAYER page) can be 
         b"the first is chosen at the start.\r\n")
 OLD = HEAD + b"maps\\permafrost\\permafrost.map = PERMAFROST\r\nmaps\\sandbox\\sandbox.map = SANDBOX\r\n"
 
+CFG = "Locoland.cfg"
+CFG_KNOWN = build.PLAYER_SETTINGS[CFG]
+CFG_OURS = open(os.path.join(REPO, "game", CFG), "rb").read()
+
 failures = []
 checks = [0]
 
@@ -46,6 +60,95 @@ def check(ok, what):
 
 def merge(theirs, ours=OURS):
     return build.merge_player_list(ours, theirs, KNOWN["shipped"], KNOWN["titles"])
+
+
+def merge_cfg(theirs, ours=CFG_OURS, shipped=None):
+    return build.merge_player_settings(ours, theirs, CFG_KNOWN["shipped"] if shipped is None else shipped)
+
+
+def settings():
+    check(hashlib.sha256(CFG_OURS).hexdigest() in CFG_KNOWN["shipped"],
+          "the repository's Locoland.cfg is not among PLAYER_SETTINGS' shipped versions (add its SHA-256)")
+    check(b"DefaultScreenX=1024\r\n" in CFG_OURS and b"[graph]" in CFG_OURS, "the repository's Locoland.cfg: its resolution line")
+    # never changed: ours
+    check(merge_cfg(None) == CFG_OURS, "settings, no file: ours")
+    check(merge_cfg(CFG_OURS) == CFG_OURS, "settings, ours: ours")
+    older = CFG_OURS.replace(b"Title=Locoland v 1.02", b"Title=Locoland v 1.01")
+    check(merge_cfg(older, shipped={hashlib.sha256(older).hexdigest()}) == CFG_OURS, "settings, an older shipped version: ours")
+    check(merge_cfg(older) == older, "settings, the same file when no version of ours was it: theirs")
+    # the player's resolution: the file stays byte for byte
+    mine = CFG_OURS.replace(b"DefaultScreenX=1024", b"DefaultScreenX=1920").replace(b"DefaultScreenY=768", b"DefaultScreenY=1080")
+    check(mine != CFG_OURS and merge_cfg(mine) == mine, "settings, a changed resolution: kept as it is")
+    lf = mine.replace(b"\r\n", b"\n").rstrip(b"\n") + b"\n; my note \xa3\xbf"
+    check(merge_cfg(lf) == lf, "settings, LF, no last line end, their comment and bytes: kept as it is")
+    # a version of ours with a new key in a section of theirs, a new section, another default
+    ours_new = CFG_OURS.replace(b"DefaultColorBPP=16\r\n", b"DefaultColorBPP=32\r\nVSync=1\r\n") + b"\r\n[net]\r\nPort=7777\r\n"
+    got = merge_cfg(mine, ours_new)
+    want = mine.replace(b"FontSizeY=8\r\n", b"FontSizeY=8\r\nVSync=1\r\n") + b"\r\n[net]\r\nPort=7777\r\n"
+    check(got == want, f"settings, our new key and section added, theirs unchanged: {got!r}")
+    check(b"DefaultScreenX=1920" in got and b"DefaultColorBPP=16" in got and b"DefaultColorBPP=32" not in got,
+          "settings: their values stay, a changed default of ours is not put in")
+    check(merge_cfg(got, ours_new) == got, "settings: the second update changes nothing")
+    got = merge_cfg(lf, ours_new)
+    want = lf.replace(b"FontSizeY=8\n", b"FontSizeY=8\nVSync=1\n") + b"\n\n[net]\nPort=7777"
+    check(got == want, f"settings, LF: the new lines in their line ends: {got!r}")
+    check(merge_cfg(got, ours_new) == got, "settings, LF: the second update changes nothing")
+    # a key they switched off with a comment, a section in other letters, a key of ours they took away
+    off = mine.replace(b"StartDialog=1\r\n", b";StartDialog=1\r\n").replace(b"[graph]", b"[GRAPH]")
+    got = merge_cfg(off, ours_new)
+    check(got.count(b"StartDialog=1") == 1 and b";StartDialog=1" in got and got.count(b"VSync=1") == 1 and b"[graph]" not in got,
+          f"settings: a key commented out stays out, the section found in any letters: {got!r}")
+    gone = mine.replace(b"Font=Courier New\r\n", b"")
+    got = merge_cfg(gone)
+    check(got == gone.replace(b"FontSizeY=8\r\n", b"FontSizeY=8\r\nFont=Courier New\r\n"),
+          f"settings: a key of ours they deleted comes back at the section's end, nothing else moves: {got!r}")
+    for theirs in (mine, lf, off, gone):   # nothing of theirs is ever lost
+        got = merge_cfg(theirs, ours_new)
+        kept = [line for line in theirs.replace(b"\r\n", b"\n").split(b"\n") if line]
+        out = got.replace(b"\r\n", b"\n").split(b"\n")
+        check(all(line in out for line in kept) and [l for l in out if l in kept] == kept, "settings: every line of theirs stays, in its order")
+    # copy_settings into a folder as an update does
+    folder = tempfile.mkdtemp(prefix="cfg_")
+    try:
+        src = os.path.join(folder, "ours.cfg")
+        dst = os.path.join(folder, "game", CFG)
+        os.makedirs(os.path.dirname(dst))
+        open(src, "wb").write(CFG_OURS)
+        counter = [0]
+        build.copy_settings(src, dst, CFG, counter)
+        check(open(dst, "rb").read() == CFG_OURS and counter[0] == 1, "settings, a new install: ours written")
+        open(dst, "wb").write(mine)
+        build.copy_settings(src, dst, CFG, counter)
+        check(open(dst, "rb").read() == mine and counter[0] == 1, "settings, an update: theirs kept, nothing written")
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+    # Setup's way (installer.commit)
+    import installer
+    target = tempfile.mkdtemp(prefix="cfg_setup_")
+    try:
+        dst = os.path.join(target, CFG)
+
+        def update(before, ours=CFG_OURS):
+            staged = installer.new_stage(target)
+            open(os.path.join(staged, CFG), "wb").write(ours)
+            if before is not None:
+                open(dst, "wb").write(before)
+            when = os.stat(dst).st_mtime_ns if os.path.isfile(dst) else None
+            installer.commit(target, staged, "test", {})
+            return open(dst, "rb").read(), when is not None and os.stat(dst).st_mtime_ns == when
+
+        got, _ = update(None)
+        check(got == CFG_OURS, f"Setup, settings, a fresh install: ours: {got!r}")
+        got, untouched = update(mine)
+        check(got == mine and untouched, f"Setup, settings, an update over a changed file: kept, not written ({untouched}): {got!r}")
+        got, _ = update(mine, ours_new)
+        check(got == mine.replace(b"FontSizeY=8\r\n", b"FontSizeY=8\r\nVSync=1\r\n") + b"\r\n[net]\r\nPort=7777\r\n",
+              f"Setup, settings, a version with new keys: added to theirs: {got!r}")
+        got, _ = update(CFG_OURS, ours_new)
+        check(got == ours_new, f"Setup, settings, an untouched file of an older version: replaced: {got!r}")
+        check(not os.path.exists(installer.work_folder(target)), "Setup, settings: the work folder removed")
+    finally:
+        shutil.rmtree(target, ignore_errors=True)
 
 
 def main():
@@ -129,6 +232,7 @@ def main():
         check(not os.path.exists(installer.work_folder(target)), "Setup: the work folder removed")
     finally:
         shutil.rmtree(target, ignore_errors=True)
+    settings()
     print(f"{checks[0]} checks, {len(failures)} failed")
     print("all passed" if not failures else "FAILED")
     return 1 if failures else 0

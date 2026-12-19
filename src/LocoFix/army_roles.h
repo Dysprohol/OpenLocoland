@@ -53,6 +53,9 @@ struct ArmyRole {
                                // and attacks, at nobody's trains)
     unsigned attacks = 0;      // bit b: its player's right click attacks army b's objects (the attack cursor). 0
                                // for an army without a player
+    unsigned neutral_trains = 0;  // bit b: army b's trains are its "neutral trains" - the editor's NEUTRAL TRAINS (the
+                               // map's, a train's own) says how it treats them: the computer that builds and attacks
+                               // toward nobody's army (the original's army 1 toward army 2), as `trains`
     unsigned train_clicks = 0; // bit b: its player's right click attacks army b's trains though no other object
                                // of b's (the original: the neutrals' trains). Only on a map without a table of its
                                // own: with one the click follows the stance - NEVER stops it, anything else is
@@ -109,10 +112,15 @@ bool army_roles_editor_rules();           // the level's map has the editor's fi
 //   crate          the shooter is the money crate: no side in a fight, it keeps the engine's test
 //   train          the target is a train's car (the table's `trains`; whether the level's script lets the
 //                  computer's guns take nobody's trains - SetEnemyCanAttackNeutralTrains - this module asks itself)
+//   own            for a pair of `neutral_trains`: the train's own NEUTRAL TRAINS (an ArmyStance; -1 none: the map's)
+//   rides          the target is a train's car or rides on one (a combat car's turret)
+// A pair of `neutral_trains`, its target a train's (rides): the train's own value, else the map's NEUTRAL TRAINS -
+// NEVER no (whatever was hit, a weapon for every army too), FIRES yes for the car itself (the turret as the pair's
+// stance), ONLY WHEN HIT the pair's stance without the script's switch; the map's FIRES is that switch.
 // ShooterGrudge / TargetGrudge: yes when the shooter holds a grudge against the target's army (ANSWERS) / the target
 // against the shooter's (Counters) - the caller keeps the grudges. NEVER is no, whatever was hit.
 enum class ArmyTarget : int { No = 0, Yes = 1, ShooterGrudge = 2, TargetGrudge = 3 };
-ArmyTarget army_target_rule(int from, int to, bool any_army, bool crate, bool train);
+ArmyTarget army_target_rule(int from, int to, bool any_army, bool crate, bool train, int own = -1, bool rides = false);
 
 // What a map's script says about its armies: the lines this module reads as the level loads. The scripts themselves
 // never read them (the game's compiler ends a skipped #ifdef at the first #endif inside it): they ask ArmyRole.
@@ -140,9 +148,13 @@ ArmyTarget army_target_rule(int from, int to, bool any_army, bool crate, bool tr
 // A map without a table has the original roles, with the editor's FACTIONS / FACTIONS_PEACEFUL where it has them:
 //   #define FACTIONS 1             the editor's fight rules (every map the editor saves)
 //   #define FACTIONS_PEACEFUL <m>  bit n: army n answers only whoever attacks it (4 without the line)
+//   #define NEUTRAL_TRAINS_NEVER 1 the editor's NEUTRAL TRAINS at NEVER: the pairs of `neutral_trains` never take
+//                                  those trains (FIRES is the script's switch, `#define NEUTRAL_TRAINS 1`; ONLY WHEN
+//                                  HIT no line), with or without a table
 struct ArmyMapRules {
     bool factions = false;
     unsigned peaceful = 4;
+    bool trains_never = false;                   // NEUTRAL_TRAINS_NEVER
     bool table = false;                          // the map has ROLE_ARMY lines
     int role[ARMY_COUNT] = {-1, -1, -1, -1};     // ROLE_ARMY<n>, -1 without a line
     int stance[ARMY_COUNT][ARMY_COUNT] = {{-1, -1, -1, -1}, {-1, -1, -1, -1}, {-1, -1, -1, -1}, {-1, -1, -1, -1}};

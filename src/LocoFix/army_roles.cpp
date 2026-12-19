@@ -190,8 +190,10 @@ void build() {
             // nobody's trains, for the computer that builds and attacks, while the level's script lets it (the
             // original's army 1 at army 2's) - never those of an army the map's own table says NEVER about (an
             // ally's, the author's choice)
-            if (t.role[a].ai == ArmyAI::Full && t.role[b].control == ArmyControl::Nobody && !(rules.table && s == ArmyStance::Never))
-                t.role[a].trains |= bit(b);
+            if (t.role[a].ai == ArmyAI::Full && t.role[b].control == ArmyControl::Nobody) {
+                t.role[a].neutral_trains |= bit(b);   // the editor's NEUTRAL TRAINS: the map's NEVER takes the switch away
+                if (!(rules.table && s == ArmyStance::Never) && !rules.trains_never) t.role[a].trains |= bit(b);
+            }
         }
     for (int a = 0; a < ARMY_COUNT; ++a) {
         ArmyRole& r = t.role[a];
@@ -369,6 +371,7 @@ ArmyMapRules army_rules_read(std::istream& script) {
             while (!trimmed.empty() && (trimmed.back() == '\r' || trimmed.back() == ' ' || trimmed.back() == '\t')) trimmed.pop_back();
             const size_t start = trimmed.find_first_not_of(" \t");
             if (start != std::string::npos && trimmed.compare(start, std::string::npos, "#define FACTIONS 1") == 0) rules.factions = true;
+            if (start != std::string::npos && trimmed.compare(start, std::string::npos, "#define NEUTRAL_TRAINS_NEVER 1") == 0) rules.trains_never = true;
         }
         if (!peaceful_read) {
             const size_t start = line.find_first_not_of(" \t");
@@ -458,8 +461,9 @@ void army_roles_level_loading(const char* map) {
     }
     army_roles_set(rules);
     if (rules.factions || was)
-        patch::log("factions: %s %s, peaceful armies mask %u", map ? map : "?",
-                   rules.factions ? "- the editor's rules (FACTIONS)" : "- the engine's rules", rules.peaceful);
+        patch::log("factions: %s %s, peaceful armies mask %u%s", map ? map : "?",
+                   rules.factions ? "- the editor's rules (FACTIONS)" : "- the engine's rules", rules.peaceful,
+                   rules.trains_never ? ", the enemy never fires at the neutrals' trains" : "");
     // a line of the table that says something this reader does not know is left out and said here: the level
     // plays as if the line were not there (docs/dev/armies.md "A map's own table")
     if (!rules.refused.empty())
@@ -522,12 +526,19 @@ unsigned armies_of(ArmyControl control) {
 
 bool army_roles_editor_rules() { return table().editor_rules; }
 
-ArmyTarget army_target_rule(int from, int to, bool any_army, bool crate, bool train) {
+ArmyTarget army_target_rule(int from, int to, bool any_army, bool crate, bool train, int own, bool rides) {
     if (!in_range(from) || !in_range(to)) return ArmyTarget::No;
     if (from == to && !any_army) return ArmyTarget::No;
     const Table& t = table();
     // the trains of an army it does not fire at, while the level's script lets it (asked only for such a pair)
-    const bool trains = train && has(t.role[from].trains, to) && engine_neutral_trains();
+    bool trains = train && has(t.role[from].trains, to) && engine_neutral_trains();
+    // the editor's NEUTRAL TRAINS: the train's own value, else the map's NEVER; the map's FIRES is `trains` above
+    if (rides && !crate && has(t.role[from].neutral_trains, to)) {
+        const int stance = own >= 0 ? own : g_rules.trains_never ? static_cast<int>(ArmyStance::Never) : -1;
+        if (stance == static_cast<int>(ArmyStance::Never)) return ArmyTarget::No;
+        if (stance == static_cast<int>(ArmyStance::Fires) && train) return ArmyTarget::Yes;
+        if (stance >= 0) trains = false;   // its own ONLY WHEN HIT (or FIRES, for a turret): the pair's stance
+    }
     if (crate)   // no side in a fight: a train of an army that has a controller takes it
         return t.role[to].control != ArmyControl::Nobody || any_army || trains ? ArmyTarget::Yes : ArmyTarget::No;
     switch (t.stance[from][to]) {
