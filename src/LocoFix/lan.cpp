@@ -68,6 +68,7 @@
 #include "mp_files.h"
 #include "mp_maps.h"
 #include "custom_maps.h"
+#include "mods.h"
 #include "patch.h"
 #include "version_text.h"
 #include "cpace.h"
@@ -324,6 +325,10 @@ std::vector<Map> read_maps(MapsRead* extra = nullptr) {
             std::fclose(s);
         }
         if (!mp_maps::marked(head)) continue;
+        if (mods_map_waits(folder)) {   // imported with mods after the start: a match on it would lack their objects
+            patch::log("lan: maps\\%s left out of the match maps until the game starts again - its mods come then", folder.c_str());
+            continue;
+        }
         if (*mp_maps::path_problem(path)) {
             if (extra) extra->not_offered.push_back(folder);
             continue;

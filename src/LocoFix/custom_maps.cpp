@@ -775,6 +775,7 @@ std::string custom_maps_level_script() { return g_level_script; }
 
 int menu_import_map();                          // editor.cpp: the page's IMPORT MAP
 int menu_delete_map(const std::string& folder);  // editor.cpp: a map row's delete icon, after two questions
+std::string menu_map_waits(const std::string& folder);   // editor.cpp: its mods come with the next start (asks to start again)
 
 bool custom_maps_extern(uint8_t* world, int function) {
     uint8_t* script = world + WORLD_SCRIPT;
@@ -797,7 +798,10 @@ bool custom_maps_extern(uint8_t* world, int function) {
         return true;
     }
     if (function == EXTERN_PROBLEM) {   // CustomMapProblem(string folder): "" or why it cannot be opened
-        std::string text = custom_map_problem(pop_text(world), true);
+        const std::string folder = pop_text(world);
+        std::string text = custom_map_problem(folder, true);
+        if (text.empty())
+            if (const std::string wait = menu_map_waits(folder); !wait.empty()) text = menu_text(wait.c_str());   // a map imported with mods after the start
         char* p = &text[0];
         if (text.empty()) p = const_cast<char*>("");
         reinterpret_cast<PushString_t>(SCRIPT_PUSH_STRING)(script, nullptr, &p);

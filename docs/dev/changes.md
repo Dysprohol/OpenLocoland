@@ -4424,6 +4424,12 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
   423. Bars: a robot that does not fight (class CIV_ROBOT - miners, engineers, the ones on parade), a mod's too, in any
       army, shows its health bar only under the cursor, never with the key I; every creature (class CREATURE) and the money
       crate never (the maintainer, 2026-12-19: they do not matter); the golem (409), a creature that fights, keeps its bars. The armed robots keep theirs. `unit_info.cpp`.
+  424. Main menu: a map imported on the custom maps page that brings mods along asks to start the game again (its mods
+      come in as the game starts), as the editor's import does; Yes starts it again at the main menu. Until then the page
+      does not open such a map - neither to play nor in the editor - and says why under the list, offering the new start
+      again; HOST GAME leaves it out of the match maps. Before, it was played at once without its mods' objects, saying
+      nothing. A map without mods, or whose mods this run took in, opens as before. `editor.cpp` `menu_map_waits`,
+      `mods.cpp` `mods_map_waits`, `custom_maps.cpp` (CustomMapProblem), `lan.cpp`.
   Every fix checks the expected bytes; when something doesn't match, it skips the fix and
   writes the reason to `logs\LocoFix.log` of the game folder. The library works only with the exe
   from 2003-10-07 (date in the PE header).

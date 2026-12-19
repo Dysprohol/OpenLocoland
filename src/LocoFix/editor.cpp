@@ -1553,15 +1553,23 @@ bool import_package(HWND window, const std::string& zip_given, Import mode) {
     if (brings_mods) trust += std::string(" ") + ui_text("ImportTrustMods", "Mods can contain scripts. Install only mods from people you trust.");
     if (g_menu_import) {   // the main menu's custom maps page: on the page now, nothing to open
         patch::log("exchange: the import's message adds: %s", trust.c_str());
-        if (asks())
+        if (asks() && new_mods) {   // its mods come with a new start: offered now, as the editor's import offers it
+            const bool again = ask(window,
+                                   ui_printf(ui_format("MenuImportAskMods", "The map is imported as %s (%s) and is on the custom maps "
+                                                                            "page. It brings mods along, which the game takes in as it "
+                                                                            "starts. Start the game again now?"),
+                                             map.c_str(), title.c_str()) +
+                                       "\n\n" + trust,
+                                   MB_YESNO | MB_ICONQUESTION) == IDYES;
+            patch::log("exchange: the game starts again for its mods: %s", again ? "yes" : "no - the page keeps the map shut until then");
+            if (again) restart_game(false, "maps\\menu.map", false);
+        } else if (asks()) {
             ask(window,
-                (new_mods ? ui_printf(ui_format("MenuImportDoneMods", "The map is imported as %s (%s) and is on the custom maps page. "
-                                                                      "It brings mods along, which the game takes in at its next start."),
-                                      map.c_str(), title.c_str())
-                          : ui_printf(ui_format("MenuImportDone", "The map is imported as %s (%s) and is on the custom maps page."),
-                                      map.c_str(), title.c_str())) +
+                ui_printf(ui_format("MenuImportDone", "The map is imported as %s (%s) and is on the custom maps page."), map.c_str(),
+                          title.c_str()) +
                     "\n\n" + trust,
                 MB_OK | MB_ICONINFORMATION);
+        }
         return true;
     }
     edit_message_line(trust);
@@ -2057,6 +2065,30 @@ int menu_import_map() {
     const bool done = import_package(window, "", Import::Ask);
     g_menu_import = false;
     return done ? 1 : 0;
+}
+
+// The custom maps page, a map row (play or edit) and its briefing's start (custom_maps.cpp, CustomMapProblem): a map that
+// brings mods this run has not taken in (imported after the game started) is not opened - its objects of those mods would
+// be left out, silently. The player is offered a new start (to the main menu); the page then says why, under the list.
+// Asked once a map: the briefing's start asks CustomMapProblem twice in a row.
+std::string menu_map_waits(const std::string& folder) {
+    if (!mods_map_waits(folder)) return "";
+    static std::string asked;
+    static DWORD asked_at = 0;
+    const DWORD now = GetTickCount();
+    patch::log("custom maps: maps\\%s brings mods the game takes in at its next start - not opened", folder.c_str());
+    if (asks() && !(_stricmp(asked.c_str(), folder.c_str()) == 0 && now - asked_at < 3000)) {
+        asked = folder;
+        uint8_t* w = world();
+        HWND window = w ? *reinterpret_cast<HWND*>(w + WORLD_HWND) : nullptr;
+        if (ask(window, ui_text("MapModsAsk", "This map brings mods that the game takes in at its next start. Start the game again now?"),
+                MB_YESNO | MB_ICONQUESTION) == IDYES) {
+            patch::log("custom maps: the game starts again for the mods of maps\\%s", folder.c_str());
+            restart_game(false, "maps\\menu.map", false);
+        }
+        asked_at = GetTickCount();
+    }
+    return ui_text("MapModsNext", "This map brings mods that the game takes in at its next start. Start the game again.");
 }
 
 int menu_delete_map(const std::string& folder) {

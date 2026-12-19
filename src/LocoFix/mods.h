@@ -80,6 +80,11 @@ std::string mods_title_of(int nvid);
 // with mods of its own (they are found as the game starts).
 bool mods_found_again_differ();
 
+// Whether the map maps\<folder>\ brings a mod along (maps\<folder>\mods\<id>) that this run did not take in - imported
+// after the game started: opened before a new start, its objects of that mod would be left out. A map without mods, or
+// whose mods this run found (applied, or a copy left for another of the same id), never waits.
+bool mods_map_waits(const std::string& folder);
+
 // The mods in use, in the order they were applied (a mod after those its requires= names), for the editor's Paint tool,
 // which reads each one's own textures\ folder (editor_ground.cpp): empty while mods are off (the launcher's box, with no
 // map bringing one along) or none applied. A mod switched off, left out or not chosen (another copy of it is) has none.

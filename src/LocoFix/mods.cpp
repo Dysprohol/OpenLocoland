@@ -2285,3 +2285,18 @@ bool mods_found_again_differ() {
         for (const mods_merge::ModSource& s : mods_merge::mod_sources(g_folder + "mods", std::string(), notes)) next.insert(lower_path(s.rel));
     return now != next;
 }
+
+bool mods_map_waits(const std::string& folder) {
+    if (!g_problem.empty() || folder.empty()) return false;
+    std::set<std::string> now;
+    for (const Mod& m : g_mods) now.insert(lower_path(m.rel));
+    const std::string prefix = lower_path("maps\\" + folder + "\\mods\\");
+    std::vector<std::string> notes;
+    // the copies the next start would take (one of each id, as the start picks them): a map's copy left for the one of
+    // mods\ or of another map is no mod of this map's to wait for
+    for (const mods_merge::ModSource& s : mods_merge::mod_sources(g_maps_only ? std::string() : g_folder + "mods", g_folder + "maps", notes)) {
+        const std::string rel = lower_path(s.rel);
+        if (rel.compare(0, prefix.size(), prefix) == 0 && !now.count(rel)) return true;
+    }
+    return false;
+}

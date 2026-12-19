@@ -867,7 +867,12 @@ alone is no mod in it). The import takes only such files, at most 5 folders belo
 zip takes), every part of their paths a plain name (no `..`, no drive, no device name, no link followed), into `maps\<new>\mods\`, and
 on Overwrite only the old map's files and its `mods\` folder go (`editor_exchange.cpp`). A map imported with
 mods this run has not merged is opened only after a new start (the editor asks and starts the game again on
-it): opened at once, its objects of those mods would be left out - and lost at its next save. Rename and copy
+it; the main menu's IMPORT MAP asks too and starts it again at the main menu): opened at once, its objects of those
+mods would be left out - and lost at its next save. Until that start the custom maps page does not open it, to play
+or to edit (`CustomMapProblem`: "This map brings mods that the game takes in at its next start", with the offer of a new
+start; `mods.cpp` `mods_map_waits` - a mod of `maps\<map>\mods\` that the next start would take and this one did not), and
+HOST GAME does not offer it; a map without mods, or one whose copy of a mod is left for another (`mods\`'s, as new or
+newer), opens as before. Rename and copy
 of a map take its `mods\` folder along.
 
 **The mods a map uses** (`mods_merge.h` `map_mods`, the same rule in `res_tool.py` `map_mods`; the editor's
