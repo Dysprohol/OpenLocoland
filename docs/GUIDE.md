@@ -395,9 +395,15 @@ What you see:
 
   The **menu button** opens the editor's menu with every command: **NEW MAP**, **LOAD MAP**, **SAVE
   MAP**, **EXPORT MAP**, **IMPORT MAP**, **RENAME OR DELETE**, **MISSION SETTINGS**, **MAP SIZE**,
-  **PLAY THE SAVED MAP**, **UNDO**, **REDO**, **CHECK THE TRACK**, **QUICK TEST, NO SAVE**, **BACK TO
-  THE MENU**, **EXIT THE GAME**. The status line says what the one under the mouse does. `Esc` opens
-  the menu too, when no panel is open and nothing is under way.
+  **PLAY THE SAVED MAP**, **UNDO**, **REDO**, **CHECK THE TRACK**, **MIRROR THE SELECTED**, **SAVE A MAP
+  PICTURE**, **QUICK TEST, NO SAVE**, **BACK TO THE MENU**, **EXIT THE GAME**. The status line says what the
+  one under the mouse does. `Esc` opens the menu too, when no panel is open and nothing is under way.
+
+  **SAVE A MAP PICTURE** saves the whole map as one PNG picture, one pixel of the picture for one pixel of
+  the map: the ground, the water, the rails and the objects as the editor shows them now (its light and
+  time of day), without the editor's marks, the selection, the bar or the cursor. It goes to the game
+  folder's `Screens` folder as `<map>-<date> <time>.png`, and the status line says its name. The map is
+  drawn piece by piece for a moment; nothing on it changes, and it is not marked as changed.
 
   ![The editor's menu](img/editor-menu-en.jpg)
 

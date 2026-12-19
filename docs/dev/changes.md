@@ -4155,6 +4155,13 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       match's patches of those tests moved from mp.cpp to `unit_info.cpp`, for every game. Only the drawing: in the test
       rig a map with trains of the four armies alone ran 2671 steps the same as before, and a match on it compared SAME.
       `tools/test_army_roles.py` checks the hidden objects' rule and that only unit_info.cpp patches these tests.
+  414. Editor, Menu: SAVE A MAP PICTURE (a player's wish on Discord; editor-ui.md "A picture of the whole map"). One PNG
+      of the whole map at 1:1 - the ground, water, objects and rails in the editor's current light, nothing of the
+      interface, the markers, the selection or the cursor - saved as `Screens\<map>-<date time>.png`; the status line
+      says where. The game's own drawing, a tile a frame (`map_picture.cpp`); the view, the selection, the map and its
+      unsaved flag are as before, and no step of the history. In the test rig mission 13 (3072 x 2304) took 16 tiles in
+      0.5 s, 9 under a zoom; a band of one tile row is all it holds (the map's width x 3 bytes x the tile's height: 4096
+      x 3072, the editor's largest, under 13 MB), the game's memory 1-2 MB more while it ran and none after.
   Every fix checks the expected bytes; when something doesn't match, it skips the fix and
   writes the reason to `logs\LocoFix.log` of the game folder. The library works only with the exe
   from 2003-10-07 (date in the PE header).

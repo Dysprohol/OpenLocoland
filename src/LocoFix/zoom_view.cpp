@@ -875,8 +875,11 @@ int test_value(const char* name, int fallback) {
 
 }  // namespace
 
+bool map_picture_hides(const uint8_t* object);   // map_picture.cpp
+
 // view_culling.cpp (and the stub for layers 0 and 7): -1 no opinion (the usual test), 0 leave out, 1 draw.
 int zoom_draw_filter(const uint8_t* object) {
+    if (map_picture_hides(object)) return 0;   // the game's cursor, out of a tile of a map picture
     if (!g_installed || !split_now()) return -1;
     if (g_pass == 2) {
         if (!is_interface(object)) return 0;

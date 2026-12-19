@@ -726,3 +726,16 @@ before. Not measured in full screen (the automatic tests do not switch the mode)
 needed for its plates, which are software pictures. The track's joints of issue #7 (the Track tool's marks,
 the preview's dot, snap, Check the track's ring) are Direct3D triangles in the regions' batch and their
 answers are kept while the rails are the same: see editor-objects.md "What the joints cost a frame".
+**A picture of the whole map** (`map_picture.cpp`, `editor_edit.cpp` `DrawScene_editor`; the Menu's SAVE A MAP
+PICTURE, command 40081 - not 4006x, which test.cpp's measuring commands take). The map, `grid_width() * 8` x
+`grid_height() * 8` px, is cut into tiles of the view's size less 32 px on every side (the scene's last rows at the
+view's edge are drawn otherwise: mission 13 showed a red band 5 px high at each tile's bottom). Each frame
+`map_picture_before` sets the camera (SetPosition 0x41c680) to one tile, the game draws the scene with the cursor's
+chain hidden (`zoom_draw_filter` asks `map_picture_hides`) and nothing of the interface, and `map_picture_after`
+reads the back buffer (DDLOCK_READONLY) into a band of one tile row, written by WIC row by row. Then the view is put
+back exactly: the camera, the bound objects and the cursor (Object_MoveTo 0x446640) and the camera's sums. Nothing of
+the map is written, so no step of the history and the unsaved flag is untouched; `edit_reset` and running the level
+cancel a picture being made. Measured in the test rig (1024 x 768 window): mission 13, 3072 x 2304, 16 tiles in 0.5 s
+(9 tiles of 1221 x 899 under a zoom); a 1536 x 1024 map 4 tiles in 0.17 s; memory 1-2 MB more during it, none after.
+The editor's largest map (4096 x 3072) needs a band under 13 MB at 1920 x 1080 and about 1 s. GUIDE's picture of the
+Menu (`img/editor-menu-en.jpg`) shows it without the new row.

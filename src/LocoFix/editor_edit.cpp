@@ -169,6 +169,12 @@ DepthRepair rails_out_of_ground(float x0, float y0, float x1, float y1);
 bool rails_out_of_ground_all();   // ... the whole map, by Check the track
 void repair_map();                // the Ground height tool's REPAIR MAP (after edit_repair_depth)
 bool campaign_map_ground(int mission, std::vector<short>& grid, int& gw, int& gh, float& gx, float& gy);   // editor_newmap.cpp
+// map_picture.cpp: the Menu's SAVE A MAP PICTURE, a tile a frame around the engine's Graphics_DrawScene
+bool map_picture_start(int map_w, int map_h, std::string& why);
+bool map_picture_busy();
+void map_picture_before(uint8_t* world);
+int map_picture_after(uint8_t* world, std::string& said);
+void map_picture_cancel();
 
 namespace {
 
@@ -247,7 +253,8 @@ constexpr int VID_BAR = 450, VID_BAR_SIDE = 938, VID_STRIP = 497, VID_SLOT_FRAME
 constexpr short DEPOT_UNITS[] = {5, 10, 20, 25, 80, 85, 45, 30, 35, 82, 97, 90, 75, 62};
 // menu ids of editor.cpp's Edit menu
 constexpr int ID_UNDO = 40030, ID_REDO = 40031, ID_DELETE = 40032, ID_ROTATE_RIGHT = 40033, ID_ROTATE_LEFT = 40034,
-              ID_ARMY = 40035, ID_SEMAPHORE = 40036, ID_CHECK_TRACK = 40037, ID_MIRROR = 40038, ID_MIRROR_DOWN = 40039;
+              ID_ARMY = 40035, ID_SEMAPHORE = 40036, ID_CHECK_TRACK = 40037, ID_MIRROR = 40038, ID_MIRROR_DOWN = 40039,
+              ID_MAP_PICTURE = 40081;
 
 using DrawScene_t = void(__fastcall*)(void* g, void* edx, int draw);
 using DrawVid_t = void(__fastcall*)(void* g, void* edx, void* vid, int frame, float x, float y, float z);
@@ -25491,10 +25498,20 @@ void __fastcall DrawScene_editor(void* g, void* edx, int draw) {
     if (held) drag_follow_camera();   // objects dragged while the map scrolls: with the cursor's point of the map
     if (held) drag_show_update();   // a drag of several: where all of it will lie (once a frame, when the step changed)
     lap.to(prof::ED_TOOL);
+    if (draw && !editor_level_held()) map_picture_cancel();   // the level runs (Ctrl+R): a picture under way is dropped
+    if (held) map_picture_before(world());   // SAVE A MAP PICTURE: the camera on its next tile for this drawing
     const double began = ground_clock();
     {
         const DragShowScene shown(held);   // drawn there by the engine, its own places back after the drawing
         g_draw_scene(g, edx, draw);
+    }
+    if (held && map_picture_busy()) {   // the tile read before anything of the editor is drawn over it, the view put back
+        std::string said;
+        const int done = map_picture_after(world(), said);
+        if (done > 0)
+            MESSAGE("MsgMapPictureSaved", "map picture: saved as %s (%d x %d px)", said.c_str(), grid_width() * 8, grid_height() * 8);
+        else if (done < 0)
+            MESSAGE("MsgMapPictureFailed", "map picture: not saved - %s", said.c_str());
     }
     g_frame_times.scene += ground_clock() - began;
     if (draw && !held) delivery_mark_scene();   // the car to bring's flag over a level that runs
@@ -26222,6 +26239,16 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
 // editor_panel.cpp's undo socket: drawn off while the history has nothing to undo.
 bool edit_can_undo() { return !g_undo.empty(); }
 
+// The Menu's SAVE A MAP PICTURE (map_picture.cpp): the whole map, a pixel of the picture a pixel of the map, over the next
+// frames; nothing of the map changes, it is not marked changed and no step of the history is made.
+void start_map_picture() {
+    std::string why;
+    if (map_picture_start(grid_width() * 8, grid_height() * 8, why))
+        MESSAGE("MsgMapPictureBusy", "map picture: %d x %d px, being made", grid_width() * 8, grid_height() * 8);
+    else
+        MESSAGE("MsgMapPictureFailed", "map picture: not saved - %s", why.c_str());
+}
+
 void edit_command(int id) {
     if (id == ID_UNDO) undo(false);
     else if (id == ID_REDO) undo(true);
@@ -26235,6 +26262,7 @@ void edit_command(int id) {
     else if (id == ID_CHECK_TRACK) check_track_start();
     else if (id == ID_MIRROR) mirror_selection(mirror::Axis::LeftRight);
     else if (id == ID_MIRROR_DOWN) mirror_selection(mirror::Axis::TopBottom);
+    else if (id == ID_MAP_PICTURE) start_map_picture();
 }
 
 // A level goes away (or comes): its objects with it, and everything the editor kept of it - the
@@ -26243,6 +26271,7 @@ void edit_command(int id) {
 // view; the tool goes back to Select. Only the brushes' settings and the palette (objects.res) stay.
 void edit_reset() {
     if (g_window) KillTimer(g_window, HEIGHT_TIMER);
+    map_picture_cancel();   // a picture under way goes with the level
     water::forget_held();   // the waters' model of the level that goes
     height_tag::hide();   // its things go with the level
     g_place_shown = PlaceShown();
