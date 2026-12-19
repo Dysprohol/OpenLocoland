@@ -4403,10 +4403,10 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       questions to the roles (406), on every map of its fight rules (`FACTIONS`, every map it saved), not only on one
       with a table; "the enemy" there is every army the player's army must beat (armies.lgc `ArmyIsEnemy`: its foe,
       or an army not on its side that fires at it on its own - the pirates of a FACTIONS map, not the neutrals who
-      only answer), and its trains still to arrive. What counts of an enemy is what fights: its train cars and its guns with hit points (`ArmyStands`)
-      - not its buildings: the pirates' factory rises again from its ruin (as the original's does) and kept the win
-      off for good. A map takes it at its next save in the editor; a map not saved again plays as before. The missions of
-      the campaign do not use the template and play step for step as before.
+      only answer), and its trains still to arrive. What counts of an enemy (`ArmyStands`): its train cars, its guns and its factory while it stands and
+      works - a factory destroyed is a ruin until it rises again (as the original's does) and does not count then;
+      not its repair point or other buildings, its robots, its mines. A map takes it at its next save in the editor; a map not
+      saved again plays as before. The missions of the campaign do not use the template and play step for step as before.
   Every fix checks the expected bytes; when something doesn't match, it skips the fix and
   writes the reason to `logs\LocoFix.log` of the game folder. The library works only with the exe
   from 2003-10-07 (date in the PE header).

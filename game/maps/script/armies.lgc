@@ -81,11 +81,12 @@ ArmiesHpCoeff(int nvid,int players,int computers)
     else if( ArmyRole(a,ARMYROLE_CONTROL)==ARMYCONTROL_COMPUTER )
       SetHpCoeff(nvid,a,computers);
 }
-// What still fights of an army, for "the enemy is beaten" (the goals' block, changes.md 420): its units - every
-// train car, and the guns the game counts as an army (constants.lgc ARMY1_NVID_ARRAY: the turrets, the fort's guns)
-// that can be destroyed (hit points). Not its buildings: a factory or a repair point that stands, or rises again
-// from its ruin, does not keep the win off; not its mines in the ground, its robots or its crates. The level's
-// units are walked once: for the goals' check, not for every frame.
+// What still fights of an army, for "the enemy is beaten" (the goals' block, changes.md 420): every train car, the
+// guns the game counts as an army (constants.lgc ARMY1_NVID_ARRAY: the turrets, the fort's guns) and its factory
+// while it stands and works, each with hit points. A factory destroyed is a ruin (its animation ANI_DEATH and after,
+// F102_15) until it rises again (ANI_BIRTH, F102_14): as a ruin it does not count. Not its repair point or other
+// buildings, its mines in the ground, its robots or its crates. The level's units are walked once: for the goals'
+// check, not for every frame.
 ArmyStands(int army)
 {
   int u,n,c,v,i;
@@ -95,7 +96,7 @@ ArmyStands(int army)
     {
       v=GetUnitVid(u);
       c=GetVid(v,VID_CLASS);
-      if( c==B_ENGINE )
+      if( c==B_ENGINE || c==B_DEPO )
         n++;
       else if( c!=B_BUILDING && c!=B_DEPO )
         for( i=0; ARMY1_NVID_ARRAY[i]; i++ )
