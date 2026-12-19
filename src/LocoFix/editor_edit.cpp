@@ -1057,9 +1057,15 @@ void trim_steps(bool new_step) {
     g_trim_note.pending = true;
 }
 
-// After a step was added: the waters' model follows it, and the history is trimmed.
+void water_fit_regions(Operation& op);   // the waters as things of the map, below
+
+// After a step was added: the waters' model follows it, the own regions of the waters it changed are fitted to them (a
+// part of the same step), and the history is trimmed.
 void trim_history() {
-    if (!g_undo.empty()) water_follow(g_undo.back(), "a step");
+    if (!g_undo.empty()) {
+        water_follow(g_undo.back(), "a step");
+        water_fit_regions(g_undo.back());
+    }
     trim_steps(true);
 }
 
@@ -11636,6 +11642,69 @@ std::vector<uint8_t*> erase_settle() {
         }
     }
     return out;
+}
+
+// A step that laid, took or moved water tiles: the splash regions that are the own regions of the waters there (the editor's
+// rule, water::Model::own_regions - not over the whole map, not a 750) are fitted to the water those waters show now - the
+// box of the pixels under their levels in their tiles' squares, 8 px round it -, a part of the same step. Until 2026-12-19 a
+// region only grew with the brush's strokes (to the dabs' box) and kept its rectangle when the eraser took water, so its fog
+// lay over dry ground after the eraser and over part of a lake grown or moved another way (the maintainer's pictures).
+void water_fit_regions(Operation& op) {
+    std::vector<water::Box> hit;   // the squares of the tiles the step changed, before and after, on the screen
+    for (const Change& c : op.changes) {
+        if (!is_water_tile(nvid_of(c.object))) continue;
+        for (const State* s : {&c.before, &c.after})
+            if (s->present) hit.push_back(water::tile_box(s->x, s->y, static_cast<int>(std::lround(s->z))));
+    }
+    if (hit.empty()) return;
+    const water::Model& m = water::held();
+    bool changed = false;
+    for (const water::Region& rg : m.regions()) {
+        uint8_t* o = reinterpret_cast<uint8_t*>(rg.handle);
+        if (rg.whole_map() || rg.nvid == water::VID_REGION_WATER || rg.own.empty() || removed(o)) continue;
+        const water::Box s = rg.screen();
+        bool nearby = false;
+        for (const water::Box& b : hit) nearby = nearby || water::Box{s.l - 128, s.t - 128, s.r + 128, s.b + 128}.meets(b);
+        if (!nearby) continue;
+        float l = 1e9f, t = 1e9f, r = -1e9f, b = -1e9f;
+        for (int id : rg.own) {
+            const water::Layer* wl = nullptr;
+            for (const water::Layer& x : m.all())
+                if (x.id == id) wl = &x;
+            if (!wl || wl->from_region) continue;
+            for (const water::Tile& tt : wl->tiles) {
+                if (removed(reinterpret_cast<uint8_t*>(tt.handle))) continue;
+                const water::Box q = water::tile_box(tt.x, tt.y, wl->level);
+                for (int y = 0; y < 128; y += 4)
+                    for (int x = 0; x < 128; x += 4) {
+                        const float px = static_cast<float>(q.l) + x + 2, py = static_cast<float>(q.t) + y + 2;
+                        if (!on_frame(px, py) || !under_water(px, py, wl->level)) continue;
+                        l = (std::min)(l, px - 2), t = (std::min)(t, py - 2), r = (std::max)(r, px + 2), b = (std::max)(b, py + 2);
+                    }
+            }
+        }
+        if (r < l) continue;   // no water left: the region goes with the last tile (end_ground_stroke, the plans), or stays
+        l = (std::max)(0.0f, l - 8), t = (std::max)(0.0f, t - 8);
+        r = (std::min)(grid_width() * 8.0f - 1, r + 8), b = (std::min)(grid_height() * 8.0f - 1, b + 8);
+        const float z = at<float>(o, O_Z);
+        if (std::fabs(at<float>(o, O_X) - (l + r) / 2) < 1 && std::fabs(at<float>(o, O_Y) - z - (t + b) / 2) < 1 &&
+            std::fabs(at<float>(o, RG_WIDTH) - (r - l)) < 1 && std::fabs(at<float>(o, RG_HEIGHT) - (b - t)) < 1)
+            continue;
+        Change* c = nullptr;
+        for (Change& x : op.changes)
+            if (x.object == o) c = &x;
+        if (!c) {
+            op.changes.push_back({o, state_of(o), state_of(o)});
+            c = &op.changes.back();
+        }
+        reinterpret_cast<MoveTo_t>(OBJECT_MOVE_TO)(o, nullptr, (l + r) / 2, (t + b) / 2 + z, z);
+        at<float>(o, RG_WIDTH) = r - l;
+        at<float>(o, RG_HEIGHT) = b - t;
+        c->after = state_of(o);
+        changed = true;
+        patch::log("edit: water: its splash region fitted to its water: %.0f,%.0f %.0fx%.0f", (l + r) / 2, (t + b) / 2, r - l, b - t);
+    }
+    if (changed) water::rebuild_held("a region fitted");
 }
 
 void end_ground_stroke() {

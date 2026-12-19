@@ -4155,6 +4155,14 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       match's patches of those tests moved from mp.cpp to `unit_info.cpp`, for every game. Only the drawing: in the test
       rig a map with trains of the four armies alone ran 2671 steps the same as before, and a match on it compared SAME.
       `tools/test_army_roles.py` checks the hidden objects' rule and that only unit_info.cpp patches these tests.
+  411. Editor, Water: a water's fog lies over the water (the maintainer's pictures of 2026-12-19: DUST / DARKENS over a
+      straight-edged part of a lake, inset in a RECTANGLE water, and left over dry ground after the eraser). The fog is
+      drawn over its region's rectangle (Region_Draw 0x435770 -> Graphics_DrawFog 0x4103c0), and the Water tool's splash
+      region only grew to its strokes' dab boxes and kept its rectangle through the eraser, a move by another way and the
+      tiles laid past the dabs. Now every step that lays, takes or moves tiles fits the own splash regions of the waters
+      there (not over the whole map, not a 750) to the pixels under their levels in their squares, 8 px round them, as a
+      part of the same step (`water_fit_regions`, editor_edit.cpp): undo puts the rectangle back with the tiles. A
+      mission's region is touched only when a step changes tiles under it; l05, l06, l09 and l15 run 2400 steps the same.
   Every fix checks the expected bytes; when something doesn't match, it skips the fix and
   writes the reason to `logs\LocoFix.log` of the game folder. The library works only with the exe
   from 2003-10-07 (date in the PE header).
