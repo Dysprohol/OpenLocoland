@@ -80,6 +80,7 @@
 #include <windowsx.h>
 #include <ddraw.h>
 #include <algorithm>
+#include <chrono>
 #include <array>
 #include <climits>
 #include <cmath>
@@ -27031,16 +27032,15 @@ void edit_drop_kept() {
     g_kept_valid = false;
 }
 
-void edit_restore_history() {
-    if (!g_kept_valid) return;
-    g_kept_valid = false;
+// The old objects of the history matched to the objects of the load; false when out of memory.
+static bool restore_history_objects(int& made, int& lost, size_t& in_order, size_t& by_place) {
     // the objects of the load, in the world's order: the old live ones matched in order, else by VID and place
     std::vector<uint8_t*> now;
     for_each_object([&](uint8_t* o) {
         if (!removed(o)) now.push_back(o);
     });
-    std::map<uint8_t*, uint8_t*> to;
-    std::set<uint8_t*> taken;
+    std::unordered_map<uint8_t*, uint8_t*> to;
+    std::vector<char> taken(now.size(), 0);
     size_t k = 0;
     std::vector<const KeptObject*> unmatched;
     for (const KeptObject& o : g_kept) {
@@ -27048,22 +27048,48 @@ void edit_restore_history() {
         if (k < now.size() && nvid_of(now[k]) == o.nvid && std::fabs(at<float>(now[k], O_X) - o.x) < 1 &&
             std::fabs(at<float>(now[k], O_Y) - o.y) < 1) {
             to[o.old] = now[k];
-            taken.insert(now[k++]);
+            taken[k++] = 1;
         } else {
             unmatched.push_back(&o);
         }
     }
-    for (const KeptObject* o : unmatched) {
-        uint8_t* best = nullptr;
-        float best_d = 3;
-        for (uint8_t* n : now) {
-            if (taken.count(n) || nvid_of(n) != o->nvid) continue;
-            const float d = std::hypot(at<float>(n, O_X) - o->x, at<float>(n, O_Y) - o->y);
-            if (d < best_d) best_d = d, best = n;
-        }
-        if (best) {
-            to[o->old] = best;
-            taken.insert(best);
+    in_order = to.size();
+    // the rest by VID and place: the load's objects in squares of 4 px by their VID, a kept one looked for in
+    // the 3 x 3 squares around its place (under 3 px away). Until 2026-12-19 each one went over every object
+    // of the load: once the order broke early (back from a won level of Detour, 35257 objects) that was
+    // 35000 x 35000 steps, and the editor stood "not responding" for 1-2 minutes after the waters' line
+    if (!unmatched.empty()) {
+        auto cell = [](int nvid, int cx, int cy) {
+            return (static_cast<uint64_t>(static_cast<uint32_t>(nvid) & 0xffff) << 48) |
+                   (static_cast<uint64_t>(static_cast<uint32_t>(cx) & 0xffffff) << 24) | (static_cast<uint32_t>(cy) & 0xffffff);
+        };
+        std::unordered_map<uint64_t, std::vector<size_t>> cells;
+        cells.reserve(now.size() - k + 16);
+        for (size_t i = 0; i < now.size(); ++i)
+            if (!taken[i])
+                cells[cell(nvid_of(now[i]), static_cast<int>(std::floor(at<float>(now[i], O_X) / 4)),
+                           static_cast<int>(std::floor(at<float>(now[i], O_Y) / 4)))]
+                    .push_back(i);
+        for (const KeptObject* o : unmatched) {
+            size_t best = SIZE_MAX;
+            float best_d = 3;
+            const int cx = static_cast<int>(std::floor(o->x / 4)), cy = static_cast<int>(std::floor(o->y / 4));
+            for (int dy = -1; dy <= 1; ++dy)
+                for (int dx = -1; dx <= 1; ++dx) {
+                    auto it = cells.find(cell(o->nvid, cx + dx, cy + dy));
+                    if (it == cells.end()) continue;
+                    for (size_t i : it->second) {
+                        if (taken[i]) continue;
+                        const float d = std::hypot(at<float>(now[i], O_X) - o->x, at<float>(now[i], O_Y) - o->y);
+                        // the nearest; of two as near the first in the world's order, as before
+                        if (d < best_d || (d == best_d && best != SIZE_MAX && i < best)) best_d = d, best = i;
+                    }
+                }
+            if (best != SIZE_MAX) {
+                to[o->old] = now[best];
+                taken[best] = 1;
+                ++by_place;
+            }
         }
     }
     // the deleted ones the history refers to: made again, hidden
@@ -27071,7 +27097,6 @@ void edit_restore_history() {
     for (auto* ops : {&g_kept_undo, &g_kept_redo})
         for (const Operation& op : *ops)
             for (const Change& c : op.changes) referred.insert(c.object);
-    int made = 0;
     for (const KeptObject& o : g_kept) {
         if (!o.removed || !referred.count(o.old) || to.count(o.old)) continue;
         if (uint8_t* n = create(o.nvid, o.x, o.y, o.z, o.direction, o.army)) {
@@ -27102,7 +27127,6 @@ void edit_restore_history() {
     auto factories = [&](FactoryState& f) {
         for (UnitUnlock& u : f.unlocks) u.factory = object(static_cast<uint8_t*>(u.factory));
     };
-    int lost = 0;
     for (auto* ops : {&g_kept_undo, &g_kept_redo}) {
         for (Operation& op : *ops) {
             std::vector<Change> changes;
@@ -27129,6 +27153,28 @@ void edit_restore_history() {
             }
         }
     }
+    return true;
+}
+
+void edit_restore_history() {
+    if (!g_kept_valid) return;
+    g_kept_valid = false;
+    const auto t0 = std::chrono::steady_clock::now();
+    int made = 0, lost = 0;
+    size_t in_order = 0, by_place = 0;
+    // out of memory while matching: the level is held without its history (as when it could not be kept
+    // over the run) - a C++ exception out of the load's hook ended the game without a word
+    bool kept = false;
+    try {
+        kept = restore_history_objects(made, lost, in_order, by_place);
+    } catch (const std::bad_alloc&) {
+        kept = false;
+    }
+    if (!kept) {
+        std::vector<Operation>().swap(g_kept_undo);
+        std::vector<Operation>().swap(g_kept_redo);
+        patch::log("edit: back from the run - not enough memory to match the history's objects; it starts again");
+    }
     g_undo = std::move(g_kept_undo);
     g_redo = std::move(g_kept_redo);
     g_grid_original = std::move(g_kept_grid_original);
@@ -27146,8 +27192,11 @@ void edit_restore_history() {
     if (ground_kept() && ground_paintable(true)) ground_take_kept();
     g_kept.clear();
     g_kept_dots.clear();
-    patch::log("edit: back from the run - %u steps of the history, %d objects made again, %d changes lost",
-               static_cast<unsigned>(g_undo.size() + g_redo.size()), made, lost);
+    patch::log("edit: back from the run - %u steps of the history, %d objects made again, %d changes lost; %u objects matched in "
+               "order, %u by place (%.0f ms)",
+               static_cast<unsigned>(g_undo.size() + g_redo.size()), made, lost, static_cast<unsigned>(in_order),
+               static_cast<unsigned>(by_place),
+               std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
 }
 
 void edit_restore_selection() {
