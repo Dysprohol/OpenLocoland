@@ -4163,6 +4163,13 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       there (not over the whole map, not a 750) to the pixels under their levels in their squares, 8 px round them, as a
       part of the same step (`water_fit_regions`, editor_edit.cpp): undo puts the rectangle back with the tiles. A
       mission's region is touched only when a step changes tiles under it; l05, l06, l09 and l15 run 2400 steps the same.
+  412. Editor, Water: the eraser's row ERASER - WATER ONLY (the default) takes only the water and leaves the ground as it
+      is now (the basin, its bed, what was shaped there since); GROUND BACK TOO gives the ground from before the lake back
+      as before (`<map>.lakes` unchanged). A tile goes in both modes by one rule (`erase_settle`): when the brush went
+      over its water but a rest of under 32 x 32 px past the brush (that rest kept when it joins a kept tile's water) -
+      until then a square counted as a sheet's or with its cells back went whole however much of its water lay past the
+      brush: the lakes cut straight along the squares with their basin and bed left bare, the lava's flat orange bed as an
+      L-shaped patch (the maintainer's pictures). Its generators go with it. Texts in the six packs.
   Every fix checks the expected bytes; when something doesn't match, it skips the fix and
   writes the reason to `logs\LocoFix.log` of the game folder. The library works only with the exe
   from 2003-10-07 (date in the PE header).
