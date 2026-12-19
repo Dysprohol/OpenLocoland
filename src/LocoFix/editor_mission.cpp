@@ -5322,7 +5322,7 @@ std::vector<std::string> goals_block(const Mission& m, bool roles, bool arrivals
         out.insert(out.end(), {
             "// the script's own questions about \"the enemy\" and \"the player\" - the template asks them as armies 1 and 0 -",
             "// answered by the armies' roles (armies.lgc): every enemy the first player's army must beat, and that army",
-            "GoalsUnits(int army)", "{", "  if( army==1 )", "    return FoesStand(PlayerArmy(0));", "  if( army==0 )",
+            "GoalsUnits(int army)", "{", "  if( army==1 )", "  {", "    FoesSay(PlayerArmy(0));   // every 30 s in logs\\error.log: what keeps the win off", "    return FoesStand(PlayerArmy(0));", "  }", "  if( army==0 )",
             "    return PlayerUnits(PlayerArmy(0));", "  return NoArmyUnits(army);", "}"});
         if (arrivals_left)
             out.insert(out.end(), {"GoalsToCome(int army)", "{", "  int a,n;", "  if( army==0 )", "    return ArrivalsLeft(PlayerArmy(0));",

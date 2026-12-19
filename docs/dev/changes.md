@@ -4405,7 +4405,11 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       or an army not on its side that fires at it on its own - the pirates of a FACTIONS map, not the neutrals who
       only answer), and its trains still to arrive. What counts of an enemy (`ArmyStands`): its train cars, its guns and its factory while it stands and
       works - a factory destroyed is a ruin until it rises again (as the original's does) and does not count then;
-      not its repair point or other buildings, its robots, its mines. A map takes it at its next save in the editor; a map not
+      not its repair point or other buildings, its robots, its creatures, its mines. While the enemy is not beaten the goals' block writes to
+      `logs\error.log` every 30 s `GOALS: the enemy still has N:` and up to 5 of them (VID, place, army). The guns
+      of armies 2 and 3 (the pirates' turrets and the machine guns on their fort's walls) are now dots on the minimap in
+      the army's colour, as the armed units of armies 0 and 1 always were (`minimap.cpp`, only drawing): on Detour the
+      machine guns on the fort's walls, missed by a player, kept the win off unseen. A map takes it at its next save in the editor; a map not
       saved again plays as before. The missions of the campaign do not use the template and play step for step as before.
   Every fix checks the expected bytes; when something doesn't match, it skips the fix and
   writes the reason to `logs\LocoFix.log` of the game folder. The library works only with the exe

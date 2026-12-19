@@ -87,25 +87,32 @@ ArmiesHpCoeff(int nvid,int players,int computers)
 // F102_15) until it rises again (ANI_BIRTH, F102_14): as a ruin it does not count. Not its repair point or other
 // buildings, its mines in the ground, its robots or its crates. The level's units are walked once: for the goals'
 // check, not for every frame.
+UnitStands(int u)
+{
+  int c,v,i;
+  if( GetAnimation(u)>=ANI_DEATH || Action(u,ACT_GET_HP)<=0 )
+    return 0;
+  v=GetUnitVid(u);
+  c=GetVid(v,VID_CLASS);
+  if( c==B_CREATURE || c==B_CIV_ROBOT || v==104 )   // creatures, robots, the repair point: whatever their class
+    return 0;
+  if( c==B_ENGINE || (c==B_DEPO && v==102) )   // a train car; the factory
+    return 1;
+  if( c==B_BUILDING || c==B_DEPO )
+    return 0;
+  for( i=0; ARMY1_NVID_ARRAY[i]; i++ )   // the guns the game counts as an army
+    if( ARMY1_NVID_ARRAY[i]==v )
+      return 1;
+  return 0;
+}
 ArmyStands(int army)
 {
-  int u,n,c,v,i;
+  int u,n;
   n=0;
   for( u=FirstUnit(U_UNIT); u; u=NextUnit() )
-    if( Action(u,ACT_GET_ARMY)==army && GetAnimation(u)<ANI_DEATH && Action(u,ACT_GET_HP)>0 )
-    {
-      v=GetUnitVid(u);
-      c=GetVid(v,VID_CLASS);
-      if( c==B_ENGINE || c==B_DEPO )
+    if( Action(u,ACT_GET_ARMY)==army )
+      if( UnitStands(u) )
         n++;
-      else if( c!=B_BUILDING && c!=B_DEPO )
-        for( i=0; ARMY1_NVID_ARRAY[i]; i++ )
-          if( ARMY1_NVID_ARRAY[i]==v )
-          {
-            n++;
-            break;
-          }
-    }
   return n;
 }
 // Is army b an enemy army a must beat (the mission's BEAT THE ENEMY): its foe, or an army that fires at it on its
@@ -128,6 +135,37 @@ FoesStand(int army)
   for( a=0; a<ARMIES; a++ )
     if( ArmyIsEnemy(army,a) )
       n=n+ArmyStands(a);
+  return n;
+}
+// The goals' block says it in the game's log (logs\error.log) every 30 s while the enemy is not beaten: how many of
+// what counts are left and up to 5 of them - so an author or a player sees what keeps the win off.
+int foes_said_at=0;
+FoesSay(int army)
+{
+  int u,n,k,a;
+  string s;
+  if( GetTime()<foes_said_at )
+    return 0;
+  foes_said_at=GetTime()+30000;
+  n=0;
+  k=0;
+  s="";
+  for( u=FirstUnit(U_UNIT); u; u=NextUnit() )
+  {
+    a=Action(u,ACT_GET_ARMY);
+    if( ArmyIsEnemy(army,a) )
+      if( UnitStands(u) )
+      {
+        n++;
+        if( k<5 )
+        {
+          k++;
+          s=s+" VID "+itoa(GetUnitVid(u))+" at "+itoa(GetX(u))+","+itoa(GetY(u))+" (army "+itoa(a)+")";
+        }
+      }
+  }
+  if( n )
+    Log("GOALS: the enemy still has "+itoa(n)+":"+s);
   return n;
 }
 // A player's units for "everything is lost": the game's list of the player's army (constants.lgc ARMY0_NVID_ARRAY -
