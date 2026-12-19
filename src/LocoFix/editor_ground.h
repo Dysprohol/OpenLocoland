@@ -188,6 +188,10 @@ bool ground_land_window(float x, float y, float reach, int level, int tolerance,
 // `skip`: screen points left alone (a square the stroke holds for another water: nothing changes there until replaced).
 void ground_lower(float x, float y, float radius, int bed, int texture, bool restore, const LandBack* land = nullptr,
                   const std::function<bool(float, float)>& skip = nullptr);
+// The frame's bottom on the screen (the map's last row, px): ground_lower paints no bed below it - no water lies there
+// (the tiles end on the frame's line), and a lake drawn at the map's bottom left its bed bare under the line (the
+// maintainer's picture, 2026-12-19). Set by the Water tool at each stroke; 0: no limit.
+void ground_bed_bottom(float bottom);
 // The Water tool's right button, after a dab gave the GRID cells back: a pixel whose original picture shows a cell that
 // stands now at the level it shows there (`level(cx, cy)`: the cell's level, -1 off the GRID) gets its original depth
 // whole - inside the brush's circle (x, y, radius), and near it where `given(cx, cy)` (the dab gave that cell back; its

@@ -4345,6 +4345,26 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       With the armies' roles (404) the train's value is the `own` argument of the table's `army_target_rule`
       (`may_target` looks it up for the car a target is or rides on), taken before the map's for a pair of
       `neutral_trains`; the panel's row shows for a car of nobody's army (`army_role(..).control`), not of army 2.
+  411. Editor, Water: a water's fog lies over the water (the maintainer's pictures of 2026-12-19: DUST / DARKENS over a
+      straight-edged part of a lake, inset in a RECTANGLE water, and left over dry ground after the eraser). The fog is
+      drawn over its region's rectangle (Region_Draw 0x435770 -> Graphics_DrawFog 0x4103c0), and the Water tool's splash
+      region only grew to its strokes' dab boxes and kept its rectangle through the eraser, a move by another way and the
+      tiles laid past the dabs. Now every step that lays, takes or moves tiles fits the own splash regions of the waters
+      there (not over the whole map, not a 750) to the pixels under their levels in their squares, 8 px round them, as a
+      part of the same step (`water_fit_regions`, editor_edit.cpp): undo puts the rectangle back with the tiles. A
+      mission's region is touched only when a step changes tiles under it; l05, l06, l09 and l15 run 2400 steps the same.
+  412. Editor, Water: the eraser's row ERASER - WATER ONLY (the default) takes only the water and leaves the ground as it
+      is now (the basin, its bed, what was shaped there since); GROUND BACK TOO gives the ground from before the lake back
+      as before (`<map>.lakes` unchanged). A tile goes in both modes by one rule (`erase_settle`): when the brush went
+      over its water but a rest of under 32 x 32 px past the brush (that rest kept when it joins a kept tile's water) -
+      until then a square counted as a sheet's or with its cells back went whole however much of its water lay past the
+      brush: the lakes cut straight along the squares with their basin and bed left bare, the lava's flat orange bed as an
+      L-shaped patch (the maintainer's pictures). Its generators go with it. Texts in the six packs.
+  413. Editor, Water: BED: ON paints sand (textures.tsv 3) under light and dark water - the ground round the authors' lakes
+      in l11 and near l09's river bed, where l15's purple lake bed (11) showed bare at a shore as a stain -, the swamp's
+      own (10), forest floor (2, swamp 2's bed in l07) and dark rock (8, round the lava in l12 and l13; the flat orange
+      9 is hidden under lava and a patch beside it). Maps painted before keep their beds (11 and 9 still count as a bed's
+      pixels to the eraser). No bed is painted below the map's bottom line, where no tile can lie.
   415. Minimap: the pirates' dots (army 3 on an editor's map, and the black side's) are a deep purple, #39156B, their planes
       and balloons a lighter one, #6A3FB0 (a player's suggestion on Discord, 2026-12-19: the dark grey of before was hard to tell
       from the minimap's dark green). `minimap.cpp` PIRATES_COLOR and BLACK_AIR_COLOR only; the campaign's colours are the engine's.

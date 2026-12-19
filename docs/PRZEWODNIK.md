@@ -579,12 +579,16 @@ region, w którym wybuchy rozpryskują wodę.
 - Gra rysuje wodę w kwadratach 128 px, po jednym rodzaju na kwadrat. Inna woda w kwadracie zmienia się
   na nowy rodzaj dopiero wtedy, gdy zamalujesz ją tam całą, jednym pociągnięciem albo kilkoma. Do tego
   czasu zostaje, jaka była, a wiersz stanu mówi dlaczego. Kwadraty, które się zmienią, są obrysowane.
-- Prawy przycisk albo Shift+przeciąganie zabiera każdą wodę. Wraca teren, który był przed jeziorem, z
-  wysokością i teksturami, także po zapisaniu i ponownym wczytaniu mapy: edytor trzyma go w małym
-  pliku obok mapy (`<nazwa>.lakes`), który jedzie z mapą przy eksporcie, zmianie nazwy i w zipie. Na
-  mapie zapisanej starszą wersją i na jeziorach samych misji zostaje suchy ląd, tak wysoki jak teren
-  wokół, w kolorach pobliskiego gruntu. Tafla położona narzędziem Region leży na terenie, więc tam znikają tylko jej kwadraty, a
-  teren zostaje, jaki był.
+- Prawy przycisk albo Shift+przeciąganie zabiera każdą wodę. Co jeszcze robi, mówi wiersz **GUMKA**:
+  **TYLKO WODA** (domyślnie) zabiera samą wodę, a teren zostawia, jaki jest teraz - nieckę, jej dno i to, co tam
+  potem ukształtowałeś. Gra rysuje wodę całymi kwadratami 128 px, więc woda kwadratu znika, gdy pędzel przejdzie
+  prawie po całej (poza pędzlem zostaje mniej niż ok. 32 x 32 px); kwadrat przejechany tylko w części zostaje z wodą.
+  **TEREN TEŻ WRACA** oddaje teren sprzed jeziora, z wysokością i teksturami (dno też znika), także po zapisaniu i
+  ponownym wczytaniu mapy: edytor trzyma go w małym pliku obok mapy (`<nazwa>.lakes`), który jedzie z mapą przy
+  eksporcie, zmianie nazwy i w zipie. Na mapie zapisanej starszą wersją i na jeziorach samych misji zostaje suchy
+  ląd, tak wysoki jak teren wokół, w kolorach pobliskiego gruntu. W obu trybach efekty kwadratu znikają z jego wodą,
+  a region rozprysku wody i jej mgła kurczą się do tego, co z niej zostało. Tafla położona narzędziem Region leży
+  na terenie, więc tam znikają tylko jej kwadraty, a teren zostaje, jaki był.
 
 Robot piechoty, który wejdzie w lawę (poniżej jej poziomu, tam gdzie lawa przykrywa teren), ginie.
 Woda nikomu nie szkodzi, chyba że tak postanowi skrypt mapy (misje 11, 16 i 17).

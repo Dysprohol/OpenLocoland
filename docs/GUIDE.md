@@ -609,7 +609,8 @@ is saved with the map.
 
 Pick **Water and lava** in the strip. Its row has **KIND** (light water, dark water, swamp, swamp 2,
 lava; `W` cycles them), **SHAPE** (BRUSH or RECTANGLE, `S` switches) and, for the brush, **SIZE** and **BED**
-(ON paints the kind's bed - a lake bed, the swamp's mud, the lava's rock - under the brush; OFF, the default, leaves
+(ON paints the kind's bed - sand under light and dark water, the swamp's mud, forest floor under swamp 2, dark rock
+under lava - under the brush, never below the map's bottom line; OFF, the default, leaves
 the ground's own colours under the water). With the brush, drag to lay it: the tool lowers the ground into a basin with a
 shore, lays the surface and adds its effects (circles on the water, bubbles, lava eruptions) and a
 region where explosions splash.
@@ -621,11 +622,19 @@ have painted over enough of the other water there. The squares
 that will change are outlined first. Where two waters lie over one place, the higher one is the one
 you see.
 
-The right button or Shift+drag takes any water away, its edge as soft as the brush's. It gives back the
-ground that was there before the lake, its height and its textures, also after the map was saved and loaded again: the editor keeps
-that ground in a small file next to the map (`<name>.lakes`), which goes with the map when you export,
-rename or zip it. On a map saved by an older version, and on a mission's own lakes, it leaves dry
-ground as high as the land around, coloured like the ground nearby. Water laid with RECTANGLE lies
+The right button or Shift+drag takes any water away. What else it does is the brush's row **ERASER**:
+- **WATER ONLY** (the default) takes only the water and leaves the ground as it is now - the basin, its bed and
+  whatever you shaped there since. As the game draws water in whole 128 px squares, a square's water goes when the
+  brush has gone over nearly all of it (less than about 32 x 32 px left past the brush); a square the brush crossed
+  only in part keeps its water. To make a lake smaller along a curve, raise its shore with the Ground height tool.
+- **GROUND BACK TOO** gives back the ground that was there before the lake, its height and its textures (the bed
+  goes too), its edge as soft as the brush's, also after the map was saved and loaded again: the editor keeps
+  that ground in a small file next to the map (`<name>.lakes`), which goes with the map when you export,
+  rename or zip it. On a map saved by an older version, and on a mission's own lakes, it leaves dry
+  ground as high as the land around, coloured like the ground nearby.
+
+Either way a square's effects (circles, bubbles, eruptions) go with its water, and the water's splash region and
+its fog shrink to what is left of it (and go with the last of it). Water laid with RECTANGLE lies
 over the ground, so there it takes only those squares away and leaves the ground as it is.
 
 The brush lays a kind of water at one level on a map, as in the missions - but a stroke begun on a water you
