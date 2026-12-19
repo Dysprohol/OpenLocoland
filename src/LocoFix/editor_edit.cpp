@@ -1228,8 +1228,10 @@ float crate_height(float x, float y, float ground);   // a money crate on a rail
 extern bool g_crate_on_track;                         // its ONTO TRACK (placing helps, below)
 // A mine and the authors' marker of one go onto a rail point or nowhere: in play F086_0 closes the
 // rail point nearest to the mine for its army (SetSemaphore takes the nearest one however far it is),
-// and TrainsTact makes a marker such a mine.
-bool on_its_point(int nvid) { return nvid == VID_MINE || nvid == VID_MINE_MARKER; }
+// and TrainsTact makes a marker such a mine. A mod's mine is one too: a type that takes 86's script events (its
+// events.tsv), so F086_0 runs it - the editor tells it by that, not by its number (mines, below).
+bool is_mine(int nvid) { return nvid == VID_MINE || (nvid > 0 && mods_events_of(nvid) == VID_MINE); }
+bool on_its_point(int nvid) { return is_mine(nvid) || nvid == VID_MINE_MARKER; }
 void give_building_line(uint8_t* o);
 struct PostOwners;
 bool take_building_lines(uint8_t* o, std::vector<uint8_t*>& posts, const PostOwners* owners = nullptr);
@@ -5045,7 +5047,7 @@ bool armed(uint8_t* o);   // "the neutrals and the pirates in a fight", below
 // (factions.cpp); the panel's NEVER clears it for a neutral.
 void faction_behave(uint8_t* o) {
     const int army = army_of(o);
-    if (nvid_of(o) == VID_MINE) return;   // its behave is its being armed (mines, below)
+    if (is_mine(nvid_of(o))) return;   // its behave is its being armed (mines, below)
     if ((army == 2 || army == 3) && is_unit_class(class_of(o)) && armed(o) && !(at<int>(o, O_BEHAVE) & 1))
         act(o, ACT_SET_BEHAVE, at<int>(o, O_BEHAVE) | 1);
 }
@@ -5751,7 +5753,7 @@ uint8_t* create(int nvid, float x, float y, float z, int direction, int army) {
     if (army != army_of(o)) act(o, ACT_SET_ARMY, army);   // a gun of army 0 is the enemy's as created
     copy_unit_state(o);
     faction_behave(o);
-    if (nvid == VID_MINE) act(o, ACT_SET_BEHAVE, 0);   // unarmed: F086_0 arms it in play (mines, below)
+    if (is_mine(nvid)) act(o, ACT_SET_BEHAVE, 0);   // unarmed: F086_0 arms it in play (mines, below)
     // A gun is made in its BIRTH (the tower rising out of its pit), which a held level never plays on: a fort, a mining
     // plant or a citadel placed from the palette stood with empty pits in its sockets, and so did a gun placed alone,
     // set in a socket's row or pasted, until the map was loaded again (then STAND, as every object of a loading level;
@@ -13521,7 +13523,7 @@ Snap snap_crate(float x, float y) {
 
 bool on_track_vid(int nvid) {
     return nvid == VID_DEPOT || nvid == VID_WORKSHOP || nvid == VID_SEMAPHORE || nvid == VID_CRATE ||
-           nvid == VID_MINE || nvid == VID_MINE_MARKER || nvid == VID_CHARYBDIS || nvid == VID_FORT || nvid == VID_MINE_BUILDING ||
+           on_its_point(nvid) || nvid == VID_CHARYBDIS || nvid == VID_FORT || nvid == VID_MINE_BUILDING ||
            nvid == VID_CITADEL ||
            nvid == VID_CRUSHER || nvid == VID_SCYLLA;
 }
@@ -13585,7 +13587,7 @@ bool snap(int nvid, float& x, float& y, int& direction, UiText& reason, TrackLev
     else if (nvid == VID_WORKSHOP) s = snap_repair(x, y, direction);
     else if (nvid == VID_SEMAPHORE) s = snap_post(x, y, direction);
     else if (nvid == VID_CRATE) s = snap_crate(x, y);
-    else if (nvid == VID_MINE || nvid == VID_MINE_MARKER) s = snap_mine(x, y);
+    else if (on_its_point(nvid)) s = snap_mine(x, y);
     else if (nvid == VID_CHARYBDIS) s = snap_charybdis(x, y);
     else if (nvid == VID_FORT || nvid == VID_MINE_BUILDING) s = snap_fort(x, y, direction, nvid);
     else if (nvid == VID_CITADEL) s = snap_citadel(x, y);
@@ -17808,7 +17810,7 @@ template <typename F> FloodCount each_flooded(int to, F f) {
         if (class_of(o) == B_RAIL) {
             ++n.rails;
             f(o, true);
-        } else if (at<int>(vid_of(o), V_MAX_HP) > 0 && nvid != VID_MINE && nvid != 250 && nvid != 418) {   // gametact.lgc's WATER_Z_ARRAY, l15's mine
+        } else if (at<int>(vid_of(o), V_MAX_HP) > 0 && !is_mine(nvid) && nvid != 250 && nvid != 418) {   // gametact.lgc's WATER_Z_ARRAY, l15's mine
             ++n.units;
             f(o, false);
         }
@@ -22483,7 +22485,7 @@ void set_mine_chance(uint8_t* o, int chance) {
     const bool selected = std::find(g_selection.begin(), g_selection.end(), o) != g_selection.end();
     std::vector<uint8_t*> targets;
     for (uint8_t* s : selected ? g_selection : std::vector<uint8_t*>{o})
-        if (s && !removed(s) && (nvid_of(s) == VID_MINE || nvid_of(s) == VID_MINE_MARKER) && mine_chance(s) != chance)
+        if (s && !removed(s) && on_its_point(nvid_of(s)) && mine_chance(s) != chance)
             targets.push_back(s);
     if (targets.empty()) return;
     std::vector<uint8_t*> objects = targets;
@@ -22492,7 +22494,7 @@ void set_mine_chance(uint8_t* o, int chance) {
     bool made = false;
     for (size_t i = 0; i < targets.size(); ++i) {
         uint8_t* s = targets[i];
-        if (nvid_of(s) == VID_MINE) {
+        if (is_mine(nvid_of(s))) {
             set_direction(s, mine_direction(chance));
             now.push_back(s);
             continue;
@@ -22535,7 +22537,7 @@ void step_mine_chance(uint8_t* o, int sign) {
 int mine_chances() {
     int n = 0;
     for_each_object([&](uint8_t* o) {
-        if (!removed(o) && nvid_of(o) == VID_MINE && mine_chance(o) != 100) ++n;
+        if (!removed(o) && is_mine(nvid_of(o)) && mine_chance(o) != 100) ++n;
     });
     return n;
 }
@@ -23042,13 +23044,13 @@ std::vector<ContextRow> context_rows(uint8_t* o) {
         rows.push_back({{"CtxFlies", "FLIES:"},
                         {{{"CtxNestWaves", "GREEN, IN WAVES"}, !nest_guards(o), [o] { set_nest_kind(o, false); }},
                          {{"CtxNestGuard", "GREY, ON GUARD"}, nest_guards(o), [o] { set_nest_kind(o, true); }}}});
-    if (nvid == VID_MINE)
+    if (is_mine(nvid))
         rows.push_back({{"CtxInPlay", "IN PLAY:"}, {{{"CtxMinePlay", "SEEN BY ITS ARMY ONLY"}, true, nullptr}}});
     if (nvid == VID_MINE_MARKER) {
         rows.push_back({{"CtxInPlay", "IN PLAY:"}, {{{"CtxMarkerPlay", "AN ENEMY MINE ONE TIME IN THREE"}, true, nullptr}}});
         rows.push_back({{"CtxMakeIt", "MAKE IT:"}, {{{"CtxMakeMine", "A MINE"}, false, [o] { mine_from_marker(o); }}}});
     }
-    if (nvid == VID_MINE || nvid == VID_MINE_MARKER) {   // how often it is there (a mine's chance, above)
+    if (on_its_point(nvid)) {   // how often it is there (a mine's chance, above)
         const int chance = mine_chance(o);
         const bool own = chance >= 0 && chance != 100 && chance != 50;
         rows.push_back({{"CtxMineChance", "CHANCE:"},
@@ -24649,7 +24651,7 @@ void draw_mines() {
     auto fill = reinterpret_cast<FillRect_t>(FILL_RECT);
     std::vector<uint8_t*> mines;
     for_each_object([&](uint8_t* o) {
-        if (!removed(o) && (nvid_of(o) == VID_MINE || nvid_of(o) == VID_MINE_MARKER)) mines.push_back(o);
+        if (!removed(o) && on_its_point(nvid_of(o))) mines.push_back(o);
     });
     g_mine_labels = mines;
     if (mines.empty()) return;
@@ -25720,6 +25722,17 @@ void __fastcall DrawScene_editor(void* g, void* edx, int draw) {
 // The map's mines with a chance other than ALWAYS - editor_mission.cpp writes their roll into the script when there
 // is one (a mine's chance).
 int map_mine_chances() { return mine_chances(); }
+
+// The mods' mines among them, by the name a script asks for (mod:name, GetModVid): the roll's block takes them too.
+std::vector<std::string> map_mod_mines() {
+    std::set<std::string> ids;
+    for_each_object([&](uint8_t* o) {
+        const int nvid = nvid_of(o);
+        if (!removed(o) && nvid != VID_MINE && is_mine(nvid) && mine_chance(o) != 100)
+            if (const std::string id = mods_id(nvid); !id.empty()) ids.insert(id);
+    });
+    return {ids.begin(), ids.end()};
+}
 
 // editor_mission.cpp, the car to bring's goal AN EXIT: the map's entry lines seen as exits - each push line of the
 // editor's and of the script's whose ends' rail points (as SetPushLine takes them: RailMap_FindNearestDot) lie one past
@@ -27757,7 +27770,7 @@ void edit_level_held() {
     // trains drove onto it.
     int unarmed = 0;
     for_each_object([&](uint8_t* o) {
-        if (nvid_of(o) == VID_MINE && !removed(o) && at<int>(o, O_BEHAVE)) {
+        if (is_mine(nvid_of(o)) && !removed(o) && at<int>(o, O_BEHAVE)) {
             act(o, ACT_SET_BEHAVE, 0);
             ++unarmed;
         }

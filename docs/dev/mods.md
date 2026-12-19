@@ -431,6 +431,8 @@ game type's handlers it has none of its own for (`Vid.animScript`, `destroyScrip
 it ends (`F345_15`), VID 431 only shakes it, the factory and the repair point (102, 104) run their own work - a mod
 picks the type whose events it wants, and its own data (a copy of 332, a plain explosion, with no damage) decides
 the rest. It is the scripts' events only: what the engine does by the type's class comes from the type's own row.
+A type that takes the mine's events (86) is a mine to the editor too
+(`editor_edit.cpp` `is_mine`): it snaps onto the track, is placed unarmed, and has the mine's label and CHANCE.
 `logs\mods.txt` names each binding, or why a row was left out (a type the mod does not add, a number that is not one
 of the game's types). The example `gear-car`'s platform dies throwing `burst`, a copy of the explosion 332 with the
 explosions of a building's death (533) in its `BIRTH` and VID 345's events: the gear is lost with a blast, a white

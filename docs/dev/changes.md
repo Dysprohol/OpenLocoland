@@ -4416,6 +4416,11 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       were matched to the level's one by one against all (35 000 x 35 000 on Detour) when the level came back in another
       order; `editor_edit.cpp` `edit_restore_history` finds them by kind and place in 4 px cells now (143 ms), and a
       lack of memory there starts the history anew instead of ending the game.
+  422. Editor: a mod's mine is a mine - a type that takes the script events of the mine 86 (its `events.tsv`) snaps onto the
+      track, is placed unarmed, has the MINE label, IN PLAY and CHANCE on its panel, and its chance is rolled when the
+      level starts (the roll's block asks `GetModVid("mod:name")` for it); before, the editor knew the mine by its number
+      only and a mod's mine stood where it was clicked, off the track (asked on Discord, a modder's nuclear mine).
+      `editor_edit.cpp` `is_mine`, `mods.cpp` `mods_events_of`, `editor_mission.cpp` `mine_block`.
   Every fix checks the expected bytes; when something doesn't match, it skips the fix and
   writes the reason to `logs\LocoFix.log` of the game folder. The library works only with the exe
   from 2003-10-07 (date in the PE header).
