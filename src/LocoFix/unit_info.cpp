@@ -27,9 +27,11 @@ namespace {
 
 constexpr size_t O_VID = 0x1c, O_FLAGS = 0x28, V_NVID = 4, V_FLAGS = 0x14;
 // No bar, whatever the army: the money crate (169, army 3 in the campaign, a thing to pick up) and the creatures - the
-// dragon-fly 268, the bird 416, the winter hornet 422, the fish shoal 418, the golem 409, the tornado 421, the pumpkin
+// dragon-fly 268, the bird 416, the winter hornet 422, the fish shoal 418, the tornado 421, the pumpkin
 // 545, the polar bears 511-514 (the maintainer: "the mobs' bars out, all of them", 2026-12-19)
-constexpr int NO_BAR[] = {169, 268, 409, 416, 418, 421, 422, 511, 512, 513, 514, 545};
+constexpr int NO_BAR[] = {169, 268, 416, 418, 421, 422, 511, 512, 513, 514, 545};
+// The golem (409, a creature that fights) keeps its bars like a unit (the maintainer: "the golem may have it, it will be seen")
+constexpr int VID_GOLEM = 409;
 // and by class, whatever the VID (a mod's too): the civil robots (20 - miners, engineers, the ones on parade: they do not
 // fight; the maintainer: "the robots that do not attack have bars, though they do not matter", 2026-12-19) and the
 // creatures (25)
@@ -64,7 +66,7 @@ extern "C" int __cdecl unit_info_drawn(const uint8_t* unit) {
     for (int n : NO_BAR)   // the money crate and the creatures: never a bar, not even under the cursor
         if (at<int>(vid, V_NVID) == n) return 0;
     const int c = at<int>(vid, V_CLASS);
-    if (c == B_CREATURE) return 0;
+    if (c == B_CREATURE && at<int>(vid, V_NVID) != VID_GOLEM) return 0;
     if (c == B_CIV_ROBOT) {   // a robot that does not fight: its bar under the cursor only, never by the key I
         const uint8_t* player = local_player();
         return player && at<const uint8_t*>(player, P_UNDER_CURSOR) == unit ? 1 : 0;

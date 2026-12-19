@@ -4423,7 +4423,7 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       `editor_edit.cpp` `is_mine`, `mods.cpp` `mods_events_of`, `editor_mission.cpp` `mine_block`.
   423. Bars: a robot that does not fight (class CIV_ROBOT - miners, engineers, the ones on parade), a mod's too, in any
       army, shows its health bar only under the cursor, never with the key I; every creature (class CREATURE) and the money
-      crate never (the maintainer, 2026-12-19: they do not matter). The armed robots keep theirs. `unit_info.cpp`.
+      crate never (the maintainer, 2026-12-19: they do not matter); the golem (409), a creature that fights, keeps its bars. The armed robots keep theirs. `unit_info.cpp`.
   Every fix checks the expected bytes; when something doesn't match, it skips the fix and
   writes the reason to `logs\LocoFix.log` of the game folder. The library works only with the exe
   from 2003-10-07 (date in the PE header).
