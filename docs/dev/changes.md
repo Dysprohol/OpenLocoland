@@ -4432,6 +4432,9 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       again; HOST GAME leaves it out of the match maps. Before, it was played at once without its mods' objects, saying
       nothing. A map without mods, or whose mods this run took in, opens as before. `editor.cpp` `menu_map_waits`,
       `mods.cpp` `mods_map_waits`, `custom_maps.cpp` (CustomMapProblem), `lan.cpp`.
+  425. Editor: SAVE A MAP PICTURE of a map not saved yet goes to `Screens\` (with the time in its name), as it says in its
+      box - it went into the editor's scratch folder of the new map (`maps\_new\`), which goes when the editor leaves
+      the map, and the picture was gone with it. `map_picture.cpp`.
   Every fix checks the expected bytes; when something doesn't match, it skips the fix and
   writes the reason to `logs\LocoFix.log` of the game folder. The library works only with the exe
   from 2003-10-07 (date in the PE header).

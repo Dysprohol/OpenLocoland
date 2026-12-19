@@ -260,7 +260,10 @@ bool map_picture_start(int map_w, int map_h, std::string& why) {
     folder = cut == std::string::npos ? std::string() : folder.substr(0, cut);
     const DWORD attributes = folder.empty() ? INVALID_FILE_ATTRIBUTES : GetFileAttributesA(folder.c_str());
     g.final_path.clear();
-    if (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY)) {
+    // a map not saved yet lies in the editor's scratch folder (maps\_new\, marked editor_new.txt: editor.cpp AUTO_MARK),
+    // which goes when the editor leaves the map - its picture with it; such a map's picture goes to Screens\ instead
+    const bool scratch = !folder.empty() && GetFileAttributesA((folder + "\\editor_new.txt").c_str()) != INVALID_FILE_ATTRIBUTES;
+    if (!scratch && attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY)) {
         g.name = folder + "\\" + file_title() + ".png";
         wchar_t wide[MAX_PATH] = {};
         if (!MultiByteToWideChar(CP_ACP, 0, g.name.c_str(), -1, wide, MAX_PATH)) return close(false), why = "no file name", false;
