@@ -127,7 +127,7 @@ constexpr float PICTURE_DX = 22, PICTURE_DY = -18;           // the picture from
 constexpr float TITLE_X = -182, TITLE_Y = -101, TEXT_X = -175, TEXT_Y = -70;   // from the picture's middle
 constexpr float BUTTONS_Y = 131, PREVIOUS_X = -151, NEXT_X = 152;
 constexpr float ARROW_W = 63, START_W = 234, BUTTON_H = 22;
-constexpr float ROW_Y = -57, ROW_DY = 23, LEFT_X = -168, RIGHT_X = 10, LAMP_TEXT = 16;
+constexpr float ROW_Y = -57, ROW_DY = 20, LEFT_X = -168, RIGHT_X = 10, LAMP_TEXT = 16;
 constexpr float MENU_GAP = 10, MENU_RIGHT = 182;   // the Menu panel: from a left text to a right lamp; its texts' right end
 // the help's contents (rows of two lines, a category's name GROUP_W wide), the strip above the title
 // (a page's CONTENTS and its number), the text's right end
@@ -138,7 +138,7 @@ constexpr int STEP = 10;   // in front of the bar (its parts are steps 0-4)
 // the window menu's commands (editor.cpp)
 constexpr int ID_LOAD = 40001, ID_SAVE = 40002, ID_EXIT = 40004, ID_RUN = 40010, ID_BACK = 40011, ID_PLAY = 40012,
               ID_MISSION = 40013, ID_NEW = 40014, ID_RESIZE = 40015, ID_EXPORT = 40016, ID_IMPORT = 40017, ID_FILES = 40018, ID_UNDO = 40030,
-              ID_REDO = 40031, ID_CHECK_TRACK = 40037, ID_MIRROR = 40038;
+              ID_REDO = 40031, ID_CHECK_TRACK = 40037, ID_MIRROR = 40038, ID_MAP_PICTURE = 40081;
 
 using CreateFileA_t = HANDLE(WINAPI*)(LPCSTR, DWORD, DWORD, LPSECURITY_ATTRIBUTES, DWORD, DWORD, HANDLE);
 
@@ -147,7 +147,8 @@ struct Command {
     const char* english;
     int id;
 };
-// two columns of eight: the file, then playing, editing (Check the track, issue #7; the mirror) and leaving
+// two columns: eight of the file, then nine of playing, editing (Check the track, issue #7; the mirror; the map's picture,
+// 2026-12-19: the ninth row brought the rows 20 px apart, from 23) and leaving
 const Command COMMANDS[] = {
     {"PanelNew", "NEW MAP", ID_NEW},          {"PanelLoad", "LOAD MAP", ID_LOAD},
     {"PanelSave", "SAVE MAP", ID_SAVE},       {"PanelExport", "EXPORT MAP", ID_EXPORT},
@@ -155,11 +156,12 @@ const Command COMMANDS[] = {
     {"PanelMission", "MISSION SETTINGS", ID_MISSION}, {"PanelMapSize", "MAP SIZE", ID_RESIZE},
     {"PanelPlay", "PLAY THE SAVED MAP", ID_PLAY}, {"PanelUndo", "UNDO", ID_UNDO},
     {"PanelRedo", "REDO", ID_REDO},           {"PanelCheckTrack", "CHECK THE TRACK", ID_CHECK_TRACK},
-    {"PanelMirror", "MIRROR THE SELECTED", ID_MIRROR}, {"PanelRun", "QUICK TEST, NO SAVE", ID_RUN},
+    {"PanelMirror", "MIRROR THE SELECTED", ID_MIRROR}, {"PanelMapPicture", "SAVE A MAP PICTURE", ID_MAP_PICTURE},
+    {"PanelRun", "QUICK TEST, NO SAVE", ID_RUN},
     {"PanelBack", "BACK TO THE MENU", ID_BACK}, {"PanelExit", "EXIT THE GAME", ID_EXIT},
 };
 constexpr int COMMAND_COUNT = sizeof COMMANDS / sizeof COMMANDS[0];
-constexpr int ROWS = 8;
+constexpr int ROWS = 8;   // the left column's; the right one has the rest (row_place)
 
 enum class Panel { None, Help, Menu, Palette, Arrivals, Factory, Mission };
 Panel g_panel = Panel::None;
@@ -674,7 +676,7 @@ float menu_right_x() {
 
 Place row_place(int i) {
     const Place p = picture();
-    return {p.x + (i < ROWS ? LEFT_X : menu_right_x()), p.y + ROW_Y + (i % ROWS) * ROW_DY};
+    return {p.x + (i < ROWS ? LEFT_X : menu_right_x()), p.y + ROW_Y + (i < ROWS ? i : i - ROWS) * ROW_DY};
 }
 
 int row_at(POINT m) {
@@ -1775,6 +1777,9 @@ const char* panel_tip(POINT m) {
         if (row >= 0 && COMMANDS[row].id == ID_MIRROR)
             return ui_text("TipMirror", "Mirror (Ctrl+M): what is selected, left-right - its rails, trains and lines with it; Ctrl+Shift+M "
                                         "top-bottom; with nothing selected, the copy for Ctrl+V");
+        if (row >= 0 && COMMANDS[row].id == ID_MAP_PICTURE)
+            return ui_text("TipMapPicture", "The whole map as one picture, a pixel of the map a pixel of the picture, as it is drawn now: "
+                                            "Screens\\<map>-<date>.png in the game folder");
         if (row >= 0 && COMMANDS[row].id == ID_FILES)
             return ui_text("TipFiles", "Rename the map (its folder and files) or delete it");
         if (on_wheel(m))

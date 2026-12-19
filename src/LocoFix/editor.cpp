@@ -207,6 +207,7 @@ constexpr int ID_UNDO = 40030, ID_REDO = 40031, ID_DELETE = 40032, ID_ROTATE_RIG
               ID_ROTATE_LEFT = 40034, ID_ARMY = 40035, ID_SEMAPHORE = 40036;   // ours: the Edit menu
 constexpr int ID_CHECK_TRACK = 40037;   // ours: Check the track (the Menu panel)
 constexpr int ID_MIRROR = 40038, ID_MIRROR_DOWN = 40039;   // ours: the selection mirrored left-right (the Menu panel), top-bottom
+constexpr int ID_MAP_PICTURE = 40081;   // ours: a picture of the whole map (the Menu panel; map_picture.cpp) - not 4006x, test.cpp's
 constexpr int OPTIONS_POSITION = 1;   // the "Options" item (id 0xFFFF) on the menu bar
 constexpr int TEST_VIEW = 40040;      // test mode: WM_COPYDATA "x y" puts the view there
 constexpr int TEST_RAIL_POINTS = 40041;   // test mode: WM_COPYDATA "x y" logs the rail points there
@@ -1816,7 +1817,7 @@ void handle_command(HWND window, int id) {
         if (!(nothing_to_save() ? ask_back(window) : ask_save(window))) return;
         leave_map("");
         restart_game(false, "", false);
-    } else if (id >= ID_UNDO && id <= ID_MIRROR_DOWN) {
+    } else if ((id >= ID_UNDO && id <= ID_MIRROR_DOWN) || id == ID_MAP_PICTURE) {
         if (g_held) edit_command(id);
     }
 }
@@ -1857,7 +1858,7 @@ LRESULT CALLBACK editor_wndproc(HWND window, UINT m, WPARAM w, LPARAM l) {
 #endif
         if (HIWORD(w) <= 1 && (LOWORD(w) == ID_LOAD || LOWORD(w) == ID_SAVE || LOWORD(w) == ID_ABOUT ||
                                (LOWORD(w) >= ID_RUN && LOWORD(w) <= ID_FILES) ||
-                               (LOWORD(w) >= ID_UNDO && LOWORD(w) <= ID_MIRROR_DOWN))) {
+                               (LOWORD(w) >= ID_UNDO && LOWORD(w) <= ID_MIRROR_DOWN) || LOWORD(w) == ID_MAP_PICTURE)) {
             handle_command(window, LOWORD(w));
             return 0;
         }
@@ -2319,6 +2320,7 @@ std::string editor_new_map_title() { return ui_text("NewMapTitle", "NEW MAP"); }
 
 // mouse_pan.cpp pans a held level although it is paused.
 bool editor_level_held() { return g_held; }
+std::string editor_map_file() { return current_map(); }   // map_picture.cpp: the picture's name
 
 // script_safety.cpp: while the quick test runs a copy in maps\_run\, the map it is a copy of (a game path), whose folder
 // is its own too (its high scores, its files); "" otherwise.

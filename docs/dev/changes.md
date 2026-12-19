@@ -4365,6 +4365,13 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       own (10), forest floor (2, swamp 2's bed in l07) and dark rock (8, round the lava in l12 and l13; the flat orange
       9 is hidden under lava and a patch beside it). Maps painted before keep their beds (11 and 9 still count as a bed's
       pixels to the eraser). No bed is painted below the map's bottom line, where no tile can lie.
+  414. Editor, Menu: SAVE A MAP PICTURE (a player's wish on Discord; editor-ui.md "A picture of the whole map"). One PNG
+      of the whole map at 1:1 - the ground, water, objects and rails in the editor's current light, nothing of the
+      interface, the markers, the selection or the cursor - saved as `Screens\<map>-<date time>.png`; the status line
+      says where. The game's own drawing, a tile a frame (`map_picture.cpp`); the view, the selection, the map and its
+      unsaved flag are as before, and no step of the history. In the test rig mission 13 (3072 x 2304) took 16 tiles in
+      0.5 s, 9 under a zoom; a band of one tile row is all it holds (the map's width x 3 bytes x the tile's height: 4096
+      x 3072, the editor's largest, under 13 MB), the game's memory 1-2 MB more while it ran and none after.
   415. Minimap: the pirates' dots (army 3 on an editor's map, and the black side's) are a deep purple, #39156B, their planes
       and balloons a lighter one, #6A3FB0 (a player's suggestion on Discord, 2026-12-19: the dark grey of before was hard to tell
       from the minimap's dark green). `minimap.cpp` PIRATES_COLOR and BLACK_AIR_COLOR only; the campaign's colours are the engine's.
