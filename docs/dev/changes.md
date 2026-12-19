@@ -4375,8 +4375,9 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
   415. Minimap: the pirates' dots (army 3 on an editor's map, and the black side's) are a deep purple, #39156B, their planes
       and balloons a lighter one, #6A3FB0 (a player's suggestion on Discord, 2026-12-19: the dark grey of before was hard to tell
       from the minimap's dark green). `minimap.cpp` PIRATES_COLOR and BLACK_AIR_COLOR only; the campaign's colours are the engine's.
-  417. Bars: the money crates show no health bar again (a player's picture, 2026-12-19). 403 gave the bars to every army,
-      and the crates, army 3 in the campaign, got them too; unit_info.cpp leaves out VID 169, as the original did.
+  417. Bars: the money crates and the creatures show no health bar (a player's picture, 2026-12-19). 403 gave the bars to
+      every army, and the crates, army 3 in the campaign, and the flies, birds, hornets, fish, golems, tornadoes, pumpkins and
+      polar bears got them too; `unit_info.cpp` NO_BAR leaves out those VIDs, whatever their army.
   Every fix checks the expected bytes; when something doesn't match, it skips the fix and
   writes the reason to `logs\LocoFix.log` of the game folder. The library works only with the exe
   from 2003-10-07 (date in the PE header).

@@ -13,8 +13,8 @@
 //   the bars for the units of every army - the test at 0x44c25d is the one of unit_info_drawn, which leaves out only
 //   a hidden object of an army that is neither the viewing player's nor its ally (army_sees_hidden, army_roles.cpp): in
 //   the single game army 1's as before, and the neutrals' and the pirates' as well (they had no bar at all); and
-//   the money crate (VID 169), which is a thing to pick up, not a unit: no bar, as in the original (a player's picture,
-//   2026-12-19: the crates showed health bars);
+//   the money crate and the creatures (NO_BAR below): no bar - the crates showed health bars (a player's picture,
+//   2026-12-19), and the flies, birds and bears are no one's units to watch;
 //   the number and the activity point for the viewing player's own army (local_army(), local_army.h: 0 in the single
 //   game, the local army in a network match) - they are that player's orders. Until 2026-12-18 the match's own
 //   patches (mp.cpp) gave the local army those two and hid the other's mines; they are these, in every game.
@@ -26,7 +26,10 @@
 namespace {
 
 constexpr size_t O_VID = 0x1c, O_FLAGS = 0x28, V_NVID = 4, V_FLAGS = 0x14;
-constexpr int VID_CRATE = 169;   // the money crate (army 3 in the campaign): it had no bar, as the army >= 2 test left it
+// No bar, whatever the army: the money crate (169, army 3 in the campaign, a thing to pick up) and the creatures - the
+// dragon-fly 268, the bird 416, the winter hornet 422, the fish shoal 418, the golem 409, the tornado 421, the pumpkin
+// 545, the polar bears 511-514 (the maintainer: "the mobs' bars out, all of them", 2026-12-19)
+constexpr int NO_BAR[] = {169, 268, 409, 416, 418, 421, 422, 511, 512, 513, 514, 545};
 constexpr uint32_t VID_HIDDEN = 0x20000;   // drawn only for its own side (a mine on the rails)
 
 constexpr uintptr_t ARMY_TEST = 0x44c25d;   // mov ecx,[esi+0x28] ... cmp al,2 / jge 0x44c625 ... the hidden test
@@ -41,8 +44,8 @@ bool g_logged = false;
 
 extern "C" uintptr_t g_unit_info_take = 0x44c28e, g_unit_info_skip = 0x44c625;
 
-// 1: the unit's bars are drawn (its army any), 0: not - a money crate, or a hidden object of an army not on the viewing
-// player's side.
+// 1: the unit's bars are drawn (its army any), 0: not - a money crate or a creature, or a hidden object of an army not on the
+// viewing player's side.
 extern "C" int __cdecl unit_info_drawn(const uint8_t* unit) {
     const int army = static_cast<int>(at<uint32_t>(unit, O_FLAGS) >> 10 & 3);
     const int viewer = local_army();
@@ -51,7 +54,8 @@ extern "C" int __cdecl unit_info_drawn(const uint8_t* unit) {
         patch::log("unit info: the bars for every army, the numbers and activity points for the viewing army %d", viewer);
     }
     const uint8_t* vid = at<const uint8_t*>(unit, O_VID);
-    if (at<int>(vid, V_NVID) == VID_CRATE) return 0;   // the money crate: a thing to pick up, no bar (a player's picture)
+    for (int n : NO_BAR)
+        if (at<int>(vid, V_NVID) == n) return 0;
     if (!(at<uint32_t>(vid, V_FLAGS) & VID_HIDDEN)) return 1;
     return army_sees_hidden(viewer, army) ? 1 : 0;
 }
