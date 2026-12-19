@@ -740,6 +740,66 @@ void install_pirates_color() {
     patch::write_call(DRAW_OTHER_BUILDING, nullptr, 0, reinterpret_cast<void*>(&other_army_color_edx), sizeof building);
 }
 
+// ---- the guns of armies 2 and 3 ----
+//
+// Minimap_Draw puts a dot for an armed unit of armies 0 and 1 (its VID has a weapon - child[8] (+0x220) and
+// weaponIndex (+0x40) - or it is linked to an object of its VID's link (+0x5c) that has one: a gun on a fort's
+// wall), but for armies 2 and 3 only their trains (a dot), buildings and factories (a big dot): the pirates'
+// turrets and the machine guns on their fort's walls were not on the minimap, and BEAT THE ENEMY waited for
+// them (changes.md 420). At the test of the class of an object of army 2 or 3 that is not a train (0x405bfe:
+// cmp eax,3 / je / cmp eax,0x18 / jne past), a building goes on to its big dot as before, an armed unit to the
+// train's dot (0x405bd8, its colour the army's: other_army_color) and the rest past. Not the armed robots and
+// creatures (the win does not wait for them either). Only drawing: nothing of the simulation is read or changed.
+constexpr uintptr_t DRAW_OTHER_CLASS = 0x405bfe;
+const uintptr_t g_other_building = 0x405c08, g_other_dot = 0x405bd8, g_other_past = 0x405c3f;
+
+bool vid_armed(const uint8_t* vid) {
+    return vid && at<uint32_t>(const_cast<uint8_t*>(vid), 0x220) && at<int>(const_cast<uint8_t*>(vid), 0x40);
+}
+
+int __cdecl other_army_armed(const uint8_t* o) {
+    uint8_t* vid = at<uint8_t*>(const_cast<uint8_t*>(o), 0x1c);
+    const int cls = at<int>(vid, 0x10);
+    if (cls == 20 || cls == 25) return 0;   // B_CIV_ROBOT, B_CREATURE
+    if (vid_armed(vid)) return 1;
+    uint8_t* link = at<uint8_t*>(const_cast<uint8_t*>(o), 0x40);
+    if (!link) return 0;
+    uint8_t* lv = at<uint8_t*>(link, 0x1c);
+    return lv == at<uint8_t*>(vid, 0x5c) && vid_armed(lv);
+}
+
+// eax = the class, esi = the object
+__declspec(naked) void other_army_class() {
+    __asm {
+        cmp eax, 3
+        je building
+        cmp eax, 0x18
+        je building
+        push eax
+        push ecx
+        push edx
+        push esi
+        call other_army_armed
+        add esp, 4
+        test eax, eax
+        pop edx
+        pop ecx
+        pop eax
+        jnz dot
+        jmp dword ptr [g_other_past]
+    building:
+        jmp dword ptr [g_other_building]
+    dot:
+        jmp dword ptr [g_other_dot]
+    }
+}
+
+void install_other_guns() {
+    const uint8_t expected[] = {0x83, 0xF8, 0x03, 0x74, 0x05, 0x83, 0xF8, 0x18, 0x75, 0x37};
+    patch::redirect(DRAW_OTHER_CLASS, expected, sizeof expected, reinterpret_cast<void*>(&other_army_class),
+                    "the guns of armies 2 and 3 on the minimap");
+}
+
 // ---- the menu item under the cursor ----
 
 int __fastcall menu_nvid_under_cursor(uint8_t* menu) {
@@ -882,6 +942,7 @@ void install_minimap() {
     g_minimap_draw = reinterpret_cast<MinimapDraw_t>(
         patch::hook(MINIMAP_DRAW, draw_start, sizeof draw_start, reinterpret_cast<void*>(&minimap_draw), "Minimap_Draw"));
     install_pirates_color();
+    install_other_guns();
     install_side_colours();
     g_installed = true;
     if (chosen_size() > 0) patch::log("minimap: size %d chosen on the settings page", chosen_size());
