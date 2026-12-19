@@ -4111,10 +4111,23 @@ void install_mp() {
                                // keeps this list whole
                                "opt_cores,opt_cores_name,opt_cores_value,menu_editor_dark1,menu_editor_dark2,menu_editor_dark3,"
                                "menu_editor_dark4,menu_editor_plate"}};   // this machine's own: the music, the menus, the end screen
-    for (const auto& e : env)
-        if (!GetEnvironmentVariableA(e.name, value, sizeof value)) SetEnvironmentVariableA(e.name, e.value);
+    // A test's own value stays (set before the game starts), but what this game sets is the match's alone: a game this
+    // one starts (restart_args: back to the MULTIPLAYER page, from there the next match) inherits the environment, and
+    // the next match then kept this one's seed - both machines' handshakes agreed on the new --mp-seed while the one
+    // that came back from a refused try seeded its random numbers with the old one: a DESYNC at step 0. The seed is
+    // always the match's, and every value set here is taken away again once read (recorder.cpp, determinism.cpp read
+    // them at their install alone).
+    std::vector<const char*> set_here;
+    for (const auto& e : env) {
+        const bool seed_value = std::strcmp(e.name, "LOCOFIX_RECORD_SEED") == 0;
+        if (seed_value || !GetEnvironmentVariableA(e.name, value, sizeof value)) {
+            SetEnvironmentVariableA(e.name, e.value);
+            set_here.push_back(e.name);
+        }
+    }
     install_recorder();
     install_determinism();
+    for (const char* name : set_here) SetEnvironmentVariableA(name, nullptr);
     // the matches before this one stay for a problem report (report.cpp): logs\mp-1.txt the last, mp-2.txt the one before
     if (logname == "logs\\mp.txt") {
         const std::string logs = patch::log_folder();
