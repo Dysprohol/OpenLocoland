@@ -388,6 +388,9 @@ std::string g_run_origin;   // the map the copy in g_run_folder stands for (empt
 bool g_run_dirty = false;   // the copy holds edits not saved
 bool g_run_back = false;   // the next load is the way back: the view and the chosen object as they were
 bool g_save_on_back = false, g_close_on_back = false;   // the edits of the copy to be saved once it is held again
+// the Esc menu's ABORT GAME - YES, BACK TO THE MAIN MENU while the level runs: the level is held again (its
+// edits, the history) and then File > Back to the menu goes on, which asks to save them (restart.cpp, 230)
+bool g_menu_after_run = false;
 float g_run_view_x = 0, g_run_view_y = 0;   // the view's top-left before the run
 double g_run_zoom = 0;                       // the editor's zoom before the run (0: its own), the view's middle
 float g_run_zoom_x = 0, g_run_zoom_y = 0;
@@ -1841,7 +1844,10 @@ void handle_command(HWND window, int id) {
         // point 6: the author sees the briefing's text as it will be shown); back here when it ends
         g_playing = restart_game(false, "maps\\menu.map", true, current_map());
     } else if (id == ID_BACK) {
-        if (!(nothing_to_save() ? ask_back(window) : ask_save(window))) return;
+        // from the Esc menu's YES, BACK TO THE MAIN MENU: that was the plain question already
+        const bool asked = g_menu_after_run;
+        g_menu_after_run = false;
+        if (!(nothing_to_save() ? asked || ask_back(window) : ask_save(window))) return;
         leave_map("");
         restart_game(false, "", false);
     } else if ((id >= ID_UNDO && id <= ID_MIRROR_DOWN) || id == ID_MAP_PICTURE) {
@@ -2340,6 +2346,13 @@ void editor_level_loaded(void* w) {
             HWND window = *reinterpret_cast<HWND*>(world + WORLD_HWND);
             if (g_save_on_back && window) PostMessageA(window, WM_SAVE_AFTER_RUN, g_close_on_back, 0);
             g_save_on_back = false;
+            // the run left by the Esc menu's way to the main menu: the editor goes there too, as File > Back to the menu
+            if (g_menu_after_run && window) {
+                patch::log("editor: the run left for the main menu - File > Back to the menu");
+                PostMessageA(window, WM_COMMAND, ID_BACK, 0);
+            } else {
+                g_menu_after_run = false;
+            }
         } else {
             g_run_origin.clear();
             // the start's new map fills the view from its top-left corner (a new map's first view
@@ -2394,6 +2407,13 @@ std::string editor_run_source() { return g_enabled && g_running ? g_run_origin :
 // restart.cpp: the Esc menu's BACK TO THE EDITOR while the level runs inside the editor's own game
 // (Run the level) holds the level again, as Ctrl+R does.
 bool editor_level_running() { return g_enabled && g_running; }
+// ... and its ABORT GAME page's YES, BACK TO THE MAIN MENU (MainMenuAfterRun(), 230): the menu.map it loads holds
+// the level again as before, then the editor goes to the main menu (editor_level_loaded)
+void editor_main_menu_after_run() {
+    if (!editor_level_running()) return;
+    g_menu_after_run = true;
+    patch::log("editor: the run leaves for the main menu (Esc menu)");
+}
 void editor_hold_level() {
     uint8_t* w = world();
     if (!editor_level_running() || !w) return;

@@ -1051,7 +1051,7 @@ SCRIPT_CASES = {
     # what a mod's script may not do: each leaves its script out (the mod itself loads)
     "script-refused": ({"keys": mod("Keys", **{"scripts/k.lgc": "MapLoop()\n{\n  if (GetKey() == 32) Log(\"space\");\n}\n"}),
                         "reg": mod("Reg", **{"scripts/r.lgc": "MapInit()\n{\n  string s;\n  s = GetReg(\"a\", \"b\", \"c\");\n}\n"}),
-                        "ext": mod("Ext", **{"scripts/e.lgc": "extern Mine(int x) 230;\nMapInit() { Mine(1); }\n"}),
+                        "ext": mod("Ext", **{"scripts/e.lgc": "extern Mine(int x) 255;\nMapInit() { Mine(1); }\n"}),
                         "inc": mod("Inc", **{"scripts/i.lgc": "#include \"maps\\script\\header.lgc\"\nMapInit() {}\n"}),
                         "pre": mod("Pre", **{"scripts/p.lgc": "int mod_x__y;\n"}),
                         "use": mod("Use", **{"scripts/u.lgc": "MapInit() { mod_a__count = 1; }\n"}),
@@ -1108,7 +1108,7 @@ SCRIPT_CASES = {
                         "stranger": mod("Stranger", **{"scripts/s.lgc": "MapLoop() { glow_lib::LightOn(1); }\n"}),
                         "typo": mod("Typo", requires="glow-lib", **{"scripts/t.lgc": "MapLoop() { glow_lib::LightOff(1); }\n"}),
                         "inner": mod("Inner", requires="glow-lib", **{"scripts/n.lgc": "MapLoop() { glow_lib::k = 1; }\n"}),
-                        "broken": mod("Broken", **{"scripts/b.lgc": "extern X() 230;\nHelp() {}\n"}),
+                        "broken": mod("Broken", **{"scripts/b.lgc": "extern X() 255;\nHelp() {}\n"}),
                         "on-broken": mod("On broken", requires="broken", **{"scripts/o.lgc": "MapLoop() { broken::Help(); }\n"}),
                         "on-none": mod("On none", requires="garden-tools", **{"scripts/o.lgc": "MapLoop() {}\n"}),
                         "garden-tools": mod("Tools", objects__tsv=mortar("rake")),

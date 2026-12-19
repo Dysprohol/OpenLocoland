@@ -4,7 +4,7 @@
  int curr_player=0;
 +#include "maps\script\optfields.lgc"   // LocoFix's own fields on the settings page (the minimap's size)
  int usermenu_created=0, levelmenu_created=0, creditsmenu_created=0,helpmenu_created=0,exitmenu_created=0,optionsmenu_created=0;
-@@ -75,2 +76,31 @@
+@@ -75,2 +76,32 @@
  int mouse_swap=0;
 +// The Esc menu of a map played from the editor (LocoFix's File > Play the map; src/LocoFix/restart.cpp,
 +// the numbers are free in export.lgc): its first page (the briefing) and its exit page have BACK TO THE
@@ -13,6 +13,7 @@
 +// 2) the row closes the menu and the editor holds the level again.
 +extern PlayedFromEditor() 202;
 +extern BackToEditor() 203;
++extern MainMenuAfterRun() 230;   // the ABORT GAME page's YES while the level runs in the editor's game: the main menu
 +int menu_editor_lamp=0,menu_editor_text=0,menu_editor_how=0,menu_editor_hold=0;
 +int menu_editor_x=0,menu_editor_y=0,menu_editor_w=0;
 +int menu_editor_dark1=0,menu_editor_dark2=0,menu_editor_dark3=0,menu_editor_dark4=0;
@@ -36,7 +37,7 @@
 +#define BRIEF_LINES 14
 +int menu_brief_pages=0;
  
-@@ -81,2 +111,65 @@
+@@ -81,2 +112,65 @@
    Y=yyy-(SCR_DEF_Y-SCRY)/2;
 +}
 +KillEditorRow()
@@ -102,13 +103,13 @@
 +  y=GetScreenInputY();
 +  return x>=X+menu_editor_x-12 && x<X+menu_editor_x+menu_editor_w+4 && y>=Y+menu_editor_y-12 && y<Y+menu_editor_y+12;
  }
-@@ -117,2 +210,5 @@
+@@ -117,2 +211,5 @@
  SetMenuState(int num){
 +  string list;
 +  int lines;
 +  KillEditorRow();
    if (menu_brief_text){ Destroy(menu_brief_text); menu_brief_text=0;}
-@@ -127,11 +223,26 @@
+@@ -127,11 +224,26 @@
    {
 +#ifdef BRIEF_LIST
 +    list=BRIEF_LIST;
@@ -137,27 +138,27 @@
      menu_start_text=PrintTextAtCenter(X,Y+131+2300,2300,GetString("strings","MenuGame1Go"),2);
 +    if(menu_editor_how) EditorRowOnBriefing();
    }
-@@ -177,2 +288,4 @@
+@@ -177,2 +289,4 @@
       menu_start_text=PrintTextAtCenter(X,Y+131+2300,2300,GetString("strings","MenuGame2Go"),2);
 +     menu_editor_how=PlayedFromEditor();
 +     if(menu_editor_how) EditorRowCreate(EDITOR_ROW_X,EDITOR_ROW_Y,EditorRowText());
    }
-@@ -204,2 +317,6 @@
+@@ -204,2 +318,6 @@
        MenuAction(471,j,act_menustanddown);
 +#ifdef PVP
 +  // a network match (LocoFix's network mode): no RESTART MISSION - the map would load again on this machine alone
 +  MenuAction(471,1,act_menudisable);
 +#endif
  //  MenuAction(471,2,act_menudisable);
-@@ -275,2 +392,3 @@
+@@ -275,2 +393,3 @@
      Genocide(508);
 +    OptFieldsKill();
  
-@@ -301,2 +419,3 @@
+@@ -301,2 +420,3 @@
    MenuCreate(496,1,X+MENU_OPTIONS_SHIFT_X+72+99,Y+MENU_OPTIONS_SHIFT_Y+9,2220);
 +  OptFieldsCreate(X,Y,2220,2300);
    optionsmenu_created=1;
-@@ -351,4 +470,8 @@
+@@ -351,4 +471,8 @@
     if(!menu_loading_time){
 +#ifndef PVP
 +      // the menu's darker light - not in a network match: the map's light is the simulation's (daynight.lgc
@@ -166,13 +167,13 @@
        SetGamma(MENU_GAMMA);
 +#endif
        time_pause2=GetTime();
-@@ -381,3 +504,5 @@
+@@ -381,3 +505,5 @@
     {
 +#ifndef PVP
        Pause(1);
 +#endif
        ScrollLock(1);
-@@ -396,4 +521,6 @@
+@@ -396,4 +522,6 @@
     if(!menu_loading_time){
 -      menu_temp_gamma=GetGamma();
 +#ifndef PVP
@@ -180,13 +181,13 @@
        SetGamma(MENU_GAMMA);
 +#endif
        time_pause2=GetTime();
-@@ -426,3 +553,5 @@
+@@ -426,3 +554,5 @@
     {
 +#ifndef PVP
        Pause(1);
 +#endif
        ScrollLock(1);
-@@ -468,3 +597,13 @@
+@@ -468,3 +598,13 @@
          while (Action(MenuFind(467,i),ACT_GET_ANIMATION)==act_menudisable)
 +#ifdef PVP
 +        if(mdir==1)   // RESTART MISSION is off in a network match: Tab goes past it
@@ -200,7 +201,7 @@
 +     if(mvid==471 && mdir==1) mvid=0;   // RESTART MISSION: nothing in a network match
 +#endif
  
-@@ -477,4 +616,22 @@
+@@ -477,4 +617,22 @@
       {
 -         if(GetCountFromList(load_list)-1>curr_page){ curr_page++;PlaySFX(24);}
 +         if((menu_state==0 && menu_brief_pages-1>curr_page) || (menu_state!=0 && GetCountFromList(load_list)-1>curr_page)){ curr_page++;PlaySFX(24);}
@@ -224,14 +225,14 @@
 +        BackToEditor();
 +        return;
       }
-@@ -486,3 +643,5 @@
+@@ -486,3 +644,5 @@
             MENU_STATE=MENU_UNLOADING;
 -           Pause(0);
 +#ifndef PVP
 +           Pause(0);   // as in MenuUnloading
 +#endif
             return;
-@@ -491,4 +650,11 @@
+@@ -491,4 +651,11 @@
          {
 +#ifdef PVP
 +           return;   // never a restart of the map in a network match (its page cannot be opened anyway)
@@ -243,22 +244,26 @@
             Load(GetString("strings","MapsPath")+"maps\\l"+sprintf("%02i",LEVEL+1)+"\\l"+sprintf("%02i",LEVEL+1)+".map");
 +#endif
             return;
-@@ -531,3 +697,5 @@
+@@ -497,2 +664,3 @@
+         {
++           if(menu_editor_how==2) MainMenuAfterRun();   // Run the level: the main menu, not the editor (LocoFix)
+            Effect(eff_fade,0);
+@@ -531,3 +699,5 @@
           MENU_STATE=MENU_UNLOADING;
 -         Pause(0);
 +#ifndef PVP
 +         Pause(0);   // as in MenuUnloading
 +#endif
           return;
-@@ -535,2 +703,3 @@
+@@ -535,2 +705,3 @@
       }
 +     OptFieldsClick(mvid);
       if(mvid==495)
-@@ -616,2 +785,3 @@
+@@ -616,2 +787,3 @@
     if(menu_start_text){Destroy(menu_start_text);menu_start_text=0;}
 +   KillEditorRow();
     KillLevelMenu();
-@@ -622,6 +792,13 @@
+@@ -622,6 +794,13 @@
     MENU_STATE=MENU_DISABLE;
 +#ifndef PVP
     SetGamma(menu_temp_gamma);

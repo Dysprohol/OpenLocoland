@@ -171,6 +171,7 @@ constexpr Extern TABLE[] = {
     {227, 0x1, 0, "ModBoxWidth(0)"},
     {228, 0x2, 1, "GetModVid(1)"},
     {229, 0x1, 0, "ModScriptsStarted(0)"},
+    {230, 0x1, 0, "MainMenuAfterRun(0)"},
     {231, 0x10, 4, "SetSemaphore(4)"},
     {232, 0x1, 0, "CampaignOfLevel(0)"},
     {233, 0x1, 0, "CampaignMissionOfLevel(0)"},

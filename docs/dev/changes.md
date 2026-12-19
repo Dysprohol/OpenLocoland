@@ -4435,6 +4435,10 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
   425. Editor: SAVE A MAP PICTURE of a map not saved yet goes to `Screens\` (with the time in its name), as it says in its
       box - it went into the editor's scratch folder of the new map (`maps\_new\`), which goes when the editor leaves
       the map, and the picture was gone with it. `map_picture.cpp`.
+  426. Editor: in a level run from the editor (Run the level), the Esc menu's ABORT GAME - YES, BACK TO THE MAIN MENU goes to
+      the main menu, as File > Back to the menu does (asking to save the map's edits first); before, it came back to the
+      editor like the level's end. The level's end (won, lost) and BACK TO THE EDITOR still come back to the editor.
+      `menutact.lgc.patch` (MainMenuAfterRun, 230), `restart.cpp`, `editor.cpp` `editor_main_menu_after_run`.
   Every fix checks the expected bytes; when something doesn't match, it skips the fix and
   writes the reason to `logs\LocoFix.log` of the game folder. The library works only with the exe
   from 2003-10-07 (date in the PE header).

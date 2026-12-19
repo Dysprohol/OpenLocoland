@@ -55,6 +55,7 @@ std::string editor_start_map(const std::string& map);   // editor.cpp: the templ
 bool editor_mode_on();                            // editor.cpp
 bool editor_level_running();                      // editor.cpp: Run the level is on in the editor's game
 void editor_hold_level();                         // editor.cpp: ... and the level is held again
+void editor_main_menu_after_run();                // editor.cpp: ... and then the main menu
 int recalc_grid_z_extern(uint8_t* world);         // ground.cpp
 bool mods_extern(uint8_t* world, int function);   // mods.cpp: ModVehicle(n) 220, ModVehicles() 221, MouseScreenX/Y() 222-223, ModCount() 224, ModName(n) 225, ModState(n) 226, ModBoxWidth() 227
 int mouse_wheel_extern(uint8_t* world);           // menu_input.cpp
@@ -89,6 +90,8 @@ constexpr int EXTERN_RECALC_GRID_Z = 81;      // ReCalcGridZ(int unit): declared
 constexpr int EXTERN_MOUSE_WHEEL = 201;       // GetMouseWheel(): the menu's custom maps page
 constexpr int EXTERN_PLAYED_FROM_EDITOR = 202;   // PlayedFromEditor(): the Esc menu (menutact.lgc.patch)
 constexpr int EXTERN_BACK_TO_EDITOR = 203;       // BackToEditor()
+constexpr int EXTERN_MAIN_MENU_AFTER_RUN = 230;  // MainMenuAfterRun(): the ABORT GAME page's YES while the level
+                                                 // runs in the editor's game - the main menu, not the editor
 constexpr int EXTERN_INTERFACE_SIZE_MAX = 207;   // InterfaceSizeMax(): the settings page (optfields.lgc)
 constexpr int EXTERN_EDITOR_INTERFACE_SIZE_MAX = 208;   // EditorInterfaceSizeMax(): the same page
 constexpr int EXTERN_REMOVE_CAR = 218;           // RemoveCar(int unit): the arrivals' runner (editor_mission.cpp)
@@ -234,6 +237,10 @@ int __fastcall CallExtern_inner(uint8_t* world, void* edx, int function) {
     if (function == EXTERN_BACK_TO_EDITOR) {
         if (editor_level_running()) editor_hold_level();   // the menu has gone (MenuUnloading)
         else back_to_editor();
+        return 0;
+    }
+    if (function == EXTERN_MAIN_MENU_AFTER_RUN) {
+        editor_main_menu_after_run();
         return 0;
     }
     if (function != EXTERN_START_EDITOR_MODE) return g_call_extern(world, edx, function);
