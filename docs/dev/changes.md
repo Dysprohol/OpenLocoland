@@ -4411,6 +4411,11 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       the army's colour, as the armed units of armies 0 and 1 always were (`minimap.cpp`, only drawing): on Detour the
       machine guns on the fort's walls, missed by a player, kept the win off unseen. A map takes it at its next save in the editor; a map not
       saved again plays as before. The missions of the campaign do not use the template and play step for step as before.
+  421. Editor: back from a level that ended (won, lost, ABORT) the editor is there at once again - it took one to two
+      minutes on a big map (the window not responding; the maintainer, 2026-12-19, Detour). The undo history's objects
+      were matched to the level's one by one against all (35 000 x 35 000 on Detour) when the level came back in another
+      order; `editor_edit.cpp` `edit_restore_history` finds them by kind and place in 4 px cells now (143 ms), and a
+      lack of memory there starts the history anew instead of ending the game.
   Every fix checks the expected bytes; when something doesn't match, it skips the fix and
   writes the reason to `logs\LocoFix.log` of the game folder. The library works only with the exe
   from 2003-10-07 (date in the PE header).
