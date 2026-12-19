@@ -31,7 +31,7 @@ struct Kind {
     int nvid;
     const char* key;
     const char* english;
-    int bed_texture;             // index in editor\textures.tsv's order: 3 sand, 10 swamp, 2 forest floor, 8 dark rock
+    int bed_texture;             // index in editor\textures.tsv's order: 3 sand, 10 swamp, 2 forest floor, 9 lava
     int effect, effect_spacing;  // the generator over it and how far apart (the missions')
     int second, second_spacing;  // a second one (0: none)
     int splash;                  // the region's pairs: 1 water, 2 lava
@@ -43,15 +43,15 @@ struct Kind {
 // The beds (the maintainer's decision, 2026-12-19; what BED: ON paints from then on - a map painted before keeps its own):
 // the waters' sand (3, l11: the ground round the authors' lakes there, near l09's river bed; until then 11, l15's purple
 // lake bed, a stain where a shore lay bare), the swamp's own (10), swamp 2's forest floor (2, its bed in l07; until then
-// 10) and the lava's dark rock (8, the scorched ground round the lava in l12 and l13; until then 9, a flat orange that the
-// lava hides and that showed bare at a shore as a patch).
-constexpr int FORMER_BEDS[] = {11, 9};   // the beds the brush painted before: still a bed's pixel to the eraser
+// 10); the lava keeps its flat orange (9): the lava is drawn half see-through and needs it under itself, as the authors'
+// lava has - dark rock under it (tried) let the lava vanish on many frames.
+constexpr int FORMER_BEDS[] = {11};   // the bed the brush painted before: still a bed's pixel to the eraser
 inline constexpr Kind KINDS[] = {
     {204, "WaterLight", "light water", 3, 504, 60, 510, 600, 1, 20},
     {199, "WaterDark", "dark water", 3, 504, 60, 510, 600, 1, 20},
     {205, "WaterSwamp", "swamp water", 10, 206, 200, 0, 0, 1, 16},
     {229, "WaterSwamp2", "swamp water 2", 2, 206, 200, 337, 220, 1, 16},
-    {293, "WaterLava", "lava", 8, 441, 300, 206, 400, 2, 12},
+    {293, "WaterLava", "lava", 9, 441, 300, 206, 400, 2, 12},
 };
 inline constexpr int KIND_COUNT = static_cast<int>(sizeof KINDS / sizeof KINDS[0]);
 
