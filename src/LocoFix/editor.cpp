@@ -231,6 +231,8 @@ constexpr int TEST_WATER = 40055;     // test mode: WM_COPYDATA "<tag>" - the wa
 constexpr int TEST_VID_CHECK = 40090;   // the test build: c40090 reads and writes every ground image both ways (editor_newmap.cpp)
 #endif
 constexpr UINT WM_SAVE_AFTER_RUN = WM_APP + 0x52;   // Run the level's copy held again: save it (wParam 1: then end the game)
+constexpr UINT WM_MAP_PICTURE_BOX = WM_APP + 0x53;   // SAVE A MAP PICTURE ended: its box (editor_map_picture_box)
+constexpr UINT_PTR MAP_PICTURE_BOX_TIMER = 0x4D50;   // the box waits while another dialog is open
 constexpr uintptr_t SET_POSITION = 0x41c680;   // SetPosition: the centre of the view, clamped
 constexpr uintptr_t G_SOUND = 0x5d3a54;        // g_sound: the sound object
 constexpr uintptr_t STOP_MUSIC = 0x444e50;     // StopMusic(g_sound)
@@ -495,6 +497,23 @@ public:
 private:
     char dir_[MAX_PATH] = "";
 };
+
+// SAVE A MAP PICTURE's box: where the picture went (its full path and size) or why it did not. The picture ends inside
+// the scene's drawing, where no modal box may open, so editor_map_picture_box keeps the text and posts
+// WM_MAP_PICTURE_BOX; the window procedure shows it between frames (with another dialog open, a timer tries again).
+std::string g_picture_box;   // the box's text, empty: none waiting
+void show_picture_box(HWND window) {
+    if (g_picture_box.empty()) return;
+    if (g_in_dialog) {
+        SetTimer(window, MAP_PICTURE_BOX_TIMER, 300, nullptr);
+        return;
+    }
+    const std::string text = std::move(g_picture_box);
+    g_picture_box.clear();
+    if (g_test && !g_test_ask) return;   // the test mode asks nothing (its status line says it)
+    DialogScope scope;
+    ui_message_box(window, text.c_str(), ui_text("MapPictureTitle", "Map picture"), MB_OK | MB_ICONINFORMATION);
+}
 
 // ---- the map the editor starts on ----
 //
@@ -1846,6 +1865,11 @@ LRESULT CALLBACK editor_wndproc(HWND window, UINT m, WPARAM w, LPARAM l) {
         if (g_held) save_current(window);
         return 0;
     }
+    if (m == WM_MAP_PICTURE_BOX || (m == WM_TIMER && w == MAP_PICTURE_BOX_TIMER)) {
+        if (m == WM_TIMER) KillTimer(window, MAP_PICTURE_BOX_TIMER);
+        show_picture_box(window);
+        return 0;
+    }
     if (m == WM_SAVE_AFTER_RUN) {
         if (g_held && !g_in_dialog && save_current(window) && w) PostMessageA(window, WM_CLOSE, 0, 0);
         return 0;
@@ -2353,6 +2377,15 @@ std::string editor_new_map_title() { return ui_text("NewMapTitle", "NEW MAP"); }
 // mouse_pan.cpp pans a held level although it is paused.
 bool editor_level_held() { return g_held; }
 std::string editor_map_file() { return current_map(); }   // map_picture.cpp: the picture's name
+
+// editor_edit.cpp, from inside the scene's drawing: SAVE A MAP PICTURE ended - its box shown after the frame (saved: ile
+// the picture's full path, w x h its size; else ile why). A second picture before the box replaces its text.
+void editor_map_picture_box(uint8_t* world, bool saved, const std::string& file, int w, int h) {
+    g_picture_box = saved ? ui_printf(ui_format("MsgMapPictureBoxSaved", "The map's picture is saved:\n%s\n\n%d x %d px"), file.c_str(), w, h)
+                          : ui_printf(ui_format("MsgMapPictureBoxFailed", "The map's picture is not saved:\n%s"), file.c_str());
+    HWND window = world ? *reinterpret_cast<HWND*>(world + WORLD_HWND) : nullptr;
+    if (window) PostMessageA(window, WM_MAP_PICTURE_BOX, 0, 0);
+}
 
 // script_safety.cpp: while the quick test runs a copy in maps\_run\, the map it is a copy of (a game path), whose folder
 // is its own too (its high scores, its files); "" otherwise.

@@ -178,6 +178,7 @@ bool map_picture_busy();
 void map_picture_before(uint8_t* world);
 int map_picture_after(uint8_t* world, std::string& said);
 void map_picture_cancel();
+void editor_map_picture_box(uint8_t* world, bool saved, const std::string& file, int w, int h);   // editor.cpp
 
 namespace {
 
@@ -25691,10 +25692,15 @@ void __fastcall DrawScene_editor(void* g, void* edx, int draw) {
     if (held && map_picture_busy()) {   // the tile read before anything of the editor is drawn over it, the view put back
         std::string said;
         const int done = map_picture_after(world(), said);
-        if (done > 0)
+        if (done > 0) {
             MESSAGE("MsgMapPictureSaved", "map picture: saved as %s (%d x %d px)", said.c_str(), grid_width() * 8, grid_height() * 8);
-        else if (done < 0)
+            char full[MAX_PATH] = "";   // the box says the whole path (the game folder is the current one)
+            const DWORD n = GetFullPathNameA(said.c_str(), MAX_PATH, full, nullptr);
+            editor_map_picture_box(world(), true, n && n < MAX_PATH ? std::string(full) : said, grid_width() * 8, grid_height() * 8);
+        } else if (done < 0) {
             MESSAGE("MsgMapPictureFailed", "map picture: not saved - %s", said.c_str());
+            editor_map_picture_box(world(), false, said, 0, 0);   // shown after the frame, never inside the drawing
+        }
     }
     g_frame_times.scene += ground_clock() - began;
     if (draw && !held) delivery_mark_scene();   // the car to bring's flag over a level that runs

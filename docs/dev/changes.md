@@ -4395,6 +4395,8 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
   419. Editor, Menu: SAVE A MAP PICTURE writes the map's preview into its own folder, `maps\<name>\<name>.png`, in place
       of the one before (written whole as `.part` first, then put in its place, so a failed picture never spoils the
       last one); a map not saved yet still to `Screens`. The maintainer: a preview in the map's folder, not a new folder.
+      When it ends, a box says the picture's full path and size, or why it was not saved (shown after the frame, not
+      inside the scene's drawing); the status line says it as before.
   420. Editor maps: BEAT THE ENEMY is won only when every army the player must beat has nothing left (a player's
       report on Detour, 2026-12-19: a few of the black side's buildings destroyed and the mission was won). The
       template's test in a map's main() asks "the enemy" as army 1 alone (`NoArmyUnits(1)`, `ArrivalsLeft(1)`),
