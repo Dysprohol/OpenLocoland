@@ -4392,6 +4392,9 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
   418. Editor: the place of a car to bring shows in the editor too - the ring on the ground and the minimap's dot, from
       Mission settings as they are (a new place, radius or exit at once), whether SHOW THE PLACE is on or not; not on a
       picture of the whole map. Until now only a level that runs showed it (the maintainer's report). `delivery_mark.cpp`.
+  419. Editor, Menu: SAVE A MAP PICTURE writes the map's preview into its own folder, `maps\<name>\<name>.png`, in place
+      of the one before (written whole as `.part` first, then put in its place, so a failed picture never spoils the
+      last one); a map not saved yet still to `Screens`. The maintainer: a preview in the map's folder, not a new folder.
   Every fix checks the expected bytes; when something doesn't match, it skips the fix and
   writes the reason to `logs\LocoFix.log` of the game folder. The library works only with the exe
   from 2003-10-07 (date in the PE header).

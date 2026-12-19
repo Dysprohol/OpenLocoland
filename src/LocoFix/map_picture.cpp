@@ -1,7 +1,10 @@
 // The editor's Menu, SAVE A MAP PICTURE (changes.md 414, docs/dev/editor-ui.md "A picture of the whole map"): the whole
 // map as one PNG at 1:1 - a pixel of the picture a pixel of the map -, as the game draws it in the editor now (its light,
 // its time of day): the ground, the waters, the rails, the objects; not the editor's marks, the selection, the tools'
-// previews, the map's frame, the interface or the cursor. Saved as Screens\<map>-<date> <time>.png.
+// previews, the map's frame, the interface or the cursor. Saved as the map's preview in its own folder,
+// maps\<name>\<name>.png, put in place of the one before only once whole (written as <name>.png.part first); a map not
+// saved yet (no folder) to Screens\<map>-<date> <time>.png (the maintainer, 2026-12-19: "a preview in the map's folder,
+// not a new folder").
 //
 // How: the game's own drawing, a tile a frame. The map is cut into tiles of the view's size less EDGE px on every side
 // (the logical screen's: under a zoom or on a small map the map's pixels too, before the stretch). On each frame while a picture is made, right before
@@ -66,8 +69,9 @@ struct Job {
     bool on = false;
     int map_w = 0, map_h = 0, tile_w = 0, tile_h = 0, cols = 0, rows = 0, tile = 0;
     std::vector<uint8_t> band;   // the band of rows of the tiles' row under way, BGR
-    std::wstring path;
-    std::string name;            // as the status line says it (the game folder's "Screens\...")
+    std::wstring path;           // the file written (the preview's .part until it is whole)
+    std::wstring final_path;     // the preview it becomes (empty: path is the file)
+    std::string name;            // as the status line says it ("maps\<name>\<name>.png" or "Screens\...")
     IWICImagingFactory* wic = nullptr;
     IWICStream* stream = nullptr;
     IWICBitmapEncoder* encoder = nullptr;
@@ -251,16 +255,29 @@ bool map_picture_start(int map_w, int map_h, std::string& why) {
     } catch (const std::bad_alloc&) {
         return why = "not enough memory for a band of the picture", false;
     }
-    CreateDirectoryA("Screens", nullptr);
-    const std::time_t now = std::time(nullptr);
-    std::tm t = {};
-    localtime_s(&t, &now);
-    char stamp[32];
-    std::strftime(stamp, sizeof stamp, "%Y-%m-%d %H-%M-%S", &t);
-    g.name = "Screens\\" + file_title() + "-" + stamp + ".png";
-    wchar_t wide[MAX_PATH] = {};
-    if (!MultiByteToWideChar(CP_ACP, 0, g.name.c_str(), -1, wide, MAX_PATH)) return close(false), why = "no file name", false;
-    g.path = wide;
+    std::string folder = editor_map_file();
+    const size_t cut = folder.find_last_of("\\/");
+    folder = cut == std::string::npos ? std::string() : folder.substr(0, cut);
+    const DWORD attributes = folder.empty() ? INVALID_FILE_ATTRIBUTES : GetFileAttributesA(folder.c_str());
+    g.final_path.clear();
+    if (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY)) {
+        g.name = folder + "\\" + file_title() + ".png";
+        wchar_t wide[MAX_PATH] = {};
+        if (!MultiByteToWideChar(CP_ACP, 0, g.name.c_str(), -1, wide, MAX_PATH)) return close(false), why = "no file name", false;
+        g.final_path = wide;
+        g.path = g.final_path + L".part";
+    } else {
+        CreateDirectoryA("Screens", nullptr);
+        const std::time_t now = std::time(nullptr);
+        std::tm t = {};
+        localtime_s(&t, &now);
+        char stamp[32];
+        std::strftime(stamp, sizeof stamp, "%Y-%m-%d %H-%M-%S", &t);
+        g.name = "Screens\\" + file_title() + "-" + stamp + ".png";
+        wchar_t wide[MAX_PATH] = {};
+        if (!MultiByteToWideChar(CP_ACP, 0, g.name.c_str(), -1, wide, MAX_PATH)) return close(false), why = "no file name", false;
+        g.path = wide;
+    }
     const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
     g.com = SUCCEEDED(com);
     HRESULT hr = CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&g.wic));
@@ -358,6 +375,14 @@ int map_picture_after(uint8_t* w, std::string& said) {
     patch::log("map picture: saved %s, %d x %d, %d tiles, %lu ms, memory %u MB with the band", g.name.c_str(), g.map_w, g.map_h,
                g.cols * g.rows, static_cast<unsigned long>(GetTickCount() - g.began), memory_mb());
     close(true);
+    if (!g.final_path.empty() && !MoveFileExW(g.path.c_str(), g.final_path.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+        char text[96];
+        std::snprintf(text, sizeof text, "%s could not take the new picture (%lu)", g.name.c_str(), GetLastError());
+        said = text;
+        patch::log("map picture: %s", text);
+        DeleteFileW(g.path.c_str());
+        return -1;
+    }
     patch::log("map picture: memory %u MB after", memory_mb());
     return 1;
 }

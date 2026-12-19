@@ -739,3 +739,4 @@ cancel a picture being made. Measured in the test rig (1024 x 768 window): missi
 (9 tiles of 1221 x 899 under a zoom); a 1536 x 1024 map 4 tiles in 0.17 s; memory 1-2 MB more during it, none after.
 The editor's largest map (4096 x 3072) needs a band under 13 MB at 1920 x 1080 and about 1 s. GUIDE's picture of the
 Menu (`img/editor-menu-en.jpg`) shows it without the new row.
+The file: the map's preview, `maps\<name>\<name>.png` beside its `.map` (written as `.png.part` and moved over the one before with `MoveFileExW` once whole; a failure deletes only the `.part`); a map with no folder yet (never saved) to `Screens\<map>-<date> <time>.png` (the maintainer, 2026-12-19).

@@ -401,8 +401,9 @@ What you see:
 
   **SAVE A MAP PICTURE** saves the whole map as one PNG picture, one pixel of the picture for one pixel of
   the map: the ground, the water, the rails and the objects as the editor shows them now (its light and
-  time of day), without the editor's marks, the selection, the bar or the cursor. It goes to the game
-  folder's `Screens` folder as `<map>-<date> <time>.png`, and the status line says its name. The map is
+  time of day), without the editor's marks, the selection, the bar or the cursor. It is the map's
+  preview: `maps\<map>\<map>.png` in the map's own folder, replaced each time (a map not saved yet goes
+  to the game folder's `Screens` as `<map>-<date> <time>.png`); the status line says its name. The map is
   drawn piece by piece for a moment; nothing on it changes, and it is not marked as changed.
 
   ![The editor's menu](img/editor-menu-en.jpg)
