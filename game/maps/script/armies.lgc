@@ -106,13 +106,25 @@ ArmyStands(int army)
     }
   return n;
 }
-// ... of every enemy of an army
+// Is army b an enemy army a must beat (the mission's BEAT THE ENEMY): its foe, or an army that fires at it on its
+// own - on a map of the editor's FACTIONS the pirates, who fight every side, as much as the red army.
+ArmyIsEnemy(int a,int b)
+{
+  if( b==a )
+    return 0;
+  if( ArmyIsFoe(a,b) )
+    return 1;
+  if( (ArmyRole(a,ARMYROLE_ALLIES)>>b)&1 )
+    return 0;
+  return (ArmyRole(b,ARMYROLE_FIRES)>>a)&1;   // b fires at a on its own (ArmyFires, defined below)
+}
+// ... of every enemy army must beat
 FoesStand(int army)
 {
   int a,n;
   n=0;
   for( a=0; a<ARMIES; a++ )
-    if( ArmyIsFoe(army,a) )
+    if( ArmyIsEnemy(army,a) )
       n=n+ArmyStands(a);
   return n;
 }
