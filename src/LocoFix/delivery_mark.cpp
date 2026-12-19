@@ -14,6 +14,12 @@
 // it pulses and blinks by is the real clock (GetTickCount), not the game's - so a network match is the same with it on
 // either side or not (docs/dev/determinism-rules.md). The rule itself is the script's (editor_mission.cpp
 // delivery_tact); the mark stays while the level runs.
+// In the held editor the ring and the minimap's dot are drawn from Mission settings as they are now (mission_delivery(),
+// not the saved script): a car to bring with a place shows it to the author whether SHOW THE PLACE is on or not, and the
+// ring follows a new place, radius or exit and the ground under it (read again every half second); not on a picture of
+// the whole map (map_picture.cpp: no editor marks there). Until 2026-12-19 the held editor showed nothing of it (the
+// maintainer: "in the game it is there, not in the editor").
+#include "editor_mission.h"
 #include "patch.h"
 #include <cmath>
 #include <cstdint>
@@ -25,6 +31,7 @@
 std::unordered_map<std::string, std::string> map_script_defines(const char* map);   // red_lights.cpp
 bool editor_mode_on();                    // editor.cpp
 bool editor_level_held();                 // editor.cpp: the editor holds the level (not Run the level)
+bool map_picture_busy();                  // map_picture.cpp: a picture of the whole map is being taken
 
 namespace {
 
@@ -54,11 +61,15 @@ struct Mark {
     float mx = 0, my = 0, z = 0;   // the place on the map (x, y + z) and its height
     int radius = 0;           // the point's WITHIN (DELIVERY_R)
     std::vector<float> ring;  // the ring's dots: x, y - z (map coordinates, as drawn), in pairs
-} g_mark;
+};
+Mark g_mark;   // the level's, from its script (delivery_mark_level_loading)
+Mark g_edit;   // the held editor's, from Mission settings
+Delivery g_edit_from;   // what g_edit was made of
+DWORD g_edit_at = 0;    // when its ring was last made (the real clock)
 
 // The place's rail point (the nearest by its screen position, as the script's points are taken): its height; and the
 // ring round it.
-void place() {
+void place(Mark& g_mark, bool quiet) {
     g_mark.placed = true;
     g_mark.mx = static_cast<float>(g_mark.x);
     g_mark.my = static_cast<float>(g_mark.y);
@@ -90,20 +101,36 @@ void place() {
         g_mark.ring.push_back(px);
         g_mark.ring.push_back(py - gz);
     }
-    patch::log("delivery mark: the place %d,%d (height %.0f) - a ring of %u dots, %.0f px round it, a dot on the minimap", g_mark.x,
+    if (!quiet) patch::log("delivery mark: the place %d,%d (height %.0f) - a ring of %u dots, %.0f px round it, a dot on the minimap", g_mark.x,
                g_mark.y, g_mark.z, static_cast<unsigned>(g_mark.ring.size() / 2), r);
 }
 
-bool showing() {
-    if (!g_mark.on) return false;
-    if (editor_mode_on() && editor_level_held()) return false;   // the held editor shows its own marks
-    if (!g_mark.placed) place();
-    return true;
+// The mark to draw now, or null: the level's while it runs; in the held editor the one of Mission settings.
+const Mark* showing() {
+    if (editor_mode_on() && editor_level_held()) {
+        if (map_picture_busy()) return nullptr;
+        const Delivery& d = mission_delivery();
+        if (!d.on || (!d.x && !d.y)) return nullptr;
+        const DWORD now = GetTickCount();
+        if (!(d == g_edit_from) || !g_edit.placed || now - g_edit_at > 500) {
+            const bool moved = !(d == g_edit_from) || !g_edit.placed;
+            g_edit_from = d;
+            g_edit = Mark{};
+            g_edit.on = true;
+            g_edit.x = d.x, g_edit.y = d.y, g_edit.exit = d.exit, g_edit.radius = d.radius;
+            place(g_edit, !moved);
+            g_edit_at = now;
+        }
+        return &g_edit;
+    }
+    if (!g_mark.on) return nullptr;
+    if (!g_mark.placed) place(g_mark, false);
+    return &g_mark;
 }
 
 // The ring, over the ground and under the units: dark 6 x 6 dots with a 4 x 4 middle that pulses between gold and pale
 // yellow once in 1.2 s (the real clock: only drawn).
-void draw_ring() {
+void draw_ring(const Mark& g_mark) {
     uint8_t* w = *reinterpret_cast<uint8_t**>(G_WORLD);
     void* g = *reinterpret_cast<void**>(G_GRAPHICS);
     if (!w || !g || g_mark.ring.empty()) return;
@@ -124,7 +151,7 @@ void draw_ring() {
 // Graphics_DrawScene's call of World_DrawLayer(g_world, 1): the ground drawn, the ring over it.
 void __fastcall draw_ground_layer(void* w, void* edx, int layer) {
     reinterpret_cast<DrawLayer_t>(DRAW_LAYER)(w, edx, layer);
-    if (showing()) draw_ring();
+    if (const Mark* m = showing()) draw_ring(*m);
 }
 
 }  // namespace
@@ -137,7 +164,9 @@ void delivery_mark_scene() {}
 // scaled place (x, y the top left), `scale` the minimap's step. Lit 600 ms of each 900.
 void delivery_mark_minimap(float left, float top, float width, float height, int scale,
                            void (*put)(float x, float y, int w, int h, uint32_t colour)) {
-    if (!showing()) return;
+    const Mark* shown = showing();
+    if (!shown) return;
+    const Mark& g_mark = *shown;
     uint8_t* w = *reinterpret_cast<uint8_t**>(G_WORLD);
     if (!w || at<float>(w, W_MAP_W) <= 0 || at<float>(w, W_MAP_H) <= 0) return;
     const float sx = g_mark.mx * width / at<float>(w, W_MAP_W) + left, sy = g_mark.my * height / at<float>(w, W_MAP_H) + top;
@@ -164,7 +193,7 @@ void delivery_mark_level_loading(const char* map) {
 }
 
 // After the editor (locofix.cpp): Graphics_DrawScene's call of the ground's last layer, in every mode (the held editor
-// shows nothing: showing()).
+// shows Mission settings' place: showing()).
 void install_delivery_mark() {
     const uint8_t call_layer[] = {0xE8, 0xFA, 0x07, 0x01, 0x00};   // call World_DrawLayer (layer 1)
     if (patch::check(SCENE_CALL_LAYER_1, call_layer, sizeof call_layer))

@@ -4389,6 +4389,9 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
   417. Bars: the money crates and the creatures show no health bar (a player's picture, 2026-12-19). 403 gave the bars to
       every army, and the crates, army 3 in the campaign, and the flies, birds, hornets, fish, golems, tornadoes, pumpkins and
       polar bears got them too; `unit_info.cpp` NO_BAR leaves out those VIDs, whatever their army.
+  418. Editor: the place of a car to bring shows in the editor too - the ring on the ground and the minimap's dot, from
+      Mission settings as they are (a new place, radius or exit at once), whether SHOW THE PLACE is on or not; not on a
+      picture of the whole map. Until now only a level that runs showed it (the maintainer's report). `delivery_mark.cpp`.
   Every fix checks the expected bytes; when something doesn't match, it skips the fix and
   writes the reason to `logs\LocoFix.log` of the game folder. The library works only with the exe
   from 2003-10-07 (date in the PE header).
