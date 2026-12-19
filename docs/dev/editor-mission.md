@@ -579,12 +579,12 @@ every `Loose()` as LOSE EVERYTHING (nothing, when that condition is not in its l
 the car was brought (an exit's car leaves the map). Other end rules outside the page: a map's own script (the SCRIPT
 page), and the rising water, which ends nothing itself - drowned units count for LOSE EVERYTHING.
 
-**A map with a table of the armies** (armies.md "A map's own table": a `ROLE_ARMY` or `ARMY_STANCE` line in its
-script) always gets the block, also with the game's own two conditions. The template's test in main() asks about
+**A map of the editor's fight rules or with a table of the armies** (`FACTIONS`, every map the editor saved;
+armies.md "A map's own table": a `ROLE_ARMY` or `ARMY_STANCE` line in its script) always gets the block, also with the game's own two conditions. The template's test in main() asks about
 "the enemy" and "the player" as armies 1 and 0 (`NoArmyUnits(1)`, `ArrivalsLeft(1)`, `NoArmyUnits(0)`,
 `ArrivalsLeft(0)`), and main() is the map's own text, which the editor does not write. So on such a map the block
 ends with two more defines, `#define NoArmyUnits GoalsUnits` and (a map with arrivals) `#define ArrivalsLeft
-GoalsToCome`, and its two functions answer those questions by the roles: 1 is every enemy of the first player's army
+GoalsToCome`, and its two functions answer those questions by the roles: 1 is every army the first player's army must beat (`ArmyIsEnemy`: its foe, or one that fires at it on its own; changes.md 420)
 and what stands of it (`FoesStand(PlayerArmy(0))`, the enemies' trains to arrive), 0 is that player's army
 (`PlayerUnits`, its trains to arrive), any other army as before. `Win()` and `Loose()` are reached as on any map, and
 an author's own `Win()` counts as it always did (armies.md "The mission's end and the score"; changes.md 406).

@@ -4395,6 +4395,17 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
   419. Editor, Menu: SAVE A MAP PICTURE writes the map's preview into its own folder, `maps\<name>\<name>.png`, in place
       of the one before (written whole as `.part` first, then put in its place, so a failed picture never spoils the
       last one); a map not saved yet still to `Screens`. The maintainer: a preview in the map's folder, not a new folder.
+  420. Editor maps: BEAT THE ENEMY is won only when every army the player must beat has nothing left (a player's
+      report on Detour, 2026-12-19: a few of the black side's buildings destroyed and the mission was won). The
+      template's test in a map's main() asks "the enemy" as army 1 alone (`NoArmyUnits(1)`, `ArrivalsLeft(1)`),
+      so on a map whose pirates fight every side the mission ended with the red army's last building while the
+      pirates' factory still built. The editor now writes the goals' block, with the two defines that give those
+      questions to the roles (406), on every map of its fight rules (`FACTIONS`, every map it saved), not only on one
+      with a table; "the enemy" there is every army the player's army must beat (armies.lgc `ArmyIsEnemy`: its foe,
+      or an army not on its side that fires at it on its own - the pirates of a FACTIONS map, not the neutrals who
+      only answer), and what stands of it is every train car and building (`ArmyStands`) and its trains still to
+      arrive. A map takes it at its next save in the editor; a map not saved again plays as before. The missions of
+      the campaign do not use the template and play step for step as before.
   Every fix checks the expected bytes; when something doesn't match, it skips the fix and
   writes the reason to `logs\LocoFix.log` of the game folder. The library works only with the exe
   from 2003-10-07 (date in the PE header).

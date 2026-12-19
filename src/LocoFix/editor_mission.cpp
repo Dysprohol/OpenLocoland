@@ -5321,13 +5321,13 @@ std::vector<std::string> goals_block(const Mission& m, bool roles, bool arrivals
     if (roles) {   // the template's two questions, "the enemy" (1) and "the player" (0), answered by the roles
         out.insert(out.end(), {
             "// the script's own questions about \"the enemy\" and \"the player\" - the template asks them as armies 1 and 0 -",
-            "// answered by the map's table of the armies (armies.lgc): every enemy of the first player's army, and that army",
+            "// answered by the armies' roles (armies.lgc): every enemy the first player's army must beat, and that army",
             "GoalsUnits(int army)", "{", "  if( army==1 )", "    return FoesStand(PlayerArmy(0));", "  if( army==0 )",
             "    return PlayerUnits(PlayerArmy(0));", "  return NoArmyUnits(army);", "}"});
         if (arrivals_left)
             out.insert(out.end(), {"GoalsToCome(int army)", "{", "  int a,n;", "  if( army==0 )", "    return ArrivalsLeft(PlayerArmy(0));",
                                    "  if( army!=1 )", "    return ArrivalsLeft(army);", "  n=0;", "  for( a=0; a<ARMIES; a++ )",
-                                   "    if( ArmyIsFoe(PlayerArmy(0),a) )", "      n=n+ArrivalsLeft(a);", "  return n;", "}"});
+                                   "    if( ArmyIsEnemy(PlayerArmy(0),a) )", "      n=n+ArrivalsLeft(a);", "  return n;", "}"});
     }
     for (const Side& sd : sides) {   // the targets: found by type and place (24 px round it: a train may have moved), followed
         const std::string p = sd.p, s = std::to_string(sd.slot), captor = std::to_string(sd.captor);
@@ -6565,8 +6565,12 @@ void mission_save(const std::string& map, const std::string& from) {
     const bool pumpkins = g_mission.pumpkins;   // their sowing at the start (pumpkins_tact)
     // how the mission ends (goals_block): when not as the game always had it, and always on a map with a table of
     // the armies - there the script's own two questions are answered by the roles
+    // A map of the editor's fight rules (FACTIONS: every map the editor saved) or with a table of its own: "the
+    // enemy" of the template's test is every army the player must beat by the roles (armies.lgc ArmyIsEnemy), not
+    // army 1 alone - on Detour the pirates stood while the red army's last building fell and the mission was won.
     std::istringstream table_text(text);
-    const bool roles = army_rules_read(table_text).table;
+    const ArmyMapRules map_rules = army_rules_read(table_text);
+    const bool roles = map_rules.table || map_rules.factions;
     const bool arrivals_left = arrivals.on || text.find("ArrivalsLeft(int army)") != std::string::npos;
     const bool goals = (end_rules_written(g_mission.end) || roles) && can_tact;
     auto tact = [&](const std::string& indent) {
