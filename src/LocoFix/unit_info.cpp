@@ -34,6 +34,9 @@ constexpr int NO_BAR[] = {169, 268, 409, 416, 418, 421, 422, 511, 512, 513, 514,
 // fight; the maintainer: "the robots that do not attack have bars, though they do not matter", 2026-12-19) and the
 // creatures (25)
 constexpr int V_CLASS = 0x10, B_CIV_ROBOT = 20, B_CREATURE = 25;
+// The local player's object under the cursor (Player +0x24, World_ShowsUnitInfo's): such a minor thing shows its bar there
+// alone (the maintainer: "unless the cursor is on it a moment, but surely not with I").
+constexpr size_t P_UNDER_CURSOR = 0x24;
 constexpr uint32_t VID_HIDDEN = 0x20000;   // drawn only for its own side (a mine on the rails)
 
 constexpr uintptr_t ARMY_TEST = 0x44c25d;   // mov ecx,[esi+0x28] ... cmp al,2 / jge 0x44c625 ... the hidden test
@@ -58,10 +61,15 @@ extern "C" int __cdecl unit_info_drawn(const uint8_t* unit) {
         patch::log("unit info: the bars for every army, the numbers and activity points for the viewing army %d", viewer);
     }
     const uint8_t* vid = at<const uint8_t*>(unit, O_VID);
+    bool minor = false;   // a crate, a creature, a robot that does not fight: its bar under the cursor only, never by the key I
     for (int n : NO_BAR)
-        if (at<int>(vid, V_NVID) == n) return 0;
+        if (at<int>(vid, V_NVID) == n) minor = true;
     const int c = at<int>(vid, V_CLASS);
-    if (c == B_CIV_ROBOT || c == B_CREATURE) return 0;
+    if (c == B_CIV_ROBOT || c == B_CREATURE) minor = true;
+    if (minor) {
+        const uint8_t* player = local_player();
+        return player && at<const uint8_t*>(player, P_UNDER_CURSOR) == unit ? 1 : 0;
+    }
     if (!(at<uint32_t>(vid, V_FLAGS) & VID_HIDDEN)) return 1;
     return army_sees_hidden(viewer, army) ? 1 : 0;
 }
