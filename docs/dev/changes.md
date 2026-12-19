@@ -4386,7 +4386,7 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       the first fort and the second could not be taken; now the second fort stays the enemy's, whole, and is captured on
       its own beside the first one's guns. The campaign's forts and mines stand 198 px apart or more and every gun stands
       in its own fort's socket, so the missions play as before.
-  417. Bars: the money crates and the creatures show no health bar with the key I (a player's picture, 2026-12-19); under the cursor they do (423). 403 gave the bars to
+  417. Bars: the money crates and the creatures show no health bar, not even under the cursor (a player's picture, 2026-12-19). 403 gave the bars to
       every army, and the crates, army 3 in the campaign, and the flies, birds, hornets, fish, golems, tornadoes, pumpkins and
       polar bears got them too; `unit_info.cpp` NO_BAR leaves out those VIDs, whatever their army.
   418. Editor: the place of a car to bring shows in the editor too - the ring on the ground and the minimap's dot, from
@@ -4421,9 +4421,9 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       level starts (the roll's block asks `GetModVid("mod:name")` for it); before, the editor knew the mine by its number
       only and a mod's mine stood where it was clicked, off the track (asked on Discord, a modder's nuclear mine).
       `editor_edit.cpp` `is_mine`, `mods.cpp` `mods_events_of`, `editor_mission.cpp` `mine_block`.
-  423. Bars: the robots that do not fight (class CIV_ROBOT - miners, engineers, the ones on parade) and every creature by
-      its class, a mod's too, show no health bar with the key I, in any army - only the one under the cursor shows its own (the maintainer, 2026-12-19: they do not matter). The armed
-      robots keep theirs. `unit_info.cpp`.
+  423. Bars: a robot that does not fight (class CIV_ROBOT - miners, engineers, the ones on parade), a mod's too, in any
+      army, shows its health bar only under the cursor, never with the key I; every creature (class CREATURE) and the money
+      crate never (the maintainer, 2026-12-19: they do not matter). The armed robots keep theirs. `unit_info.cpp`.
   Every fix checks the expected bytes; when something doesn't match, it skips the fix and
   writes the reason to `logs\LocoFix.log` of the game folder. The library works only with the exe
   from 2003-10-07 (date in the PE header).

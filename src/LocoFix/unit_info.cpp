@@ -61,12 +61,11 @@ extern "C" int __cdecl unit_info_drawn(const uint8_t* unit) {
         patch::log("unit info: the bars for every army, the numbers and activity points for the viewing army %d", viewer);
     }
     const uint8_t* vid = at<const uint8_t*>(unit, O_VID);
-    bool minor = false;   // a crate, a creature, a robot that does not fight: its bar under the cursor only, never by the key I
-    for (int n : NO_BAR)
-        if (at<int>(vid, V_NVID) == n) minor = true;
+    for (int n : NO_BAR)   // the money crate and the creatures: never a bar, not even under the cursor
+        if (at<int>(vid, V_NVID) == n) return 0;
     const int c = at<int>(vid, V_CLASS);
-    if (c == B_CIV_ROBOT || c == B_CREATURE) minor = true;
-    if (minor) {
+    if (c == B_CREATURE) return 0;
+    if (c == B_CIV_ROBOT) {   // a robot that does not fight: its bar under the cursor only, never by the key I
         const uint8_t* player = local_player();
         return player && at<const uint8_t*>(player, P_UNDER_CURSOR) == unit ? 1 : 0;
     }
