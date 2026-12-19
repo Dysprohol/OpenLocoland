@@ -9,9 +9,10 @@
   <a href="https://ko-fi.com/Dysprohol"><img alt="Ko-fi" src="https://img.shields.io/badge/Ko--fi-support-ff5e5b?logo=ko-fi&logoColor=white"></a>
 </p>
 
-> **Test version:** [v0.2.15-beta.2](https://github.com/Dysprohol/OpenLocoland/releases/tag/v0.2.15-beta.2), with the first
-> experimental multiplayer, is out for testing. It is a pre-release: expect problems, and please tell us what you find. The
-> stable version is [v0.2.14](https://github.com/Dysprohol/OpenLocoland/releases/latest).
+> **Test version:** [v0.2.15-beta.3](https://github.com/Dysprohol/OpenLocoland/releases/tag/v0.2.15-beta.3), with multiplayer
+> over the internet with a join code, scripts of maps and mods closed off from your computer and a lot of map editor work,
+> is out for testing. It is a pre-release: expect problems, and please tell us what you find. The stable version is
+> [v0.2.14](https://github.com/Dysprohol/OpenLocoland/releases/latest).
 
 ![A battle of armed trains on the custom map Shen-Ka-Doo, at 1920 x 1080](docs/img/widescreen.jpg)
 
@@ -24,7 +25,8 @@ window or on full screen in any resolution, draws the picture with a drawing lay
 well on a wide screen and fixes some of the old crashes and bugs. It has a **map editor inside the
 game** (work in progress), so you can make your own missions and share them, the first steps of **mod
 support**: your own units, pictures, sounds and scripts in a folder, and a first, **experimental
-multiplayer**: two players against each other on one local network.
+multiplayer**: two players against each other on one local network, or over the internet with a join code (in the
+test version).
 
 It is an unofficial fan project, not affiliated with the rights holders of Locoland. It does not
 contain the game: you need your own copy of
@@ -36,7 +38,8 @@ together from it on your computer. Your Steam game stays untouched.
 - Windows 10 or 11.
 - Locoland from Steam, in any of its languages (the Polish and the Czech CD editions work too, see
   [Which copies of the game work](#which-copies-of-the-game-work)).
-- For multiplayer: two computers on one local network, both with the same version of OpenLocoland (see
+- For multiplayer: two computers on one local network, or each with an internet connection (the test version), both with
+  the same version of OpenLocoland (see
   [Known limits](#known-limits)).
 - Linux is not supported (see [Known limits](#known-limits)).
 
@@ -71,7 +74,8 @@ the maps you made or added, mods, high scores, screenshots; the Steam game stays
   thanks.
 - **Multiplayer (experimental).** Two players, each on their own computer, play one map against each
   other: one hosts a game with a password, the other joins it by the host's address, and both games
-  run the same battle step by step, with a chat on Tab. It works on one local network, between two
+  run the same battle step by step, with a chat on Tab. It works on one local network and, in the test version, over the
+  internet with a join code (no address, no open ports), between two
   games of the same version (in two different languages too), on two maps made for it so far,
   PERMAFROST and CLIFFWOOD. If the two games ever stop agreeing, the match ends and each game offers a report, as
   **Report a problem** does. It is a first test: see [Known limits](#known-limits) and the guide's
@@ -180,16 +184,18 @@ launcher's link to dgVoodoo2's page, only opens your browser when you click it.
   (drawn by Wine's own DirectDraw, without a graphics card in that test, so slowly).
 - The CD editions with another program file (Italian, the English beta/demo) install only as they are,
   without OpenLocoland's changes.
-- **Multiplayer is experimental.** Two players only, one map made for it so far, and both games must
-  be the same version of OpenLocoland. The two computers find each other only by the host's address
-  on one local network: there is no lobby and no server yet (a VPN that puts two computers into one
-  network may work, but we have not tried it). It has been played on one real pair of computers and
-  otherwise in our own test setup, so expect problems, and please report them. The first time a game
+- **Multiplayer is experimental.** Two players only, two maps made for it so far, and both games must
+  be the same version of OpenLocoland. On a local network the joiner types the host's address; over the
+  internet (the test version) the two games meet through a meeting server under a one-use join code -
+  there is no lobby yet. It has been played on a few real pairs of computers and otherwise in our own
+  test setup, so expect problems, and please report them. The first time a game
   is hosted, Windows asks whether to let it through the firewall and calls it "Steam Application":
   allow it, or the other player cannot join.
 - The German, Hungarian, Czech and Russian texts of the newest things are short translations nobody has
   checked yet.
 - OpenLocoland is not listed in Windows "Apps"; uninstall it with Setup.
+- Our files are not signed yet: Windows 11's **Smart App Control** may refuse to start the game. The release notes say
+  why and what you can do.
 
 ## Reporting a problem
 
