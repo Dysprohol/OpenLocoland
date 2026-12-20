@@ -94,7 +94,7 @@ the maps you made or added, mods, high scores, screenshots; the Steam game stays
   and a mod's things can also be written as JSON files, one a thing. A mod can bring scripts of its
   own for the maps that use it, and build on other mods. Mods never claim fixed numbers, so a map made with a mod opens on another computer, and a map can
   carry the mods it uses. A new object without its sizes gets them measured from its picture. Mods are
-  switched on and off in the launcher. Start with [Your first mod](docs/modding/MODDING.md); two example mods,
+  switched on and off in the launcher. Start with [Your first mod](docs/MODDING.md); two example mods,
   [OpenLocoland-v0.2.14-example-mods.zip](https://github.com/Dysprohol/OpenLocoland/releases/download/v0.2.14/OpenLocoland-v0.2.14-example-mods.zip),
   are on the release page (Setup does not install them).
 - **Custom maps.** The OpenLocoland page of the menu holds **POLIGON**, a ready mission to try, and
@@ -147,8 +147,8 @@ The [trailer](https://www.youtube.com/watch?v=04BeRSnfL6o) and more videos of th
 - [GUIDE.md](docs/GUIDE.md) (English) and [PRZEWODNIK.md](docs/PRZEWODNIK.md) (Polish) - the player's
   guide: installing, what is new in the game, custom maps, the editor with a step-by-step first mission,
   multiplayer.
-- [Your first mod](docs/modding/MODDING.md) - a walk-through for making a mod, and
-  [MODDING-constants.md](docs/modding/MODDING-constants.md), the names a mod's tables can use.
+- [Your first mod](docs/MODDING.md) - a walk-through for making a mod, and
+  [MODDING-constants.md](docs/MODDING-constants.md), the names a mod's tables can use.
 - [TRANSLATING.md](docs/translating/TRANSLATING.md) - translating the game into your language.
 - [MAP_RULES.md](MAP_RULES.md) - what a map needs to work.
 - [docs/README.md](docs/README.md) - every document by who it is for.

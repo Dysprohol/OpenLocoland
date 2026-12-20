@@ -551,7 +551,7 @@ POOL_FIRST, POOL_LAST = 1300, 2047   # the numbers new object types get (the eng
 MOD_TABLES = ["objects", "animations", "weapons", "sounds", "constants"]   # the order a mod's files are applied in
 KINDS = {t: {x.name: _kind(x) for x in mod_fields.FIELDS[t]} for t in MOD_TABLES}
 # RESTool's names of the same fields (its "gen0" layout, Locoland's), taken in a mod table's header in their place, as
-# written there. Only the fields that are one column here and sit at the same place in both; docs/modding/MODDING-constants.md.
+# written there. Only the fields that are one column here and sit at the same place in both; docs/MODDING-constants.md.
 COLUMN_ALIASES = {t: mod_fields.aliases(t) for t in MOD_TABLES}
 MOD_KEYS = {"objects": ["nvid"], "animations": ["nvid", "anim"], "weapons": ["index"], "sounds": ["index"],
             "constants": ["index"]}
@@ -3054,7 +3054,7 @@ RT_OBJ = [("NVid", "DWORD", 1, ["nvid"]), ("Name", "STRING", 1, ["name"]), ("Spr
           ("NoChild", "DWORD", 17, ["childCount"]), ("GammaRGBA", "DWORD", 4, ["gammaR", "gammaG", "gammaB", "gammaA"]),
           ("ScaleXYZ", "FLOAT", 3, ["scaleX", "scaleY", "scaleZ"]), ("VidName", "STRING", 1, ["imageFile"])]
 RT_UNKNOWN_54 = {"ForMoveUpDownZ": (0, "f"), "LifeTime": (8, "i"), "Reserved": (12, "b16")}   # where in it, the kind
-# WEAP.ini's fields by PLACE: from MaxAmmo on, RESTool's names sit one place off for Locoland (docs/modding/MODDING-constants.md
+# WEAP.ini's fields by PLACE: from MaxAmmo on, RESTool's names sit one place off for Locoland (docs/MODDING-constants.md
 # "weapons.tsv"), so its MaxAmmo is our lifeTime ... and its Period our unknown_40 - a float, which RESTool shows as the
 # whole number of its bits (70 px: 1116471296).
 RT_WEAP = [("SpriteType", "DWORD", "kind"), ("Property", "DWORD", "flags"), ("Length", "FLOAT", "length"),
@@ -3125,18 +3125,18 @@ def rt_heads():
     return {
         "OBJ.ini": ["; objects.res's object types (OBJ) in RESTool's layout for Locoland, gen0, written by OpenLocoland's",
                     "; tools\\res_tool.py. A record per type after a ;------------------------- line; the 17 values of",
-                    "; NoFrame ... NoChild are one per animation. The names: docs/modding/MODDING-constants.md."] + layout(obj),
+                    "; NoFrame ... NoChild are one per animation. The names: docs/MODDING-constants.md."] + layout(obj),
         "WEAP.ini": ["; objects.res's weapons (WEAP) in RESTool's layout for Locoland, gen0, written by OpenLocoland's",
                      "; tools\\res_tool.py. A record per weapon after a ;------------------------- line with its number.",
                      "; From MaxAmmo on the names sit one place off for Locoland: MaxAmmo is the life time, Icon the",
                      "; shells, EnemyRating the icon, DeadZone the target priority, Period the dead zone (a float's",
-                     "; bits). docs/modding/MODDING-constants.md."] + layout((f, t, 1) for f, t, _ in RT_WEAP),
+                     "; bits). docs/MODDING-constants.md."] + layout((f, t, 1) for f, t, _ in RT_WEAP),
         "SFX.ini": ["; objects.res's sounds (SFX) in RESTool's layout for Locoland, gen0, written by OpenLocoland's",
                     "; tools\\res_tool.py. A record per sound after a ;------------------------- line with its number;",
                     "; Wave: the sound's eight files, each followed by a space."] + layout([("Priority", "BYTE", 1),
                                                                                          ("Wave", "STRING", 8)]),
         "CNST.ini": ["; objects.res's 26 constants (CNST) in RESTool's layout for Locoland, gen0, written by OpenLocoland's",
-                     "; tools\\res_tool.py. docs/modding/MODDING-constants.md."] + layout((c, "DWORD", 1) for c in RT_CONSTANTS)}
+                     "; tools\\res_tool.py. docs/MODDING-constants.md."] + layout((c, "DWORD", 1) for c in RT_CONSTANTS)}
 
 
 RT_LEGEND = ";\t\t" + "\t".join(ANIMATIONS)   # after each OBJ.ini record: the 17 values' animations

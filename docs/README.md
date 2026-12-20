@@ -3,9 +3,9 @@
 - **Players:** the guide - [GUIDE.md](GUIDE.md) (English), [PRZEWODNIK.md](PRZEWODNIK.md) (Polish):
   installing, what is new in the game, custom maps, the map editor with a first mission step by step,
   multiplayer. Its pictures are in [img/](img/).
-- **Map and mod makers:** [modding/MODDING.md](modding/MODDING.md), "Your first mod";
-  [modding/MODDING-constants.md](modding/MODDING-constants.md), the names a mod's tables can use;
-  [modding/schema/](modding/schema/), the JSON schemas for a mod's files. What a map needs to work:
+- **Map and mod makers:** [MODDING.md](MODDING.md), "Your first mod";
+  [MODDING-constants.md](MODDING-constants.md), the names a mod's tables can use;
+  [schema/](schema/), the JSON schemas for a mod's files. What a map needs to work:
   [MAP_RULES.md](../MAP_RULES.md).
 - **Translators:** [translating/TRANSLATING.md](translating/TRANSLATING.md) - the language packs, and
   translating without git.

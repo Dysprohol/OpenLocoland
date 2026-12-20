@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "$schema": "../../../../docs/modding/schema/object.schema.json",
+  "$schema": "../../../../docs/schema/object.schema.json",
   "note": "The post: the game's street lamp (VID 151) as a base, with a picture of our own - a lamp that lights up and fades in 8 frames (model/make_pictures.py).",
   "base": "game:151",
   "name": "blinking post",
