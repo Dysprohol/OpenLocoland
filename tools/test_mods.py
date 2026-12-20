@@ -1462,9 +1462,9 @@ def round_trip(res_path, work, folder):
 
 
 def doc_example():
-    r"""The worked example of docs/MODDING.md "One file per object" as a mod: its JSON blocks in order are mod.json, the
+    r"""The worked example of docs/modding/MODDING.md "One file per object" as a mod: its JSON blocks in order are mod.json, the
     mortar car's objects\car.json and weapons\faster_mortars.json; the gun's picture is the example mod's."""
-    text = open(os.path.join(REPO, "docs", "MODDING.md"), encoding="utf-8").read()
+    text = open(os.path.join(REPO, "docs", "modding", "MODDING.md"), encoding="utf-8").read()
     section = text[text.index("## One file per object"):]
     section = section[:section.index("\n## ", 10)]
     blocks = [b.split("```", 1)[0] for b in section.split("```json\n")[1:]]
@@ -1919,7 +1919,7 @@ def main(argv):
         sys.exit(f"{res_path} not found - build a game first (tools\\build.py) or name an objects.res")
     # the one description of the fields: mod_fields.h and the schemas made from it as it is now (decision 10 of the plan)
     drifted = mod_fields.check()
-    print("fields: " + ("ok - src/LocoFix/mod_fields.h and docs/schema/ are what tools/mod_fields.py makes" if not drifted else
+    print("fields: " + ("ok - src/LocoFix/mod_fields.h and docs/modding/schema/ are what tools/mod_fields.py makes" if not drifted else
                         "FAILED\n  " + "\n  ".join(os.path.relpath(p, REPO) + " is not what tools/mod_fields.py makes - run it"
                                                    for p in drifted)))
     build_test_host()

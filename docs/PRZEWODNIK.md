@@ -177,7 +177,7 @@ częściach - obraz, gra, aktualizacje - a przyciski na dole:
   Gra blokuje znane sposoby, w jakie skrypt mógłby sięgnąć poza grę, ale to nie piaskownica: zły mod
   nadal może zawiesić grę albo ją wyłączyć.
   Jak zrobić własny mod:
-  [Your first mod](MODDING.md) (po angielsku).
+  [Your first mod](modding/MODDING.md) (po angielsku).
 - **Sprawdź aktualizacje** - ostatnia część po prawej. Sprawdza, czy jest nowsza wersja OpenLocoland (zob.
   [aktualizacja](#1-instalacja-aktualizacja-odinstalowanie)).
 - **Zgłoś problem** i **Folder gry** - na dole po lewej, zob. [pytania i problemy](#8-pytania-i-problemy);
@@ -509,7 +509,7 @@ jeden za dużo), pomija. Rząd pokazuje wtedy **POMINIETE:** i ile ich jest (wie
 
 Tekstury może też przynieść mod, we własnym folderze `textures` (`mods\<mod>\textures\`). Pojawiają się
 za twoimi, nazwane nazwą moda i pliku (`grass-pack:grass.png`), a podpowiedź przy kursorze mówi, z którego
-są moda. Przy wyłączonym w launcherze polu **Mods** ich nie ma ([MODDING.md](MODDING.md)).
+są moda. Przy wyłączonym w launcherze polu **Mods** ich nie ma ([modding/MODDING.md](modding/MODDING.md)).
 
 To, co namalujesz, trafia do obrazu terenu samej mapy. Zapisana albo wyeksportowana mapa wygląda więc
 tak samo na każdym komputerze, także bez twoich obrazków. Aktualizacje przez Setup nie ruszają twoich
@@ -1989,7 +1989,7 @@ jeszcze raz:
 (`wss://`, albo `ws://` bez szyfrowania spotkania), `relay` - Transit Relay (`tcp://host:port`, albo
 `wss://` / `ws://` dla takiego, który przyjmuje połączenia WebSocket). Czytanych jest do 16 wpisów; błędny
 jest pomijany i wymieniony w `logs\LocoFix.log`. Jak postawić własny taki serwer:
-[MULTIPLAYER-SERVER.md](MULTIPLAYER-SERVER.md) (po angielsku).
+[multiplayer/own-server.md](multiplayer/own-server.md) (po angielsku).
 
 **W meczu** grasz jak w misji, z kilkoma różnicami:
 - Przegrywa strona, której nie zostały żadne jednostki ani fabryki; obie naraz to remis.

@@ -94,7 +94,7 @@ the maps you made or added, mods, high scores, screenshots; the Steam game stays
   and a mod's things can also be written as JSON files, one a thing. A mod can bring scripts of its
   own for the maps that use it, and build on other mods. Mods never claim fixed numbers, so a map made with a mod opens on another computer, and a map can
   carry the mods it uses. A new object without its sizes gets them measured from its picture. Mods are
-  switched on and off in the launcher. Start with [Your first mod](docs/MODDING.md); two example mods,
+  switched on and off in the launcher. Start with [Your first mod](docs/modding/MODDING.md); two example mods,
   [OpenLocoland-v0.2.14-example-mods.zip](https://github.com/Dysprohol/OpenLocoland/releases/download/v0.2.14/OpenLocoland-v0.2.14-example-mods.zip),
   are on the release page (Setup does not install them).
 - **Custom maps.** The OpenLocoland page of the menu holds **POLIGON**, a ready mission to try, and
@@ -108,7 +108,7 @@ the maps you made or added, mods, high scores, screenshots; the Steam game stays
 - **Languages with their gaps filled.** English, German, Hungarian, Polish and Russian get their
   missing texts, and Czech is there too: a fan translation (unofficial) that works on any Steam
   language. Volunteers can translate the game into their own language without git (see
-  [TRANSLATING.md](docs/TRANSLATING.md)).
+  [TRANSLATING.md](docs/translating/TRANSLATING.md)).
 - **A launcher** that shows the version you have, checks for updates and asks before it installs one,
   lets you pick what draws the picture - our own LocoFixDraw, or another drawing layer you add, such as
   dgVoodoo2 from a zip you download yourself (see
@@ -147,12 +147,11 @@ The [trailer](https://www.youtube.com/watch?v=04BeRSnfL6o) and more videos of th
 - [GUIDE.md](docs/GUIDE.md) (English) and [PRZEWODNIK.md](docs/PRZEWODNIK.md) (Polish) - the player's
   guide: installing, what is new in the game, custom maps, the editor with a step-by-step first mission,
   multiplayer.
-- [Your first mod](docs/MODDING.md) - a walk-through for making a mod, and
-  [MODDING-constants.md](docs/MODDING-constants.md), the names a mod's tables can use.
-- [TRANSLATING.md](docs/TRANSLATING.md) - translating the game into your language.
-- [MULTIPLAYER-SERVER.md](docs/MULTIPLAYER-SERVER.md) - running your own game server for matches through the
-  internet, and what the players put in for it.
+- [Your first mod](docs/modding/MODDING.md) - a walk-through for making a mod, and
+  [MODDING-constants.md](docs/modding/MODDING-constants.md), the names a mod's tables can use.
+- [TRANSLATING.md](docs/translating/TRANSLATING.md) - translating the game into your language.
 - [MAP_RULES.md](MAP_RULES.md) - what a map needs to work.
+- [docs/README.md](docs/README.md) - every document by who it is for.
 - [BUGS.md](BUGS.md) - the bugs of the original game, fixed and open.
 
 ## Which copies of the game work
@@ -251,6 +250,7 @@ Plans, not promises; the order can change.
   about the engine and its data, the fixes, the editor, the mods, the release.
 - [BUGS.md](BUGS.md) - the bugs of the original game, fixed and open.
 - [MAP_RULES.md](MAP_RULES.md) - what a map needs to work.
+- [docs/README.md](docs/README.md) - every document by who it is for.
 
 Nothing of the game is in this repository: game files are taken from the player's own Steam copy
 when the game is put together, and our changes to them are kept as patches.
@@ -258,7 +258,7 @@ when the game is put together, and our changes to them are kept as patches.
 ## Contributing
 
 Bug reports, maps that show a problem and ideas are welcome in Issues, translations as described in
-[TRANSLATING.md](docs/TRANSLATING.md). Bigger changes are agreed with the maintainer before the work
+[TRANSLATING.md](docs/translating/TRANSLATING.md). Bigger changes are agreed with the maintainer before the work
 starts, and tools built around the game stay in their authors' own repositories - see
 [CONTRIBUTING.md](CONTRIBUTING.md).
 

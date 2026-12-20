@@ -925,7 +925,7 @@ struct RtPart {
     int count;
 };
 const RtPart RT_UNKNOWN_54[] = {{"ForMoveUpDownZ", 0, 'f', 4, 2}, {"LifeTime", 8, 'i', 4, 1}, {"Reserved", 12, 'b', 16, 1}};
-// WEAP.ini's fields by PLACE: from MaxAmmo on, RESTool's names sit one place off for Locoland (docs/MODDING-constants.md),
+// WEAP.ini's fields by PLACE: from MaxAmmo on, RESTool's names sit one place off for Locoland (docs/modding/MODDING-constants.md),
 // so its MaxAmmo is our lifeTime ... and its Period our unknown_40, a float RESTool shows as the whole number of its bits.
 const RtField RT_WEAP[] = {{"SpriteType", 1, {"kind"}}, {"Property", 1, {"flags"}}, {"Length", 1, {"length"}}, {"Weight", 1, {"mass"}},
                            {"Power", 1, {"power"}}, {"DetectRange", 1, {"detectRange"}}, {"BattleRange", 1, {"battleRange"}},

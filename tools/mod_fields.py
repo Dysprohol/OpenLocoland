@@ -1,6 +1,6 @@
 r"""The fields of the mods' things, described once (docs/dev/mods.md "One description of the fields").
 
-    python tools\mod_fields.py            writes what is made from it: src/LocoFix/mod_fields.h and docs/schema/*.json
+    python tools\mod_fields.py            writes what is made from it: src/LocoFix/mod_fields.h and docs/modding/schema/*.json
     python tools\mod_fields.py --check    says which of them is not what this file makes now (exit code 1)
 
 Each field of an object type, an animation, a weapon and a sound: its name (the tables' column and the JSON files' key),
@@ -8,7 +8,7 @@ its kind of value, where it lives in the game's record, RESTool's name of the sa
 header and as a JSON key in its place), the table of things it names, and what it is in a few words. Beside them the
 names the engine's values take (classes, sets of bits, animations). Read by tools/res_tool.py (the tables, the merge,
 the JSON files), made into the C++ of LocoFix's merge (src/LocoFix/mod_fields.h, included by mods_merge.h) and into the
-JSON schemas editors read (docs/schema/), so none of them can drift from the others: tools/test_mods.py runs --check.
+JSON schemas editors read (docs/modding/schema/), so none of them can drift from the others: tools/test_mods.py runs --check.
 Not from here, by hand in both languages: RESTool's own file layout (res_tool.py RT_OBJ, RT_WEAP, RT_CONSTANTS;
 mods_merge.h the same), which is that tool's format, not our fields.
 
@@ -26,9 +26,9 @@ from collections import namedtuple
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 HEADER = os.path.join(REPO, "src", "LocoFix", "mod_fields.h")
-SCHEMAS = os.path.join(REPO, "docs", "schema")
+SCHEMAS = os.path.join(REPO, "docs", "modding", "schema")
 
-# The engine's names of values (docs/MODDING-constants.md: where each comes from). Every value has its spellings, any
+# The engine's names of values (docs/modding/MODDING-constants.md: where each comes from). Every value has its spellings, any
 # of them read in small or capital letters; the first is the one written: RESTool's, else the game's header's, else ours.
 CLASS_NAMES = {0: ["B_Terrain", "TERRAIN"], 1: ["B_Object", "OBJECT"], 2: ["B_Unit", "UNIT", "B_Monster"],
                3: ["B_Building", "BUILDING"], 4: ["B_Plane", "AVIA", "B_AVIA"], 5: ["B_Cannon", "CANNON"],

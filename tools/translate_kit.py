@@ -79,7 +79,7 @@ MAP_TEXT = re.compile(r"(brief\d*|win|loose|objectives|script\d+)\.txt", re.I)  
 WIDTHS = [("objectives.txt", 40, "objectives.txt (the mission's goals)"),
           ("script", 54, "script*.txt (the tutorial's messages, mission 1)"),
           ("", 44, "brief*.txt, win.txt, loose.txt (briefings), menu*.txt (menu pages), edithelp*.txt (help pages)")]
-HELP_LINES = 14   # the lines of a help page (docs/TRANSLATING.md)
+HELP_LINES = 14   # the lines of a help page (docs/translating/TRANSLATING.md)
 GROUPS = {"briefings": "mission briefings", "ourmaps": "POLIGON's and the template's texts",
           "menus": "menu pages", "editor": "editor help pages", "strings": "strings.ini",
           "launcher": "launcher labels", "installer": "Setup's window texts"}

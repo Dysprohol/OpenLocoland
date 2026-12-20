@@ -8,7 +8,7 @@ A mod changes the game's object types or adds new ones - a gun, a building, a ca
 the game's own files. It is a folder in the game's `mods\` folder; the game picks it up at its next start
 and the launcher can switch all mods off again. This part is for modders first (what goes into a mod),
 then for us (how the game applies it). A friendlier first walk-through, for players who want to try:
-[MODDING.md](../MODDING.md).
+[MODDING.md](../modding/MODDING.md).
 
 **What a mod may carry.** Only its author's own work: tables of values, the author's own pictures and
 sounds (ground textures for the editor's Paint tool too, "A mod's ground textures" below), texts. Never a file of the game - not a copied `.vid`, `.wav` or `objects.res`, not a changed
@@ -127,7 +127,7 @@ A table's header also takes RESTool's name of a column where it is the same sing
 `NWeapon`, `Weight`, `DefaultBehave`; `res_tool.py` `COLUMN_ALIASES`, `mods_merge.h` the same), exactly as written; a
 column given twice under both names leaves the mod out ("objects.tsv: the column maxHp twice"). Our own column names
 stay what unpack writes. Every name, its number, its meaning, whether the engine confirms it, and RESTool's column names:
-[../MODDING-constants.md](../MODDING-constants.md).
+[../modding/MODDING-constants.md](../modding/MODDING-constants.md).
 
 **RESTool's files.** A mod may also hold the four files RESTool writes - `OBJ.ini` (object types and their
 animations), `WEAP.ini` (weapons), `SFX.ini` (sounds), `CNST.ini` (the constants) - or only the ones it needs, instead
@@ -318,7 +318,7 @@ names the engine's values take (classes, sprite types, flags, behaviours, animat
 `res_tool.py` takes its lists from it (`OBJ_HEAD`, `WEAPON`, `KINDS`, `COLUMN_ALIASES`, `REFERENCES` ...), and
 `python tools\mod_fields.py` makes the rest from it: `src\LocoFix\mod_fields.h` (`CLASSES`, `SPRITE_TYPES` ...,
 `OBJECT_COLUMNS` ..., `COLUMN_ALIASES`, `ANIMATIONS`, `REFERENCES`, included by `mods_merge.h`) and the JSON schemas
-for editors in `docs\schema\` (`object`, `weapon`, `sound`, `mod`: the keys with their words, the names of classes and
+for editors in `docs\modding\schema\` (`object`, `weapon`, `sound`, `mod`: the keys with their words, the names of classes and
 flags to complete, a thing written in place as the other file's schema). `test_mods.py` runs `mod_fields.py --check`
 first and fails when a made file is not what the description makes. Still by hand, in both languages and checked by the
 RESTool cases: RESTool's own file layout (`RT_OBJ`, `RT_WEAP`, `RT_CONSTANTS`), which is that tool's format, not our

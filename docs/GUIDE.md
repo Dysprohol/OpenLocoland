@@ -179,7 +179,7 @@ of the picture, in three parts - the picture, the game, the updates - and the bu
   contain scripts (the list says "Contains a script" for each one that has): install only mods from
   people you trust. The game blocks the ways a script is known to reach outside the game, but that is
   no sandbox: a bad mod can still make the game hang or crash. To make a mod of your own:
-  [Your first mod](MODDING.md).
+  [Your first mod](modding/MODDING.md).
 - **Check for updates** - the last part on the right. It tells you whether there is a newer OpenLocoland, see
   [updating](#1-installing-updating-uninstalling).
 - **Report a problem** and **Game folder** - bottom left, see [questions and problems](#8-questions-and-problems); **OK**
@@ -516,7 +516,7 @@ update, but never touches your pictures.
 
 A mod can bring textures too, in a `textures` folder of its own (`mods\<the mod>\textures\`). They come
 after yours, named after the mod and the file (`grass-pack:grass.png`), and the hint by the cursor says
-which mod a texture is from. With the launcher's **Mods** box off they are not there ([MODDING.md](MODDING.md)).
+which mod a texture is from. With the launcher's **Mods** box off they are not there ([modding/MODDING.md](modding/MODDING.md)).
 
 The editor reads the folder when it first needs the textures, so start the game again after adding
 pictures. A picture it cannot take (broken, too small, too big, one too many) is left out: the row and
@@ -2009,7 +2009,7 @@ so add the entry again after one:
 `name` is up to 32 plain characters, `mailbox` a magic-wormhole Mailbox server (`wss://`, or `ws://`
 without encryption of the meeting), `relay` a Transit Relay (`tcp://host:port`, or `wss://` / `ws://` for
 one that takes WebSocket connections). Up to 16 entries are read; one that is not right is left out and
-named in `logs\LocoFix.log`. How to run such a server of your own: [MULTIPLAYER-SERVER.md](MULTIPLAYER-SERVER.md).
+named in `logs\LocoFix.log`. How to run such a server of your own: [multiplayer/own-server.md](multiplayer/own-server.md).
 
 **In the match** you play as in a mission, with a few differences:
 - The side that has no units and no factories left loses; both at once is a draw.
