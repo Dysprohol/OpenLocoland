@@ -1,6 +1,6 @@
 # OpenLocoland - player's guide
 
-This guide is for v0.2.15-beta.3, the test version. The stable v0.2.14 has no parts marked
+This guide is for v0.2.15-beta.4, the test version. The stable v0.2.14 has no parts marked
 *(test version)*; its own guide: [GUIDE.md at v0.2.14](https://github.com/Dysprohol/OpenLocoland/blob/v0.2.14/docs/GUIDE.md).
 Where something works differently in v0.2.14, the text says so ("in v0.2.14: ..."). The map editor is
 still work in progress. [Polish version: PRZEWODNIK.md](PRZEWODNIK.md)

@@ -1,6 +1,6 @@
 # OpenLocoland - przewodnik gracza
 
-Ten przewodnik jest do v0.2.15-beta.3, wersji testowej. Stabilna v0.2.14 nie ma części oznaczonych
+Ten przewodnik jest do v0.2.15-beta.4, wersji testowej. Stabilna v0.2.14 nie ma części oznaczonych
 *(wersja testowa)*; jej własny przewodnik: [PRZEWODNIK.md w v0.2.14](https://github.com/Dysprohol/OpenLocoland/blob/v0.2.14/docs/PRZEWODNIK.md).
 Gdzie v0.2.14 działa inaczej, tekst to mówi („w v0.2.14: ...”). Edytor map jest wciąż w budowie.
 [English version: GUIDE.md](GUIDE.md)
