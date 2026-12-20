@@ -9,9 +9,9 @@
   <a href="https://ko-fi.com/Dysprohol"><img alt="Ko-fi" src="https://img.shields.io/badge/Ko--fi-support-ff5e5b?logo=ko-fi&logoColor=white"></a>
 </p>
 
-> **Test version:** [v0.2.15-beta.3](https://github.com/Dysprohol/OpenLocoland/releases/tag/v0.2.15-beta.3), with multiplayer
+> **Test version:** [v0.2.15-beta.4](https://github.com/Dysprohol/OpenLocoland/releases/tag/v0.2.15-beta.4), with multiplayer
 > over the internet with a join code, scripts of maps and mods closed off from your computer and a lot of map editor work,
-> is out for testing. It is a pre-release: expect problems, and please tell us what you find. The stable version is
+> is out for testing (beta.4 fixes two crashes of beta.3). It is a pre-release: expect problems, and please tell us what you find. The stable version is
 > [v0.2.14](https://github.com/Dysprohol/OpenLocoland/releases/latest).
 
 ![A battle of armed trains on the custom map Shen-Ka-Doo, at 1920 x 1080](docs/img/widescreen.jpg)
