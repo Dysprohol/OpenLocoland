@@ -39,14 +39,16 @@ constexpr uintptr_t PER_ARMY_LIMIT = 0x432492;   // in Player_CanBuild
 // flags for the jne as the test did: in a game of army 0 the same. Only the panel's look (the match's own test of
 // an order is mp.cpp's within_limits, by army).
 constexpr uintptr_t QUEUE_ARMY_TEST = 0x432417;
-constexpr size_t PLAYER_ARMY = 0x0c, OBJECT_FLAGS = 0x28;
 
+// The offsets are written as numbers: a C++ constant named inside __asm is taken as a variable, so
+// `[eax + OBJECT_FLAGS]` read at eax + the constant's address and crashed the factory panel of any map
+// with a unit limit (+0x28 an object's flags, +0x0c a Player's army).
 __declspec(naked) void queue_of_army() {
     __asm {
-        mov ecx, [eax + OBJECT_FLAGS]
+        mov ecx, [eax + 0x28]
         shr ecx, 10
         and ecx, 3
-        cmp ecx, [edi + PLAYER_ARMY]
+        cmp ecx, [edi + 0x0c]
         ret
     }
 }

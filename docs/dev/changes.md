@@ -4439,6 +4439,11 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       the main menu, as File > Back to the menu does (asking to save the map's edits first); before, it came back to the
       editor like the level's end. The level's end (won, lost) and BACK TO THE EDITOR still come back to the editor.
       `menutact.lgc.patch` (MainMenuAfterRun, 230), `restart.cpp`, `editor.cpp` `editor_main_menu_after_run`.
+  437. A factory's build panel no longer crashes the game on a map that limits how many of a train may be built (a
+      player's report on Vulcanic Uprising, v0.2.15-beta.3). The test of 397 that counts the queues of the player's own
+      army named its offsets as C++ constants inside `__asm`, and the compiler took them as variables: the code read
+      the object's address plus the constant's address instead of its flags. The offsets are numbers now.
+      `unit_limit.cpp` (queue_of_army).
   Every fix checks the expected bytes; when something doesn't match, it skips the fix and
   writes the reason to `logs\LocoFix.log` of the game folder. The library works only with the exe
   from 2003-10-07 (date in the PE header).
