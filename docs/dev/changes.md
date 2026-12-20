@@ -4444,6 +4444,11 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
       army named its offsets as C++ constants inside `__asm`, and the compiler took them as variables: the code read
       the object's address plus the constant's address instead of its flags. The offsets are numbers now.
       `unit_limit.cpp` (queue_of_army).
+  438. Editor: saving a map no longer ends the game when a car stands on a rail point by a link the point does not have
+      (after a load that said "RAIL: Read error", or rails changed under it): the save wrote the link's other point
+      and read it from a null pointer. Before the save such a car's end takes the first link its point has, at the point
+      itself, and the log names the car; a point with no link left is named in the log too. `editor_edit.cpp`
+      (edit_before_save).
   Every fix checks the expected bytes; when something doesn't match, it skips the fix and
   writes the reason to `logs\LocoFix.log` of the game folder. The library works only with the exe
   from 2003-10-07 (date in the PE header).

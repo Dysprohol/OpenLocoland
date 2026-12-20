@@ -26936,6 +26936,35 @@ void edit_before_save() {
         ++kept;
     }
     if (kept) patch::log("edit: %u cars standing backwards in their trains - each one's direction set opposite its front link for the save", kept);
+    // A car whose end stands on a rail point by a link the point no longer has (RailPos_Load's "RAIL: Read error" leaves
+    // the link not found, or the rails changed under it): RailPos_Save writes the link's other point's place and read it
+    // from a null pointer - the game ended at the save (the maintainer's map, 2026-12-20). Such an end takes the first
+    // link its point has, at the point itself; a point with no link left keeps the car as it is (said in the log).
+    unsigned mended = 0, stranded = 0;
+    for (uint8_t* c : all_cars()) {
+        for (size_t end : {E_FRONT_DOT, E_REAR_DOT}) {
+            uint8_t* d = at<uint8_t*>(c, end + POS_DOT);
+            if (!d || link_dot(d, at<int>(c, end + POS_LINK))) continue;
+            int found = -1;
+            for (int i = 0; i < (std::min)(6, at<int>(d, DOT_LINK_COUNT)) && found < 0; ++i)
+                if (link_dot(d, i)) found = i;
+            if (found < 0) {
+                ++stranded;
+                patch::log("edit: the car VID %d at %.0f,%.0f stands on the rail point %d,%d with no link - the save may fail; "
+                           "take the car away or lay the rail under it again", nvid_of(c), at<float>(c, O_X), at<float>(c, O_Y),
+                           at<int>(d, DOT_X), at<int>(d, DOT_Y));
+                continue;
+            }
+            at<int>(c, end + POS_LINK) = found;
+            at<int>(c, end + POS_DISTANCE) = 0;
+            ++mended;
+            patch::log("edit: the car VID %d at %.0f,%.0f stood on the rail point %d,%d by a link it no longer has - set on its "
+                       "link %d for the save", nvid_of(c), at<float>(c, O_X), at<float>(c, O_Y), at<int>(d, DOT_X),
+                       at<int>(d, DOT_Y), found);
+        }
+    }
+    (void)mended;
+    (void)stranded;
 }
 
 // editor.cpp's Run the level: the chosen object, found again by its VID and place once the level is
