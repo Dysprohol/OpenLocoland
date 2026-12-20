@@ -112,8 +112,10 @@ can also take WebSocket connections - `--websocket=tcp:4002` - for an entry with
 
 ## 4. What the players do
 
-Each player - the host and the joiner - puts the server into a file named `OpenLocoland.json` in the game's
-folder (the one with `Locoland.exe`), made with any text editor:
+Each player - the host and the joiner - adds the server to the file `OpenLocoland.json` in the game's
+folder (the one with `Locoland.exe`), with any text editor. Setup keeps its record of the install in that
+file: leave what is there and add the key `"wormholeServers"` beside it, keeping the file valid JSON (no
+comments). An update of the game writes the file anew, so add the entry again after one:
 
 ```json
 {
@@ -133,8 +135,8 @@ Then, in the game: **MULTIPLAYER**, **INTERNET**, choose the server by its name,
 GAME** as with any other server (the [guide](GUIDE.md), "Through the internet").
 
 Things to know:
-- **Both players need the same `mailbox` and `relay`**, letter for letter - the simplest is to send the file
-  itself. The joiner's game refuses a host whose relay is not the one of the server the joiner chose ("The host
+- **Both players need the same `mailbox` and `relay`**, letter for letter - the simplest is to copy the entry as
+  text. Do not send the file itself: it is Setup's record of your install. The joiner's game refuses a host whose relay is not the one of the server the joiner chose ("The host
   chose another game server"). The names may differ.
 - The file's list takes the place of the game's own. To keep the public servers in the menu as well, add them to
   the list (their addresses are in `src/LocoFix/wormhole.cpp`, `DEFAULT_SERVERS`). Up to 16 entries are read.

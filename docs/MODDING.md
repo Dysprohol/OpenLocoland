@@ -455,9 +455,8 @@ does the opposite; it needs the game's `objects.res` only for a thing with a `ba
 same data as before.
 
 Not yet in JSON: the armies' colours (`colours.tsv`), a type's script events (`events.tsv`) and the game's constants
-(`constants.tsv`) - keep those files beside your JSON files, they name your things as before. `"scripts"` in
-`mod.json` and a `scripts\` folder are kept for later: today `logs\mods.txt` says they are not supported yet and
-the rest of the mod loads.
+(`constants.tsv`) - keep those files beside your JSON files, they name your things as before. A mod's scripts
+(`"scripts"` in `mod.json`) are described in "Your mod's own script" below.
 
 ## Switching mods on and off, and when something goes wrong
 
@@ -575,7 +574,8 @@ menu shows it as "with the map ...".
 Two things to keep in mind: the mod takes its object numbers as the game starts, whether its map is played
 or not, and only what the game reads from a mod travels with a map - tables, texts, scripts, pictures and sounds.
 After importing a map with a
-mod that is new to your game, the game has to start again before the map opens; the editor offers to do it.
+mod that is new to your game, the game has to start again before the map opens; IMPORT MAP, in the editor or
+on the main menu's custom maps page, offers to do it.
 
 ## Your mod's things in a map's script
 
@@ -667,7 +667,7 @@ files (`#include "helpers.lgc"`); each is joined once, the included one first. W
 joined in the order of their names, or in the order a `"scripts"` list in `mod.json` gives.
 
 **What a mod's script may not do**, and why. A mod's script changes the level, nothing outside it, and it must play
-the same on every player's computer (multiplayer, when it comes, will run every computer's game in step). So these
+the same on every player's computer (a multiplayer match runs both players' games in step). So these
 leave your script out, with a line saying which and where:
 
 - reading what differs from one player to another: the keys and the mouse (`GetKey`, `GetInputX`, `MenuLClick` ...),

@@ -77,7 +77,7 @@ the maps you made or added, mods, high scores, screenshots; the Steam game stays
   run the same battle step by step, with a chat on Tab. It works on one local network and, in the test version, over the
   internet with a join code (no address, no open ports), between two
   games of the same version (in two different languages too), on two maps made for it so far,
-  PERMAFROST and CLIFFWOOD. If the two games ever stop agreeing, the match ends and each game offers a report, as
+  PERMAFROST and CLIFFWOOD, and (the test version) on any map of yours made a match map in the editor. If the two games ever stop agreeing, the match ends and each game offers a report, as
   **Report a problem** does. It is a first test: see [Known limits](#known-limits) and the guide's
   [Multiplayer](docs/GUIDE.md#9-multiplayer-experimental).
 - **A map editor inside the game (work in progress).** Make your own missions and play them at once:
@@ -165,8 +165,10 @@ options or the editor.
 
 ## Privacy
 
-Besides a multiplayer match, which connects only to the other player's computer at the address you
-type (its traffic is encrypted), the update check in the launcher is the only part of OpenLocoland
+Besides a multiplayer match - on a local network it connects only to the other player's computer at
+the address you type; over the internet (the test version) through the game server you choose, a
+meeting server and relay that see your address but cannot read the match; its traffic is encrypted
+either way - the update check in the launcher is the only part of OpenLocoland
 that goes online. It asks GitHub
 (`api.github.com`) for the latest release when you press **Check for updates**, and on its own when
 the launcher opens, at most once a day; with **Include pre-releases** ticked it asks for the list of
@@ -184,7 +186,8 @@ launcher's link to dgVoodoo2's page, only opens your browser when you click it.
   (drawn by Wine's own DirectDraw, without a graphics card in that test, so slowly).
 - The CD editions with another program file (Italian, the English beta/demo) install only as they are,
   without OpenLocoland's changes.
-- **Multiplayer is experimental.** Two players only, two maps made for it so far, and both games must
+- **Multiplayer is experimental.** Two players only, two maps made for it so far (in the test version also any editor
+  map made a match map), and both games must
   be the same version of OpenLocoland. On a local network the joiner types the host's address; over the
   internet (the test version) the two games meet through a meeting server under a one-use join code -
   there is no lobby yet. It has been played on a few real pairs of computers and otherwise in our own

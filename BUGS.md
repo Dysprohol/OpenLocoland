@@ -342,8 +342,8 @@ Harmless log errors:
   LocoFixDraw sets the word as Direct3D 7, and the logic gets 0x007f back at every turn of the loop whatever the layer
   (changes.md 199; engine.md "The FPU's control word").
 
-- The system DirectDraw does not set the 16-bit mode and corrupts the picture - dgVoodoo2 is
-  part of the game.
+- The system DirectDraw does not set the 16-bit mode and corrupts the picture - the game draws
+  through its own LocoFixDraw (dgVoodoo2 up to v0.2.14).
 - The launcher forces full screen with dgVoodoo (test at 0x40d95e skipped).
 - Full screen with part of the picture out of the cursor's reach (reported on v0.2.11: the cursor
   could not go into the bottom part of the screen; a window worked). The exe is not DPI-aware and
