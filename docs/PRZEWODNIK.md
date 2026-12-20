@@ -197,7 +197,7 @@ Misje grają się tak jak zawsze. Oto, co się zmieniło:
   (mapa 1024 x 768) i menu są powiększane do wysokości okna. Obiekty i cienie rysują się na całym
   ekranie.
 
-  ![Misja w 1920 x 1080](img/widescreen-mission.jpg)
+  ![Misja w 1920 x 1080](img/widescreen-mission-pl.jpg)
 
 - **Pasek stanu na całą szerokość.** Na szerokim ekranie dolny pasek biegnie od krawędzi do krawędzi,
   a nie urywa się w połowie.
@@ -239,10 +239,16 @@ Misje grają się tak jak zawsze. Oto, co się zmieniło:
   aktywności tylko u twojej armii. Skrzynki z pieniędzmi i stworzenia nigdy nie mają paska (golem,
   który walczy, ma); roboty, które nie walczą (górnicy, inżynierowie), pokazują swój tylko pod
   kursorem. Forty i kopalnie nie mają w grze życia, więc nie mają paska, jak w oryginale.
+
+  ![Paski nad jednostkami twojej armii, wroga, piratów i neutralnych](img/army-bars-pl.jpg)
+
 - **Dwa forty obok siebie zdobywa się osobno** *(wersja testowa)*. Każde działo należy do swojego fortu (tego, którego
   gniazdo jest najbliżej): zdobycie jednego fortu nie zabiera już połowy sąsiedniego.
 - **Minimapa** *(wersja testowa)* pokazuje piratów w ciemnym fiolecie, łatwiejszym do odróżnienia od
   ciemnej zieleni (w v0.2.14: ciemnoszarych), a działa i wieżyczki piratów i neutralnych jako kropki w ich kolorze, tak jak zawsze pokazywała wroga.
+
+  ![Minimapa z piratami w ciemnym fiolecie](img/minimap-pirates-pl.jpg)
+
 - **Środkowy przycisk myszy** przeciąga mapę, także w misjach.
 - **Klawisze w pigułce** *(wersja testowa)*. Naciśnij **F1** w misji, a na górze ekranu na 8 sekund pokaże się mała tabelka
   klawiszy: wybieranie, ruch i atak myszą, numery pociągów, punkt naprawczy, fabryka, centrowanie
@@ -690,6 +696,8 @@ osobną wodą (nic się nie przesuwa; jeden krok cofania).
   wokół jej poziomu; **WYGLAD MGLY** rozjaśnia albo przyciemnia), **ROZPRYSK** (jej region rozprysku; taki,
   który stoi z dala od niej, da się przywrócić), kopiowanie i **USUN**.
 
+  ![Zaznaczone jezioro i jego panel](img/water-panel-pl.jpg)
+
 Każda zmiana to jeden krok cofania. Rząd narzędzia Woda i lawa wymienia **WODY** mapy: kliknij jedną, żeby
 ją zaznaczyć i obejrzeć. Woda, którą zmieniłeś, zachowuje swój poziom i zostaje osobno od jeziora tego
 samego rodzaju obok; tafla wzbierającej wody jej nie rusza. Mapa, której wód nie ruszasz, zapisuje się
@@ -1081,6 +1089,8 @@ pozostałe ustawienia wroga od autorów, każde z linijką opisu:
   MAPA / STRZELA / GDY OBERWIE / NIGDY**, jedną wartość dla całego pociągu - konwój, którego wróg nigdy nie
   rusza, na mapie, gdzie strzela do innych, albo ten jeden pociąg, na który poluje. Pociąg zbudowany
   znowu w fabryce po stracie ma wartość mapy.
+
+  ![Strona WROG w Ustawieniach misji, POCIAGI NEUTR.: NIGDY](img/mission-enemy-pl.jpg)
 
 Wszystko poza jednym pociągiem o podanym czasie wymaga mapy z przyjazdami (starszą mapę przestawisz
 przyciskiem PRZESTAW w panelu przyjazdów).
@@ -1540,6 +1550,9 @@ Ustawienia:
   po przegranej - **LINIA CELU** w ustawieniach warunku to ta linia: kliknij ją i wpisz własną albo
   zostaw tę rodzaju) albo **NIE** (gracz nie dostaje żadnych celów, na zagadkę). Linie celów wymagają
   tej wersji gry: w starszej mapa działa tak samo, tylko bez nich.
+
+  ![Strona WARUNKI w Ustawieniach misji z wybranym POKONAJ WROGA](img/mission-goals-pl.jpg)
+
 - **Przetrwaj** (WARUNKI, **PRZETRWAJ** w WYGRANA, GDY) - wygrana, gdy misja trwa już tyle minut
   czasu gry, bez względu na to, co zostało na mapie: zegar stoi, gdy gra jest zatrzymana, i biegnie
   szybciej przy wyższej prędkości gry. **MINUTY** - **-** i **+** zmieniają o minutę, z Shiftem
@@ -1946,6 +1959,8 @@ potem z przekaźnikiem, który przekazuje mecz między nimi.
   go zna, może zająć miejsce drugiego gracza.
 - Drugi gracz wybiera na tym samym serwerze **DOŁĄCZ DO GRY**, wpisuje kod w polu **KOD DOŁĄCZENIA:**, potem **DOŁĄCZ**.
   Małe litery są równie dobre jak wielkie, a myślnik albo spacja między częściami - jak ukośnik.
+
+  ![DOŁĄCZ DO GRY przez internet, wpisany kod](img/multiplayer-internet-pl.jpg)
 
 Kod wystarcza na jedną próbę. Gdy ktoś przyjdzie ze złym kodem, inną wersją albo inną mapą, strona hosta
 to napisze i pokaże nowy kod: podaj ten nowy. Sam mecz jest szyfrowany między dwiema grami kluczem

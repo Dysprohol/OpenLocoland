@@ -242,11 +242,17 @@ The missions play as they always did. Here is what changed:
   its activity square only for your own army. Money crates and creatures never show a bar (the golem,
   which fights, does); robots that do not fight (miners, engineers) show theirs only under the cursor.
   Forts and mining plants have no health in the game, so they show no bar, as in the original.
+
+  ![Bars over the units of your army, the enemy, the pirates and the neutrals](img/army-bars-en.jpg)
+
 - **Two forts side by side are captured one at a time** *(test version)*. Every gun belongs to its own fort (the one
   with a socket nearest to it): capturing one fort no longer takes half of its neighbour.
 - **The minimap** *(test version)* shows the pirates in a deep purple, easier to tell from the dark
   green (in v0.2.14: dark grey), and the guns and turrets of the pirates and the neutrals as dots in
   their colour, as it always did the enemy's.
+
+  ![The minimap with the pirates in deep purple](img/minimap-pirates-en.jpg)
+
 - **The middle mouse button** drags the map, in the missions too.
 - **The keys at a glance** *(test version)*. Press **F1** in a mission and a small table of the keys shows at the top of
   the screen for 8 seconds: selecting, moving and attacking with the mouse, the engines' numbers, the
@@ -702,6 +708,8 @@ moves; one undo step).
   HAZE, GLOW, set around its level; **FOG LOOK** lightens or darkens), **SPLASH** (its splash region; one
   that stands apart from it can be taken back), **COPY** and **DELETE**.
 
+  ![A selected lake and its panel](img/water-panel-en.jpg)
+
 Every change is one undo step. The Water and lava tool's row lists the map's **WATERS**: click one to
 select it and look at it. A water you changed keeps its own level and stays apart from a lake of its
 kind beside it; the rising water's sheet leaves it alone. A map whose waters you do
@@ -1097,6 +1105,8 @@ is one setting, shown in both places. A single neutral train can have its own in
 of any of its cars (right click) has **THE ENEMY: AS MAP / FIRES / ONLY WHEN HIT / NEVER**, one value for the
 whole train - a convoy the enemy never touches on a map where it fires at the others, or the one train it
 hunts. A train built again in a factory after it was lost has the map's value.
+
+![The ENEMY page of Mission settings, NEUTRAL TRAINS: NEVER](img/mission-enemy-en.jpg)
 
 On a map that does not run arrivals, a plan's train can only come **AT** a time, and only once. An
 older map gets the rest with CONVERT in the Arrivals panel.
@@ -1562,6 +1572,9 @@ The settings:
   settings is that line: click it and type your own, or leave the kind's own) or **NO** (nothing is
   told, for a puzzle). The goals' lines need this version of the game: an older one plays the map
   the same way, only without them.
+
+  ![The GOALS page of Mission settings with BEAT THE ENEMY chosen](img/mission-goals-en.jpg)
+
 - **Survive** (WIN CONDITIONS, **SURVIVE** in WIN WHEN) - won once the mission has gone on so many
   minutes of the game's time, whatever is left on the map: the clock stops while the game is paused
   and runs faster at a higher game speed. **MINUTES** - **-** and **+** change it by a minute, with
@@ -1966,6 +1979,8 @@ relay that passes the match between them.
   anew for every game, and whoever has it can take the other player's place.
 - The other player chooses **JOIN GAME** on the same server, types the code into **JOIN CODE:**, then **JOIN**.
   Small letters are as good as capitals, and a dash or a space between the parts as good as the stroke.
+
+  ![JOIN GAME through the internet, a code typed in](img/multiplayer-internet-en.jpg)
 
 A code is good for one try. When somebody comes with a wrong code, another version or another map, the
 host's page says so and shows a new code: tell that one. The match itself is encrypted between the two
