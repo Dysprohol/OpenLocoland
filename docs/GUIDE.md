@@ -1,6 +1,12 @@
 # OpenLocoland - player's guide
 
-Version 0.2.14; the map editor is still work in progress. [Polish version: PRZEWODNIK.md](PRZEWODNIK.md)
+This guide is for v0.2.15-beta.3, the test version. The stable v0.2.14 has no parts marked
+*(test version)*; its own guide: [GUIDE.md at v0.2.14](https://github.com/Dysprohol/OpenLocoland/blob/v0.2.14/docs/GUIDE.md).
+Where something works differently in v0.2.14, the text says so ("in v0.2.14: ..."). The map editor is
+still work in progress. [Polish version: PRZEWODNIK.md](PRZEWODNIK.md)
+
+<!-- At the stable v0.2.15 the line above and every "(test version)" mark and "in v0.2.14" note go. -->
+
 
 **OpenLocoland** is an unofficial new edition of **Locoland** (Gromada / ESDigital Games, 2003), made
 by fans. It runs the original game on today's Windows, with some of its bugs fixed, a few
@@ -100,7 +106,7 @@ If the button cannot reach GitHub (no internet, or the project has moved), the l
 shows the project's address, which it takes from `update.txt` in the game folder. A later Setup may
 change that file, and so may you.
 
-**Privacy.** Besides a multiplayer match (see [multiplayer](#9-multiplayer-experimental)) - which on a
+**Privacy.** Besides a multiplayer match *(test version)* (see [multiplayer](#9-multiplayer-experimental)) - which on a
 local network connects only to the other player's computer at the address you type, and through the
 internet to the game server you choose from the list and through it to the other player - the update
 check is the only part of OpenLocoland that goes online. This is all it does:
@@ -130,7 +136,8 @@ Setup itself does not go online: its **GitHub** link only opens your browser whe
 holds files of your own - maps made in the editor or added, mods, high scores, screenshots - Setup asks
 whether to keep them: **Yes** leaves them where they are and removes everything else, so a later install
 into that folder has them again; **No** removes the folder with everything in it, and closing the
-question removes nothing.
+question removes nothing. *(test version; in v0.2.14 Uninstall removes the whole folder, so copy your
+maps and `mods\textures\` away first.)*
 
 ## 2. The first start
 
@@ -148,7 +155,8 @@ of the picture, in three parts - the picture, the game, the updates - and the bu
   OpenLocoland's own and the one we test; it needs Direct3D 11, which any Windows 10 or 11 has, even
   without a proper graphics card. Below it are the drawing layers you put into the game's `draw` folder
   yourself, if any - see [other drawing layers](#other-drawing-layers), which the **?** beside the list
-  opens. It takes effect when you press OK, and an update keeps it.
+  opens. It takes effect when you press OK, and an update keeps it. *(test version; in v0.2.14 the list
+  is Automatic, DirectX 12 and DirectX 11, drawn through dgVoodoo2.)*
 - **FPS counter** and **Frame limit** - the row under Graphics. The counter is a small number at the top
   of the screen. The limit is how many frames a second the game draws: 60 at first, ∞ means no limit. In
   the editor's quick test (QUICK TEST, NO SAVE, Ctrl+R) the counter also shows the mission's time.
@@ -160,8 +168,8 @@ of the picture, in three parts - the picture, the game, the updates - and the bu
 - **Mods** - the row under them. Mods are folders you put into the game's `mods` folder; they add new
   things to the game, like a gun of its own in the editor. The box switches them all on or off (on at
   first), and beside it are the names of the mods in use. If one could not be loaded, it says so there,
-  and `logs\mods.txt` in the game folder tells you why. Untick the box and the game is as it was. A mod
-  or a map you got as a zip can go into `mods` as it is: the game unpacks it itself when it starts (a map
+  and `logs\mods.txt` in the game folder tells you why. Untick the box and the game is as it was. *(test
+  version: the zips, the whole list and the scripts below)* A mod or a map you got as a zip can go into `mods` as it is: the game unpacks it itself when it starts (a map
   goes to your own maps) and puts the zip away into `mods\.zips`. If a folder of that mod is there already,
   a newer version replaces it (the old one is kept in `mods\.zips`); otherwise your folder stays, the zip
   waits, and the line says "zips not taken" - `logs\mods.txt` tells you what to do. The **...** at the
@@ -229,17 +237,18 @@ The missions play as they always did. Here is what changed:
 - **Your own units glow in your colour under the cursor.** Before, everything under the mouse that
   was not the enemy's glowed the same pale yellow, yours and the neutrals' alike. Now yours glow pale
   green, lighter than the selected train. The neutrals' stay yellow and the enemy's red.
-- **Health and ammunition bars for every army.** The key **I**, or the cursor over a unit, shows its
+- **Health and ammunition bars for every army** *(test version)*. The key **I**, or the cursor over a unit, shows its
   bars for the enemy, the neutrals and the pirates too, and for the forts' guns; the unit's number and
   its activity square only for your own army. Money crates and creatures never show a bar (the golem,
   which fights, does); robots that do not fight (miners, engineers) show theirs only under the cursor.
   Forts and mining plants have no health in the game, so they show no bar, as in the original.
-- **Two forts side by side are captured one at a time.** Every gun belongs to its own fort (the one
+- **Two forts side by side are captured one at a time** *(test version)*. Every gun belongs to its own fort (the one
   with a socket nearest to it): capturing one fort no longer takes half of its neighbour.
-- **The minimap** shows the pirates in a deep purple, easier to tell from the dark green, and the guns
-  and turrets of the pirates and the neutrals as dots in their colour, as it always did the enemy's.
+- **The minimap** *(test version)* shows the pirates in a deep purple, easier to tell from the dark
+  green (in v0.2.14: dark grey), and the guns and turrets of the pirates and the neutrals as dots in
+  their colour, as it always did the enemy's.
 - **The middle mouse button** drags the map, in the missions too.
-- **The keys at a glance.** Press **F1** in a mission and a small table of the keys shows at the top of
+- **The keys at a glance** *(test version)*. Press **F1** in a mission and a small table of the keys shows at the top of
   the screen for 8 seconds: selecting, moving and attacking with the mouse, the engines' numbers, the
   repair point, the factory, centring the view. **F1** again hides it at once. While a factory is
   selected, F1 builds its first car as it always did, and the table does not show. It grows with the
@@ -253,7 +262,7 @@ The missions play as they always did. Here is what changed:
 - **A steady frame rate** (60 at first) instead of the game using a whole processor core.
 - **Your progress carries over.** The first time you start OpenLocoland, it takes over the profile you
   had in the original: the missions won, the scores, the settings.
-- **R takes a damaged train to the right repair point.** R sends your selected train to be repaired.
+- **R takes a damaged train to the right repair point** *(test version)*. R sends your selected train to be repaired.
   Before, it went to the repair point nearest in a straight line, a neutral one too (which repairs none
   of your cars), even when the rails took it all the way round the map. Now it goes to your own repair
   point nearest by the track. Only when you have none does it go to the nearest neutral one (a map may
@@ -276,7 +285,8 @@ Left of the menu's buttons stands a short column with four more, OpenLocoland's 
   by players (see below).
 - The hammer and wrench (**Map editor**) starts the editor, see [the map editor](#5-the-map-editor).
 - The two arrows (**Multiplayer**) open the **MULTIPLAYER** page: a match of two players on one local
-  network or through the internet, see [multiplayer](#9-multiplayer-experimental).
+  network or through the internet, see [multiplayer](#9-multiplayer-experimental). *(test version; in
+  v0.2.14 the button is off.)*
 - The cog (**Mods**) opens the **MODS** page: the mods the game found in its `mods` folder when it
   started, a lit lamp beside each one in use, and for the others whether they are off (the launcher's
   **Mods** box) or could not be loaded (`logs\mods.txt` tells you why).
@@ -293,10 +303,10 @@ On the **CUSTOM MAPS** page:
   line under the list.
 - Click a map to see its briefing. **START GAME** plays it like a campaign mission.
 - The hammer and wrench to the right of a map's title (**Edit the map**) opens that map in the editor.
-- **IMPORT MAP** in the button bar takes a map's `.zip` as the editor's IMPORT MAP does (see
+- *(test version)* **IMPORT MAP** in the button bar takes a map's `.zip` as the editor's IMPORT MAP does (see
   [save, export and share](#13-save-export-and-share)). The delete icon left of the hammer and wrench sends
   the map to the Recycle Bin, after two questions; the maps that are part of the game cannot be deleted.
-- A map that brings mods along, imported while the game runs, asks to start the game again: the game
+- *(test version)* A map that brings mods along, imported while the game runs, asks to start the game again: the game
   takes mods in only as it starts. Until then the map is not opened, neither to play nor in the editor
   (the line under the list says why and offers the new start again), and HOST GAME leaves it out of
   the match maps.
@@ -331,7 +341,7 @@ places say "NOT MADE YET" for now.
   a new name, so the campaign stays as it is.
 - A campaign is a folder in `maps\custom_story\` with a `campaign.ini` in it and its maps in subfolders.
   To add one, copy its folder there. If a map is missing, its mission says so and the rest of the
-  campaign still works.
+  campaign still works. *(in v0.2.14: a folder right in `maps\`.)*
 
 ## 5. The map editor
 
@@ -360,7 +370,7 @@ What you see:
 
 - **The map**, as its author made it, standing still. Nothing moves and no script runs while you edit.
   Around the map is a dim grid, and the map's edge has a frame. You can scroll 300 px past the edge,
-  more with a bigger **EDITOR INTERFACE**, and lay track out there. The ground and water tools work only
+  more with a bigger **EDITOR INTERFACE**, and lay track out there. *(test version:)* The ground and water tools work only
   inside the frame. The ground stands a little above it, so a band runs down to the bottom line, where the
   last row's ground goes smoothly down (or up) to the level of the edge around it. A brush in that band
   changes the last row, and water fills it. Regions and the water's
@@ -370,7 +380,7 @@ What you see:
   above the strip: the kind of rail and its ramp, or the gravel bed, for Track; the textures for Paint
   the ground; the cars for Vehicles; the theme's objects for All objects.
   Factory, Repair point, Fort and Mining plant place the army chosen in the palette's army row: press
-  K, or click the flag marker above the ? and menu buttons. AS IN THE MISSIONS gives each its usual
+  K (in v0.2.14: A), or click the flag marker above the ? and menu buttons. AS IN THE MISSIONS gives each its usual
   army. The flag shows that army in its colour on this map, and so does the preview at the cursor.
   Next to it, a lamp shows the player's side of the map; click it for Mission settings. In the bottom
   right corner is the game's minimap; click it to move the view there.
@@ -385,13 +395,13 @@ What you see:
   beside it, and in the status line. **HINTS UNDER THE CURSOR**, at the top of the Menu panel, turns
   them off and on.
 - **Music**, in the top right corner, with the file's name: `|<` the one before, `>` plays it while you
-  edit (`||` stops it), `>|` the next; under them `-` quieter and `+` louder, with ten bars for the volume -
+  edit (`||` stops it), `>|` the next; under them *(test version)* `-` quieter and `+` louder, with ten bars for the volume -
   the game's own music volume, the same as on the settings page. A long file name is cut with `..`; the hint
   under the cursor shows the whole of it. Listen through the game's music this way
   and pick the map's own in Mission settings. It is off at first; the editor remembers whether it played and
   which file.
   **QUICK TEST, NO SAVE** and **PLAY THE SAVED MAP** play the map's own music.
-- **The time of day**, above the music: **DAY**, **EVENING**, **NIGHT**, **MORNING**. The map is shown in
+- **The time of day** *(test version)*, above the music: **DAY**, **EVENING**, **NIGHT**, **MORNING**. The map is shown in
   the light of the one lit, which is the mission's time of day at the start (see "The time of day" under
   the object's panel below).
 - **The ? and menu buttons**, at the left end of the bar, where the game has its pause button.
@@ -416,7 +426,7 @@ What you see:
   PICTURE**, **QUICK TEST, NO SAVE**, **BACK TO THE MENU**, **EXIT THE GAME**. The status line says what the
   one under the mouse does. `Esc` opens the menu too, when no panel is open and nothing is under way.
 
-  **SAVE A MAP PICTURE** saves the whole map as one PNG picture, one pixel of the picture for one pixel of
+  **SAVE A MAP PICTURE** *(test version, and MIRROR THE SELECTED in this menu)* saves the whole map as one PNG picture, one pixel of the picture for one pixel of
   the map: the ground, the water, the rails and the objects as the editor shows them now (its light and
   time of day), without the editor's marks, the selection, the bar or the cursor. It is the map's
   preview: `maps\<map>\<map>.png` in the map's own folder, replaced each time (a map not saved yet goes
@@ -461,13 +471,13 @@ What the wheel used to do for the tools - turning, a brush's size, the Track too
 scatter's radius - is now Ctrl+wheel; the keys work as before, and Shift+wheel is the height (below). Over the bar and its
 rows the wheel does nothing, and in an open panel (the help, the palette) it turns the pages.
 
-If you would rather turn and size things with the plain wheel, open the Menu panel and click **WHEEL:
+*(test version)* If you would rather turn and size things with the plain wheel, open the Menu panel and click **WHEEL:
 ZOOM** on the line of its title. It becomes **WHEEL: TOOL**: now the wheel turns, sizes the brush and sets
 the ramp, and Ctrl+wheel zooms. Click it again to go back. The editor remembers your choice, and the status
 line, the hints and the help pages then name the right gesture. The game itself (a mission, a quick test of
 your map) zooms with the plain wheel either way.
 
-**One rule for height.** Shift+wheel and `PgUp` / `PgDn` change the height of what the tool works on,
+**One rule for height** *(test version; in v0.2.14 Shift+wheel moves the selected object only)*. Shift+wheel and `PgUp` / `PgDn` change the height of what the tool works on,
 whatever WHEEL: ZOOM / TOOL is set to, and `Home` puts it back: the selected object (a region: its level);
 while placing, HEIGHT of the object to place, and of the decals the Decals brush lays; the Bridges tool's
 height on top of the one chosen; the Track tool's ramp (the next rails climb or descend); the Region tool's
@@ -518,8 +528,8 @@ licence lets you put them into a map you share.
 | move | drag it. Shift+arrows move it a pixel, Ctrl+Shift+arrows 8, for when the grid does not suit; a key held down is one undo. A car, a rail, a mine, a factory, a repair point and a semaphore keep to the track: drag those |
 | turn | R / E or Ctrl+wheel |
 | raise / lower | PgUp / PgDn by 4 (with Shift by 16), or Shift+wheel: from 512 below the ground to 400 above. Home puts it back on the ground. The status line shows its height above the ground |
-| change its army | K: ours, enemy, neutral, pirates; the flags change colour. While placing, K sets the army of the next object; with several things selected, K changes them all |
-| switch its activity | A on a car: that car's activity, Ctrl+A: its whole train's, as in the game (see "A train's activity, life and ammunition" below) |
+| change its army | K (in v0.2.14: A): ours, enemy, neutral, pirates; the flags change colour. While placing, K sets the army of the next object; with several things selected, K changes them all |
+| switch its activity *(test version)* | A on a car: that car's activity, Ctrl+A: its whole train's, as in the game (see "A train's activity, life and ammunition" below) |
 | delete | Del (Shift+Del: a whole train). The Delete tool: click, or drag with the button held to delete everything the cursor passes over (one undo step); Shift+click deletes a whole section of track. The row above the bar is a filter: **TAKES** everything, or only the rails, the plants and decor, the buildings, the units and trains, the effects, or **THIS KIND** (Alt+click an object to choose it); **ARMY** keeps it to one side's units and buildings. The rest under the cursor stays |
 | undo / redo | Ctrl+Z / Ctrl+Y, for every change; the last 500 steps are kept |
 | copy / paste / beside | Ctrl+C / Ctrl+V / Ctrl+D. Ctrl+V puts the copy where the cursor is. What you copy also goes to the Windows clipboard, so you can paste it in a second editor running next to this one, on another map: a fort with its guns, a frozen windmill, whatever you copied |
@@ -548,7 +558,7 @@ has the gun in each socket: empty, a cannon or missiles. While the panel is open
 numbered on the wall, and a click on a gun opens its host's panel. The right button elsewhere, or Esc,
 closes it.
 
-**KIND'S COLOUR** in the panel gives every object of that kind, of every army, a colour on this map: the
+**KIND'S COLOUR** *(test version)* in the panel gives every object of that kind, of every army, a colour on this map: the
 buildings stay the same buildings, only in another colour. **DARK STONE**, **ASH**, **SAND**, **RUST** and
 **MOSS** are worked out from that kind's own colours, so each looks right on it; **OWN...** opens
 **RED**, **GREEN** and **BLUE** with `-` / `+`, and **ALL**: **DARKER** / **LIGHTER**. **GAME'S** puts the game's
@@ -558,7 +568,7 @@ colours do. A unit or a flag wears its army's colour, so its panel says so inste
 script (no editor block) shows the row but does not change it. The Track tool has the same choice for the
 rails it lays: **COLOUR** in its row (see the Track tool).
 
-**The time of day.** Above the music player at the top right are four buttons: **DAY**, **EVENING**,
+**The time of day** *(test version)*. Above the music player at the top right are four buttons: **DAY**, **EVENING**,
 **NIGHT** and **MORNING**. The map is always shown in the light of the one that is lit, and it is the
 same setting as Mission settings > **WORLD** > **TIME OF DAY**, the time the mission starts at: change it in
 either place and both show it, it is a step of Ctrl+Z, and it is saved with the map. The light is only how
@@ -631,6 +641,10 @@ Paint a sand path where the track will run, and some patches of other textures. 
 is saved with the map.
 
 ### 3. Water, swamp, lava
+
+*(test version: this whole step - SHAPE, BED, ERASER, waters as things of the map. In v0.2.14 the tool
+has KIND and SIZE only, its eraser leaves dry ground, sheets of water are laid with the Region tool's
+MAKES and the Region of light water in All objects, and a lake is raised by moving its region.)*
 
 Pick **Water and lava** in the strip. Its row has **KIND** (light water, dark water, swamp, swamp 2,
 lava; `W` cycles them), **SHAPE** (BRUSH or RECTANGLE, `S` switches) and, for the brush, **SIZE** and **BED**
@@ -722,7 +736,7 @@ The **Ground height** tool shapes the ground. Its row above the bar has:
   cliffs and plateaus);
 - **REPAIR MAP**, a button (below).
 
-**REPAIR MAP** changes no height, no colour and no object. The ground's picture knows how high each of its
+**REPAIR MAP** *(test version)* changes no height, no colour and no object. The ground's picture knows how high each of its
 points is, so water and objects show in front of it or behind it; older editors could leave patches of
 it off the ground - water showing on dry land, a rim of stray pixels where a lake was taken away, or
 land hiding a lake for good. One click puts every such pixel of the whole map right, and the status
@@ -818,7 +832,7 @@ the one before, and `Esc` when you are done. When there is nothing to look at, a
 the screen says the track is fine. Help page 33 sums it up. It first brings back any rails that the
 ground's picture covers (only their sleepers' ends showing): the picture goes down under them, one undo.
 The editor does the same by itself after you lay track, shape the ground or lay water near rails.
-It also tells you about a one-way line with no track joining its two ends and an arrival whose entry
+*(test version)* It also tells you about a one-way line with no track joining its two ends and an arrival whose entry
 has no track, and takes the camera to the first one: the game leaves such a line or arrival out (it
 does not come, and the level starts as usual). Lay the track there, or delete the line or the arrival;
 saving the map says so in the status line too.
@@ -837,7 +851,7 @@ two choices, each shown as pictures:
 The two mix freely (plain rails on the supports, bare swamp rails, swamp rails on a bed), and the
 pictures and the preview show what you get.
 
-After RAIL comes **COLOUR**: the colour of the rails chosen there, as small squares - the game's own and
+After RAIL comes **COLOUR** *(test version)*: the colour of the rails chosen there, as small squares - the game's own and
 the ready colours (dark stone, ash, sand, rust, moss; the mouse over a square names it), the one in use
 framed - and **OWN...**, which opens red, green and blue with `-` / `+`. It is the same setting as
 **KIND'S COLOUR** in a laid rail's panel: every rail of that kind on the map takes it, both places always
@@ -907,7 +921,7 @@ mission: the player's train at the start, reinforcements, enemy waves. It lists 
 lines of plain words ("1. OURS, ENTRY 1: Engine + CARS: 1", "AT THE START, ONCE"). Click one to open
 it. **COPY n** and **DELETE n** act on the one you opened last.
 
-To add an arrival:
+To add an arrival *(test version; in v0.2.14 + NEW makes a new arrival at once)*:
 1. Press **+ NEW**. The window steps aside and the map waits for the entry.
 2. Click the rail point of its entry, on the line past the edge. (Esc or the right button go back and
    add nothing.)
@@ -915,7 +929,7 @@ To add an arrival:
 4. The arrival is on the list - a train of ours, at the start, once. Open it to change who comes,
    when, how often and what it does. Ctrl+Z takes it away again.
 
-Opening this panel, Mission settings, a factory's panel, the Menu, the Help or Check the track puts
+*(test version)* Opening this panel, Mission settings, a factory's panel, the Menu, the Help or Check the track puts
 down the object you were placing: the bar goes back to Select, and you pick the object again when you
 need it.
 
@@ -934,13 +948,13 @@ An arrival has one setting to a row. A new one starts as a train of ours that dr
   the end of the track. The train is made there, car behind car, and sets off once it is whole. With
   no lights at the entry, the whole train lies behind it.
 - **WHEN** - **AT THE START**, **AFTER** a time, **WHEN THE PLAYER HAS NO TRAIN** or **WHEN THE PLAYER
-  PAYS** an amount. The last two can also wait **NOT BEFORE** a time. On a map whose car to bring
+  PAYS** an amount. The last two can also wait **NOT BEFORE** a time. *(test version)* On a map whose car to bring
   leaves its cargo (WIN CONDITIONS, **BRING A CAR**: **WHEN DESTROYED** - **IT LIES**) there is also **WHEN THE CARGO IS
   DROPPED**: the arrival comes once each time the cargo is dropped (**EACH TIME**).
 - **REPEAT** - **ONCE**, a number of **TIMES** or **WITHOUT END**, **EVERY** so many seconds.
 - **THEN** - ours, the neutrals' and the pirates' train **STAYS**, **DRIVES TO A POINT** or **PATROLS**
   between two points. The enemy's **ATTACKS**, **GUARDS A POINT** or **PATROLS**, done by the game's
-  AI. **PICK** the points on the track, off the main line. With the cargo on the map, any army's
+  AI. **PICK** the points on the track, off the main line. *(test version)* With the cargo on the map, any army's
   train may also **TAKE THE CARGO**: it drives to where the cargo lies and takes it if it has a
   repair car with a mine. If someone else takes it first, the enemy's train goes to the AI to
   attack and the others' stop.
@@ -954,7 +968,8 @@ If something is wrong, the strip above the title names it, with a button that me
 - lights on the way in, but no line to them: **LINE TO THE LIGHTS**;
 - no locomotive in the train, or no point.
 
-A wave waits while a train stands on its entry's own track - a train on a neighbouring line does not hold it, so
+A wave waits while a train stands on its entry's own track *(test version; in v0.2.14 any train near
+the entry holds it)* - a train on a neighbouring line does not hold it, so
 two arrivals at the start on two parallel entries come together. A map saved before 2026-12-10 still waits for
 any train near the entry until you save it again in the editor.
 
@@ -1073,7 +1088,8 @@ The enemy builds one train at a time, while fewer of its trains attack than **AI
 **AI...** has the authors' other settings for the enemy, one line each: whether a lost start train is
 built again and after how long, the start trains' raids, when raids begin and how long they last, the
 clever attack, and whether its guns fire at neutral trains (**NEUTRAL TRAINS: FIRES**, **ONLY WHEN
-HIT** or **NEVER**). FIRES: on their own, at any neutral train in range. ONLY WHEN HIT (the default): only
+HIT** or **NEVER**; *test version: NEVER, the ENEMY page and a train's own value - in v0.2.14 only
+FIRES and ONLY WHEN HIT, in the AI... window*). FIRES: on their own, at any neutral train in range. ONLY WHEN HIT (the default): only
 once a fight between them has begun - its shell hit an armed neutral, which answers. NEVER: not at all, not
 even at a neutral train that fires at it; an explosion beside a neutral train still damages it. That
 setting is also on the **ENEMY** page of Mission settings, so a map without an enemy factory has it too; it
@@ -1110,7 +1126,7 @@ older map gets the rest with CONVERT in the Arrivals panel.
   Good to know:
   - the **mining plant** has one gun socket and goes onto the track like the fort, as 29 of the
     missions' 30 do. The citadel, walls, buildings and robots are here too;
-  - the fort's **gun turret** and **missile turret** (industry) and the citadel's **pirate missile turret**
+  - *(test version)* the fort's **gun turret** and **missile turret** (industry) and the citadel's **pirate missile turret**
     (pirates) are here on their own too. Put one by a free socket of a fort, a mining plant or a citadel
     and it goes into that socket, as the host's panel would put it; anywhere else, or with Shift, it stands
     alone: a click selects the gun itself, it has its own panel, moves, turns and copies by itself, and in
@@ -1149,7 +1165,7 @@ older map gets the rest with CONVERT in the Arrivals panel.
   starts: ALWAYS, 1 IN 3, 1 IN 2 or OWN, with the percent in the PERCENT row (- + by 5, by 1 with Shift).
   Each mine rolls on its own, and the ones that lose are gone before anyone sees them; there is no script
   to write, the editor adds the roll when it saves the map. The label on the map shows the chance
-  (MINE 1 IN 2: ENEMY). A mod's mine (a type that takes the mine's script events) is a mine to the editor
+  (MINE 1 IN 2: ENEMY). *(test version)* A mod's mine (a type that takes the mine's script events) is a mine to the editor
   too: it snaps onto the track, gets the MINE label and the CHANCE row, and its chance is rolled the same way.
 
 - **Trains.** The strip's **Vehicles** opens the cars: locomotives, combat cars, supply cars
@@ -1162,7 +1178,8 @@ older map gets the rest with CONVERT in the Arrivals panel.
   settings' WIN CONDITIONS page can make bringing it somewhere the mission's goal.
   A car goes on the track under the cursor (where two tracks are near, the nearer one). Near a
   train's end on that track (put right at its last car, almost touching it), or dropped right beside the train's last car, it
-  is coupled to it. With the army left at **AS IN THE MISSIONS** it joins the train in the train's army, whatever
+  is coupled to it. *(test version; in v0.2.14 only when the train is of the army chosen for the car)*
+  With the army left at **AS IN THE MISSIONS** it joins the train in the train's army, whatever
   the missions give that car (a Nuclear Mortar behind your own engine is yours); with an army you chose (the
   **ARMY** row, `K`, the bar's marker) it joins only a train of that army, and by a train of another army it stands
   alone, in the army you chose.
@@ -1171,7 +1188,8 @@ older map gets the rest with CONVERT in the Arrivals panel.
   you place - both palettes and the bar's factory, repair point, fort and mining plant - and stays when
   you take another tool; **AS IN THE MISSIONS** gives each object the army the missions give it (vehicles:
   mostly ours; a car put at a train's end takes the train's).
-  - **One key couples and uncouples: `C`.** Select a car and point at one of its ends; the small square
+  - **One key couples and uncouples: `C`** *(test version; in v0.2.14 `U` / `Shift+U` uncouple in front
+    of / behind the car and `C` couples it to the train along its track)*. Select a car and point at one of its ends; the small square
     there shows what `C` will do, and the line under the status line says it in words.
     - *To uncouple a train*: point at the end where the car is coupled to its neighbour (orange square) and
       press `C`. The train comes apart there; nothing moves.
@@ -1228,7 +1246,7 @@ until you press **CONVERT TO ARRIVALS** in the Arrivals panel.
   **CHASES** (after the target until it is gone, then back). The selected train shows its area as a
   ring, with a dotted line from the train to its middle. Hostile means by the map's rules: the
   neutrals start no fight.
-- **AT AN ENEMY**, for a train on **PATROL**: what it does when a hostile train comes near. **KEEPS ITS
+- **AT AN ENEMY** *(test version)*, for a train on **PATROL**: what it does when a hostile train comes near. **KEEPS ITS
   ROUTE** - it drives on and its guns fire in passing, as patrols always did. **RETURNS** - it leaves the
   route for a hostile train within the distance (- 300 PX +), and comes back once the target is gone or
   240 px farther from where it left. **CHASES** - after the target until it is gone. Then it drives to
@@ -1252,11 +1270,12 @@ until you press **CONVERT TO ARRIVALS** in the Arrivals panel.
   along a one-way line against its arrow, where your and the enemy's trains are held, and off the map
   at the level's exit, onto the hidden track. Not up a factory's line to its door, though. One rule for
   the whole army.
-- **ACTIVITY: ACTIVE** or **PASSIVE**, with **SETS**, **LIFE** and **AMMO**: see below. A fort, a tower
+- **ACTIVITY: ACTIVE** or **PASSIVE**, with **SETS**, **LIFE** and **AMMO** *(test version; in v0.2.14
+  every armed unit has IT FIRES: ON ITS OWN / ONLY WHEN TOLD)*: see below. A fort, a tower
   and the other armed buildings have **IT FIRES: ON ITS OWN** or **ONLY WHEN TOLD** instead (a neutral
   one **WHEN ATTACKED** or **NEVER**): the game has no activity switch for them.
 
-**A train's activity, life and ammunition.** The army and the activity are two things:
+**A train's activity, life and ammunition** *(test version)*. The army and the activity are two things:
 - `K` changes the army: of the selected train or object, or, while placing, of what you place next. With
   a box of several things selected, `K` changes them all at once.
 - `A` switches the **activity** of the selected car, `Ctrl+A` of its whole train, as the same keys do in
@@ -1285,7 +1304,7 @@ and stops.
 **The armies.** On a map made in the editor:
 - The neutrals (army 2) never fire first. When a side hits a neutral gun, fort or armed car, that one
   and the armed neutrals that see it answer that side only, to the end of the mission. That side may
-  then fire at them. A neutral with no gun - a car of crates, a locomotive, a building - cannot answer
+  then fire at them. *(test version)* A neutral with no gun - a car of crates, a locomotive, a building - cannot answer
   and is left alone: a shell that lands on it does not make it a target, so neutral cars can stand as
   decoration beside a fight. (They still take damage from an explosion right beside them, and a train
   you tell to attack one does attack it.)
@@ -1293,7 +1312,7 @@ and stops.
 
 A neutral's or a pirate's panel changes that for its whole army: **IN A FIGHT: ANSWERS ATTACKERS** (the
 neutrals' way) or **ALL SIDES** (the pirates' way).
-For you the pirates look and handle like an enemy: deep purple on the minimap, the attack cursor over
+For you the pirates look and handle like an enemy: deep purple on the minimap (in v0.2.14: dark grey), the attack cursor over
 them, and a right click with a train attacks them.
 
 The campaign's missions keep the game's old rules.
@@ -1445,7 +1464,8 @@ they were (a high score made in the test is not kept).
 saved, and `Ctrl+Z` undoes them as before. The game's own `Esc` menu takes you back too
 (BACK TO THE EDITOR on the page Esc opens, the one with the briefing, or ABORT GAME → BACK TO THE
 EDITOR), and so does the end of the level, won or lost - at once, even on a big map. ABORT GAME → YES
-goes to the main menu, as **BACK TO THE MENU** does (asking first about edits not saved).
+goes to the main menu, as **BACK TO THE MENU** does (asking first about edits not saved). *(test
+version; in v0.2.14 YES comes back to the editor too, and on a big map the way back takes a minute or two.)*
 
 ### 10. Mission settings and texts
 
@@ -1472,7 +1492,7 @@ The settings:
   it under another name).
 - **Money at the start** - a new map starts with 0: give the player some (e.g. 1000), or the factory
   cannot build anything. And the **time of day at the start** (day, evening, night, morning); then it
-  moves on, 5 minutes each. The editor shows the map in that light; the four buttons above the music at
+  moves on, 5 minutes each. *(test version)* The editor shows the map in that light; the four buttons above the music at
   the top right set the same thing.
 - **Weather** - rain, snow, clouds, storm clouds or meteorites - and **how often**: never, now and then
   (it comes and goes, about half a minute each), or all the time.
@@ -1522,7 +1542,9 @@ The settings:
   Closing the window lays the liquid's sheet over the whole map at the start level, so it can rise
   everywhere. In the editor, **F** shows what the end level floods: blue the ground it covers, red
   marks on the rails and units under it, green where the enemy's trains will go.
-- **How the mission ends** (the WIN CONDITIONS page, GOALS in the list on the left). Two lists:
+- **How the mission ends** *(test version: this item and the five after it; in v0.2.14 the page is
+  TRANSPORT, with one more way to win - a car to bring to a place on the track, LOST WITH IT YES / NO)*
+  (the WIN CONDITIONS page, GOALS in the list on the left). Two lists:
   **WIN WHEN** and **LOSE WHEN**, each with **ANY** (the first condition met ends the mission - the
   game's old way, and the start) or **ALL** (every one; each counts once it was met, even if it is not
   any more). A click on a condition shows its settings under the lists, with **REMOVE**; **+ ADD**
@@ -1634,7 +1656,8 @@ The settings:
   status line says so. **YES** again and the editor writes its blocks as before.
 
 The mission is **won** when the enemy had units and has none left (every army that is your enemy: its
-trains, its working factory, its guns - see BEAT THE ENEMY above). It is **lost** when the player has no
+trains, its working factory, its guns - see BEAT THE ENEMY above; *in v0.2.14: the red army alone,
+its trains, its factory, the fort's guns*). It is **lost** when the player has no
 units left and no factory.
 
 ### 11. Play it
@@ -1672,14 +1695,14 @@ the menus' click.
 ### 13. Save, export and share
 
 **Export.** Menu → **EXPORT MAP** packs the current map - the map, its painted ground, its script, texts
-and briefing - into one `.zip` file. The mods the map uses go into it too, with their pictures, sounds and
+and briefing - into one `.zip` file. *(test version)* The mods the map uses go into it too, with their pictures, sounds and
 scripts, so the map is whole in your friend's game. The save dialog starts on the Desktop. Save your edits first; the
 editor offers to. Campaign maps and the empty template cannot be exported.
 
 **Import.** Menu → **IMPORT MAP** takes such a `.zip`, also one Windows has packed again, and puts the
 map on the **CUSTOM MAPS** page. If you already have a map with that name, the editor asks: **Yes**
 overwrites yours, **No** keeps both (the new one comes as `<name>_2`), **Cancel** stops. Then it offers
-to open the map in the editor. A map that brings mods along asks instead to start the game again and
+to open the map in the editor. *(test version from here to the end of the paragraph)* A map that brings mods along asks instead to start the game again and
 open it then, since the game takes mods in only as it starts. The map's own files come along - also its music (`.ogg`) and data (`.dat`,
 `.csv`); a film or a program in the zip stays out. Maps contain scripts: install only maps from people you trust.
 The game blocks the ways a map's script is known to reach outside the game, but that is no sandbox: a
@@ -1707,7 +1730,7 @@ It must not be the name of one of the game's own folders (`l01`-`l20`, `sandbox`
 
 | Key | Tool | |
 |---|---|---|
-| 1 | Select | select, drag, turn, army, panel; a click where no object stands selects the water there |
+| 1 | Select | select, drag, turn, army, panel; a click where no object stands selects the water there *(test version)* |
 | 2 | Delete | a click deletes; a drag with the button held deletes all it passes over (one undo step); Shift+click on a rail deletes its section |
 | 3 | Track | lays rails (V kind, PgUp/PgDn or Ctrl+wheel ramp, B bed); PAINT BED paints the gravel bed along them |
 | 4 | Push line | a one-way line on the track |
@@ -1744,15 +1767,15 @@ arched bridge or a span onto it.
 |---|---|
 | wheel | zoom over the map; nothing over the bar and its rows; in the help and the palette: turn the pages |
 | Ctrl+0 | zoom back to 100 % |
-| Menu: WHEEL: ZOOM / TOOL | swaps what the wheel and Ctrl+wheel do in the editor (the rows below are for ZOOM) |
+| Menu: WHEEL: ZOOM / TOOL *(test version)* | swaps what the wheel and Ctrl+wheel do in the editor (the rows below are for ZOOM) |
 | R / E, Ctrl+wheel | turn by one step of the object's directions (R right, E left). Turn round a train (E: only the selected car), a wreck on the track, a semaphore beside the track, a repair point and, in the Push line tool, the line. A factory follows its track (help page 15). A selection with rails, or of several things, turns as one block by a quarter (help page 43; with nothing selected: the copy, for Ctrl+V). Track tool, while a section is under way: R / E the next / the previous way of the run |
-| K | the next army (of everything selected); while placing: the army of the next object |
-| A / Ctrl+A | the activity of the selected car / of its whole train, as in the game |
+| K (in v0.2.14: A) | the next army (of everything selected); while placing: the army of the next object |
+| A / Ctrl+A *(test version)* | the activity of the selected car / of its whole train, as in the game |
 | T | semaphore red / green; on a line: pushing on / off |
 | L / Shift+L | a line at the selected semaphore that lets trains in / keeps them out |
 | Del / Shift+Del | delete / delete a whole train or section; a selected water with its effects and splash region |
 | Ctrl+Z / Ctrl+Y | undo / redo |
-| C | at the selected car's end nearest the cursor: uncouple there, or couple the next train along the track; with a box of cars: cut them out |
+| C | at the selected car's end nearest the cursor: uncouple there, or couple the next train along the track; with a box of cars: cut them out (in v0.2.14: U / Shift+U uncouple, C couples) |
 | `[` `]` | the next object of the row above the bar, or the next texture |
 | `<` `>` | the decals' spacing |
 | Ctrl+wheel, `+` `-` | the brush's size (Ground height, Decals, Paint, Water), the scatter's radius |
@@ -1805,10 +1828,13 @@ arched bridge or a span onto it.
   Discord.
 - **Full screen.** It works, but windowed mode is the tested one. If the screen stays black, untick
   "full screen" in the launcher.
-- **The picture looks wrong.** Try a window first, then another drawing layer (below), and tell us
+- **The picture looks wrong** *(test version)*. Try a window first, then another drawing layer (below), and tell us
   with **Report a problem** - the report says which layer drew.
 
 ### Other drawing layers
+
+*(test version: the whole part.) In v0.2.14 the game draws through dgVoodoo2, which comes with it, and the launcher's Graphics list
+chooses Automatic, DirectX 12 or DirectX 11; none of what follows applies.*
 
 The game draws its picture through a *drawing layer*. Ours, **LocoFixDraw**, comes with the game and is
 the one we support. Up to version 0.2.14 OpenLocoland drew through **dgVoodoo2** by Dege instead, and
@@ -1870,6 +1896,8 @@ draw this game well, so put a layer's DLLs right beside `Locoland.exe` there - d
 `D3DImm.dll`. An update leaves the dgVoodoo2 an older OpenLocoland put there where it is.
 
 ## 9. Multiplayer (experimental)
+
+*(test version: the whole chapter. In v0.2.14 the multiplayer button is off.)*
 
 The two arrows in the menu's side column open the **MULTIPLAYER** page: a match of two players, each on
 their own computer, one against the other. This is the first test version of it, so expect rough edges,
