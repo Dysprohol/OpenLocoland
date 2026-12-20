@@ -44,7 +44,7 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
   `lang/<code>/fonts/<font>.png` if it needs any (see "Languages", the Czech letters; `python
   tools\font_cells.py preview <code>`), then `python tools\check_lang.py <code>`,
   build it (`python tools\build.py --target <test folder>`) and look at it in the game
-  (`tools\test_game.ps1 -Language <code>`). See `docs/translating/TRANSLATING.md`.
+  (`tools\test_game.ps1 -Language <code>`). See `docs/TRANSLATING.md`.
 - `tools\test_game.ps1` - starts the game (`-Language <code>` sets the language), clicks OK in
   the launcher, waits for a log entry (`-WaitFor "menu\.map"`), performs steps
   (`-Steps "k371:489@5,13@20"`: mouse `m`/`k`/`p` at a point of the game area, a middle

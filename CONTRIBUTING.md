@@ -10,7 +10,7 @@ something that cannot be taken in.
   A report is most useful with the version of OpenLocoland, the edition of the game, what was done
   and what happened, and the files of the game's `logs` folder. A map that shows the problem helps a
   lot.
-- **Translations** - as described in [TRANSLATING.md](docs/translating/TRANSLATING.md); no git is needed.
+- **Translations** - as described in [TRANSLATING.md](docs/TRANSLATING.md); no git is needed.
 - **Small corrections** - a typo, a broken link, a wrong fact in the documentation - can come as a
   pull request straight away.
 

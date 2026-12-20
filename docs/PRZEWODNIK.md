@@ -1989,7 +1989,7 @@ jeszcze raz:
 (`wss://`, albo `ws://` bez szyfrowania spotkania), `relay` - Transit Relay (`tcp://host:port`, albo
 `wss://` / `ws://` dla takiego, który przyjmuje połączenia WebSocket). Czytanych jest do 16 wpisów; błędny
 jest pomijany i wymieniony w `logs\LocoFix.log`. Jak postawić własny taki serwer:
-[multiplayer/own-server.md](multiplayer/own-server.md) (po angielsku).
+[MULTIPLAYER-SERVER.md](MULTIPLAYER-SERVER.md) (po angielsku).
 
 **W meczu** grasz jak w misji, z kilkoma różnicami:
 - Przegrywa strona, której nie zostały żadne jednostki ani fabryki; obie naraz to remis.

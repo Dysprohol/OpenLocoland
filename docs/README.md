@@ -7,10 +7,10 @@
   [MODDING-constants.md](MODDING-constants.md), the names a mod's tables can use;
   [schema/](schema/), the JSON schemas for a mod's files. What a map needs to work:
   [MAP_RULES.md](../MAP_RULES.md).
-- **Translators:** [translating/TRANSLATING.md](translating/TRANSLATING.md) - the language packs, and
+- **Translators:** [TRANSLATING.md](TRANSLATING.md) - the language packs, and
   translating without git.
 - **Your own game server** (not needed to play - the game comes with public ones):
-  [multiplayer/own-server.md](multiplayer/own-server.md).
+  [MULTIPLAYER-SERVER.md](MULTIPLAYER-SERVER.md).
 - **Developers:** [dev/](dev/) - start with [dev/setup.md](dev/setup.md) (the repository's layout) and
   [dev/working.md](dev/working.md); [dev/changes.md](dev/changes.md) is the list of every change. How to
   contribute: [CONTRIBUTING.md](../CONTRIBUTING.md); the original game's bugs: [BUGS.md](../BUGS.md).
