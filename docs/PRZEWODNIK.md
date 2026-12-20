@@ -114,7 +114,7 @@ Oto dokładnie, co robi:
   odpowiedzi próbuje znowu przy następnym otwarciu).
 - Przy zaznaczonym **Także wersje testowe** pyta zamiast tego o listę wydań (`.../releases?per_page=10`)
   i wysyła to samo.
-- Zapytanie niesie tylko nazwę programu i wersję (np. `OpenLocoland/v0.2.12`). Nie ma w nim imienia,
+- Zapytanie niesie tylko nazwę programu i wersję (np. `OpenLocoland/v0.2.14`). Nie ma w nim imienia,
   identyfikatora ani niczego o twoim komputerze czy grach. GitHub widzi twój adres IP, jak każda strona.
 - To, co znalazło - datę i najnowszą wersję - zapisuje w rejestrze Windows, razem z wersją, o którą
   ostatnio pytało (to linijka „Masz ... Najnowsza: ...” pod przyciskiem). Nic więcej nie jest
@@ -216,7 +216,8 @@ Misje grają się tak jak zawsze. Oto, co się zmieniło:
   wielkość, minimapa jest tak duża, jak się zmieści, i właśnie taką pokazuje róg.
 
   Gdy minimapa jest większa niż interfejs, widok da się przesunąć trochę dalej w dół, za krawędź mapy.
-  Widać tam wtedy pas, za to minimapa niczego z mapy nie zasłania. Jasna ramka widoku nie wychodzi
+  Widać tam wtedy pas, za to minimapa niczego z mapy nie zasłania (przy wielkości samego interfejsu pasa
+  nie ma). Kliknięcie w minimapę dalej przenosi tam, gdzie klikniesz. Jasna ramka widoku nie wychodzi
   poza minimapę i nawet na ogromnej mapie łatwo ją znaleźć.
 - **Cienie na sobie.** Na tej samej stronie jest **NAKLADANIE CIENI**. W oryginale, gdzie dwa cienie
   na siebie zachodzą, ziemia robi się ciemniejsza niż pod jednym: rząd drzew albo kępa krzaków zostawia
@@ -392,6 +393,9 @@ Co widać:
   w podpowiedzi pod kursorem. Tak przesłuchasz muzykę gry przed wyborem
   muzyki mapy w Ustawieniach misji. Na początku wyłączona; edytor pamięta, czy grała i co. **TEST BEZ ZAPISU** i **ZAGRAJ
   ZAPISANA MAPE** grają już muzykę samej mapy.
+- **Pora dnia** *(wersja testowa)*, nad muzyką: **DZIEN**, **WIECZOR**, **NOC**, **RANEK**. Mapa jest
+  pokazana w świetle tej zapalonej, a to pora dnia, o której zaczyna się misja (zob. „Pora dnia” pod
+  panelem obiektu niżej).
 - **Przyciski ? i menu** na lewym końcu paska, tam, gdzie gra ma przycisk pauzy.
 
   **?** (albo `F1`) otwiera pomoc: 45 stron, które mówią w skrócie to, co ten rozdział. Na początku
@@ -456,8 +460,8 @@ przybliża (najwyżej trzy razy). Punkt pod kursorem zostaje na miejscu, jak w m
 narzędzia działają na mapie tak samo. Oddalony widok edytor rysuje dłużej, więc działa wtedy wolniej.
 Test mapy zaczyna się w powiększeniu gry, a po powrocie wraca twoje.
 
-Obrót, rozmiar pędzla, rampa Torów i promień rozrzucania są pod Ctrl+kółkiem; Shift+kółko i klawisze
-działają jak zawsze. Nad paskiem i jego wierszami kółko nic nie robi, a w otwartym panelu (pomoc,
+Obrót, rozmiar pędzla, rampa Torów i promień rozrzucania są pod Ctrl+kółkiem; klawisze działają jak
+zawsze, a Shift+kółko to wysokość (niżej). Nad paskiem i jego wierszami kółko nic nie robi, a w otwartym panelu (pomoc,
 paleta) przewraca strony.
 
 *(wersja testowa)* Jeśli wolisz obracać i zmieniać pędzel samym kółkiem, otwórz okno Menu i kliknij **KOLKO: POWIEKSZENIE**
@@ -465,6 +469,18 @@ w linii jego tytułu. Zmieni się na **KOLKO: NARZEDZIE**: teraz kółko obraca,
 rampę, a Ctrl+kółko powiększa. Drugie kliknięcie przywraca to, co było. Edytor pamięta twój wybór, a wiersz
 stanu, podpowiedzi i strony pomocy podają wtedy właściwy ruch. Sama gra (misja, szybki test mapy) i tak
 powiększa samym kółkiem.
+
+**Jedna zasada wysokości** *(wersja testowa; w v0.2.14 Shift+kółko przesuwa tylko zaznaczony obiekt)*.
+Shift+kółko i `PgUp` / `PgDn` zmieniają wysokość tego, na czym działa narzędzie, cokolwiek mówi KOLKO:
+POWIEKSZENIE / NARZEDZIE, a `Home` ją przywraca: zaznaczony obiekt (region: jego poziom); przy stawianiu -
+WYSOKOSC obiektu do postawienia i kalkomanii, które kładzie pędzel Kalkomanie; wysokość mostów narzędzia
+Mosty ponad wybraną; rampa narzędzia Tory (następne szyny wznoszą się albo opadają); poziom zaznaczonej
+wody; POZIOM nowej wody z PROSTOKATA narzędzia Woda i lawa, tak jak POZIOM `-` `+`. Ząbek kółka albo klawisz przesuwa obiekt o 4
+(`Shift+PgUp` o 16), a taflę o 1 (`Shift+PgUp` o 4). Tabliczka obok pokazuje wysokość, gdy się zmienia.
+Jezioro narzędzia Woda i lawa bierze poziom z wody, która tam jest, albo z terenu, więc tam klawisze tylko
+to mówią (a w pociągnięciu Shift to gumka: nic się nie zmienia). Malowanie, podsypka i Wysokosc terenu nie
+mają własnej wysokości: Shift+kółko zmienia ich pędzel, jak dotąd. Ctrl+kółko zostaje przy swoim (rozmiar
+pędzla, obrót, rampa).
 
 **Własne tekstury** (pierwszy krok w stronę modów). Włóż obrazki do folderu `mods\textures\` w
 folderze gry (Setup zakłada go razem z notką). **Malowanie terenu** pokaże je za teksturami gry, po
@@ -536,13 +552,21 @@ budynki zostają tymi samymi budynkami, tylko w innym kolorze. **CIEMNY KAMIEN**
 **RDZA** i **MECH** są liczone z własnych kolorów tego rodzaju, więc każdy dobrze na nim wygląda;
 **WLASNY...** otwiera **CZERWONY**, **ZIELONY** i **NIEBIESKI** z `-` / `+` oraz **WSZYSTKO**: **CIEMNIEJ** /
 **JASNIEJ**. **Z GRY** przywraca kolor gry. Kolor widać od razu, cofa go Ctrl+Z i zapisuje się w skrypcie
-mapy, więc jest też w Run the level i w grze. **PORA DNIA** pokazuje całą mapę w świetle wieczoru, nocy
-albo ranka (pora dnia z Ustawień misji), dopóki panel jest otwarty - to tylko podgląd, światło mapy
-zostaje. Wieczorem i nocą kolor ciemnieje tak, jak kolory samej gry. Jednostka albo flaga nosi kolor swojej armii, więc jej panel o tym mówi zamiast tego; mapa z
-własnym skryptem (bez bloku edytora) pokazuje wiersz, ale go nie zmienia.
+mapy, więc jest też w Run the level i w grze. Wieczorem i nocą kolor ciemnieje tak, jak kolory samej
+gry. Jednostka albo flaga nosi kolor swojej armii, więc jej panel o tym mówi zamiast tego; mapa z
+własnym skryptem (bez bloku edytora) pokazuje wiersz, ale go nie zmienia. Narzędzie Tory ma ten sam
+wybór dla szyn, które kładzie: **KOLOR** w swoim rzędzie (zob. narzędzie Tory).
+
+**Pora dnia** *(wersja testowa)*. Nad odtwarzaczem muzyki w prawym górnym rogu są cztery przyciski:
+**DZIEN**, **WIECZOR**, **NOC** i **RANEK**. Mapa jest zawsze pokazana w świetle tego zapalonego, a to
+to samo ustawienie co Ustawienia misji > **SWIAT** > **PORA DNIA**, czyli pora, o której zaczyna się
+misja: zmień je w jednym miejscu, a pokażą je oba; cofa je Ctrl+Z i zapisuje się z mapą. Światło to
+tylko wygląd mapy: jej obraz, kolory i wypalone cienie zapisują się tak samo, w jakiej porze byś nie
+pracował. Na misji kampanii albo mapie z własnym skryptem autora przyciski tylko pokazują to światło -
+mapa zostaje przy swojej porze, a podpowiedź to mówi.
 
 Jak przemalować budynek na ciemny kamień: kliknij go prawym przyciskiem, w **KOLOR RODZAJU** kliknij
-**CIEMNY KAMIEN**, potem **PORA DNIA**: **NOC**, żeby zobaczyć go nocą, i zapisz mapę.
+**CIEMNY KAMIEN**, potem **NOC** w prawym górnym rogu, żeby zobaczyć go nocą, i zapisz mapę.
 
 W każdym panelu (obiektu, przyjazdów, fabryki) wiersz stanu u góry mówi, co robi wiersz panelu pod
 myszą. To, co można kliknąć, jest w nawiasach, np. [TAK]. Pozostałe napisy mówią, czym jest wiersz
@@ -610,41 +634,81 @@ tylko RODZAJ i ROZMIAR, jego gumka zostawia suchy teren, tafle wody kładzie wie
 Region i Region jasnej wody we Wszystkich obiektach, a jezioro podnosi się, przesuwając jego region.)*
 
 Wybierz **Woda i lawa** z listwy. W jej rzędzie są **RODZAJ** (jasna woda, ciemna woda, bagno, bagno 2,
-lawa; `W` je przełącza) i **ROZMIAR**. Przeciągaj, żeby położyć wodę. Narzędzie obniża teren w nieckę
-z brzegiem, kładzie powierzchnię wody i dodaje jej efekty (kręgi na wodzie, bąble, wybuchy lawy) oraz
-region, w którym wybuchy rozpryskują wodę.
+lawa; `W` je przełącza), **KSZTALT** (PEDZEL albo PROSTOKAT, przełącza `S`), a dla pędzla **ROZMIAR** i
+**DNO** (WL maluje pod pędzlem dno danego rodzaju - piasek pod jasną i ciemną wodą, muł bagna, ściółkę lasu pod
+bagnem 2, pomarańcz lawy pod lawą - nigdy poniżej dolnej linii mapy; WYL, domyślnie, zostawia pod wodą
+własne kolory terenu). Pędzlem przeciągaj, żeby położyć wodę: narzędzie obniża teren w nieckę z brzegiem,
+kładzie powierzchnię wody i dodaje jej efekty (kręgi na wodzie, bąble, wybuchy lawy) oraz region, w
+którym wybuchy rozpryskują wodę.
 
-- Jeden rodzaj wody ma na całej mapie jeden poziom, tak jak w misjach.
-- Gra rysuje wodę w kwadratach 128 px, po jednym rodzaju na kwadrat. Inna woda w kwadracie zmienia się
-  na nowy rodzaj dopiero wtedy, gdy zamalujesz ją tam całą, jednym pociągnięciem albo kilkoma. Do tego
-  czasu zostaje, jaka była, a wiersz stanu mówi dlaczego. Kwadraty, które się zmienią, są obrysowane.
-- Prawy przycisk albo Shift+przeciąganie zabiera każdą wodę. Co jeszcze robi, mówi wiersz **GUMKA**:
-  **TYLKO WODA** (domyślnie) zabiera samą wodę, a teren zostawia, jaki jest teraz - nieckę, jej dno i to, co tam
-  potem ukształtowałeś. Gra rysuje wodę całymi kwadratami 128 px, więc woda kwadratu znika, gdy pędzel przejdzie
-  prawie po całej (poza pędzlem zostaje mniej niż ok. 32 x 32 px); kwadrat przejechany tylko w części zostaje z wodą.
-  **TEREN TEŻ WRACA** oddaje teren sprzed jeziora, z wysokością i teksturami (dno też znika), także po zapisaniu i
-  ponownym wczytaniu mapy: edytor trzyma go w małym pliku obok mapy (`<nazwa>.lakes`), który jedzie z mapą przy
-  eksporcie, zmianie nazwy i w zipie. Na mapie zapisanej starszą wersją i na jeziorach samych misji zostaje suchy
-  ląd, tak wysoki jak teren wokół, w kolorach pobliskiego gruntu. W obu trybach efekty kwadratu znikają z jego wodą,
-  a region rozprysku wody i jej mgła kurczą się do tego, co z niej zostało. Tafla położona narzędziem Region leży
-  na terenie, więc tam znikają tylko jej kwadraty, a teren zostaje, jaki był.
+Gra rysuje wodę w kwadratach 128 px, po jednym rodzaju na kwadrat. Inna woda w kwadracie zmienia się na
+nowy rodzaj dopiero wtedy, gdy zamalujesz ją tam, jednym pociągnięciem albo kilkoma, tak że widać jej
+mniej niż ok. 32 x 32 px. Do tego czasu zostaje, jaka była, a wiersz stanu to mówi: w tym kwadracie nic
+się nie zmienia - teren nie jest kopany, a twoja woda kończy się na prostej krawędzi kwadratu - dopóki
+nie zamalujesz tam dość innej wody. Kwadraty, które się zmienią, są najpierw obrysowane. Gdzie dwie
+wody leżą nad jednym miejscem, widać tę wyżej.
 
-Robot piechoty, który wejdzie w lawę (poniżej jej poziomu, tam gdzie lawa przykrywa teren), ginie.
-Woda nikomu nie szkodzi, chyba że tak postanowi skrypt mapy (misje 11, 16 i 17).
+Prawy przycisk albo Shift+przeciąganie zabiera każdą wodę. Co jeszcze robi, mówi wiersz pędzla **GUMKA**:
+- **TYLKO WODA** (domyślnie) zabiera samą wodę, a teren zostawia, jaki jest teraz - nieckę, jej dno i to, co
+  tam potem ukształtowałeś. Gra rysuje wodę całymi kwadratami 128 px, więc woda kwadratu znika, gdy pędzel
+  przejdzie prawie po całej (poza pędzlem zostaje mniej niż ok. 32 x 32 px); kwadrat przejechany tylko w
+  części zostaje z wodą. Żeby zmniejszyć jezioro wzdłuż krzywej, podnieś jego brzeg narzędziem Wysokosc terenu.
+- **TEREN TEŻ WRACA** oddaje teren sprzed jeziora, z wysokością i teksturami (dno też znika), z krawędzią tak
+  miękką jak pędzel, także po zapisaniu i ponownym wczytaniu mapy: edytor trzyma go w małym pliku obok mapy
+  (`<nazwa>.lakes`), który jedzie z mapą przy eksporcie, zmianie nazwy i w zipie. Na mapie zapisanej
+  starszą wersją i na jeziorach samych misji zostaje suchy ląd, tak wysoki jak teren wokół, w kolorach
+  pobliskiego gruntu.
 
-Drugi sposób to **Region jasnej wody** (Wszystkie obiekty, temat **EFEKTY**): prostokąt wody o prostych
-brzegach, bez brzegu terenu i bez efektów - na sadzawkę, zalaną łąkę albo dalszą część tafli jeziora.
-Leży 2 poziomy nad najwyższym terenem pod nim, więc jego wodę widać. Postawiony nad jeziorem jasnej wody
-z narzędzia Woda i lawa bierze jego poziom i tworzy z nim jedną taflę. Jego rozmiar zmienia się o całe
-kafle wody (128 px). Co wybrać? Jezioro, rzekę albo lawę z brzegiem zrób narzędziem Woda i lawa, płaską
-taflę jasnej wody - regionem.
+W obu trybach efekty kwadratu (kręgi, bąble, wybuchy) znikają z jego wodą, a region rozprysku wody i jej
+mgła kurczą się do tego, co z niej zostało (i znikają z ostatnim kawałkiem). Woda położona PROSTOKATEM
+leży na terenie, więc tam znikają tylko jej kwadraty, a teren zostaje, jaki był.
 
-Trzeci sposób jest taki, jak robiły to misje (strona pomocy 32). W narzędziu **Region** rząd
-**TWORZY** ma jasną wodę, ciemną wodę, bagno, bagno 2 i lawę:
-- przeciągnięcie kładzie taflę tej wody na prostokącie, na jednym poziomie (nową tuż nad terenem),
-- Shift+przeciągnięcie ją zabiera,
-- **CALA MAPA** kładzie ją wszędzie, pod terenem,
-- **POZIOM** `-` `+` obniżają albo podnoszą całą taflę.
+Pędzel kładzie dany rodzaj wody na całej mapie na jednym poziomie, tak jak w misjach - ale pociągnięcie
+zaczęte na wodzie, którą zmieniłeś (przesuniętej, podniesionej, wklejonej, podzielonej albo położonej
+PROSTOKATEM), maluje w tę wodę, na jej własnym poziomie, i zostawia ją osobną wodą. Gumka zabiera taką
+wodę kwadrat po kwadracie jak każdą inną. Robot piechoty, który wejdzie w lawę (tam, gdzie lawa
+przykrywa teren), ginie. Woda nikomu nie szkodzi, chyba że tak postanowi skrypt mapy (misje 11, 16 i 17).
+
+**Woda jako jedna rzecz** (strona pomocy 55). Narzędziem **Zaznacz** kliknij jezioro, jamę z lawą albo
+taflę tam, gdzie nie stoi żaden obiekt: zaznacza się cała woda - powierzchnia, efekty i region rozprysku -
+z narysowanym obrysem. Drugie kliknięcie w to samo miejsce bierze wodę pod nią. Jeziora jednego rodzaju,
+których kwadraty 128 px się stykają, choćby rogiem, to jedna woda: zaznaczają się, przesuwają i usuwają
+razem. Gdy widoczna woda się nie łączy, jej panel ma **CZESCI** z **PODZIEL**: każda część staje się
+osobną wodą (nic się nie przesuwa; jeden krok cofania).
+- Przeciągnij zaznaczoną wodę, żeby przesunąć ją na jej poziomie (także za krawędź mapy); przeciąganie
+  zaczęte na niezaznaczonej wodzie rysuje ramkę, jak dotąd. Shift+strzałki przesuwają ją o piksel
+  (Ctrl+Shift: o 8).
+- `PgUp` / `PgDn` albo Shift+kółko zmieniają jej poziom o 1 (Shift+PgUp: o 4); `Home` kładzie ją tuż nad
+  terenem pod jej środkiem. Wodę widać tylko tam, gdzie teren jest niżej niż jej poziom: jezioro
+  wykopane w płaskim terenie i przesunięte gdzie indziej leży tam pod ziemią (dół zostaje, gdzie go
+  wykopano). Jej obrys robi się wtedy czerwony, a wiersz stanu to mówi - `Home` ją podnosi.
+- `Del` albo kliknięcie narzędziem Usun usuwa ją; dół w terenie zostaje. Przeciąganie narzędziem Usun
+  zaczęte na wodzie zabiera każdą wodę, nad którą przejdzie; zaczęte gdzie indziej - zostawia je.
+- Ctrl+C / Ctrl+V / Ctrl+D kopiują ją, w tym edytorze.
+- Prawy przycisk otwiera jej panel: **POZIOM**, **RODZAJ** (ta sama woda z innego rodzaju, z jej efektami i
+  rozpryskami), **MGLA** (BRAK, POD WODA - mgiełka misji 5 pod powierzchnią -, MGIELKA, PYL, OPAR, LUNA,
+  wokół jej poziomu; **WYGLAD MGLY** rozjaśnia albo przyciemnia), **ROZPRYSK** (jej region rozprysku; taki,
+  który stoi z dala od niej, da się przywrócić), kopiowanie i **USUN**.
+
+Każda zmiana to jeden krok cofania. Rząd narzędzia Woda i lawa wymienia **WODY** mapy: kliknij jedną, żeby
+ją zaznaczyć i obejrzeć. Woda, którą zmieniłeś, zachowuje swój poziom i zostaje osobno od jeziora tego
+samego rodzaju obok; tafla wzbierającej wody jej nie rusza. Mapa, której wód nie ruszasz, zapisuje się
+dokładnie jak dotąd. Gdy w regionie rozprysku wody stoją ludzie albo stworzenia, ten region zostaje na
+miejscu jako ich teren chodzenia, a woda dostaje nowy region - wiersz stanu to mówi. Gdzie dwie wody na
+siebie zachodzą, obie widać tam, gdzie teren jest niżej od obu; wyższa nie zakrywa jeszcze niższej.
+
+Drugi sposób jest taki, jak robiły to misje (strona pomocy 32): **KSZTALT: PROSTOKAT** kładzie dany rodzaj
+jako płaską taflę na kwadratach 128 px prostokąta, z prostymi brzegami, bez brzegu terenu i bez efektów -
+na sadzawkę, zalaną łąkę albo lawę w jamie.
+- Przeciągnięcie zaczęte na wodzie tego rodzaju powiększa tę wodę, na jej poziomie; zaczęte gdzie indziej
+  tworzy nową wodę tuż nad terenem pod nim albo na poziomie z wiersza **POZIOM** `-` `+` (`PgUp` / `PgDn`,
+  Shift+kółko; `Home` albo NOWA: znowu tuż nad terenem). Kwadraty, które położy, widać w trakcie przeciągania.
+- Shift+przeciągnięcie albo prawy przycisk zabiera kwadraty tego rodzaju z prostokąta.
+- **CALA MAPA** kładzie go wszędzie, gdzie jeszcze nie ma wody, pod terenem (albo na POZIOMIE).
+
+Do 17.12.2026 takie tafle kładł wiersz TWORZY narzędzia **Region**, a Wszystkie obiekty miały **Region
+jasnej wody**; obu już nie ma - narzędzie Region robi tylko regiony. Region jasnej wody, który już jest na
+mapie, jest wodą: zaznaczasz go jak każdą inną.
 
 Taflę widać tylko tam, gdzie teren jest niżej niż jej poziom. Żeby zrobić jezioro albo jamę z lawą,
 obniż pod nią teren narzędziem Wysokosc terenu. Tam, gdzie ma jej nie być widać, trzymaj ją co
@@ -659,12 +723,15 @@ Narzędzie **Wysokosc terenu** kształtuje teren. W jego rzędzie nad paskiem wy
 - **RAMPA** - przeciągnij z jednego punktu do drugiego, a dostaniesz równy spadek między ich
   poziomami, np. podjazd na płaskowyż,
 - **NIEROWNOSCI** - lekkie, losowe nierówności,
-- **NAPRAWA** - nie zmienia ani wysokości, ani kolorów. Obraz terenu wie, jak wysoko leży każdy jego
-  punkt, i dzięki temu wodę i obiekty widać przed nim albo za nim. Starsze edytory mogły zostawić
-  płaty obrazu obok terenu: wodę na suchym lądzie, obwódkę dziwnych pikseli po zabranym jeziorze albo
-  ląd, który na zawsze zakrywa jezioro. Przeciągnij NAPRAWĘ po takim miejscu, a zostanie poprawione;
-  jedno cofnięcie to przywraca. Używaj jej tylko tam, gdzie widzisz błąd: wyrównuje też brzeg jeziora
-  i wzgórza narysowane w obrazie własnego terenu misji, jeśli na takim zaczniesz mapę.
+- przycisk **NAPRAW MAPE** (niżej).
+
+**NAPRAW MAPE** *(wersja testowa)* nie zmienia ani wysokości, ani kolorów, ani obiektów. Obraz terenu wie,
+jak wysoko leży każdy jego punkt, i dzięki temu wodę i obiekty widać przed nim albo za nim. Starsze
+edytory mogły zostawić płaty obrazu obok terenu: wodę na suchym lądzie, obwódkę dziwnych pikseli po
+zabranym jeziorze albo ląd, który na zawsze zakrywa jezioro. Jedno kliknięcie poprawia każdy taki piksel
+całej mapy, a wiersz stanu mówi ile; jedno cofnięcie to przywraca. Zostawia dno i brzeg jeziora oraz
+wzgórza narysowane w obrazie własnego terenu misji, jeśli na takim zaczęto mapę (porównuje mapę z obrazem
+tej misji); czego nie umie rozróżnić, zostawia i to mówi.
 
 Są tam też **ROZMIAR** (także Ctrl+kółko), **SILA** (jak szybko pędzel działa) i **KRAWEDZ** miękka
 albo twarda (twarda robi urwiska i płaskowyże). `M` przełącza tryby, a Shift wyrównuje i Ctrl wygładza
@@ -771,6 +838,12 @@ niżej). W trybie KLADZ TORY wybierasz dwie rzeczy, obie na obrazkach:
 Oba wybory łączysz dowolnie: zwykłe szyny na podporach, gołe szyny bagienne, bagienne na podsypce.
 Obrazki (podsypki i podpory z kawałkiem szyny na wierzchu) i podgląd pokazują, co dostaniesz.
 
+Za SZYNA jest **KOLOR** *(wersja testowa)*: kolor szyn wybranych w SZYNA, jako małe kwadraty - kolor gry i
+gotowe kolory (ciemny kamień, popiół, piasek, rdza, mech; mysz nad kwadratem podaje nazwę), używany w
+ramce - oraz **WLASNY...**, który otwiera czerwony, zielony i niebieski z `-` / `+`. To to samo
+ustawienie co **KOLOR RODZAJU** w panelu położonej szyny: bierze je każda szyna tego rodzaju na mapie, oba
+miejsca zawsze pokazują to samo, a obrazki SZYNA pokazują każdy rodzaj w jego kolorze.
+
 - Linia na podporach stoi nad ziemią jak linie bagienne w misjach, a zaczęta nad wodą stoi nad wodą.
 - Kliknięcie w koniec szyny prowadzi tor dalej od tego miejsca: narzędzie kładzie to, co masz wybrane,
   bez względu na to, z czego jest tor, do którego się dołączasz.
@@ -779,11 +852,13 @@ Obrazki (podsypki i podpory z kawałkiem szyny na wierzchu) i podgląd pokazują
   też **WYSOKOSC** mostu, jak w narzędziu Mosty. Most na wysokości toru widać tam, gdzie pod szynami
   jest dolina albo woda. Szyny razem z mostem to jedno cofnięcie.
 - `V` przełącza sześć zwykłych rodzajów (zwykłe na podsypce, bagienne na podporach, lodowe i
-  zniszczone), a wiersz stanu nazywa wynik.
+  zniszczone), a wiersz stanu nazywa wynik. `B` włącza i wyłącza podsypkę pod nowymi szynami, z jej
+  rodzajem.
 
-W rzędzie ustawiasz też, czy szyny idą w górę, płasko czy w dół. Po `PgUp` / `PgDn` albo Ctrl+kółku
-każda kolejna szyna wznosi się albo opada o stopień względem poprzedniej, dopóki tego nie zmienisz.
-Tak robi się rampy na wyższy teren. Każda rampa to 11 poziomów, a wiersz stanu pokazuje poziom.
+W rzędzie ustawiasz też, czy szyny idą w górę, płasko czy w dół. Po `PgUp` / `PgDn`, Shift+kółku albo
+Ctrl+kółku każda kolejna szyna wznosi się albo opada o stopień względem poprzedniej, dopóki tego nie
+zmienisz; tabliczka na końcu linii pokazuje poziom, na który wejdzie następna szyna. Tak robi się rampy
+na wyższy teren. Każda rampa to 11 poziomów, a wiersz stanu pokazuje poziom.
 
 Szyny na ziemi mają teren tuż nad sobą: wzgórze na ich drodze zostaje ścięte do ich wysokości. Rampa
 albo podniesiona linia zostawia teren pod sobą taki, jaki był, i stoi na podsypce, która wygląda jak
@@ -995,7 +1070,17 @@ pozostałe ustawienia wroga od autorów, każde z linijką opisu:
 - czy stracony pociąg startowy jest budowany na nowo i po jakim czasie,
 - wypady pociągów startowych, od kiedy są i ile trwają,
 - mądry atak,
-- czy jego działa strzelają do pociągów neutralnych (**POCIAGI NEUTR.: STRZELA** albo **GDY OBERWIE**).
+- czy jego działa strzelają do pociągów neutralnych (**POCIAGI NEUTR.: STRZELA**, **GDY OBERWIE** albo
+  **NIGDY**; *wersja testowa: NIGDY, strona WROG i wartość pojedynczego pociągu - w v0.2.14 tylko STRZELA
+  i GDY OBERWIE, w oknie AI...*). STRZELA: same, do każdego pociągu neutralnych w zasięgu. GDY OBERWIE
+  (domyślnie): dopiero gdy zacznie się między nimi walka - jego pocisk trafi uzbrojonego neutralnego,
+  który odpowie. NIGDY: wcale, nawet do pociągu neutralnych, który do niego strzela; wybuch obok pociągu
+  neutralnych nadal go rani. To samo ustawienie jest też na stronie **WROG** Ustawień misji, więc ma je
+  także mapa bez fabryki wroga; to jedno ustawienie, pokazane w dwóch miejscach. Pojedynczy pociąg
+  neutralnych może mieć własne zamiast mapowego: panel każdego jego wagonu (prawy klik) ma **WROG: JAK
+  MAPA / STRZELA / GDY OBERWIE / NIGDY**, jedną wartość dla całego pociągu - konwój, którego wróg nigdy nie
+  rusza, na mapie, gdzie strzela do innych, albo ten jeden pociąg, na który poluje. Pociąg zbudowany
+  znowu w fabryce po stracie ma wartość mapy.
 
 Wszystko poza jednym pociągiem o podanym czasie wymaga mapy z przyjazdami (starszą mapę przestawisz
 przyciskiem PRZESTAW w panelu przyjazdów).
@@ -1195,8 +1280,11 @@ jednokierunkową, na którą pociąg nie może wjechać, edytor mówi to przy wy
 wiersza ROZKAZY. W grze taki pociąg dojeżdża do linii i staje.
 
 **Armie.** Na mapie z edytora neutralni (armia 2) nigdy nie strzelają pierwsi. Gdy ktoś trafi neutralne
-działo, fortyfikację albo pociąg, ono i neutralni, którzy to widzą, odpowiadają ogniem tylko tej
-stronie, do końca misji. Ta strona może wtedy strzelać do nich. Piraci (armia 3) walczą ze wszystkimi,
+działo, fortyfikację albo uzbrojony wagon, ono i uzbrojeni neutralni, którzy to widzą, odpowiadają ogniem
+tylko tej stronie, do końca misji. Ta strona może wtedy strzelać do nich. *(wersja testowa)* Neutralny
+bez działa - wagon ze skrzyniami, lokomotywa, budynek - nie może odpowiedzieć i zostaje w spokoju: pocisk,
+który w niego trafi, nie robi z niego celu, więc wagony neutralnych mogą stać jako dekoracja obok walki.
+(Wybuch tuż obok nadal je rani, a pociąg, któremu każesz taki wagon zaatakować, zaatakuje go.) Piraci (armia 3) walczą ze wszystkimi,
 a wszyscy z nimi. Panel jednostki neutralnych albo piratów zmienia to dla całej jej armii: **W WALCE:
 ODPOWIADA NAPASTNIKOM** (zwyczaj neutralnych) albo **WSZYSCY** (zwyczaj piratów). Dla ciebie piraci są
 wrogiem w obu przypadkach: na minimapie są ciemnofioletowi (w v0.2.14: ciemnoszarzy), nad nimi masz kursor ataku, a prawy klik z
@@ -1235,7 +1323,8 @@ wyłączone.
   przeciągasz w Zaznacz - części mostów, latarnie i płoty w rzędzie.
 - **NA TOR** (`N`) kładzie obiekt blisko szyny na jej linii, obrócony wzdłuż toru (`R` `E`: na drugą
   stronę), a most łukowy pod szynami, na ich wysokości, jak w misjach.
-- **WYSOKOSC** (`PgUp` / `PgDn`, `Home`) ustawia wysokość przed postawieniem; podgląd ją pokazuje.
+- **WYSOKOSC** (`PgUp` / `PgDn` albo Shift+kółko, `Home`) ustawia wysokość przed postawieniem, także
+  pędzla Kalkomanie; podgląd ją pokazuje.
 - **OBROT: LOSOWY** (`Q`) obraca każdy obiekt inaczej; podgląd pokazuje następny obrót, `R` `E`
   losują inny.
 - **STAWIAJ: POJEDYNCZO / ROZRZUC** (`X`) - osobno dla każdego obiektu i zapamiętane na następny raz.
@@ -1320,11 +1409,10 @@ CALA MAPA** robi z niej mgiełkę nad całym widokiem, jak w misjach 7, 13 i 18,
 zamienia w pluski na całej mapie.
 
 **WYSOKOSC**: **WYZEJ** i **NIZEJ** przesuwają poziom regionu razem z jego mgłą, o cztery poziomy na
-kliknięcie (PgUp i PgDn na zaznaczonym regionie robią to samo), a **NA ZIEMI** (Home) stawia go z
-powrotem na poziomie ziemi pod nim. Przydaje się, gdy mgła leży za głęboko i jej nie widać albo wisi
-za wysoko. Prostokąt zostaje na ekranie tam, gdzie był. Region wody albo lawy - jeziora zrobionego
-narzędziem Woda i lawa tak samo jak tafli - zabiera ze sobą swoją wodę, razem z bąbelkami i dymem na
-niej: tak podnosi się i opuszcza jezioro.
+kliknięcie (PgUp / PgDn albo Shift+kółko na zaznaczonym regionie robią to samo), a **NA ZIEMI** (Home)
+stawia go z powrotem na poziomie ziemi pod nim. Przydaje się, gdy mgła leży za głęboko i jej nie widać
+albo wisi za wysoko. Prostokąt zostaje na ekranie tam, gdzie był. Region rozprysku wody nie ma własnej
+ramki: idzie ze swoją wodą (żeby ją podnieść albo opuścić, zaznacz wodę: zob. 3. Woda, bagno, lawa).
 
 **WYGLAD MGLY** wybiera, jak mgłę widać:
 - **ROZJASNIA** dodaje swój kolor - na ciemny grunt; na śniegu i piasku jej nie widać.
@@ -1341,8 +1429,7 @@ ROZJASNIA; potem możesz to zmienić.
 - **PULSUJE** - wzbiera i opada, dopóki mapa działa. **PULS: WOLNY, ZWYKLY, SZYBKI** to raz na 12, 6
   albo 3 sekundy czasu gry.
 
-Temat **EFEKTY** we Wszystkich obiektach ma też region jasnej wody (zob. krok 3) i region z kręgami w
-deszczu.
+Temat **EFEKTY** we Wszystkich obiektach ma też region i region z kręgami w deszczu.
 
 ### 9. Zobacz, jak działa
 
@@ -1384,6 +1471,8 @@ Ustawienia:
 - **Pieniądze na początku** - nowa mapa zaczyna z 0. Daj graczowi trochę (np. 1000), inaczej fabryka
   niczego nie zbuduje.
 - **Pora dnia na początku** - dzień, wieczór, noc albo ranek; potem pory zmieniają się co 5 minut.
+  *(wersja testowa)* Edytor pokazuje mapę w tym świetle; cztery przyciski nad muzyką w prawym górnym
+  rogu ustawiają to samo.
 - **Pogoda** - deszcz, śnieg, chmury, chmury burzowe albo meteoryty - i **jak często**: nigdy, od czasu
   do czasu (przychodzi i odchodzi, mniej więcej co pół minuty) albo cały czas.
 - **Błyskawice** - błyska przy czystym niebie, a z deszczem tylko wtedy, gdy pada. Przy śniegu,
@@ -1617,7 +1706,7 @@ nazwach plików Windows. Nie może to być nazwa folderu gry (`l01`-`l20`, `sand
 
 | Klawisz | Narzędzie | |
 |---|---|---|
-| 1 | Zaznacz | zaznaczanie, przeciąganie, obrót, armia, panel |
+| 1 | Zaznacz | zaznaczanie, przeciąganie, obrót, armia, panel; kliknięcie tam, gdzie nie stoi obiekt, zaznacza wodę *(wersja testowa)* |
 | 2 | Usun | kliknięcie usuwa; przeciągnięcie z wciśniętym przyciskiem usuwa wszystko po drodze (jeden krok cofania); Shift+klik na szynie: cały jej odcinek |
 | 3 | Tory | kładzie szyny (V: rodzaj, PgUp / PgDn albo Ctrl+kółko: rampa, B: podsypka); MALUJ PODSYPKE maluje podsypkę wzdłuż nich |
 | 4 | Linia jednokierunkowa | linia na torze, po której jedzie się w jedną stronę |
@@ -1639,7 +1728,8 @@ wysokość (`N`):
   (gdzie indziej - nad ziemią),
 - **NAD ZIEMIA** stawia filary na najniższej ziemi pod mostem; nad wodą pomost stoi wyraźnie wyżej,
   jak mosty na rzekach w misjach, a filary sięgają dna,
-- **NA ZIEMI** trzyma most na wysokości ziemi w miejscu, gdzie wciśniesz przycisk.
+- **NA ZIEMI** trzyma most na wysokości ziemi w miejscu, gdzie wciśniesz przycisk. `-` `+` (PgUp / PgDn,
+  Shift+kółko) podnoszą go wyżej; tabliczka pokazuje o ile.
 
 `-` `+` (`PgUp` / `PgDn`) podnoszą most wyżej. Wciśnięcie przy końcu mostu go przedłuża. **Kładkę**
 rysuje się jak tor, także z łukami; unosi się na wodzie. Na płaskim terenie most na wysokości toru
@@ -1660,20 +1750,20 @@ gdzie był. Czy podnosisz ziemię przez most, to już twoja sprawa. **NA MOSTY**
 | A / Ctrl+A *(wersja testowa)* | aktywność zaznaczonego wagonu / całego jego składu, jak w grze |
 | T | semafor czerwony / zielony; na linii: pchanie tak / nie |
 | L / Shift+L | linia przy zaznaczonym semaforze: wpuszcza / zatrzymuje |
-| Del / Shift+Del | usuń / usuń cały pociąg albo odcinek |
+| Del / Shift+Del | usuń / usuń cały pociąg albo odcinek; zaznaczoną wodę z jej efektami i regionem rozprysku |
 | Ctrl+Z / Ctrl+Y | cofnij / ponów |
 | C | na końcu zaznaczonego wagonu najbliżej kursora: odczep tam albo doczep następny pociąg na torze; z ramką wagonów: wyjmij je (w v0.2.14: U / Shift+U odczepiają, C doczepia) |
 | `[` `]` | następny obiekt w rzędzie nad paskiem, następna tekstura |
 | `<` `>` | odstęp dekoracji |
 | Ctrl+kółko, `+` `-` | rozmiar pędzla (Wysokosc terenu, Dekoracje, Malowanie, Woda), promień rozrzucania |
-| Shift+kółko | zaznaczony obiekt wyżej / niżej o 4 |
+| Shift+kółko | wysokość, tak jak PgUp / PgDn (ząbek: 4, poziom wody 1); Malowanie, podsypka, Wysokosc terenu: rozmiar pędzla |
 | M | Wysokosc terenu: następny tryb (podnieś/obniż, wyrównaj, wygładź, rampa, nierówności) |
 | H | poziomice terenu przy każdym narzędziu |
-| B | podsypka pod nowymi torami; na zaznaczonej linii: linia jej budynku albo niczyja |
+| B | podsypka pod nowymi torami; na zaznaczonej linii: linia jej budynku albo niczyja; Mosty: most |
 | V | rodzaj nowych szyn |
-| PgUp / PgDn | zaznaczony obiekt wyżej / niżej o 4 (z Shiftem o 16); przy stawianiu: wysokość obiektu; narzędzie Tory: następna szyna wznosi się / opada (także Ctrl+kółko) |
-| Home | zaznaczony obiekt z powrotem na ziemi; przy stawianiu: obiekt stanie na ziemi |
-| Ctrl+C / Ctrl+V / Ctrl+D | kopiuj zaznaczony obiekt / wstaw go pod wskaźnikiem / powiel obok oryginału |
+| PgUp / PgDn | wysokość tego, na czym działa narzędzie, o 4 (z Shiftem o 16): zaznaczony obiekt; przy stawianiu: obiekt do postawienia, kalkomanie; Mosty: ich wysokość ponad wybraną; narzędzie Tory: następna szyna wznosi się / opada (także Ctrl+kółko); zaznaczona woda: jej poziom, o 1 (z Shiftem o 4); Woda i lawa z PROSTOKATEM: POZIOM nowej wody, o 1 (z Shiftem o 4). Niezależnie od KOLKO: POWIEKSZENIE / NARZEDZIE |
+| Home | zaznaczony obiekt z powrotem na ziemi; zaznaczona woda tuż nad terenem pod jej środkiem; przy stawianiu: obiekt stanie na ziemi; Mosty: nic ponad |
+| Ctrl+C / Ctrl+V / Ctrl+D | kopiuj zaznaczony obiekt / wstaw go pod wskaźnikiem / powiel obok oryginału; zaznaczoną wodę też (w tym edytorze) |
 | Ctrl+M / Ctrl+Shift+M | odbij zaznaczone lewo-prawo / góra-dół (gdy nic nie zaznaczono: kopię, do Ctrl+V) |
 | Ctrl+G | stawianie na siatce (jej rozmiar jest w rzędzie) |
 | N | stawianie na linii pobliskiego toru |
@@ -1682,7 +1772,7 @@ gdzie był. Czy podnosisz ziemię przez most, to już twoja sprawa. **NA MOSTY**
 | X | stawianie: pojedynczo albo rozrzut przeciąganiem (dla wybranego obiektu) |
 | G | narzędzie Tory: teren pod wznoszącymi się szynami bez zmian / podniesiony łagodnie / ostro |
 | W | woda, bagno albo lawa |
-| S | semafory zaznaczonej linii (narzędzie Linia jednokierunkowa) |
+| S | semafory zaznaczonej linii (narzędzie Linia jednokierunkowa); Woda i lawa: KSZTALT, pędzel albo prostokąt |
 | Shift (z pędzlem) | usuwanie |
 | Esc, prawy przycisk | powrót do Zaznacz; anulowanie zaczętego odcinka toru; zamknięcie panelu. Esc, gdy nic nie jest w toku: menu edytora |
 | środkowy przycisk | przeciąganie mapy; w narzędziu Tory kliknięcie usuwa szynę pod kursorem (także na rozjeździe) |
@@ -1867,7 +1957,10 @@ jedna maszyna, ale gra ma je za dwa serwery). Każdy rozkaz idzie przez przekaź
 później niż w sieci lokalnej - tym później, im dalej przekaźnik jest od was obu.
 
 Własną listę wpisuje się do `OpenLocoland.json` w folderze gry, zamiast listy gry - obaj gracze potrzebują
-tego samego wpisu:
+tego samego wpisu. Ten plik już tam jest: Setup trzyma w nim zapis instalacji. Zostaw to, co w nim jest,
+i dopisz obok klucz `"wormholeServers"`, tak żeby plik został poprawnym JSON-em (bez komentarzy); nie
+zastępuj pliku i nikomu go nie wysyłaj. Aktualizacja gry zapisuje plik od nowa, więc po niej dopisz wpis
+jeszcze raz:
 
 ```json
 {
@@ -1901,8 +1994,13 @@ jest pomijany i wymieniony w `logs\LocoFix.log`. Jak postawić własny taki serw
 - Na początku meczu tabelka klawiszy pokazuje się na górze ekranu na 12 sekund; **F1** pokazuje ją znowu
   na 8 sekund i od razu chowa (nie przy wybranej fabryce: tam F1 buduje). Kiedy piszesz na czacie, F1
   jej nie rusza.
-- Wyjście z meczu kończy go dla obu. Mecz kończy się też, gdy jedna gra przez minutę nie dostała nic
-  od drugiej.
+- Wyjście z meczu kończy go dla obu. Połączenie zerwane w trakcie meczu (kabel, zmiana Wi-Fi, przekaźnik,
+  który je zrzucił) jest nawiązywane od nowa: gra stoi, a małe okienko mówi, że utracono połączenie z
+  drugim graczem i która to próba, z przyciskiem **Opuść mecz**; próby trwają do trzech minut, a mecz
+  idzie dalej od miejsca, w którym stanął. Gdy żadna się nie uda (albo po dziesięciu takich przerwach w
+  jednym meczu), mecz się kończy.
+- Ekran końca meczu przechodzi dalej tylko po kliknięciu jego przycisku (nie spacją, Enterem ani Esc),
+  więc linijka czatu go nie zamknie.
 
 Po meczu obie gry wracają na stronę GRA WIELOOSOBOWA, która mówi, jak się skończył: „Mecz wygrany.”,
 „Mecz przegrany.”, „Mecz zakończył się remisem.”, „Mecz opuszczony.” albo „Drugi gracz opuścił mecz.”
@@ -1932,7 +2030,7 @@ Po meczu obie gry wracają na stronę GRA WIELOOSOBOWA, która mówi, jak się s
   z serwerem spotkań; tak samo kończy się zapora, która nie wypuszcza niczego do internetu.
 
 Strona hosta też zapisuje nieudane próby: „Gracz podał złe hasło”, „Przyszedł gracz z inną wersją gry”,
-„Gracz, który przyszedł, nie ma tej mapy” - każda z adresem, z którego przyszedł (przy innej wersji: wersja tamtego gracza) - i słowa o plikach, które się różnią, tak jak ma je strona dołączającego, z wierszem ZGŁOŚ PROBLEM. Po trzecim
+„Gracz, który przyszedł, nie ma tej mapy” - każda z adresem, z którego przyszedł (przy innej wersji: wersja tamtego gracza) - i słowa o plikach, które się różnią, tak jak ma je strona dołączającego, z wierszem ZGŁOŚ PROBLEM (błąd może być w kopii hosta). Po trzecim
 złym haśle hostowanie się kończy („Trzy razy podano złe hasło.”), tak jak przez internet po trzech graczach
 z rzędu, którzy przyszli ze złym kodem, inną wersją albo inną mapą: wybierz **ZAŁÓŻ GRĘ** jeszcze raz - przez
 internet dostaniesz wtedy nowy kod. „Nie da

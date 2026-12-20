@@ -390,7 +390,7 @@ What you see:
 - **The status line** at the top. It shows the tool (or the one under the mouse), the undo and redo
   counts, "not saved" and the last message. When something cannot be done, it always says why there.
 - **Hints.** Rest the cursor a moment and a few words beside it give the tool's keys, e.g. for Track
-  "click: start / end, Ctrl+wheel: ramp, V: kind". They go when you move. Over a button or a row (the
+  "click: start / end, Ctrl+wheel: ramp, V: kind, middle: delete a rail". They go when you move. Over a button or a row (the
   bar's entries, a window's round buttons and rows, the palette's magnifier) what it does is written
   beside it, and in the status line. **HINTS UNDER THE CURSOR**, at the top of the Menu panel, turns
   them off and on.
@@ -480,8 +480,8 @@ your map) zooms with the plain wheel either way.
 **One rule for height** *(test version; in v0.2.14 Shift+wheel moves the selected object only)*. Shift+wheel and `PgUp` / `PgDn` change the height of what the tool works on,
 whatever WHEEL: ZOOM / TOOL is set to, and `Home` puts it back: the selected object (a region: its level);
 while placing, HEIGHT of the object to place, and of the decals the Decals brush lays; the Bridges tool's
-height on top of the one chosen; the Track tool's ramp (the next rails climb or descend); the Region tool's
-sheet of water or lava, its LEVEL, as LEVEL `-` `+`. A notch of the wheel or a key moves an object 4
+height on top of the one chosen; the Track tool's ramp (the next rails climb or descend); a selected water's
+level; the LEVEL of a new water of the Water and lava tool's RECTANGLE, as LEVEL `-` `+`. A notch of the wheel or a key moves an object 4
 (`Shift+PgUp` 16) and a sheet 1 (`Shift+PgUp` 4). A plate beside it shows the height while it changes. The
 Water tool's lake takes its level from the water there or the ground, so there the keys only say so (and
 in a stroke Shift is the eraser: nothing changes). Paint, the gravel bed and Ground height have no height
@@ -1978,7 +1978,10 @@ relay, so the game answers a little later than on a local network - the further 
 of you, the later.
 
 A list of your own goes into `OpenLocoland.json` in the game's folder, in place of the game's - both
-players need the same entry:
+players need the same entry. That file is already there: Setup keeps its record of the install in it.
+Leave what is in it and add the key `"wormholeServers"` beside the others, keeping it valid JSON (no
+comments); do not replace the file or send it to anyone. An update of the game writes the file anew,
+so add the entry again after one:
 
 ```json
 {
@@ -2011,8 +2014,13 @@ named in `logs\LocoFix.log`. How to run such a server of your own: [MULTIPLAYER-
 - At the start of the match the table of the keys shows at the top of the screen for 12 seconds;
   **F1** shows it again for 8 seconds and hides it at once (not while a factory is selected: there F1
   builds). While you write in the chat, F1 leaves it alone.
-- Leaving the match ends it for both. A match also ends when one game has heard nothing from the other
-  for a minute.
+- Leaving the match ends it for both. A connection lost in the middle of the match (a cable, Wi-Fi
+  changed, a relay that dropped it) is made again: the game stands still and a small window says "The
+  connection to the other player was lost." and which try it is, with **Leave the match**; the tries go
+  on for up to three minutes, and the match goes on from where it stood. When none of them gets through
+  (or after ten such breaks in one match), the match ends.
+- The end screen of a match goes on only by a click on CONTINUE (not space, Enter or Esc), so a line of
+  chat does not leave it.
 
 After the match both games come back to the MULTIPLAYER page, which says how it ended: "You won the
 match.", "You lost the match.", "The match ended in a draw.", "You left the match." or "The other player
@@ -2034,6 +2042,13 @@ left the match."
   page). "Both games are v0.2.15, but their LocoFix.dll or Locoland.exe differ" - one of the two was
   changed: run Setup of that version again on both computers.
 - "You do not have the game's map" - the host plays a map your game lacks.
+- "The host did not prove it knows the password - not the game you meant." - check the address.
+- "The host closed the connection." - the host cancelled, or its game closed.
+- "Wrong code." - the code's letters and digits are not the host's; the host has a new code now, ask for it.
+- "No game waits under this code - is it typed right, and is the host still waiting?" - the number at the
+  code's start is not one a host waits under.
+- "The meeting server does not answer - is there a connection to the internet?" - this computer cannot
+  reach the meeting server; a firewall that lets nothing out to the internet does that too.
 
 **When the two games are not the same.** Before the match starts, the two games compare the files a match
 plays with: the map and its script, the scripts the map's script takes in, the game's objects
@@ -2065,13 +2080,6 @@ After any of these the MULTIPLAYER page has a row **MAKE A PROBLEM REPORT**: it 
 both sides' lists of the files that differed, and this copy's list of the files a match compares - no
 name, no address, no password and no code. **Report a problem** in the launcher puts the same files in
 its zip.
-- "The host did not prove it knows the password - not the game you meant." - check the address.
-- "The host closed the connection." - the host cancelled, or its game closed.
-- "Wrong code." - the code's letters and digits are not the host's; the host has a new code now, ask for it.
-- "No game waits under this code - is it typed right, and is the host still waiting?" - the number at the
-  code's start is not one a host waits under.
-- "The meeting server does not answer - is there a connection to the internet?" - this computer cannot
-  reach the meeting server; a firewall that lets nothing out to the internet does that too.
 
 The host's page notes the tries that failed, too: "A player tried a wrong password", "A player came
 with another version of the game" (with that player's version), "The player who came does not have this
