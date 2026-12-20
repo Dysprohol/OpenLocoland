@@ -97,9 +97,10 @@ Zmiana pola zapisuje się od razu.
 Gdy GitHub nie odpowiada (nie ma internetu albo projekt się przeniósł), okienko mówi o tym i podaje
 adres projektu z pliku `update.txt` w folderze gry. Ten plik może zmienić późniejszy Setup albo ty.
 
-**Prywatność.** Poza meczem gry wieloosobowej, który łączy się tylko z komputerem drugiego gracza pod
-wpisanym adresem (zob. [grę wieloosobową](#9-gra-wieloosobowa-eksperymentalna)), sprawdzanie
-aktualizacji to jedyna część OpenLocoland, która łączy się z internetem.
+**Prywatność.** Poza meczem gry wieloosobowej (zob. [grę wieloosobową](#9-gra-wieloosobowa-eksperymentalna)) -
+który w sieci lokalnej łączy się tylko z komputerem drugiego gracza pod wpisanym adresem, a przez
+internet z serwerem gry wybranym z listy i przez niego z drugim graczem - sprawdzanie aktualizacji to
+jedyna część OpenLocoland, która łączy się z internetem.
 Oto dokładnie, co robi:
 - Pyta GitHuba (`https://api.github.com/repos/Dysprohol/OpenLocoland/releases/latest`), które wydanie
   jest najnowsze. Robi to, gdy klikniesz **Sprawdź aktualizacje**, a przy zaznaczonym **Sprawdzaj
@@ -224,6 +225,15 @@ Misje grają się tak jak zawsze. Oto, co się zmieniło:
 - **Twoje jednostki świecą pod kursorem w kolorze gracza.** Dotąd twoje i neutralne świeciły pod
   myszą tak samo bladożółto. Teraz twoje świecą bladozielono (jaśniej niż zaznaczony pociąg),
   neutralne dalej żółto, a wrogie czerwono.
+- **Paski życia i amunicji każdej armii.** Klawisz **I** albo kursor nad jednostką pokazuje jej paski
+  także u wroga, neutralnych i piratów oraz przy działach fortów; numer jednostki i kwadracik
+  aktywności tylko u twojej armii. Skrzynki z pieniędzmi i stworzenia nigdy nie mają paska (golem,
+  który walczy, ma); roboty, które nie walczą (górnicy, inżynierowie), pokazują swój tylko pod
+  kursorem. Forty i kopalnie nie mają w grze życia, więc nie mają paska, jak w oryginale.
+- **Dwa forty obok siebie zdobywa się osobno.** Każde działo należy do swojego fortu (tego, którego
+  gniazdo jest najbliżej): zdobycie jednego fortu nie zabiera już połowy sąsiedniego.
+- **Minimapa** pokazuje piratów w ciemnym fiolecie, łatwiejszym do odróżnienia od ciemnej zieleni, a
+  działa i wieżyczki piratów i neutralnych jako kropki w ich kolorze, tak jak zawsze pokazywała wroga.
 - **Środkowy przycisk myszy** przeciąga mapę, także w misjach.
 - **Klawisze w pigułce.** Naciśnij **F1** w misji, a na górze ekranu na 8 sekund pokaże się mała tabelka
   klawiszy: wybieranie, ruch i atak myszą, numery pociągów, punkt naprawczy, fabryka, centrowanie
@@ -280,6 +290,13 @@ Na stronie **WLASNE MAPY**:
   listą mówi dlaczego.
 - Kliknięcie mapy pokazuje jej odprawę; **URUCHOM GRE** gra ją jak misję kampanii.
 - Młotek i klucz na prawo od tytułu mapy (**Edytuj mape**) otwierają ją w edytorze.
+- **IMPORTUJ MAPE** na pasku przycisków bierze `.zip` mapy tak jak IMPORT MAPY w edytorze (zob.
+  [zapis, eksport i udostępnianie](#13-zapis-eksport-i-udostępnianie)). Ikona usuwania na lewo od młotka
+  i klucza wysyła mapę do Kosza, po dwóch pytaniach; map, które są częścią gry, nie da się usunąć.
+- Mapa, która przynosi mody, zaimportowana w trakcie gry, prosi o uruchomienie gry od nowa: gra
+  wczytuje mody tylko przy starcie. Do tego czasu mapa się nie otwiera, ani do gry, ani w edytorze
+  (wiersz pod listą mówi dlaczego i znowu proponuje nowy start), a ZAŁÓŻ GRĘ pomija ją na liście map
+  meczu.
 
 ![POLIGON](img/poligon-pl.jpg)
 
@@ -387,9 +404,18 @@ Co widać:
 
   **Przycisk menu** otwiera menu edytora ze wszystkimi poleceniami: **NOWA MAPA**, **WCZYTAJ MAPE**,
   **ZAPISZ MAPE**, **EKSPORT MAPY**, **IMPORT MAPY**, **ZMIEN NAZWE / USUN**, **USTAWIENIA MISJI**,
-  **ROZMIAR MAPY**, **ZAGRAJ ZAPISANA MAPE**, **COFNIJ**, **PONOW**, **SPRAWDZ TORY**, **TEST BEZ
-  ZAPISU**, **POWROT DO MENU**, **WYJDZ Z GRY**. Wiersz stanu mówi, co robi polecenie pod myszą. Menu
-  otwiera też `Esc`, gdy żaden panel nie jest otwarty i nic nie jest w toku.
+  **ROZMIAR MAPY**, **ZAGRAJ ZAPISANA MAPE**, **COFNIJ**, **PONOW**, **SPRAWDZ TORY**, **ODBIJ
+  ZAZNACZONE**, **ZAPISZ OBRAZ MAPY**, **TEST BEZ ZAPISU**, **POWROT DO MENU**, **WYJDZ Z GRY**. Wiersz
+  stanu mówi, co robi polecenie pod myszą. Menu otwiera też `Esc`, gdy żaden panel nie jest otwarty i
+  nic nie jest w toku.
+
+  **ZAPISZ OBRAZ MAPY** zapisuje całą mapę jako jeden obraz PNG, piksel obrazu na piksel mapy: teren,
+  wodę, tory i obiekty tak, jak edytor pokazuje je teraz (w jego świetle i porze dnia), bez znaczników
+  edytora, zaznaczenia, paska i kursora. To podgląd mapy: `maps\<mapa>\<mapa>.png` w jej własnym
+  folderze, zastępowany za każdym razem (mapa jeszcze niezapisana idzie do `Screens` w folderze gry
+  jako `<mapa>-<data> <godzina>.png`). Potem okienko mówi, gdzie obraz zapisano i jaki ma rozmiar w
+  pikselach, albo dlaczego go nie zapisano; wiersz stanu mówi to samo. Mapa rysuje się przez chwilę
+  kawałek po kawałku; nic się na niej nie zmienia i nie jest oznaczona jako zmieniona.
 
   ![Menu edytora](img/editor-menu-pl.jpg)
 
@@ -1025,7 +1051,9 @@ przyciskiem PRZESTAW w panelu przyjazdów).
   toru). Wiersz **SZANSA** w jej panelu mówi, jak często mina jest na miejscu, kiedy poziom się zaczyna:
   ZAWSZE, 1 NA 3, 1 NA 2 albo WLASNA, z procentem w wierszu PROCENT (- + po 5, z Shiftem po 1). Każda mina
   losuje sama, te, które przegrają, znikają, zanim ktokolwiek je zobaczy; skryptu nie trzeba pisać,
-  edytor dopisuje losowanie przy zapisie. Podpis na mapie pokazuje szansę (MINA 1 NA 2: WROG).
+  edytor dopisuje losowanie przy zapisie. Podpis na mapie pokazuje szansę (MINA 1 NA 2: WROG). Mina
+  z moda (typ, który bierze zdarzenia skryptu miny) też jest dla edytora miną: przyciąga się do toru,
+  dostaje podpis MINA i wiersz SZANSA, a jej szansa jest losowana tak samo.
 
 - **Pociągi.** **Pojazdy** z listwy otwierają wagony: lokomotywy, wagony bojowe, zaopatrzenie (wóz z
   amunicją, pojazd naprawczy, cysterny), wagony cywilne i przeszkody. Rząd nad paskiem pokazuje je
@@ -1308,7 +1336,9 @@ najlepszych.
 
 `Ctrl+R` wraca do edytora, do mapy takiej, jak przed uruchomieniem; niezapisane zmiany są dalej
 niezapisane, a `Ctrl+Z` cofa je jak przedtem. Tak samo wraca menu gry pod `Esc` (WROC DO EDYTORA na
-stronie z odprawą albo WYJDZ Z GRY → WROC DO EDYTORA albo TAK) i koniec poziomu, wygrana czy przegrana.
+stronie z odprawą albo WYJDZ Z GRY → WROC DO EDYTORA) i koniec poziomu, wygrana czy przegrana - od razu, także na
+dużej mapie. WYJDZ Z GRY → TAK prowadzi do menu głównego, jak **POWROT DO MENU** (najpierw pyta o
+niezapisane zmiany).
 
 ### 10. Ustawienia misji i teksty
 
@@ -1388,8 +1418,12 @@ Ustawienia:
   spełniony, nawet jeśli już nie jest). Kliknięcie warunku pokazuje pod listami jego ustawienia, z
   **USUN**; **+ DODAJ** pod listą wstawia rodzaj, którego na niej jeszcze nie ma. **POKONAJ WROGA**
   (wróg miał jednostki i już ich nie ma, a jego pociągi nie mają już przyjechać) i **STRAC WSZYSTKO**
-  (żadnej jednostki, fabryki ani pociągu w drodze) to zasady samej gry: każda mapa zaczyna z nimi, a
-  mapa, która je zostawia, z DOWOLNY, zapisuje się dokładnie jak dotąd. Bez POKONAJ WROGA zniszczenie
+  (żadnej jednostki, fabryki ani pociągu w drodze) to zasady samej gry. Wróg do pokonania to każda
+  armia, która jest twoim wrogiem - czerwona i taka, która sama do ciebie strzela, jak piraci: liczą
+  się jej lokomotywy, wagony i działa, jej fabryka, póki stoi i działa, i jej pociągi, które mają
+  jeszcze przyjechać; punkt naprawczy i inne budynki, roboty, stworzenia, miny i fabryka w ruinie nie.
+  Mapa zrobiona wcześniej dostaje tę zasadę, gdy zapiszesz ją znowu w edytorze. Każda mapa zaczyna z
+  obiema, z DOWOLNY. Bez POKONAJ WROGA zniszczenie
   wroga nie daje wygranej - dają ją tylko twoje pozostałe warunki; bez żadnego warunku misja sama się
   nie kończy. Wygrana i przegrana w tej samej chwili to przegrana. **CELE NA EKRANIE** - **NA
   STARCIE** (jak dotąd: tekst zadań na początku i pod klawiszem O), **ZAWSZE** (do tego linia
@@ -1440,7 +1474,7 @@ Ustawienia:
   pociąg z wagonem na końcu). **POKAZ MIEJSCE** - TAK: gra rysuje na ziemi kółko wokół
   miejsca - dla punktu tak duże jak **W PROMIENIU**, dla wyjazdu wokół świateł - i migający punkt na
   minimapie; pociągi przejeżdżają po kółku. Nowa reguła startuje z TAK (NIE na zagadkę; mapa
-  zapisana z NIE tak zostaje). **GDY ZNISZCZONY** - **PRZEPADA** (jak
+  zapisana z NIE tak zostaje). Edytor pokazuje kółko i punkt zawsze, tak jak są teraz ustawione. **GDY ZNISZCZONY** - **PRZEPADA** (jak
   dotąd, domyślnie) albo **LEZY**: zniszczony wagon zostawia na torze swój ładunek, złotą zębatkę.
   Pociąg dowolnej strony z wagonem naprawczym, który postoi przy ładunku 2 sekundy, zabiera go za
   jedną minę - wagon naprawczy dymi przy tym jak przy stawianiu miny, a pociąg, który ruszy, zaczyna
@@ -1493,8 +1527,8 @@ Ustawienia:
   bez zapisu nie zmienia w nim nic, w tekstach też. Ustawienia w tym oknie są wtedy tylko pokazane, a
   wiersz stanu mówi to wprost. Po powrocie do **TAK** edytor znowu zapisuje swoje bloki.
 
-Misja jest **wygrana**, gdy wróg miał jednostki i nie zostało mu żadnej (pociągów, fabryki, dział
-fortyfikacji). Jest **przegrana**, gdy graczowi nie zostało żadnej jednostki ani fabryki.
+Misja jest **wygrana**, gdy wróg miał jednostki i nie zostało mu żadnej (każdej armii, która jest
+twoim wrogiem: pociągów, działającej fabryki, dział - zob. POKONAJ WROGA wyżej). Jest **przegrana**, gdy graczowi nie zostało żadnej jednostki ani fabryki.
 
 ### 11. Zagraj
 
@@ -1537,7 +1571,8 @@ to zaproponuje). Map kampanii i pustego szablonu nie da się eksportować.
 **Import.** Menu → **IMPORT MAPY** bierze taki `.zip` (także spakowany ponownie przez Windows) i dodaje
 mapę na stronę **WLASNE MAPY**. Gdy masz już mapę o tej nazwie, edytor zapyta: **Tak** nadpisuje twoją,
 **Nie** zostawia obie (nowa dostaje nazwę `<nazwa>_2`), a **Anuluj** przerywa. Potem zaproponuje
-otwarcie mapy w edytorze. Przychodzą pliki samej mapy - także jej muzyka (`.ogg`) i dane (`.dat`,
+otwarcie mapy w edytorze. Mapa, która przynosi mody, prosi zamiast tego o uruchomienie gry od nowa i
+otwarcie jej wtedy, bo gra wczytuje mody tylko przy starcie. Przychodzą pliki samej mapy - także jej muzyka (`.ogg`) i dane (`.dat`,
 `.csv`); film ani program z zipa nie przechodzi. Mapy zawierają skrypty: instaluj tylko mapy od osób, którym ufasz.
 Gra blokuje znane sposoby, w jakie skrypt mapy mógłby sięgnąć poza grę, ale to nie piaskownica: zła
 mapa nadal może zawiesić grę albo ją wyłączyć.
@@ -1639,6 +1674,13 @@ gdzie był. Czy podnosisz ziemię przez most, to już twoja sprawa. **NA MOSTY**
 
 - **Gra się nie uruchamia albo instalator nie znajduje Locolanda.** Locoland musi być zainstalowany
   przez Steam (w dowolnym języku).
+- **Windows blokuje grę** (Inteligentna kontrola aplikacji, Smart App Control: okno z "0xc0e90002" albo
+  plik zablokowany bez możliwości uruchomienia). Nasze pliki nie są jeszcze podpisane, więc każda nowa
+  wersja jest dla niej nowym plikiem. Jedyny sposób dziś to wyłączyć Inteligentną kontrolę aplikacji
+  (Zabezpieczenia Windows > Kontrola aplikacji i przeglądarki > Ustawienia Inteligentnej kontroli
+  aplikacji); Windows nie pozwala tam dopuścić jednego programu. W niektórych wersjach Windows nie da
+  się jej potem włączyć z powrotem bez resetu Windows, więc to twoja decyzja. Sam Defender zostaje
+  włączony.
 - **Gdzie są moje mapy?** W `maps\` folderu gry (C:\Users\<ty>\Games\OpenLocoland), każda w swoim
   folderze; strona własnych map sama je znajduje (`maps\custom.lst` to własna lista gry). **Folder
   gry** w okienku startowym (obok Zgłoś problem) otwiera ten folder, z `maps\`, `mods\` i `music\`, w

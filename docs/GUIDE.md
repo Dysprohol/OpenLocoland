@@ -100,9 +100,10 @@ If the button cannot reach GitHub (no internet, or the project has moved), the l
 shows the project's address, which it takes from `update.txt` in the game folder. A later Setup may
 change that file, and so may you.
 
-**Privacy.** Besides a multiplayer match, which connects only to the other player's computer at the
-address you type (see [multiplayer](#9-multiplayer-experimental)), the update check is the only part of
-OpenLocoland that goes online. This is all it does:
+**Privacy.** Besides a multiplayer match (see [multiplayer](#9-multiplayer-experimental)) - which on a
+local network connects only to the other player's computer at the address you type, and through the
+internet to the game server you choose from the list and through it to the other player - the update
+check is the only part of OpenLocoland that goes online. This is all it does:
 - It asks GitHub which release is the latest, at
   `https://api.github.com/repos/Dysprohol/OpenLocoland/releases/latest`. It asks when you press
   **Check for updates**. With **Check for updates at start** ticked, it also asks when the launcher
@@ -228,6 +229,15 @@ The missions play as they always did. Here is what changed:
 - **Your own units glow in your colour under the cursor.** Before, everything under the mouse that
   was not the enemy's glowed the same pale yellow, yours and the neutrals' alike. Now yours glow pale
   green, lighter than the selected train. The neutrals' stay yellow and the enemy's red.
+- **Health and ammunition bars for every army.** The key **I**, or the cursor over a unit, shows its
+  bars for the enemy, the neutrals and the pirates too, and for the forts' guns; the unit's number and
+  its activity square only for your own army. Money crates and creatures never show a bar (the golem,
+  which fights, does); robots that do not fight (miners, engineers) show theirs only under the cursor.
+  Forts and mining plants have no health in the game, so they show no bar, as in the original.
+- **Two forts side by side are captured one at a time.** Every gun belongs to its own fort (the one
+  with a socket nearest to it): capturing one fort no longer takes half of its neighbour.
+- **The minimap** shows the pirates in a deep purple, easier to tell from the dark green, and the guns
+  and turrets of the pirates and the neutrals as dots in their colour, as it always did the enemy's.
 - **The middle mouse button** drags the map, in the missions too.
 - **The keys at a glance.** Press **F1** in a mission and a small table of the keys shows at the top of
   the screen for 8 seconds: selecting, moving and attacking with the mouse, the engines' numbers, the
@@ -283,6 +293,13 @@ On the **CUSTOM MAPS** page:
   line under the list.
 - Click a map to see its briefing. **START GAME** plays it like a campaign mission.
 - The hammer and wrench to the right of a map's title (**Edit the map**) opens that map in the editor.
+- **IMPORT MAP** in the button bar takes a map's `.zip` as the editor's IMPORT MAP does (see
+  [save, export and share](#13-save-export-and-share)). The delete icon left of the hammer and wrench sends
+  the map to the Recycle Bin, after two questions; the maps that are part of the game cannot be deleted.
+- A map that brings mods along, imported while the game runs, asks to start the game again: the game
+  takes mods in only as it starts. Until then the map is not opened, neither to play nor in the editor
+  (the line under the list says why and offers the new start again), and HOST GAME leaves it out of
+  the match maps.
 
 **POLIGON** is a ready mission, made with the same tools as the editor. The enemy has built a bastion
 in the east. A fort with two guns guards its gates. Behind it stand its factory and repair point, and
@@ -403,7 +420,8 @@ What you see:
   the map: the ground, the water, the rails and the objects as the editor shows them now (its light and
   time of day), without the editor's marks, the selection, the bar or the cursor. It is the map's
   preview: `maps\<map>\<map>.png` in the map's own folder, replaced each time (a map not saved yet goes
-  to the game folder's `Screens` as `<map>-<date> <time>.png`); the status line says its name. The map is
+  to the game folder's `Screens` as `<map>-<date> <time>.png`). A box then says where it was saved and
+  its size in pixels, or why it was not saved; the status line says it too. The map is
   drawn piece by piece for a moment; nothing on it changes, and it is not marked as changed.
 
   ![The editor's menu](img/editor-menu-en.jpg)
@@ -1131,7 +1149,8 @@ older map gets the rest with CONVERT in the Arrivals panel.
   starts: ALWAYS, 1 IN 3, 1 IN 2 or OWN, with the percent in the PERCENT row (- + by 5, by 1 with Shift).
   Each mine rolls on its own, and the ones that lose are gone before anyone sees them; there is no script
   to write, the editor adds the roll when it saves the map. The label on the map shows the chance
-  (MINE 1 IN 2: ENEMY).
+  (MINE 1 IN 2: ENEMY). A mod's mine (a type that takes the mine's script events) is a mine to the editor
+  too: it snaps onto the track, gets the MINE label and the CHANCE row, and its chance is rolled the same way.
 
 - **Trains.** The strip's **Vehicles** opens the cars: locomotives, combat cars, supply cars
   (ammunition, repair car, tankers), civil cars, obstacles. The row above the bar shows them group
@@ -1425,7 +1444,8 @@ they were (a high score made in the test is not kept).
 `Ctrl+R` again brings the editor back with the map as you left it: edits not saved are still not
 saved, and `Ctrl+Z` undoes them as before. The game's own `Esc` menu takes you back too
 (BACK TO THE EDITOR on the page Esc opens, the one with the briefing, or ABORT GAME → BACK TO THE
-EDITOR or YES), and so does the end of the level, won or lost.
+EDITOR), and so does the end of the level, won or lost - at once, even on a big map. ABORT GAME → YES
+goes to the main menu, as **BACK TO THE MENU** does (asking first about edits not saved).
 
 ### 10. Mission settings and texts
 
@@ -1508,8 +1528,11 @@ The settings:
   any more). A click on a condition shows its settings under the lists, with **REMOVE**; **+ ADD**
   under a list puts in a kind it does not hold yet. **BEAT THE ENEMY** (the enemy had units and has
   none left, and no more of its trains are to come) and **LOSE EVERYTHING** (no unit, no factory, no
-  train still to come) are the game's own rules: every map starts with them, and a map that keeps
-  them, with ANY, is saved exactly as before. Without BEAT THE ENEMY, destroying the enemy does not
+  train still to come) are the game's own rules. The enemy to beat is every army that is your enemy -
+  the red army, and one that fires at you on its own, like the pirates: its locomotives, cars and guns
+  and its factory while it stands and works count, and its trains still to come; a repair point or other
+  building, robots, creatures, mines and a factory in ruins do not. A map made before takes this rule
+  when you save it again in the editor. Every map starts with both, with ANY. Without BEAT THE ENEMY, destroying the enemy does not
   win - only your other conditions do; with no condition at all the mission never ends by itself.
   Lost and won in the same moment counts as lost. **GOALS SHOWN** - **AT START** (as before: the
   objectives' text at the start and on O), **ALWAYS** (also each condition's line at the top right of
@@ -1559,7 +1582,7 @@ The settings:
   train with the car at its end). **SHOW THE PLACE** - YES: the game draws a ring on the ground
   round the place - **WITHIN** for a point, round the lights for an exit - and a blinking dot
   on the minimap; the trains drive over the ring. A new rule starts on YES (NO for a puzzle; a map
-  saved with NO keeps it). **WHEN
+  saved with NO keeps it). The editor shows the ring and the dot either way, as the settings are now. **WHEN
   DESTROYED** - **IS GONE** (as before, the default) or **IT LIES**: a destroyed car leaves its cargo,
   a golden gear, on the track. A train of any side with a repair car in it that stands by the cargo
   for 2 seconds takes it for one mine - its repair car smokes as when it lays a mine, and a train that
@@ -1610,8 +1633,9 @@ The settings:
   quick test writes anything into it, nor into the texts; the settings here are only shown, and the
   status line says so. **YES** again and the editor writes its blocks as before.
 
-The mission is **won** when the enemy had units and has none left (its trains, its factory, the fort's
-guns). It is **lost** when the player has no units left and no factory.
+The mission is **won** when the enemy had units and has none left (every army that is your enemy: its
+trains, its working factory, its guns - see BEAT THE ENEMY above). It is **lost** when the player has no
+units left and no factory.
 
 ### 11. Play it
 
@@ -1655,7 +1679,8 @@ editor offers to. Campaign maps and the empty template cannot be exported.
 **Import.** Menu → **IMPORT MAP** takes such a `.zip`, also one Windows has packed again, and puts the
 map on the **CUSTOM MAPS** page. If you already have a map with that name, the editor asks: **Yes**
 overwrites yours, **No** keeps both (the new one comes as `<name>_2`), **Cancel** stops. Then it offers
-to open the map in the editor. The map's own files come along - also its music (`.ogg`) and data (`.dat`,
+to open the map in the editor. A map that brings mods along asks instead to start the game again and
+open it then, since the game takes mods in only as it starts. The map's own files come along - also its music (`.ogg`) and data (`.dat`,
 `.csv`); a film or a program in the zip stays out. Maps contain scripts: install only maps from people you trust.
 The game blocks the ways a map's script is known to reach outside the game, but that is no sandbox: a
 bad map can still make the game hang or crash.
@@ -1760,6 +1785,11 @@ arched bridge or a span onto it.
 
 - **The game does not start, or Setup does not find Locoland.** Locoland must be installed through
   Steam, in any language.
+- **Windows blocks the game** (Smart App Control: a box with "0xc0e90002", or the file is blocked with
+  no way to run it). Our files are not signed yet, so each new version is a new file to it. The only
+  way today is to turn Smart App Control off (Windows Security > App & browser control > Smart App
+  Control settings); Windows cannot allow just one program there. On some Windows versions it cannot
+  be turned back on without resetting Windows, so that is your call. Defender itself stays on.
 - **Where are my maps?** In `maps\` of the game folder (`C:\Users\<you>\Games\OpenLocoland`), one folder
   each. The custom maps page lists every one of them by itself. **Game folder** in the launcher (the
   window before the game, beside Report a problem) opens that folder in Explorer, with `maps\`, `mods\`
