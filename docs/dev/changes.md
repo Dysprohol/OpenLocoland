@@ -8253,6 +8253,8 @@ too. The kept answers go when a script takes a rail point away in play. Not bloc
       have them (the candidate: every robot has them, the creature and the civil robot none); without I none has any.
       Not checked: the bars under the cursor in the game (the rig's posted mouse moves set no object under the
       cursor - "hover vid 0" with both DLLs; the host test checks that branch), a network match with the field.
+  677. Polish: the sound volume's label on the OPTIONS page is GŁOŚNOŚĆ EFEKTÓW (the edition's GŁOŚNOŚĆ EFEKTÓW
+      DŹWIĘKOWYCH ran onto the row's bar; the maintainer, 2026-12-25) - `lang/pl/game/strings.override.ini`.
   Every fix checks the expected bytes; when something doesn't match, it skips the fix and
   writes the reason to `logs\LocoFix.log` of the game folder. The library works only with the exe
   from 2003-10-07 (date in the PE header).
