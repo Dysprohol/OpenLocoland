@@ -1,6 +1,6 @@
 # OpenLocoland - przewodnik gracza
 
-Ten przewodnik jest do v0.2.15-beta.4, wersji testowej. Stabilna v0.2.14 nie ma części oznaczonych
+Ten przewodnik jest do v0.2.15-beta.5, wersji testowej. Stabilna v0.2.14 nie ma części oznaczonych
 *(wersja testowa)*; jej własny przewodnik: [PRZEWODNIK.md w v0.2.14](https://github.com/Dysprohol/OpenLocoland/blob/v0.2.14/docs/PRZEWODNIK.md).
 Gdzie v0.2.14 działa inaczej, tekst to mówi („w v0.2.14: ...”). Edytor map jest wciąż w budowie.
 [English version: GUIDE.md](GUIDE.md)
@@ -167,7 +167,7 @@ częściach - obraz, gra, aktualizacje - a przyciski na dole:
 - **Licznik FPS** i **Limit FPS** - wiersz pod Grafiką: mały licznik klatek u góry ekranu i ile klatek
   na sekundę rysuje gra (domyślnie 60; ∞ to bez limitu). W szybkim teście mapy w edytorze (TEST BEZ
   ZAPISU, `Ctrl+R`) obok licznika widać czas misji, liczony od 0:00 przy każdym starcie poziomu (także po
-  RESTARCIE MISJI i kolejnym teście).
+  RESTARCIE MISJI i kolejnym teście) *(wersja testowa)*.
 - **Język** - lista w środkowej części, z językami, które masz (polski, angielski, ...; fanowskie
   tłumaczenie ma dopisek „(nieoficjalne)”). Napisy okienka zmieniają się razem z wyborem. Jeśli
   wybranego języka już nie ma, gra startuje po angielsku, a bez angielskiego - w języku twojej kopii
@@ -224,7 +224,7 @@ Misje grają się tak jak zawsze. Oto, co się zmieniło:
 
 - **Pasek stanu na całą szerokość.** Na szerokim ekranie dolny pasek biegnie od krawędzi do krawędzi,
   a nie urywa się w połowie.
-- **Fabryki na początku paska.** Pasek pokazuje twoje fabryki po lewej, przed pociągami - także fabrykę
+- **Fabryki na początku paska** *(wersja testowa)*. Pasek pokazuje twoje fabryki po lewej, przed pociągami - także fabrykę
   zdobytą w trakcie gry. Każda zachowuje swój numer, a ten numer jest dalej jej klawiszem.
 - **Większy interfejs.** W ustawieniach gry (Ustawienia w menu głównym i w menu pod Esc w misji) jest
   **WIELKOŚĆ INTERFEJSU**. Powiększa dwa albo trzy razy dolny pasek z jego numerami i napisami,
@@ -244,7 +244,7 @@ Misje grają się tak jak zawsze. Oto, co się zmieniło:
   większy kawałek prawego dolnego rogu mapy (przy wielkości samego interfejsu tyle, co w oryginale,
   proporcjonalnie). Kliknięcie w minimapę dalej przenosi tam, gdzie klikniesz. Jasna ramka widoku nie wychodzi
   poza minimapę i nawet na ogromnej mapie łatwo ją znaleźć.
-- **Łagodniejsze błyski.** Na tej samej stronie jest **BŁYSKI**, dla graczy wrażliwych na migające
+- **Łagodniejsze błyski** *(wersja testowa)*. Na tej samej stronie jest **BŁYSKI**, dla graczy wrażliwych na migające
   światło. Błyskawice burzy, wybuch jądrowy, wulkan i zdobyty fort albo fabryka rozjaśniają cały ekran.
   **PEŁNE** to jak w oryginale i tak jest na początku. **ŁAGODNE** zamienia każdy błysk w powolną
   poświatę mniej więcej trzy razy słabszą, która narasta i gaśnie przez około dwie sekundy. Pioruny blisko
@@ -751,7 +751,7 @@ Wybierz **Malowanie terenu** z listwy. Jego rząd nad paskiem ma:
 
 Tekstury wybierają też `[` i `]`. Dalej w rzędzie są **ROZMIAR** (8 - 200 px; także Ctrl+kółko),
 **SIŁA** (ile pokrywa jedno pociągnięcie; słabszym zmieszasz tekstury) i **KRAWĘDŹ** miękka albo twarda.
-Każdą liczbę w rzędach nad paskiem (tu ROZMIAR i SIŁA, gdzie indziej SIATKA, WYSOKOŚĆ, ODSTĘP, KOLOR toru...)
+*(wersja testowa)* Każdą liczbę w rzędach nad paskiem (tu ROZMIAR i SIŁA, gdzie indziej SIATKA, WYSOKOŚĆ, ODSTĘP, KOLOR toru...)
 można wpisać: klik na niej, cyfry, Enter (Esc zostawia jak była); **-** i **+** zmieniają ją o krok rzędu, z Shiftem o 1.
 Maluj, przeciągając z lewym przyciskiem. Prawy przycisk (albo Shift+przeciąganie) przywraca oryginalny
 obraz, cały za jednym przejazdem: KRAWĘDŹ i SIŁA są tylko do malowania. Alt+klik pobiera teksturę
@@ -2128,7 +2128,7 @@ gdzie był. Czy podnosisz ziemię przez most, to już twoja sprawa. **NA MOSTY**
   aplikacji); Windows nie pozwala tam dopuścić jednego programu. W niektórych wersjach Windows nie da
   się jej potem włączyć z powrotem bez resetu Windows, więc to twoja decyzja. Sam Defender zostaje
   włączony.
-- **Gdzie są moje mapy?** W `maps\custom_maps\` folderu gry (C:\Users\<ty>\Games\OpenLocoland), każda w
+- **Gdzie są moje mapy?** *(wersja testowa)* W `maps\custom_maps\` folderu gry (C:\Users\<ty>\Games\OpenLocoland), każda w
   swoim folderze; strona własnych map sama je znajduje (`maps\custom_maps\custom.lst` to własna lista gry).
   **Folder gry** w okienku startowym (obok Zgłoś problem) otwiera ten folder w Eksploratorze. Plik
   `_README.txt` mówi, co gdzie leży:

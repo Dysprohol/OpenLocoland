@@ -1,6 +1,6 @@
 # OpenLocoland - player's guide
 
-This guide is for v0.2.15-beta.4, the test version. The stable v0.2.14 has no parts marked
+This guide is for v0.2.15-beta.5, the test version. The stable v0.2.14 has no parts marked
 *(test version)*; its own guide: [GUIDE.md at v0.2.14](https://github.com/Dysprohol/OpenLocoland/blob/v0.2.14/docs/GUIDE.md).
 Where something works differently in v0.2.14, the text says so ("in v0.2.14: ..."). The map editor is
 still work in progress. [Polish version: PRZEWODNIK.md](PRZEWODNIK.md)
@@ -171,7 +171,7 @@ of the picture, in three parts - the picture, the game, the updates - and the bu
 - **FPS counter** and **Frame limit** - the row under Graphics. The counter is a small number at the top
   of the screen. The limit is how many frames a second the game draws: 60 at first, ∞ means no limit. In
   the editor's quick test (QUICK TEST, NO SAVE, Ctrl+R) the counter also shows the mission's time, which
-  starts at 0:00 with every start of the level (also after RESTART MISSION or another quick test).
+  starts at 0:00 with every start of the level (also after RESTART MISSION or another quick test) *(test version)*.
 - **Language** - the list in the middle part, with the languages you have (Polish, English, ...). A fan
   translation is marked "(unofficial)". The launcher's own labels change with it. If the language you
   chose is gone, the game starts in English, or in your Steam copy's language if it has no English.
@@ -226,7 +226,7 @@ The missions play as they always did. Here is what changed:
 
 - **The state bar across the whole screen.** On a wide screen the bar at the bottom runs from edge to
   edge instead of stopping in the middle.
-- **Factories first on the bar.** The bar shows your factories on the left, before the trains - a
+- **Factories first on the bar** *(test version)*. The bar shows your factories on the left, before the trains - a
   factory captured during play too. Each keeps the number it shows, and that number is still its key.
 - **A bigger interface.** Open the game's settings: Options in the main menu, or the Esc menu in a
   mission. **INTERFACE SIZE** makes things twice or three times as big: the bar at the bottom with its
@@ -245,7 +245,7 @@ The missions play as they always did. Here is what changed:
   bigger piece of the map's bottom right corner (at the interface's own size it covers as much as in
   the original, in proportion). A click on the minimap still takes you where you clicked. The bright frame that
   shows what you are looking at stays inside it and never gets too small to find, even on a huge map.
-- **Softer flashes.** **FLASHES**, on the same page, is for players sensitive to flashing light. The
+- **Softer flashes** *(test version)*. **FLASHES**, on the same page, is for players sensitive to flashing light. The
   storm's lightning, the nuclear blast, the volcano and a captured fort or factory flash the whole
   screen. **FULL** is as in the original, and it is the setting at first. **SOFT** turns each flash into a
   slow glow about a third as bright, which comes and goes over about two seconds. Strikes close together
@@ -764,7 +764,7 @@ Pick **Paint the ground** in the strip. Its row above the bar has:
 - **SIZE** (8 - 200 px; Ctrl+wheel too), **STRENGTH** (how much one pass covers: lower it to blend
   textures) and **EDGE**, soft or hard.
 
-Every number in the rows above the bar (here SIZE and STRENGTH; elsewhere GRID, HEIGHT, SPACING, the Track tool's
+*(test version)* Every number in the rows above the bar (here SIZE and STRENGTH; elsewhere GRID, HEIGHT, SPACING, the Track tool's
 COLOUR...) can be typed: click it, type the digits, Enter (Esc leaves it as it was); **-** and **+** move it by the
 row's step, with Shift by 1.
 
@@ -2151,7 +2151,7 @@ arched bridge or a span onto it.
   way today is to turn Smart App Control off (Windows Security > App & browser control > Smart App
   Control settings); Windows cannot allow just one program there. On some Windows versions it cannot
   be turned back on without resetting Windows, so that is your call. Defender itself stays on.
-- **Where are my maps?** In `maps\custom_maps\` of the game folder (`C:\Users\<you>\Games\OpenLocoland`),
+- **Where are my maps?** *(test version)* In `maps\custom_maps\` of the game folder (`C:\Users\<you>\Games\OpenLocoland`),
   one folder each. The custom maps page lists every one of them by itself. **Game folder** in the launcher
   (the window before the game, beside Report a problem) opens that folder in Explorer. `_README.txt` there
   says what lies where:
