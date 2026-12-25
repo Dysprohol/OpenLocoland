@@ -263,7 +263,8 @@ inline Joint joint_of_end(End e) {
 
 // track_report with the network's answer (above): an end the network passes on is not listed, one it
 // does not is listed with the look's reason - or, where the look took it for joined, as truthful() names it:
-// not joined, a near miss, the end of a track, or trains turning round (links on, all too sharp). `nodes`:
+// not joined, a near miss, the end of a track, or trains turning round (links on, all too sharp) - and, no fault, a
+// lone end the network passes on (Middle: a branch off another rail's middle). `nodes`:
 // each rail's points of end 0 and end 1 in `net`. The order is track_report's.
 inline std::vector<Problem> network_report(const std::vector<Rail>& rails, const Network& net,
                                            const std::vector<std::pair<int, int>>& nodes) {
@@ -316,6 +317,50 @@ inline std::vector<Problem> network_report(const std::vector<Rail>& rails, const
         if (looked.count(k) || a.way == Way::Pass) continue;
         const End e = truthful(End::Linked, a.way, keys_at[{k.x, k.y}] > 1, reaches(rails, {k.x, k.y}, {k.ex, k.ey}, k.z, a.rail));
         out.push_back({joint_of_end(e), {k.x, k.y}, {k.ex, k.ey}, k.z, 0, a.rail});
+    }
+    // a lone end (no other rail ends at its place) with a way on: it is linked into another rail's point, a branch off
+    // that rail's middle - the engine takes it as a switch there, and trains pass every way its links allow. Listed as
+    // a notice: Middle where the link holds in either order of the rails (links_both_ways: a shared point), OneSided
+    // where only the end's own look-out makes it (an end on a curve's centre) - it holds in this order of the rails
+    // alone, which the editor's save keeps (553; an older editor's save turned it round).
+    // No other rail end within 2 px either: a joint a rail laid 1 px off makes is one point for the engine (RailMap_FindDot).
+    for (const auto& [k, a] : ends) {
+        if (a.way != Way::Pass || keys_at[{k.x, k.y}] != 1) continue;
+        bool beside = false;
+        for (const auto& [q, count] : keys_at)
+            if ((q.first != k.x || q.second != k.y) && std::abs(q.first - k.x) <= 2 && std::abs(q.second - k.y) <= 2) beside = true;
+        if (beside) continue;
+        const Rail& r = rails[static_cast<size_t>(a.rail)];
+        const int i = ENDS[r.shape][0] == Vec{k.ex, k.ey} ? 0 : 1;
+        bool both = false;
+        for (size_t m = 0; m < rails.size() && !both; ++m)
+            if (static_cast<int>(m) != a.rail && !(rails[m].shape == r.shape && close(rails[m].x, r.x) && close(rails[m].y, r.y)) &&
+                links_both_ways(r, i, rails[m]))
+                both = true;
+        out.push_back({both ? Joint::Middle : Joint::OneSided, {k.x, k.y}, {k.ex, k.ey}, k.z, 0, a.rail});
+    }
+    // a near miss a new laying of its rail would join (value 1): the end's own look-out finds another rail's point at its
+    // height - the link it made when that rail lay before it, lost when the order was turned round (a save by an editor
+    // before 553, F77); deleting the rail and laying it again joins it
+    for (Problem& p : out) {
+        if (p.kind != Joint::Near) continue;
+        for (size_t n = 0; n < rails.size() && !p.value; ++n)
+            for (int i = 0; i < 2 && !p.value; ++i) {
+                const Rail& r = rails[n];
+                const Point e = end_of(r, i);
+                if (!close(e.x, p.at.x) || !close(e.y, p.at.y) || !(ENDS[r.shape][i] == p.end) || height_of(r, i) != p.z) continue;
+                int lx, ly;
+                engine_point(r, i, 0.75, lx, ly);
+                for (size_t m = 0; m < rails.size() && !p.value; ++m) {
+                    if (m == n || (rails[m].shape == r.shape && close(rails[m].x, r.x) && close(rails[m].y, r.y))) continue;
+                    for (int k = 0; k < 2; ++k) {
+                        if (height_of(rails[m], k) != p.z) continue;
+                        int px, py;
+                        engine_point(rails[m], k, 0.25, px, py);
+                        if (std::abs(px - lx) < 2 && std::abs(py - ly) < 2) p.value = 1;
+                    }
+                }
+            }
     }
     const auto first = std::find_if(out.begin(), out.end(), [](const Problem& p) { return p.kind != Joint::Twice; });
     std::stable_sort(first, out.end(), [](const Problem& a, const Problem& b) {

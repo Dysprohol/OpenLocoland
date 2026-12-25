@@ -400,6 +400,8 @@ void install_draw_layer() {
 
 // LocoFixDraw answers (draw_layer.cpp's test helpers, the line of options.cpp).
 bool draw_gateway_ours() { return g_decided && g_current == 0; }
+// An outside layer answers - known only once decided (before that: false, wait_cursor.cpp keeps its looks).
+bool draw_gateway_outside() { return g_decided && g_current != 0; }
 
 // The launcher's Graphics list (options.cpp): {id, the name shown}, LocoFixDraw first; Windows' own only under Wine.
 std::vector<std::pair<std::string, std::wstring>> draw_layer_list() {

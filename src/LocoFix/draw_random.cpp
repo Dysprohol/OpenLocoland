@@ -39,7 +39,7 @@ constexpr uintptr_t CRT_RAND = 0x456efc, HOLDRAND = 0x47fa6c, DRAW_VID = 0x411a0
 // the calls of rand() on the drawing's and the sound's side
 constexpr uintptr_t SITES[] = {
     0x40f107, 0x40f122,                                           // Graphics_DrawScene: the earthquake's shake
-    0x411419, 0x411629, 0x41165c, 0x411698, 0x4116c7, 0x4118a6,   // Graphics_DrawSnow
+    0x411419, 0x411629, 0x41165c, 0x411698, 0x4116c7, 0x4118a6,   // Graphics_DrawSnow (snow.cpp draws it instead)
     0x4110dd, 0x411124, 0x411160,                                 // Graphics_DrawRain (rain.cpp draws it instead)
     0x4434f1,                                                     // SoundChannel_PickRandom
     0x444a60,                                                     // SoundBuffer_Process (the music)
@@ -131,6 +131,18 @@ void draw_random_leave() {
         holdrand = g_simulation;
         g_swapped = false;
     }
+}
+
+bool draw_random_own() { return !g_original && g_draw_vid && g_depth == 0; }
+uint32_t draw_random_state() { return g_state; }
+int draw_random_steps(uint32_t from, uint32_t to, int limit) {
+    for (int n = 0; n <= limit; ++n, from = from * 214013u + 2531011u)
+        if (from == to) return n;
+    return -1;
+}
+void draw_random_set(uint32_t state) { g_state = state; }
+void draw_random_advance(int steps) {
+    for (int n = 0; n < steps; ++n) g_state = g_state * 214013u + 2531011u;
 }
 
 int draw_rand_depth() { return g_depth; }

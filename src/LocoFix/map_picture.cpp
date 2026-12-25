@@ -22,6 +22,7 @@
 // and the band's compression, under a second -; nothing of the map changes, nothing is saved or marked changed, no
 // step of the history is made.
 #include "patch.h"
+#include "custom_maps.h"
 
 #include <ddraw.h>
 #include <psapi.h>
@@ -264,7 +265,9 @@ bool map_picture_start(int map_w, int map_h, std::string& why) {
     // which goes when the editor leaves the map - its picture with it; such a map's picture goes to Screens\ instead
     const bool scratch = !folder.empty() && GetFileAttributesA((folder + "\\editor_new.txt").c_str()) != INVALID_FILE_ATTRIBUTES;
     if (!scratch && attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY)) {
-        g.name = folder + "\\" + file_title() + ".png";
+        // placed by hand (maps_place.cpp): WIC opens the file inside windowscodecs, past LocoFix's import table, so the
+        // name's path maps\\<name>\\ of a map in custom_maps\\ would miss its folder
+        g.name = maps_place_path(folder + "\\" + file_title() + ".png");
         wchar_t wide[MAX_PATH] = {};
         if (!MultiByteToWideChar(CP_ACP, 0, g.name.c_str(), -1, wide, MAX_PATH)) return close(false), why = "no file name", false;
         g.final_path = wide;

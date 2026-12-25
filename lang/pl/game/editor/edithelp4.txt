@@ -6,7 +6,7 @@ ARMIA / AKTYWNOŒÆ       K / A, CTRL+A
 SEMAFOR CZERW./ZIELONY  T
 LINIA PRZY SEMAFORZE    L / SHIFT+L
 WYSOKOŒÆ / NA ZIEMIÊ    PGUP / PGDN / HOME
-WYSOKOŒÆ TE¯            SHIFT+KÓ£KO
+WYSOKOŒÆ TE¯ / CO 1     SHIFT+KÓ£KO / CTRL+PGUP/PGDN
 DEKORACJA / ODSTÊP      [ ] / < >
 PODSYPKA W£. / WY£.     B
 ZAPISZ MAPÊ             CTRL+S

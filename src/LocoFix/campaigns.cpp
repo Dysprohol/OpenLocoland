@@ -403,8 +403,9 @@ int layout_value(int n, int i, int what) {
     case 8: return i >= 0 && i < static_cast<int>(l->route.size()) ? (std::max)(0, (std::min)(l->per, places - i * l->per)) : 0;
     case 4: return i >= 0 && i < static_cast<int>(l->route.size()) ? static_cast<int>(l->route[i].size()) : 0;
     case 5: case 6: {
+        // any map's script may call it: i -1 ... -999 is page 0 with a negative dot, which read before the page's dots
         const int page = i / 1000, k = i % 1000;
-        if (page < 0 || page >= static_cast<int>(l->route.size()) || k >= static_cast<int>(l->route[page].size())) return 0;
+        if (i < 0 || page >= static_cast<int>(l->route.size()) || k >= static_cast<int>(l->route[page].size())) return 0;
         return what == 5 ? l->route[page][k].x : l->route[page][k].y;
     }
     default: return 0;

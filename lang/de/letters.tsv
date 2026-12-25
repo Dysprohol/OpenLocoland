@@ -1,0 +1,28 @@
+# The German edition's own words written in capitals without their umlauts (as its strings.ini writes them) and
+# with them: build.py writes them so into the pack's strings.ini (languages.apply_letters). Whole words.
+ATOMMORSER	ATOMMÖRSER
+AUSWAHLEN	AUSWÄHLEN
+GETOTET	GETÖTET
+HAUPTMENU	HAUPTMENÜ
+LAUTSTARKE	LAUTSTÄRKE
+MORSER	MÖRSER
+TURME	TÜRME
+VERSTARKUNG	VERSTÄRKUNG
+WUSTENHITZE	WÜSTENHITZE
+ZERSTORT	ZERSTÖRT
+ZURUCK	ZURÜCK
+Hauptmenu	Hauptmenü
+Menu	Menü
+Oltank	Öltank
+Zuruck	Zurück
+andern	ändern
+auswahlen	auswählen
+loschen	löschen
+zuruck	zurück
+Atommorser	Atommörser
+Guterwagen	Güterwagen
+Morser	Mörser
+Zerstorte	Zerstörte
+Zerstorter	Zerstörter
+erhohen	erhöhen
+hoher	höher

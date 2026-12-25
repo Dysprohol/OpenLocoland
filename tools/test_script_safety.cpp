@@ -147,7 +147,7 @@ int main(int argc, char** argv) {
     write("maps\\Vulcanic Uprising 1.2.2\\hiscores", "maps\\Vulcanic Uprising 1.2.2", true);   // HISCORES_FILE
     write("maps\\Vulcanic Uprising 1.2.2\\hiscores.txt", "maps\\Vulcanic Uprising 1.2.2", true);
     write("maps\\custom_story\\alternative_story\\SHEN-KA-DOO\\hiscores", "maps\\custom_story\\alternative_story\\SHEN-KA-DOO", true);
-    write("maps\\sandbox\\hiscores", "maps\\_run", true);                         // the quick test's copy: the map's own folder
+    write("maps\\rigtest\\hiscores", "maps\\_run", true);                         // the quick test's copy: the map's own folder
     write("maps\\template\\hiscores", "maps\\Renamed", true);                     // a map renamed: HISCORES_FILE as it was
     write("maps/LocoSnake 2.0/hiscores", "maps\\LocoSnake 2.0", true);            // '/' as '\'
     write("MAPS\\L01\\HISCORES", "maps\\l01", true);                              // any case
@@ -267,7 +267,7 @@ int main(int argc, char** argv) {
         expect(reg_key(k), false, "reg_key", k);
     for (const char* v : {"p0", "p7", "d0", "d12", "l3", "r0", "s0l0", "s3l19", "c0_mstest", "c2_alternative_story", "c1_my campaign",
                           "c0_custom_story\\x", "pstatebar0", "pstatebar4", "pd", "return", "campaign", "campaign_place", "sound", "music",
-                          "mouse_swap", "MinimapSize", "InterfaceScale", "EditorInterfaceScale", "MergedShadows", "Cores"})
+                          "mouse_swap", "MinimapSize", "InterfaceScale", "EditorInterfaceScale", "MergedShadows", "Cores", "Flashes"})
         expect(reg_value(v), true, "reg_value", v);
     for (const char* v : {"", "DrawLayer", "GraphicsApi", "Language", "Mods", "FrameLimit", "UpdateCheck", "Cheats", "RegPath", "ScreenX",
                           "Run", "p", "px", "p12345", "s1", "sl1", "s1l", "c_x", "c1_", "cx_y", "pstatebar", "pstatebarx", "return2",

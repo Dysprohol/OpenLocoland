@@ -28,8 +28,11 @@
 #include "ground_rows.h"
 #include "editor_text.h"
 #include "custom_maps.h"
+#include "editor_ground_io.h"
 
 std::string language_file(const std::string& path);   // language.cpp: the pack's copy of a file
+void template_restore(const char* when);              // template_restore.cpp: maps\template\ put back
+std::string template_read(const std::string& path);   // template_restore.cpp: a template's file, or the copy compiled in
 
 #include <algorithm>
 #include <cctype>
@@ -1020,14 +1023,15 @@ std::string make_map(const std::string& name, bool generated, const Terrain& ter
     // the template's mission under the new name (the editor writes its blocks anew on a save), its
     // title the name's (custom_maps.h: one name)
     const std::string upper = !title.empty() ? title : custom_map_name_title(name);
-    std::string script = read_file(std::string(TEMPLATE_FOLDER) + "template.lgc");
+    template_restore("the editor's new map");
+    std::string script = template_read(std::string(TEMPLATE_FOLDER) + "template.lgc");
     script = replace_all(script, "maps\\\\template\\\\template.map", "maps\\\\" + name + "\\\\" + name + ".map");
     script = replace_all(script, "maps\\\\template\\\\", "maps\\\\" + name + "\\\\");
     script = replace_all(script, "// title: TEMPLATE", "// title: " + upper);
     script = replace_all(script, "#define BRIEF_HEADER \"TEMPLATE\"", "#define BRIEF_HEADER \"" + upper + "\"");
     write_file(folder + "\\" + name + ".lgc", script);
     for (const char* text : {"objectives.txt", "win.txt", "loose.txt", "brief.txt"})
-        write_file(folder + "\\" + text, read_file(language_file(std::string(TEMPLATE_FOLDER) + text)));   // the pack's texts
+        write_file(folder + "\\" + text, template_read(language_file(std::string(TEMPLATE_FOLDER) + text)));   // the pack's texts
     write_file(folder + "\\brief.lst", folder + "\\brief.txt");
     patch::log("new map: %s from %s%s (%dx%d%s)", map.c_str(), source.c_str(),
                sample ? ", an empty ground of one texture" : generated ? ", a generated ground" : "",
@@ -1703,6 +1707,121 @@ bool set_map_ground_image(const std::string& map, const std::string& image) {
     return done && write_file(map, write_res("MAP ", chunks));
 }
 
+// A map left without its ground (changes.md 456: saved from a black ground, it has no ground record; or its record names a
+// picture that is gone) while its own <name>.vid lies beside it: the record put back pointing at that picture, the map
+// file replaced whole (<map>.saving first), the file as it was kept once as `kept` (<map>.before-ground, never written
+// over: the first one stays). Only when the picture's size is the map's; `left` says why a picture beside it was not
+// taken (empty: there was nothing to do). Returns the picture the map points at now ("": unchanged).
+std::string recover_map_ground(const std::string& map, std::string& left, std::string& kept) {
+    left.clear();
+    kept.clear();
+    const size_t dot = map.find_last_of('.');
+    if (dot == std::string::npos) return "";
+    const std::string own = map.substr(0, dot) + ".vid";
+    if (GetFileAttributesA(own.c_str()) == INVALID_FILE_ATTRIBUTES) return "";
+    std::vector<Chunk> chunks;
+    if (!read_res(read_file(map), "MAP ", chunks)) return "";
+    Chunk* obj = chunk(chunks, "OBJ ");
+    std::string* record = nullptr;
+    if (obj)
+        for (std::string& r : obj->records)
+            if (static_cast<int>(u32(r, 0)) == GROUND_NVID) record = &r;
+    size_t start = std::string::npos;
+    const std::string pointed = record ? ground_image(*record, start) : "";
+    if (record && (start == std::string::npos || pointed.empty() || script_path_network(pointed) ||
+                   GetFileAttributesA(pointed.c_str()) != INVALID_FILE_ATTRIBUTES))
+        return "";   // its ground is there (another computer's path is not asked about)
+    Chunk* head = chunk(chunks, "HEAD");
+    if (!head || head->records[0].size() < 8) return "";
+    float f[2];
+    std::memcpy(f, &head->records[0][0], 8);
+    const int w = static_cast<int>(f[0]), h = static_cast<int>(f[1]);
+    int pw = 0, ph = 0;
+    if (!ground_size(own, pw, ph)) {
+        left = own + " cannot be read";
+        return "";
+    }
+    if (pw != w || ph != h) {
+        char text[96];
+        std::snprintf(text, sizeof text, "%d x %d px, the map %d x %d", pw, ph, w, h);
+        left = own + " is " + text;
+        return "";
+    }
+    // the generated maps' source (make_map): its ground's record, object (SPR, 28 bytes) and SPRD record
+    std::vector<Chunk> source;
+    std::string ground, object, data;
+    if (read_res(read_file("maps\\l01\\l01.map"), "MAP ", source)) {
+        if (Chunk* o = chunk(source, "OBJ "))
+            for (const std::string& r : o->records) {
+                if (static_cast<int>(u32(r, 0)) != GROUND_NVID) continue;
+                size_t at = std::string::npos;
+                ground_image(r, at);
+                if (at != std::string::npos) ground = r.substr(0, at) + own + '\0';
+            }
+        if (Chunk* s = chunk(source, "SPR "))
+            for (size_t at = 0; at + 28 <= s->records[0].size() && static_cast<int32_t>(u32(s->records[0], at)) != -1; at += 28)
+                if (static_cast<int>(u32(s->records[0], at + 4)) == GROUND_NVID && object.empty()) object = s->records[0].substr(at, 28);
+        if (Chunk* d = chunk(source, "SPRD"))
+            for (const std::string& r : d->records)
+                if (!object.empty() && r.size() >= 4 && u32(r, 0) == u32(object, 0)) data = r;
+    }
+    if (record) {
+        *record = record->substr(0, start) + own + '\0';
+    } else {
+        if (ground.empty()) {
+            left = "maps\\l01\\l01.map has no ground record to copy";
+            return "";
+        }
+        if (obj) obj->records.insert(obj->records.begin(), ground);
+        else chunks.insert(chunks.begin(), Chunk{"OBJ ", {ground}});   // the first chunk, as in every map of the game
+    }
+    // the ground object itself: such a save leaves it out too (its SPR entry and SPRD record); put back in the middle of
+    // the map, as File > New makes it, under an id no other object has
+    float gx = 0, gy = 0;
+    if (!ground_place(chunks, gx, gy)) {
+        Chunk* spr = chunk(chunks, "SPR ");
+        Chunk* sprd = chunk(chunks, "SPRD");
+        if (!spr || !sprd || object.empty() || data.empty()) {
+            left = "the map has no ground object, and none can be put back";
+            return "";
+        }
+        std::string& r = spr->records[0];
+        uint32_t id = u32(object, 0), highest = 0;
+        bool taken = false;
+        for (size_t at = 0; at + 28 <= r.size() && static_cast<int32_t>(u32(r, at)) != -1; at += 28) {
+            taken = taken || u32(r, at) == id;
+            highest = (std::max)(highest, u32(r, at));
+        }
+        if (taken) id = highest + 1;
+        std::memcpy(&object[0], &id, 4);
+        const float xy[2] = {w / 2.0f, h / 2.0f};
+        std::memcpy(&object[8], xy, 8);
+        std::memcpy(&data[0], &id, 4);
+        r.insert(0, object);   // the first object and record, as in the game's maps and File > New's
+        sprd->records.insert(sprd->records.begin(), data);
+    }
+    // the file as it was, kept beside it once (never written over), so a wrong repair can be taken back by hand
+    kept = map + ".before-ground";
+    if (!CopyFileA(map.c_str(), kept.c_str(), TRUE) && GetFileAttributesA(kept.c_str()) == INVALID_FILE_ATTRIBUTES) {
+        char text[64];
+        std::snprintf(text, sizeof text, " could not be kept (error %lu) - the map is left as it is", GetLastError());
+        left = kept + text;
+        kept.clear();
+        return "";
+    }
+    const std::string temp = map + ".saving";
+    if (!write_file(temp, write_res("MAP ", chunks)) ||
+        !MoveFileExA(temp.c_str(), map.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        const DWORD error = GetLastError();
+        DeleteFileA(temp.c_str());
+        char text[64];
+        std::snprintf(text, sizeof text, " could not be written (error %lu)", error);
+        left = map + text;
+        return "";
+    }
+    return own;
+}
+
 #if LOCOFIX_SAVE_TEST
 // The test build's c40090: every ground image of maps\*\ (the campaign's and every custom map's) read
 // both ways and compared, and its picture written again both ways (into maps\_vidcheck.tmp, deleted).
@@ -1760,6 +1879,7 @@ enum : int {
 constexpr int CAMPAIGN_COUNT = static_cast<int>(sizeof CAMPAIGN / sizeof CAMPAIGN[0]);
 constexpr int MEADOW = CAMPAIGN_COUNT;      // Choice.ground: 0-19 a mission's terrain, 20 the meadow,
 constexpr int EMPTY = CAMPAIGN_COUNT + 1;   // 21 + k an empty map of texture k
+constexpr int PICTURES = 1000;              // FROM PICTURES (editor_ground_io.cpp): its size and ground the pictures'
 struct Preset {
     int w, h;
 };
@@ -1921,6 +2041,7 @@ INT_PTR CALLBACK new_map_proc(HWND dialog, UINT m, WPARAM w, LPARAM l) {
                            ui_wide(ui_printf(ui_format("NewEmpty", "an empty map: %s"), ui_text(textures[k].key.c_str(), textures[k].english.c_str()))),
                            EMPTY + static_cast<int>(k));
         add_ground(dialog, ui_wtext("NewMeadow", "a meadow of its own (the size below)"), MEADOW);
+        add_ground(dialog, ui_wtext("NewPictures", "FROM PICTURES: a colour and a height picture (asked next)"), PICTURES);
         for (int i = 0; i < CAMPAIGN_COUNT; ++i)
             add_ground(dialog,
                        ui_wide(ui_printf(ui_format("NewMission", "the terrain of mission %d (%d x %d)"), CAMPAIGN[i].mission, CAMPAIGN[i].width,
@@ -1943,7 +2064,7 @@ INT_PTR CALLBACK new_map_proc(HWND dialog, UINT m, WPARAM w, LPARAM l) {
         return TRUE;
     }
     if (LOWORD(w) == IDC_GROUND && HIWORD(w) == CBN_SELCHANGE) {
-        g_size_row = chosen_ground(dialog) >= MEADOW;
+        g_size_row = chosen_ground(dialog) >= MEADOW && chosen_ground(dialog) != PICTURES;
         enable_size(dialog, g_size_row);
         show_size(dialog);   // a mission's terrain has its own size: no note
         return TRUE;
@@ -1964,13 +2085,44 @@ INT_PTR CALLBACK new_map_proc(HWND dialog, UINT m, WPARAM w, LPARAM l) {
     }
     choice->name = name;
     choice->ground = chosen_ground(dialog);
+    if (choice->ground == PICTURES) {   // the pictures' dialog next: the size is the colour picture's
+        if (GetFileAttributesA(("maps\\" + choice->name).c_str()) != INVALID_FILE_ATTRIBUTES) {
+            MessageBoxW(dialog, ui_wide(ui_printf(ui_format("NewExists", "%s is there already"), ("maps\\" + choice->name).c_str())).c_str(),
+                        ui_wtext("NewTitle", "New map").c_str(), MB_OK | MB_ICONWARNING);
+            return TRUE;
+        }
+        if (!ground_import_new_dialog(dialog, choice->width, choice->height)) return TRUE;
+        EndDialog(dialog, 1);
+        return TRUE;
+    }
     if (choice->ground >= MEADOW && !read_size(dialog, choice->width, choice->height)) return TRUE;
     if (choice->ground >= MEADOW && !read_level(dialog, choice->level)) return TRUE;
     EndDialog(dialog, 1);
     return TRUE;
 }
 
+std::vector<uint16_t> grass_sample() {   // the start map's texture (make_start_map)
+    std::vector<uint16_t> sample;
+    const std::vector<GroundTexture>& textures = ground_textures();
+    for (size_t k = 0; k < textures.size() && sample.empty(); ++k)
+        if (textures[k].key == "TexGrass") ground_texture_sample(static_cast<int>(k), sample);
+    return sample;
+}
+
 void create(const Choice& c, HWND owner) {
+    if (c.ground == PICTURES) {   // an empty map of grass at the plains' level, the import done once it is held
+        std::vector<uint16_t> sample = grass_sample();
+        std::string error;
+        const std::string map = make_map(c.name, true, CAMPAIGN[0], c.width, c.height, error, sample.empty() ? nullptr : &sample);
+        ground_import_pending_map(map);
+        if (map.empty()) {
+            patch::log("new map: %s", error.c_str());
+            if (owner) ui_message_box(owner, error.c_str(), ui_text("NewTitle", "New map"), MB_OK | MB_ICONWARNING);
+            return;
+        }
+        editor_load_map(map);
+        return;
+    }
     const bool generated = c.ground >= MEADOW;
     const Terrain& t = CAMPAIGN[(std::max)(0, (std::min)(c.ground, CAMPAIGN_COUNT - 1))];
     std::vector<uint16_t> sample;
@@ -2075,6 +2227,22 @@ bool new_map_for_test(const std::string& text) {
     const bool english = ui_english(true);   // LocoFix.log in English
     create(c, nullptr);
     ui_english(english);
+    return true;
+}
+
+// FROM PICTURES without the dialogs (editor_ground_io.cpp ground_import_for_test, its import waiting already): the new
+// map of w x h, loaded.
+bool new_map_from_pictures(const std::string& name, int w, int h, std::string& error) {
+    if (!valid_name(name)) {
+        error = map_name_problem(name);
+        return false;
+    }
+    Choice c;
+    c.name = name;
+    c.ground = PICTURES;
+    c.width = w;
+    c.height = h;
+    create(c, nullptr);
     return true;
 }
 

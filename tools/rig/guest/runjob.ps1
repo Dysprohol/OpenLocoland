@@ -62,7 +62,10 @@ try {
     $n = [BitConverter]::ToString((New-Object Security.Cryptography.SHA1Managed).ComputeHash([Text.Encoding]::UTF8.GetBytes($job.Game.ToLower()))).Replace("-", "").Substring(0, 10)
     $game = "$Games\$n" + $(if ($Slot) { "-s$Slot" } else { "" })
     $t = Get-Date
-    robocopy $job.Game $game /MIR /NFL /NDL /NJH /NJS /NP /MT:16 | Out-Null
+    # /IS /IT /IM: every file is copied, also one of the same size and time as the kept copy's (a folder filled again with
+    # another build's file of equal size and time ran that old file, 2026-12-22); /IM: robocopy counts a file whose
+    # change time alone differs as "modified" and skips it even with /IS /IT
+    robocopy $job.Game $game /MIR /IS /IT /IM /NFL /NDL /NJH /NJS /NP /MT:16 | Out-Null
     Log "game $($job.Game) -> $game in $([int]((Get-Date) - $t).TotalSeconds) s (robocopy $LASTEXITCODE)"
     if (-not (Test-Path "$game\Locoland.exe")) { throw "no Locoland.exe in $($job.Game)" }
     if ($job.DgVoodoo) {
@@ -108,7 +111,7 @@ try {
         for ($i = 0; $i -lt $lanes; $i++) {
           $mine = @(for ($j = $i; $j -lt $list.Count; $j += $lanes) { $list[$j] }); if (-not $mine.Count) { continue }
           $copy = "$game-lane$i"
-          robocopy $game $copy /MIR /NFL /NDL /NJH /NJS /NP /MT:16 | Out-Null
+          robocopy $game $copy /MIR /IS /IT /IM /NFL /NDL /NJH /NJS /NP /MT:16 | Out-Null
           $cmd = "& '$tools\test_missions.ps1' -Missions $($mine -join ',') -Game '$copy' -Results '$Dir\missions\lane$i' $($rest -join ' ') *> '$Dir\missions_lane$i.txt'"
           $procs += Start-Process powershell -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", $cmd) -PassThru -WindowStyle Minimized
         }
@@ -143,6 +146,9 @@ try {
     "script" {
       $p = ArgsOf $job.ScriptArgs; $p["Dir"] = $Dir
       if ($game) { $p["Game"] = $game }
+      # a script that runs no program of its own leaves $LASTEXITCODE as the game copy's robocopy left it (1 = files
+      # copied, every time since the copy takes every file): its exit code is 0 unless it says otherwise
+      $global:LASTEXITCODE = 0
       & $job.Script @p *>&1 | Out-String -Width 400 | Tee-Object -FilePath (Join-Path $Dir "script.txt") | Out-Null
       $code = $LASTEXITCODE; if ($null -eq $code) { $code = 0 }
     }

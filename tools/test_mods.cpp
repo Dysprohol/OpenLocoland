@@ -104,7 +104,9 @@ int level_main(char** argv) {
     const mods_merge::MapMods used = mods_merge::map_mods(std::string(argv[4]) + "\\" + map, map, sources);
     std::vector<std::string> ids, in_use;
     for (const auto& u : used.used) ids.push_back(u.id);
-    const std::vector<int> joined = mod_scripts::level_mods(in, prepared, ids, in_use);
+    // a level of play (mods_scripts.cpp: not the intro or the main menu): the "everyMap" mods join it
+    const bool play = map != "menu" && map != "logo";
+    const std::vector<int> joined = mod_scripts::level_mods(in, prepared, ids, in_use, play);
     if (joined.empty()) {
         std::printf("no mods' scripts\n");
         return 0;
@@ -123,6 +125,31 @@ int plain_numbers_main(char** argv) {
     std::string data;
     if (!mods_merge::read_file(argv[2], data)) return 2;
     for (const auto& p : mods_merge::plain_type_numbers(data)) std::printf("%d %d | %s\n", p.line, p.number, p.source.c_str());
+    return 0;
+}
+
+// test_mods.exe --name-plain <script> <map's .mods> <numbers now>: the script's plain numbers that the .mods names written
+// by name (mods_merge.h name_plain_numbers), the script written back in place as the editor's save does (mods.cpp
+// mods_name_plain, mods_merge.h replace_file: "not written <error>" when it could not be) when one was; <numbers now> is written as a .mods ("number<tab>mod:name"), a line for each name in
+// use (others: -1). Prints
+// "named <line> <number> <id> <written>" and "left <line> <number>" a line each.
+int name_plain_main(char** argv) {
+    std::string data, table, now_text;
+    if (!mods_merge::read_file(argv[2], data) || !mods_merge::read_file(argv[3], table) || !mods_merge::read_file(argv[4], now_text))
+        return 2;
+    std::map<std::string, int> now;
+    for (const auto& [number, id] : mods_merge::map_table(now_text)) now[id] = number;
+    const auto number_now = [&](const std::string& id) {
+        const auto it = now.find(id);
+        return it == now.end() ? -1 : it->second;
+    };
+    std::vector<mods_merge::NamedPlain> named;
+    std::vector<mods_merge::PlainNumber> left;
+    const std::string out = mods_merge::name_plain_numbers(data, mods_merge::map_table(table), number_now, &named, &left);
+    unsigned long error = 0;
+    if (!named.empty() && !mods_merge::replace_file(argv[2], out, error)) std::printf("not written %lu\n", error);
+    for (const auto& n : named) std::printf("named %d %d %s %d\n", n.line, n.number, n.id.c_str(), n.now);
+    for (const auto& p : left) std::printf("left %d %d\n", p.line, p.number);
     return 0;
 }
 
@@ -155,11 +182,13 @@ int zips_main(char** argv) {
     const mods_zips::Result r = mods_zips::take(game, copy_map);
     for (const std::string& line : r.lines) std::printf("%s\n", line.c_str());
     std::printf("not taken %u\n", static_cast<unsigned>(r.not_taken));
+    if (r.moves_retried) std::fprintf(stderr, "moves retried %u\n", static_cast<unsigned>(r.moves_retried));   // 629, not in the compared lines
     return 0;
 }
 
 int main(int argc, char** argv) {
     if (argc == 3 && std::string(argv[1]) == "--plain-numbers") return plain_numbers_main(argv);
+    if (argc == 5 && std::string(argv[1]) == "--name-plain") return name_plain_main(argv);
     if (argc == 3 && std::string(argv[1]) == "--zips") return zips_main(argv);
     if (argc == 4 && std::string(argv[1]) == "--scripts") return scripts_main(argv);
     if (argc == 6 && std::string(argv[1]) == "--level") return level_main(argv);
@@ -195,6 +224,8 @@ int main(int argc, char** argv) {
     const std::string res_path = argv[1];   // the game's own pictures are beside its objects.res
     const size_t slash = res_path.find_last_of("\\/");
     const std::string game = slash == std::string::npos ? "." : res_path.substr(0, slash);
+    std::vector<int> game_objects;   // 606: the game's own types, before the mods' are added
+    for (const mods_merge::Object& ob : res.objects) game_objects.push_back(ob.nvid);
     const std::vector<mods_merge::ModResult> results = mods_merge::apply_mods(res, sources, numbers, &order, game, version);
     for (const auto& r : results) {
         std::printf("%s: %s\n", r.folder.c_str(), r.line.c_str());
@@ -208,12 +239,32 @@ int main(int argc, char** argv) {
                 for (const auto& [name, n] : r.objects) std::printf(" %s=%d", name.c_str(), n);
                 std::printf("\n");
             }
+    {   // 606: the mods in use numbered as a fresh merge numbers them
+        std::string off;
+        const bool plain = mods_merge::plain_numbering(results, order, game_objects, &off);
+        std::printf("numbering %s%s\n", plain ? "plain" : "not plain: ", off.c_str());
+    }
     for (const std::string& folder : order)   // the JSON things' palette rows and names
         for (const auto& r : results)
             if (r.folder == folder) {
                 for (const auto& p : r.palette) std::printf("palette %s: %s '%s' %d\n", folder.c_str(), p.id.c_str(), p.group.c_str(), p.army);
                 for (const auto& n : r.names) std::printf("name %s: %s %s %s\n", folder.c_str(), n.id.c_str(), n.lang.c_str(), n.text.c_str());
             }
+    for (const mods_merge::Object& ob : res.objects)   // each new type's countsAs (578), by its number
+        if (ob.nvid >= mods_merge::POOL_FIRST)
+            if (const int as = mods_merge::counts_as_of(ob)) std::printf("counts %d %d\n", ob.nvid, as);
+    std::map<int, std::string> damage;   // each type's damageVs (587), by its number
+    for (const mods_merge::Object& ob : res.objects) {
+        const auto v = ob.own.find("damageVs");
+        if (v != ob.own.end() && !v->second.empty()) damage[ob.nvid] = mods_merge::damage_vs_text(v->second);
+    }
+    for (const auto& [nvid, text] : damage) std::printf("damage %d %s\n", nvid, text.c_str());
+    std::map<int, std::string> colour;   // each type's colour (591), by its number
+    for (const mods_merge::Object& ob : res.objects) {
+        const auto v = ob.own.find("colour");
+        if (v != ob.own.end() && !v->second.empty()) colour[ob.nvid] = mods_merge::colour_text(v->second);
+    }
+    for (const auto& [nvid, text] : colour) std::printf("colour %d %s\n", nvid, text.c_str());
     if (!order.empty()) {
         const std::string out = mods_merge::write_res(res);
         FILE* f = std::fopen(argv[3], "wb");

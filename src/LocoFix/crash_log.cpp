@@ -15,7 +15,8 @@
 // filter, which World_Construct sets (SetUnhandledExceptionFilter through the exe's import, replaced here
 // with ours: the engine's filter is called in turn, as before). That filter writes CRASH_LINE first, so the
 // next start knows the run crashed (locofix.cpp keeps its log as LocoFix-crash.log; report.cpp offers a
-// problem report once).
+// problem report once). A C++ std::bad_alloc gets a line of its own under it: out of memory, with the address space
+// used and the largest free block.
 #include "patch.h"
 
 #include <cstdio>
@@ -112,15 +113,56 @@ LONG CALLBACK log_exception(EXCEPTION_POINTERS* e) {
     return EXCEPTION_CONTINUE_SEARCH;
 }
 
+// A C++ exception (MSVC's code 0xE06D7363) that can be caught as std::bad_alloc: `new` found no block of the size asked.
+// Its record holds the thrown object's ThrowInfo (32-bit: plain pointers), whose list of the types it may be caught as
+// names each type's decorated name. Read under __try: a record that is not what it says gives false.
+bool is_bad_alloc(const EXCEPTION_RECORD* r) {
+    constexpr DWORD CPP_EXCEPTION = 0xE06D7363;
+    if (r->ExceptionCode != CPP_EXCEPTION || r->NumberParameters < 3 || !r->ExceptionInformation[2]) return false;
+    __try {
+        const auto* throw_info = reinterpret_cast<const uint8_t*>(r->ExceptionInformation[2]);
+        const auto* types = *reinterpret_cast<const uint8_t* const*>(throw_info + 12);   // pCatchableTypeArray
+        const int count = *reinterpret_cast<const int*>(types);
+        for (int i = 0; i < count && i < 16; ++i) {
+            const auto* type = reinterpret_cast<const uint8_t* const*>(types + 4)[i];   // CatchableType
+            const auto* descriptor = *reinterpret_cast<const uint8_t* const*>(type + 4);   // TypeDescriptor
+            if (std::strcmp(reinterpret_cast<const char*>(descriptor + 8), ".?AVbad_alloc@std@@") == 0) return true;
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+    return false;
+}
+
+// The address space as the crash leaves it: how much of it is used, and the largest free block (a block of that size
+// is the most one allocation can still get).
+void log_out_of_memory() {
+    MEMORYSTATUSEX status = {};
+    status.dwLength = sizeof status;
+    GlobalMemoryStatusEx(&status);
+    SIZE_T largest = 0;
+    MEMORY_BASIC_INFORMATION m;
+    for (uintptr_t a = 0x10000; VirtualQuery(reinterpret_cast<void*>(a), &m, sizeof m) && m.RegionSize;) {
+        if (m.State == MEM_FREE && m.RegionSize > largest) largest = m.RegionSize;
+        const uintptr_t next = reinterpret_cast<uintptr_t>(m.BaseAddress) + m.RegionSize;
+        if (next <= a) break;
+        a = next;
+    }
+    const double mb = 1024.0 * 1024.0;
+    patch::log("crash: out of memory (std::bad_alloc) - address space used %.0f of %.0f MB, the largest free block %.0f MB",
+               (status.ullTotalVirtual - status.ullAvailVirtual) / mb, status.ullTotalVirtual / mb, largest / mb);
+}
+
 LPTOP_LEVEL_EXCEPTION_FILTER g_engine_filter = nullptr;   // the one the game set (World_Construct)
 using SetFilter_t = LPTOP_LEVEL_EXCEPTION_FILTER(WINAPI*)(LPTOP_LEVEL_EXCEPTION_FILTER);
 SetFilter_t g_set_filter = nullptr;
 
 LONG WINAPI last_chance(EXCEPTION_POINTERS* e) {
     static LONG once = 0;
-    if (InterlockedExchange(&once, 1) == 0)
+    if (InterlockedExchange(&once, 1) == 0) {
         patch::log("%s (exception %08lX at %08X)", CRASH_LINE, static_cast<unsigned long>(e->ExceptionRecord->ExceptionCode),
                    static_cast<unsigned>(reinterpret_cast<uintptr_t>(e->ExceptionRecord->ExceptionAddress)));
+        if (is_bad_alloc(e->ExceptionRecord)) log_out_of_memory();
+    }
     return g_engine_filter ? g_engine_filter(e) : EXCEPTION_CONTINUE_SEARCH;
 }
 

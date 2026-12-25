@@ -9,14 +9,13 @@
 5 src/LocoFix/army_colours.cpp
 5 src/LocoFix/depot_rows.cpp
 3 src/LocoFix/determinism.cpp
-2 src/LocoFix/editor.cpp
+1 src/LocoFix/editor.cpp
 7 src/LocoFix/editor_arrivals.cpp
 60 src/LocoFix/editor_edit.cpp
 8 src/LocoFix/editor_factory.cpp
 22 src/LocoFix/editor_mission.cpp
 3 src/LocoFix/editor_mission.h
 4 src/LocoFix/editor_panel.cpp
-1 src/LocoFix/editor_vid_colour.cpp
 3 src/LocoFix/minimap.cpp
 2 src/LocoFix/mods.cpp
 2 src/LocoFix/mods_merge.h
@@ -24,7 +23,7 @@
 1 src/LocoFix/own_army.cpp
 2 src/LocoFix/repair_choice.cpp
 1 src/LocoFix/unit_limit.cpp
-5 built/maps/script/ai_default_event.lgc
+3 built/maps/script/ai_default_event.lgc
 8 built/maps/script/ai_default_event_inherit.lgc
 24 built/maps/script/ai_events.lgc
 6 built/maps/script/ai_functions.lgc

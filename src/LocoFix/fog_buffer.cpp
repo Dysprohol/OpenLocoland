@@ -30,6 +30,11 @@
 // window while a mission runs; it asks for a texture that covers it before the first frame
 // (fog_buffer_cover), and the bigger one is kept for the rest of the run.
 #include "patch.h"
+#include "fog_strength.h"
+#include <algorithm>
+#include <vector>
+
+extern uint8_t* g_fog_region;   // region_pulse.cpp: the region Region_Draw is drawing
 
 namespace {
 
@@ -41,6 +46,7 @@ constexpr uintptr_t TEXTURE_SET_PALETTE = 0x415fc0; // Texture_SetPalette(uint e
 constexpr uintptr_t CRT_NEW = 0x456b11;
 constexpr size_t G_SCREEN_W = 0x20c, G_SCREEN_H = 0x210, G_GRAY_TEXTURE = 0xbd4;
 constexpr size_t T_SURFACE = 0x04, T_FORMAT = 0x08, T_WIDTH = 0x0c, T_HEIGHT = 0x10;
+constexpr size_t RG_FLAGS = 0x7c, RG_HIGH = 0x80, RG_LOW = 0x84;   // a region's (Region_InitFog)
 constexpr size_t TEXTURE_SIZE = 0x1c;
 constexpr int FORMAT_P8 = 0x29;
 constexpr int ORIGINAL = 0x100;
@@ -135,10 +141,25 @@ uint8_t* buffer_for(uint8_t* g, const char* what) {
     return nullptr;
 }
 
+// A fog's strength (fog_strength.h, changes.md 572). Graphics_DrawFog's arguments: the rectangle (a-d), low (e) and high
+// (f) in levels, the colour (h, by value), the region's fog table (i: Region_InitFog's (high - low) * 8 + 1 grey values,
+// 0 at the fog's top rising evenly to 255 - a texture index in P8, else that grey of the 16-bit table at Graphics+8), the
+// top (j) and the look (k). It writes the mask - the table's value in the fade, 255 (P8) or the table's last (16-bit) below
+// it - and draws it with source = mask x colour, blended ONE (LIGHTENS) or ZERO (DARKENS) with INVSRCCOLOR: so the colour
+// scaled scales what the fog adds or takes away (0 .. 100 %: from nothing to the missions' fog).
+uint32_t scaled_colour(uint32_t colour, double s) {
+    auto ch = [s](uint32_t v) { return static_cast<uint32_t>(v * s + 0.5); };
+    return (colour & 0xff000000u) | ch(colour >> 16 & 0xff) << 16 | ch(colour >> 8 & 0xff) << 8 | ch(colour & 0xff);
+}
+
 void __fastcall draw_fog(uint8_t* g, void* edx, uint32_t a, uint32_t b, uint32_t c, uint32_t d, uint32_t e,
                          uint32_t f, uint32_t h, uint32_t i, uint32_t j, uint32_t k) {
     uint8_t* buffer = buffer_for(g, "fog");
     if (!buffer) return;
+    if (g_fog_region && i) {
+        const double percent = fog_strength::drawn_percent(at<uint32_t>(g_fog_region, RG_FLAGS));
+        if (percent < 100) h = scaled_colour(h, percent / 100.0);
+    }
     uint8_t* gray = at<uint8_t*>(g, G_GRAY_TEXTURE);
     at<uint8_t*>(g, G_GRAY_TEXTURE) = buffer;
     g_fog_original(g, edx, a, b, c, d, e, f, h, i, j, k);

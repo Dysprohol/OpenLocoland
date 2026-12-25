@@ -1,0 +1,15 @@
+{
+  "chunks": [
+    "HEAD",
+    "SURF",
+    "DATA"
+  ],
+  "imageFlags": "0x35",
+  "frameSpeed": 72,
+  "frameCount": 1,
+  "width": 3072,
+  "height": 2304,
+  "kind": "texture",
+  "textures": 108,
+  "ground": true
+}

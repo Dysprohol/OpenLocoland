@@ -388,6 +388,24 @@ inline bool engine_links(const Rail& a, int i, const Rail& b) {
     return false;
 }
 
+// Whether a link of rail a's point at end i with a point of rail b holds in either order of laying them: the two
+// points are one for the engine (within 1 px, RailMap_FindDot) or each one's look-out finds the other's point. A
+// link only a's look-out makes exists only while a is laid after b (an end on a curve's centre) - the engine's save
+// writes the rails in the reverse of the order a load laid them, which the editor turns back (553).
+inline bool links_both_ways(const Rail& a, int i, const Rail& b) {
+    for (int k = 0; k < 2; ++k) {
+        if (height_of(b, k) != height_of(a, i)) continue;
+        int pax, pay, pbx, pby, lax, lay, lbx, lby;
+        engine_point(a, i, 0.25, pax, pay);
+        engine_point(b, k, 0.25, pbx, pby);
+        if (std::abs(pax - pbx) < 2 && std::abs(pay - pby) < 2) return true;
+        engine_point(a, i, 0.75, lax, lay);
+        engine_point(b, k, 0.75, lbx, lby);
+        if (std::abs(lax - pbx) < 2 && std::abs(lay - pby) < 2 && std::abs(lbx - pax) < 2 && std::abs(lby - pay) < 2) return true;
+    }
+    return false;
+}
+
 // The rails by their centres in square cells of BUCKET px (the review of 2026-11-12, finding 3: track_report
 // asked every rail at every joint, O(rails^2) - 1.7 s for 16660 rails). What can matter at a joint p lies within
 // 90 px of it: a rail ending there (its centre 43.4 px off at most), one the engine links within 2 px through
@@ -470,10 +488,17 @@ inline End end_state(const std::vector<Rail>& rails, Point p, Vec end, int z, in
 }
 
 // One place of a map's track to look at (track_report).
-enum class Joint { Twice, Links, Heights, Sharp, DeadEnd, Near, Loose };
+// Middle is no fault (network_report): a rail end where no other rail ends, linked on into another rail's point - a
+// branch off the middle of a rail, which the engine takes as a switch there.
+// OneSided is a notice too: such an end linked only by its own look-out (links_both_ways) - joined in one order of the
+// map's rails, a near miss in the other; the editor's save keeps the order (553, F77), so it holds until a rail is
+// put back or laid again.
+enum class Joint { Twice, Links, Heights, Sharp, DeadEnd, Near, Loose, Middle, OneSided };
 
 inline const char* joint_code(Joint j) {
     switch (j) {
+    case Joint::Middle: return "middle";
+    case Joint::OneSided: return "onesided";
     case Joint::Twice: return "twice";
     case Joint::Links: return "links";
     case Joint::Heights: return "heights";

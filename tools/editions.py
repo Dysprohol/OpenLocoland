@@ -31,7 +31,7 @@ are the score tables (hiscores) of a disc's install - the player's; the depots s
 reports for each of our patches whether it is placed at its line numbers, shifted, or cannot be
 placed (patch_text), builds the game with build.py into build\editions\<code>\game - without
 --skip-verify first, and with it when that is refused - and with --run starts it with
-tools\test_game.ps1: to the main menu (the intro), and POLIGON with its Esc menu when LocoFix is
+tools\test_game.ps1: to the main menu (the intro), and SANDBOX (maps\SANDBOX) with its Esc menu when LocoFix is
 loaded (the Steam exe), each time looking for LOGIC errors in error.log. A table ends it.
 """
 import argparse
@@ -432,7 +432,7 @@ def error_kinds(log):
 
 def check(selected, run, captured, store=STORE):
     all_codes = codes()
-    rows = [("edition", "exe", "patches", "build", "menu", "POLIGON", "LOGIC", "errors")]
+    rows = [("edition", "exe", "patches", "build", "menu", "SANDBOX", "LOGIC", "errors")]
     for code in selected or all_codes:
         if code not in all_codes:
             print(f"== {code}: no manifest (capture it first)")
@@ -481,8 +481,8 @@ def check(selected, run, captured, store=STORE):
             logic_lines = [l for l in error_log.splitlines() if "LOGIC" in l]
             inactive = "inactive" in locofix_log or not locofix_log
             if steam_exe:
-                out2, error_log2, _ = run_test(game, "poligon", ["-Map", r"maps\sandbox\sandbox.map", "-Steps", "27@3"])
-                poligon = "ok" if "sandbox.map" in error_log2 and "Closed normally" in out2 else "FAILED"
+                out2, error_log2, _ = run_test(game, "poligon", ["-Map", r"maps\SANDBOX\SANDBOX.map", "-Steps", "27@3"])
+                poligon = "ok" if "sandbox.map" in error_log2.lower() and "Closed normally" in out2 else "FAILED"
                 logic_lines += [l for l in error_log2.splitlines() if "LOGIC" in l]
             else:
                 poligon = "n/a (no LocoFix)" if inactive else "LocoFix active?!"
@@ -490,7 +490,7 @@ def check(selected, run, captured, store=STORE):
             count, kinds = error_kinds(error_log)
             ours = {s: error_log.count(s) for s in AS_IS_ERRORS if s in error_log}
             errors = str(count) + (" (" + ", ".join(f"{s} {n}" for s, n in ours.items()) + ")" if ours else "")
-            print(f"  menu: {menu}, POLIGON: {poligon}, LOGIC: {logic}, !!!ERROR lines of the menu's run: {errors}")
+            print(f"  menu: {menu}, SANDBOX: {poligon}, LOGIC: {logic}, !!!ERROR lines of the menu's run: {errors}")
             for n, kind in kinds[:5]:
                 print(f"    {n:5d}  {kind}")
         rows.append((code, exe_text(files), summary, build_state, menu, poligon, logic, errors))

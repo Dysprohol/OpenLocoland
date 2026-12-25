@@ -280,5 +280,224 @@ CaptorNearest(int flags,int x,int y,int r)
     }
   return best;
 }
+#ifdef MOD_BASES
+// The mods' new types in the game's lists of constants.lgc (578, docs/dev/mods.md "What a new type counts as"): a type
+// that counts as one of a list's types (GetVid(nvid,VID_BASE): its countsAs, or its role) goes in after them - a
+// side's units for a won or lost level (ARMY0_NVID_ARRAY, ARMY1_NVID_ARRAY: NoArmyUnits, PlayerUnits, UnitStands'
+// guns), the points and the end table (SCORE_NVID_ARRAY, with the weight of the type it counts as), the hit points by
+// difficulty (DIFF_NVID_ARRAY). A mod's car that counts as nothing (no base) goes into both sides' lists, as
+// UnitStands counts every car. Run by InitDefault at each level's start, from the game's part of each list again.
+// GetVid's own counts stay each type's own. Compiled only when a mod in use has new types (MOD_BASES, mod_bases.lgc):
+// a level without them is the same bytecode as before.
+#define MOD_VID_FIRST 1300
+#define MOD_LIST_LAST 95   // the lists' room is 96 (constants.lgc): the last one stays 0
+#define MOD_TYPES 748       // every new type's number, 1300 to 2047 (the mods' room: MODDING.md "A limit on numbers")
+// the new types with a base, for ArmyVidBase (below): the type and the game's type it counts as - room for every new
+// type, not only for the 95 of the lists: a locomotive with a higher number than 95 based guns and looks is still found
+int mod_base_vid[748];
+int mod_base_of[748];
+int mod_base_n=0;
+// The hit points by difficulty (608): InitDefault, and a match's PvpInit after it, rescale the hit points of the map's
+// objects of DIFF_NVID_ARRAY's types already there (ArmiesHpCoeff, SetHpCoeff) - the game's Vid_SetHpCoeff
+// (0x44e4c0) as hp * maxHpArmy (the new one) * 16 / the one before, in a signed 32-bit number: past it the hit points
+// come out broken and the object is gone in the level's first second. Whether a type of m hit points goes through
+// one rescale from the percent `before` (its hp then) to `after` - the same test as mod_lists.h rescale_fits. The
+// script's && and || do not stop at their first answer: each division is reached only after its zero is ruled out.
+ModHpRescaleFits(int m,int before,int after)
+{
+  int a,b;
+  if( m<=0 || before<=0 || after<=0 )
+    return 1;
+  if( m>2147483647/before || m>2147483647/after )
+    return 0;
+  a=m*before/100;
+  b=m*after/100;
+  if( a<=0 || b<=0 )
+    return 1;
+  return a<=134217727/b;
+}
+ModLists()
+{
+  int v,b,i,j,k,o,n,left,a0,a1,sc,df,h,most,hard;
+  string s;
+  mod_base_n=0;
+  // the largest percent of the difficulty's hit points, and of the hard one a match gives (PvpInit): a type left out
+  // of DIFF_NVID_ARRAY for its hit points keeps its own at every difficulty (608; logs\mods.txt says it too)
+  most=DIFF_EASY_ARMY0;
+  if( DIFF_EASY_ARMY1>most )
+    most=DIFF_EASY_ARMY1;
+  if( DIFF_NORMAL_ARMY0>most )
+    most=DIFF_NORMAL_ARMY0;
+  if( DIFF_NORMAL_ARMY1>most )
+    most=DIFF_NORMAL_ARMY1;
+  hard=DIFF_HARD_ARMY0;
+  if( DIFF_HARD_ARMY1>hard )
+    hard=DIFF_HARD_ARMY1;
+  if( hard>most )
+    most=hard;
+  a0=0;
+  while( ARMY0_NVID_ARRAY[a0] && ARMY0_NVID_ARRAY[a0]<MOD_VID_FIRST )
+    a0++;
+  ARMY0_NVID_ARRAY[a0]=0;
+  a1=0;
+  while( ARMY1_NVID_ARRAY[a1] && ARMY1_NVID_ARRAY[a1]<MOD_VID_FIRST )
+    a1++;
+  ARMY1_NVID_ARRAY[a1]=0;
+  sc=0;
+  while( SCORE_NVID_ARRAY[sc] && SCORE_NVID_ARRAY[sc]<MOD_VID_FIRST )
+    sc++;
+  SCORE_NVID_ARRAY[sc]=0;
+  SCORE_NVID_WEIGHT_ARRAY[sc]=0;
+  df=0;
+  while( DIFF_NVID_ARRAY[df] && DIFF_NVID_ARRAY[df]<MOD_VID_FIRST )
+    df++;
+  DIFF_NVID_ARRAY[df]=0;
+  n=0;
+  left=0;
+  for( v=MOD_VID_FIRST; v<MOD_VID_FIRST+MOD_TYPES; v++ )
+  {
+    b=GetVid(v,VID_BASE);
+    if( b>0 && mod_base_n<MOD_TYPES )
+    {
+      mod_base_vid[mod_base_n]=v;
+      mod_base_of[mod_base_n]=b;
+      mod_base_n++;
+    }
+    k=0;
+    j=-1;
+    h=0;
+    // b -1: no type of that number (car_base) - the engine's GetVid is asked only about a type: it logs "Invalid nvid"
+    // for any other number, and && here does not stop at its first false (744 lines a level start, 607)
+    if( b==0 )
+      if( GetVid(v,VID_CLASS)==B_ENGINE )
+        k=3;
+    if( b>0 )
+    {
+      for( i=0; ARMY0_NVID_ARRAY[i] && ARMY0_NVID_ARRAY[i]<MOD_VID_FIRST; i++ )
+        if( ARMY0_NVID_ARRAY[i]==b )
+          k=k|1;
+      for( i=0; ARMY1_NVID_ARRAY[i] && ARMY1_NVID_ARRAY[i]<MOD_VID_FIRST; i++ )
+        if( ARMY1_NVID_ARRAY[i]==b )
+          k=k|2;
+      for( i=0; DIFF_NVID_ARRAY[i] && DIFF_NVID_ARRAY[i]<MOD_VID_FIRST; i++ )
+        if( DIFF_NVID_ARRAY[i]==b )
+          k=k|4;
+      for( i=0; SCORE_NVID_ARRAY[i] && SCORE_NVID_ARRAY[i]<MOD_VID_FIRST; i++ )
+        if( SCORE_NVID_ARRAY[i]==b )
+        {
+          j=i;
+          k=k|8;
+        }
+      if( k&4 )
+        if( !ModHpRescaleFits(GetVid(v,VID_MAXHP),100,most) || !ModHpRescaleFits(GetVid(v,VID_MAXHP),most,hard) )
+        {
+          k=k-4;
+          h=1;
+        }
+    }
+    // each list stops at its room's end (MOD_LIST_LAST): nothing is written past it, the type is left out of that
+    // list and said (logs\mods.txt says it too: mod_lists.h)
+    o=0;
+    if( k&1 )
+    {
+      if( a0<MOD_LIST_LAST )
+      {
+        ARMY0_NVID_ARRAY[a0]=v;
+        a0++;
+        ARMY0_NVID_ARRAY[a0]=0;
+      }
+      else
+        o=o|1;
+    }
+    if( k&2 )
+    {
+      if( a1<MOD_LIST_LAST )
+      {
+        ARMY1_NVID_ARRAY[a1]=v;
+        a1++;
+        ARMY1_NVID_ARRAY[a1]=0;
+      }
+      else
+        o=o|2;
+    }
+    if( k&4 )
+    {
+      if( df<MOD_LIST_LAST )
+      {
+        DIFF_NVID_ARRAY[df]=v;
+        df++;
+        DIFF_NVID_ARRAY[df]=0;
+      }
+      else
+        o=o|4;
+    }
+    if( k&8 )
+    {
+      if( sc<MOD_LIST_LAST )
+      {
+        SCORE_NVID_ARRAY[sc]=v;
+        SCORE_NVID_WEIGHT_ARRAY[sc]=SCORE_NVID_WEIGHT_ARRAY[j];
+        sc++;
+        SCORE_NVID_ARRAY[sc]=0;
+        SCORE_NVID_WEIGHT_ARRAY[sc]=0;
+      }
+      else
+        o=o|8;
+    }
+    if( k )
+    {
+      n++;
+      s="";
+      if( k&1 )
+        s=s+" player";
+      if( k&2 )
+        s=s+" enemy";
+      if( k&4 )
+        s=s+" difficulty";
+      if( k&8 )
+        s=s+" points";
+      if( o )
+      {
+        left++;
+        s=s+"; NO ROOM in:";
+        if( o&1 )
+          s=s+" player";
+        if( o&2 )
+          s=s+" enemy";
+        if( o&4 )
+          s=s+" difficulty";
+        if( o&8 )
+          s=s+" points";
+      }
+      Log("MODS: VID "+itoa(v)+" counts as "+itoa(b)+" in the game's lists:"+s);
+    }
+    if( h )
+      Log("MODS: VID "+itoa(v)+" left out of the difficulty's list: its maxHp "+itoa(GetVid(v,VID_MAXHP))+" is past the game's rescale of hit points ("+itoa(most)+" %)");
+  }
+  if( n )
+    Log("MODS: "+itoa(n)+" new type(s) in the game's lists (VID_BASE), "+itoa(left)+" left out of a full list");
+  return n;
+}
+#endif
+// ArmyVidBase(nvid,army): how many objects of a game type an army has, the mods' new types that count as it
+// included (GetVid(v,VID_BASE), filled by ModLists at the level's start) - for the questions "has the player a
+// train" of the editor's arrivals and of the template's reinforcement, so a mod's locomotive is the player's train.
+// Not for the lists' walkers (NoArmyUnits, PlayerUnits, PvpUnits): the lists hold the new types already, and
+// ArmyVid there counts each type once. Without mods' new types it is ArmyVid.
+// ARMY_VID_BASE: this file has ArmyVidBase. The editor's runner and the template's reinforcement ask for it (#ifdef), so
+// a map saved by this game's editor still compiles in v0.2.15-beta.4, which has no ArmyVidBase (there its trains are the
+// game's types alone, as that game's editor wrote).
+#define ARMY_VID_BASE 1
+ArmyVidBase(int nvid,int army)
+{
+  int n,i;
+  n=ArmyVid(nvid,army);
+#ifdef MOD_BASES
+  for( i=0; i<mod_base_n; i++ )
+    if( mod_base_of[i]==nvid )
+      n=n+GetVid(mod_base_vid[i],VID_COUNT0+army);   // not a role: the engine's count of each army, as ArmyVid's
+#endif
+  return n;
+}
 // (A file of its own must end with a declaration: the compiler reads one after the last directive.)
 int option_armies=1;

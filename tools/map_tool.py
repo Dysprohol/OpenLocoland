@@ -623,7 +623,8 @@ def unpack_map(path, folder, objects_res=None):
 
 # The runner of the arrivals: the block "// <editor arrivals>" of a mission script, as the map
 # editor writes it (ARRIVALS_RUNNER of src/LocoFix/editor_mission.cpp without its CARGO lines, which only a map whose
-# car to bring leaves its cargo gets - keep the two the same).
+# car to bring leaves its cargo gets, and without its FIRES lines, which only a map with a train firing at a point gets
+# (NOFIRES' in their place) - keep the two the same).
 ARRIVALS_RUNNER = r"""// ArrivalsTact() brings the trains of the arrays arrival_*[] (the settings' block above), once a
 // second: a wave comes when its time is there (the first after arrival_first s, the next ones
 // arrival_every s after the one before, arrival_times of them or without end) and its condition
@@ -646,7 +647,7 @@ extern RemoveCar(int unit) 218;
 extern EntryTrain(int x,int y,int reach) 150;
 ArrivalTrains(int army)
 {
-  return ArmyVid(5,army)+ArmyVid(10,army)+ArmyVid(97,army);
+  return ArmyVidBase(5,army)+ArmyVidBase(10,army)+ArmyVidBase(97,army);
 }
 // MissionIf(c,n): the condition c (the editor's list: 1 the player has no train, 2 fewer than n,
 // 3 fewer units than n, 4 no factory, 5 a neutral factory stands, 6 the enemy has fewer trains than
@@ -666,7 +667,13 @@ MissionIf(int c,int n)
   if( c==5 )
     return NobodysVid(102)>0;
   if( c==6 )
-    return FoesVid(5)+FoesVid(10)+FoesVid(97)<n;
+  {
+    m=0;
+    for( k=0; k<ARMIES; k++ )
+      if( ArmyIsFoe(PlayerArmy(0),k) )
+        m=m+ArrivalTrains(k);
+    return m<n;
+  }
   if( c==7 )
   {
     m=0;
@@ -680,7 +687,7 @@ MissionIf(int c,int n)
   if( c==9 )
     return ArrivalTrains(PlayerArmy(0))==0 && NobodysVid(102)>0;
   if( c==10 )
-    return PlayerVid(5)+PlayerVid(10)==0 && PlayerVid(102)>0;
+    return ArmyVidBase(5,PlayerArmy(0))+ArmyVidBase(10,PlayerArmy(0))==0 && PlayerVid(102)>0;
   if( c==11 )
     return ArrivalTrains(PlayerArmy(0))>n;
   return 1;
@@ -2997,8 +3004,8 @@ main()
       // The mission goes here: change script_status, print messages.
       if( OneTimeIn5Second() )
       {
-        // the next reinforcement wave when the player's train is gone and the depot stands
-        if( (GetVid(5,VID_COUNT0)+GetVid(10,VID_COUNT0))==0 && GetVid(102,VID_COUNT0) )
+        // the next reinforcement wave when the player's train is gone and the depot stands (a mod's locomotive is a train too: ArmyVidBase)
+        if( (ArmyVidBase(5,0)+ArmyVidBase(10,0))==0 && GetVid(102,VID_COUNT0) )
           AddReinforcement();
         // won when the enemy had units and has none left (NoArmyUnits counts them,
         // ARMY1_NVID_ARRAY of constants.lgc: the trains, the depot, the fort's guns) and no
@@ -3505,13 +3512,21 @@ def place_object(folder, nvid, x, y, objects_res=None, army=0, direction=0, z=No
                 print(f"note: {folder}: fort {nvid} at ({x}, {y}) is {nearest:.0f} px "
                       f"from the track (limit {FORT_TRACK_LIMIT} px) - a fort is a gate "
                       f"that stands on the track, the trains pass through it")
+    data = source["data"] if source else ""
+    if sprite_class == "ENGINE" or (not info and nvid in CAR_NVIDS):
+        # a car: on this map's rails, its data made from their points - another map's names points and cars this
+        # one has not, and the editor's next save of the map ends the game (car_on_rails)
+        cx, cy, z, direction, data = car_on_rails(model, x, y, direction)
+        if math.hypot(cx - x, cy - y) >= 1:
+            print(f"note: {folder}: car {nvid} put on the rails at ({cx:g}, {cy:g}), a train of its own")
+        x, y, z = f"{cx:g}", f"{cy:g}", f"{z:g}"   # written as the try-out map's trains are
     # ---------------------------------------------------------------------
     row = {"id": str(object_id), "nvid": str(nvid), "name": name, "x": str(x), "y": str(y),
            "z": str(z), "direction": str(direction), "army": str(army),
            "commands": "",
            "behave": source["behave"] if source else "",
            "items": items if items is not None else (source["items"] if source else ""),
-           "data": source["data"] if source else ""}
+           "data": data}
     model["objects"].append(row)
     save_map(model, folder)
     return row
@@ -3817,6 +3832,25 @@ def _engine_links(centre, end, z, rail):
     return False
 
 
+def _links_both_ways(rail, i, other):
+    """True when the link of `rail`'s end i with a point of `other` holds in either order of laying the two: the
+    points are one for the engine (within 1 px) or each one's look-out finds the other's point. A link only the
+    end's own look-out makes exists only while `rail` is laid after `other` - and a save writes the rails in the
+    reverse of the order a load laid them (src/LocoFix/rail_rules.h links_both_ways)."""
+    end = RAIL_ENDS[rail[2]][i]
+    pa, la = _engine_point(rail[:2], end, 0.25), _engine_point(rail[:2], end, 0.75)
+    for k, e in enumerate(RAIL_ENDS[other[2]]):
+        if other[3 + k] != rail[3 + i]:
+            continue
+        pb, lb = _engine_point(other[:2], e, 0.25), _engine_point(other[:2], e, 0.75)
+        if abs(pa[0] - pb[0]) < 2 and abs(pa[1] - pb[1]) < 2:
+            return True
+        if (abs(la[0] - pb[0]) < 2 and abs(la[1] - pb[1]) < 2
+                and abs(lb[0] - pa[0]) < 2 and abs(lb[1] - pa[1]) < 2):
+            return True
+    return False
+
+
 def rail_end_state(rails, point, end, z, self_index=None):
     """What the rail end `end` (its point at height z) at the joint `point` is for the trains,
     among `rails` (x, y, shape, z0, z1; `self_index` is that rail's index there, None for a rail
@@ -3919,9 +3953,29 @@ def track_problems(rails, report=None):
         elif kind == "sharp":
             texts.append((point, f"rail ends {end} at height {z}: every link on turns 45 degrees or more - trains "
                                  f"only turn round there (a V, or an end linked into a rail's side)"))
+        elif kind == "near" and value:
+            texts.append((point, f"the rail end {end} at height {z} stops at another rail's middle and does not link (a "
+                                 f"near miss) - delete that end's rail and lay it again: it then joins (a save by an older "
+                                 f"editor turned the rails' order round)"))
         elif kind == "near":
             texts.append((point, f"the rail end {end} at height {z} stops near another rail and does not link "
                                  f"(a near miss)"))
+    return texts
+
+
+def track_notices(report):
+    """The places of a network_report that are no fault, as texts: [(point, text), ...] - a rail end joining another
+    rail in its middle (the engine makes a switch there, trains pass), and one joined so only because of the order the
+    rails were laid in ("onesided": the editor's save keeps that order since 553, F77)."""
+    texts = []
+    for kind, point, end, z, value in report:
+        if kind == "middle":
+            texts.append((point, f"notice: the rail end {end} at height {z} joins another rail in its middle, not at an end - "
+                                 f"the game makes a switch there and trains pass"))
+        elif kind == "onesided":
+            texts.append((point, f"notice: the rail end {end} at height {z} joins another rail's middle only because of the "
+                                 f"order the rails were laid in - deleting and putting back the other rail, or a save by an "
+                                 f"editor older than this one, loses it; a join at a rail's end holds always"))
     return texts
 
 
@@ -4073,7 +4127,8 @@ def network_report(objects, loose=False):
     """track_report of rail objects (x, y, z, direction, nvid) in the map's order with the network's answer:
     an end with a way on is not listed, one without is listed with the look's reason, or - where the look
     took it for joined - as "deadend" (another rail ends there), "near" (none does) or "sharp" (links on,
-    all too sharp). The same as src/LocoFix/rail_net.h network_report (tools/test_rail_rules.py compares)."""
+    all too sharp) - and, no fault, "middle": a lone end with a way on, a branch off another rail's middle. The same
+    as src/LocoFix/rail_net.h network_report (tools/test_rail_rules.py compares)."""
     rails = [rail_of(x, y, z + RAIL_ALTITUDE_OF.get(nvid, RAIL_ALTITUDE) - RAIL_ALTITUDE, direction)
              for x, y, z, direction, nvid in objects]
     net, nodes = rail_network(objects)
@@ -4107,6 +4162,42 @@ def network_report(objects, loose=False):
         if key not in looked and way != "on":
             near = rail_reaches(rails, key[:2], key[2], key[3], first)
             out.append((rail_truthful("linked", way, keys_at[key[:2]] > 1, near), key[:2], key[2], key[3], None))
+    # a lone end (no other rail ends at its place) with a way on: linked into another rail's point, a branch off that
+    # rail's middle - the engine's switch there; a notice, never a fault (track_notices)
+    # - and no other rail end within 2 px: a joint a rail laid 1 px off makes is one point for the engine (RailMap_FindDot)
+    # - "middle" where the link holds in either order of the rails (_links_both_ways: a shared point); "onesided" where
+    # only the end's own look-out makes it (an end on a curve's centre): it holds only in this order of the rails, which
+    # the editor's save keeps since 553 (an older editor's save turned it round) - a notice too (track_notices)
+    for key, (way, first) in ends.items():
+        if way == "on" and keys_at[key[:2]] == 1 and not any(
+                q != key[:2] and abs(q[0] - key[0]) <= 2 and abs(q[1] - key[1]) <= 2 for q in keys_at):
+            rail = rails[first]
+            i = list(RAIL_ENDS[rail[2]]).index(key[2])
+            both = any(m != first and not (other[2] == rail[2] and abs(other[0] - rail[0]) < 1e-3
+                                           and abs(other[1] - rail[1]) < 1e-3)
+                       and _links_both_ways(rail, i, other) for m, other in enumerate(rails))
+            out.append(("middle" if both else "onesided", key[:2], key[2], key[3], None))
+    # a near miss a new laying of its rail would join (value 1): the end's own look-out finds another rail's point at
+    # its height - the link it made when that rail lay before it, lost when the order was turned round (a save by an
+    # editor before 553, F77); deleting the rail and laying it again joins it (rail_net.h the same)
+    for n, p in enumerate(out):
+        if p[0] != "near":
+            continue
+        kind, point, end, z, value = p
+        for m, rail in enumerate(rails):
+            for i, e in enumerate(RAIL_ENDS[rail[2]]):
+                at = (round(rail[0] + e[0] * hx, 3), round(rail[1] + e[1] * hy, 3))
+                if abs(at[0] - point[0]) >= 0.01 or abs(at[1] - point[1]) >= 0.01 or e != end or rail[3 + i] != z:
+                    continue
+                lx, ly = _engine_point(rail[:2], e, 0.75)
+                for q, other in enumerate(rails):
+                    if q == m or (other[2] == rail[2] and abs(other[0] - rail[0]) < 0.01 and abs(other[1] - rail[1]) < 0.01):
+                        continue
+                    for k, f in enumerate(RAIL_ENDS[other[2]]):
+                        px, py = _engine_point(other[:2], f, 0.25)
+                        if other[3 + k] == z and abs(px - lx) < 2 and abs(py - ly) < 2:
+                            value = 1
+        out[n] = (kind, point, end, z, value)
     out.sort(key=lambda p: (p[1], p[2], p[3], 0 if p[0] == "links" else 1))
     return twice + [p for p in out if p[0] != "loose" or loose]
 
@@ -4115,6 +4206,162 @@ def rail_objects(model, nvids=RAIL_ALTITUDE_OF):
     """(x, y, z, direction, nvid) of the map's rail objects of the VIDs `nvids`, in the map's order."""
     return [(float(row["x"]), float(row["y"]), float(row["z"]), parse_int(row["direction"]), parse_int(row["nvid"]))
             for row in model.get("objects", []) if parse_int(row["nvid"]) in nvids]
+
+
+# ---- cars on the rails ----
+# A car (the class ENGINE: the engines and the wagons) keeps in its data where its two ends stand: each a RailPos -
+# the rail point it left and the point its link goes to (x, y, z as shorts) and the distance << 16 - then the ids of
+# the cars in front of it and behind it (formats.md, engine.md "How the cars follow"). RailPos_Load (0x4354d0) finds
+# the points by those coordinates among the map's rail points; when none is there the end stands on no point, and
+# the editor's next save (RailPos_Save 0x435400, writing the point's x unchecked) ends the game. So a car's data is
+# never copied from another map: it is made from this map's own points (place_object; tools/tryout_map.py's trains).
+CAR_LENGTH = 48          # px along the rails a car takes (the try-out map's trains, POLIGON's)
+CAR_RAIL_LIMIT = 12      # px from a rail's way within which `place` puts a car on that rail
+# The game's own cars (objects.res class ENGINE), for a `place` without objects.res
+CAR_NVIDS = {5, 10, 15, 20, 25, 27, 30, 35, 45, 50, 55, 56, 60, 62, 75, 80, 82, 85, 90, 95, 97, 99, 351}
+
+
+def car_problems(model, nvids=None):
+    """What is wrong with the map's cars (VIDs `nvids`, CAR_NVIDS by default): [(id, nvid, what)] - an end whose
+    point or next point is not a rail point of the map (RailPos_Load leaves it on none and the editor's save ends
+    the game), the next point not linked to it, a car in front or behind that is not a car of the map."""
+    nvids = CAR_NVIDS if nvids is None else nvids
+    net, _nodes = rail_network(rail_objects(model))
+    where = {tuple(d[:3]): n for n, d in enumerate(net.dots)}
+    cars = {parse_int(r["id"]): r for r in model.get("objects", []) if parse_int(r["nvid"]) in nvids}
+    out = []
+    for cid, row in cars.items():
+        raw = bytes.fromhex(row.get("data") or "")
+        if len(raw) < 40:
+            out.append((cid, parse_int(row["nvid"]), f"data of {len(raw)} bytes, not a car's 40"))
+            continue
+        for k, end in ((0, "front"), (16, "rear")):
+            x0, y0, z0, x1, y1, z1, _dist = struct.unpack_from("<6hi", raw, k)
+            a, b = where.get((x0, y0, z0)), where.get((x1, y1, z1))
+            if a is None:
+                out.append((cid, parse_int(row["nvid"]), f"{end} end: no rail point at {x0},{y0},{z0}"))
+            elif b is None or not any(dot == b for dot, _dr in net.dots[a][3]):
+                out.append((cid, parse_int(row["nvid"]), f"{end} end: {x0},{y0},{z0} has no link to {x1},{y1},{z1}"))
+        ahead, behind = struct.unpack_from("<2I", raw, 32)
+        for other, side in ((ahead, "in front"), (behind, "behind")):
+            if other and other not in cars:
+                out.append((cid, parse_int(row["nvid"]), f"the car {side}, id {other}, is not a car of the map"))
+    return out
+
+
+def link_length(p, q):
+    """The engine's length of a rail link between two points (y counts 1.5)."""
+    return int(math.sqrt((q[0] - p[0]) ** 2 + (1.5 * (q[1] - p[1])) ** 2))
+
+
+def screen_dir(dx, dy):
+    """The game's direction (0 north, 64 east) of a way on the map (y counts 71/50 more, the lattice's)."""
+    return int(round(math.atan2(dx, -dy * 71 / 50) * 128 / math.pi)) % 256
+
+
+def train_cars(pts, count, way=1, start=None, front=None):
+    """`count` cars one behind the other on the rail points `pts` ((x, y, z) in the track's order; reversed when `way`
+    < 0): the first car's front at the distance `front` along them, or 10 px past the point nearest to `start`.
+    [(x, y, z, direction, front RailPos, rear RailPos)], the first car first; a RailPos is (point + next point,
+    distance)."""
+    if way < 0:
+        pts = pts[::-1]
+    cum = [0]
+    for p, q in zip(pts, pts[1:]):
+        cum.append(cum[-1] + link_length(p, q))
+    if front is None:
+        i0 = min(range(len(pts)), key=lambda i: (pts[i][0] - start[0]) ** 2 + (pts[i][1] - start[1]) ** 2)
+        front = cum[i0] + 10
+
+    def at(s):
+        for i in range(len(pts) - 1):
+            if cum[i] <= s <= cum[i + 1]:
+                t = (s - cum[i]) / max(1, cum[i + 1] - cum[i])
+                p, q = pts[i], pts[i + 1]
+                return tuple(p[j] + (q[j] - p[j]) * t for j in range(3))
+        raise DataError(f"a car would run off its track (at {start or pts[0][:2]})")
+
+    def pos_front(s):              # from the last point at or behind it, along the link ahead
+        i = max(k for k in range(len(pts) - 1) if cum[k] <= s)
+        return tuple(pts[i]) + tuple(pts[i + 1]), s - cum[i]
+
+    def pos_rear(s):               # from the first point at or ahead of it, along the link back
+        j = min(k for k in range(1, len(pts)) if cum[k] >= s)
+        return tuple(pts[j]) + tuple(pts[j - 1]), cum[j] - s
+    cars = []
+    for n in range(count):
+        f, r = front - CAR_LENGTH * n, front - CAR_LENGTH * (n + 1)
+        if r < 0:
+            raise DataError(f"the train at {start or pts[0][:2]} does not fit its track")
+        pf, pr = at(f), at(r)
+        cars.append(((pf[0] + pr[0]) / 2, (pf[1] + pr[1]) / 2, (pf[2] + pr[2]) / 2,
+                     screen_dir(pr[0] - pf[0], pr[1] - pf[1]) + 1, pos_front(f), pos_rear(r)))
+    return cars
+
+
+def car_data(front, rear, ahead=0, behind=0):
+    """A car's data (hex): its front and rear RailPos ((6 coordinates), distance) and the ids of the cars in front of
+    it and behind it (0: none)."""
+    (fp, fd), (rp, rd) = front, rear
+    data = struct.pack("<6hi", *fp, int(round(fd * 65536))) + struct.pack("<6hi", *rp, int(round(rd * 65536)))
+    return (data + struct.pack("<2I", ahead, behind)).hex()
+
+
+def car_on_rails(model, x, y, direction=0):
+    """A lone car put on the map's rails at (x, y): (x, y, z, direction, data) - on the rail whose way passes
+    nearest, within CAR_RAIL_LIMIT, turned of the two ways along it the one nearer to `direction`, its data made
+    from the map's own rail points and in no train (a train of one car). DataError off the rails."""
+    net, _nodes = rail_network(rail_objects(model))
+    dots = net.dots
+    best = None
+    for a, dot in enumerate(dots):
+        for b, _dr in dot[3]:
+            if a < b:
+                d = dist_point_to_segment(x, y, dot[0], dot[1], dots[b][0], dots[b][1])
+                if best is None or d < best[0]:
+                    best = (d, a, b)
+    if best is None:
+        raise DataError("a car (class ENGINE) stands on the rails and the map has none - lay track with `track` first")
+    if best[0] > CAR_RAIL_LIMIT:
+        raise DataError(f"({x:g}, {y:g}) is {best[0]:.0f} px from the nearest rail (at most {CAR_RAIL_LIMIT}): a car "
+                        f"(class ENGINE) stands on the rails - give a point on a track")
+    _d, a, b = best
+
+    def onward(prev, here, need):  # the points on from `here`, straight on (a turn under 0x20), `need` px at least
+        out, total = [], 0
+        while total < need:
+            arrival = next(dr for dot, dr in dots[prev][3] if dot == here)
+            on = [(min((arrival - dr) & 0xff, (dr - arrival) & 0xff), dot) for dot, dr in dots[here][3] if dot != prev]
+            on = [o for o in on if o[0] < 0x20]
+            if not on or min(on)[1] in out:
+                break
+            nxt = min(on)[1]
+            total += link_length(dots[here], dots[nxt])
+            out.append(nxt)
+            prev, here = here, nxt
+        return out
+    chain = list(reversed(onward(b, a, 2 * CAR_LENGTH))) + [a, b] + onward(a, b, 2 * CAR_LENGTH)
+    pts = [tuple(dots[n][:3]) for n in chain]
+    cum = [0]
+    for p, q in zip(pts, pts[1:]):
+        cum.append(cum[-1] + link_length(p, q))
+    i = chain.index(a)
+    (ax, ay), (bx, by) = dots[a][:2], dots[b][:2]
+    ln2 = (bx - ax) ** 2 + (by - ay) ** 2
+    t = min(1.0, max(0.0, ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / ln2)) if ln2 else 0.0
+    here = cum[i] + t * (cum[i + 1] - cum[i])
+    choices = []
+    for way in (1, -1):
+        s = here if way > 0 else cum[-1] - here
+        try:
+            (cx, cy, cz, cd, f, r), = train_cars(pts, 1, way=way, front=int(round(s + CAR_LENGTH / 2)))
+        except DataError:
+            continue
+        choices.append((min((cd - direction) & 0xff, (direction - cd) & 0xff), way, (cx, cy, cz, cd % 256, f, r)))
+    if not choices:
+        raise DataError(f"the track at ({x:g}, {y:g}) is shorter than a car ({CAR_LENGTH} px)")
+    cx, cy, cz, cd, f, r = min(choices)[2]
+    return cx, cy, cz, cd, car_data(f, r)
 
 
 # The rail kinds and how much lower their points stand than a plain rail's at the same z: the swamp
@@ -4132,17 +4379,21 @@ def every_rail(model):
     return rails
 
 
-def check_track(path, objects_res=None, nvid=None):
+def check_track(path, objects_res=None, nvid=None, notices=None):
     """map_tool.py check-track <map>: the track rules on every rail of a .map (or an unpacked
     folder) - of every kind, or of the VID `nvid` - with the network's answer (network_report: the
-    rails laid in the map's order, as loading lays them). Returns the problems (printed by main)."""
+    rails laid in the map's order, as loading lays them). Returns the problems (printed by main);
+    `notices`, a list, gets the places that are no fault (track_notices)."""
     if os.path.isdir(path):
         model = load_map(path)
     else:
         with open(path, "rb") as f:
             model = read_map(f.read(), object_info(objects_res or find_objects_res(path)))
     objects = rail_objects(model, RAIL_ALTITUDE_OF if nvid is None else (nvid,))
-    return track_problems(None, network_report(objects))
+    report = network_report(objects)
+    if notices is not None:
+        notices += track_notices(report)
+    return track_problems(None, report)
 
 
 # A grid cell more than this below the track height has the rail above it: the track leaves it.
@@ -4252,6 +4503,11 @@ def copy_objects(folder, source, nvid, objects_res=None):
     if "objects" not in model:
         raise DataError(f"{folder}: no objects")
     info = object_info(objects_res or find_objects_res(folder))
+    if info.get(nvid, ("", ""))[1] == "ENGINE" or (not info and nvid in CAR_NVIDS):
+        # the copies get new ids, so the cars' links to the cars of their trains would name others, and their ends
+        # name the other map's rail points (car_on_rails, 588)
+        raise DataError(f"{nvid} is a car (class ENGINE): its data names the source map's rail points and train - "
+                        f"put each car on this map's rails with `place` instead")
     other = read_map(open(source, "rb").read(), info)
     rows = [r for r in other.get("objects", []) if parse_int(r["nvid"]) == nvid]
     if not rows:
@@ -5066,11 +5322,12 @@ def main(argv):
             print(f"deleted {delete_objects(a.paths[0], int(a.paths[1]))} objects of nvid "
                   f"{a.paths[1]}")
         elif a.command == "check-track":
-            problems = check_track(a.paths[0], a.objects, a.rail)
-            for point, text in problems:
+            notices = []
+            problems = check_track(a.paths[0], a.objects, a.rail, notices)
+            for point, text in problems + notices:
                 print(f"{point[0]:g},{point[1]:g}: {text}")
-            print(f"{len(problems)} track problems")
-            return 1 if problems else 0
+            print(f"{len(problems)} track problems" + (f", {len(notices)} notices" if notices else ""))
+            sys.exit(1 if problems else 0)   # the notices do not count
         elif a.command == "track":
             points = []
             for text in a.paths[1:]:

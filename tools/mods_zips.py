@@ -10,6 +10,7 @@ the log's lines, then "not taken <n>".
 import os
 import shutil
 import sys
+import time
 import zlib
 import zipfile
 
@@ -118,7 +119,8 @@ def sizes_fit(method, packed, size):
 
 def scan(z, zf, zip_size=None):
     """The zip's mods and maps and their files; z.error when it is not taken at all (mods_zips.h scan)."""
-    infos = [i for i in zf.infolist() if not i.filename.endswith("/") and not i.filename.endswith("\\")]
+    # the names as the zip writes them (orig_filename: zipfile turns a '\\' into '/' on Windows), as mods_zips.h reads them
+    infos = [i for i in zf.infolist() if not i.orig_filename.endswith("/") and not i.orig_filename.endswith("\\")]
     packed_total = 0
     for i in infos:   # zip_read.cpp list_zip: no file's data far from its size, all of them in the zip once
         packed_total += i.compress_size
@@ -131,17 +133,17 @@ def scan(z, zf, zip_size=None):
     paths, total = [], 0
     for i in infos:
         if i.file_size > MAX_FILE:
-            z.error = "a file in it is bigger than 64 MB: " + i.filename
+            z.error = "a file in it is bigger than 64 MB: " + i.orig_filename
             return
         total += i.file_size
-        parts = split(i.filename)
+        parts = split(i.orig_filename)
         kinds = [name_part(p) for p in parts]
         if REFUSED in kinds:
-            z.error = "a file's name in it points outside its folder, to a drive or a device: " + i.filename
+            z.error = "a file's name in it points outside its folder, to a drive or a device: " + i.orig_filename
             return
-        if junk(i.filename):
+        if junk(i.orig_filename):
             continue
-        paths.append((i.filename, parts, SKIPPED in kinds))
+        paths.append((i.orig_filename, parts, SKIPPED in kinds))
     if total > MAX_TOTAL:
         z.error = "it unpacks to more than 200 MB"
         return
@@ -175,7 +177,7 @@ def scan(z, zf, zip_size=None):
             continue
         z.things.append(Thing(c[4], c[3], c[2]))
     for name, parts, skip in paths:
-        low = name.lower()
+        low = name.replace("\\", "/").lower()   # mods_zips.h slashed: a folder written with '\\' (Compress-Archive)
         owner = None
         for t in z.things:
             if low.startswith(t.prefix.lower()) and (owner is None or len(t.prefix) > len(owner.prefix)):
@@ -242,14 +244,29 @@ def free_name(folder, stem, ext):
     return name
 
 
+# mods_zips.h move_retrying (629): a move denied or in use - a file just written held a moment by a virus scanner or the
+# indexer - tried again, MOVE_TRIES tries MOVE_PAUSE_MS apart; MOVES_RETRIED counts the moves that needed more than one.
+MOVE_TRIES = 8
+MOVE_PAUSE_MS = 50
+MOVES_RETRIED = [0]
+
+
 def move(a, b):
-    try:
-        if os.path.exists(b):
-            return False
-        os.rename(a, b)
-        return True
-    except OSError:
+    if os.path.exists(b):
         return False
+    for k in range(1, MOVE_TRIES + 1):
+        try:
+            os.rename(a, b)
+            if k > 1:
+                MOVES_RETRIED[0] += 1
+            return True
+        except PermissionError:   # ERROR_ACCESS_DENIED (5) and ERROR_SHARING_VIOLATION (32)
+            if k == MOVE_TRIES:
+                return False
+            time.sleep(MOVE_PAUSE_MS / 1000)
+        except OSError:
+            return False
+    return False
 
 
 def take(game, take_map):
@@ -289,9 +306,9 @@ def take(game, take_map):
             data = {}
             try:
                 for i in zf.infolist():
-                    if i.filename in wanted and i.filename not in data:
-                        data[i.filename] = zf.read(i)
-                        if len(data[i.filename]) != i.file_size:
+                    if i.orig_filename in wanted and i.orig_filename not in data:
+                        data[i.orig_filename] = zf.read(i)
+                        if len(data[i.orig_filename]) != i.file_size:
                             raise zipfile.BadZipFile("not its declared size")
             except (zipfile.BadZipFile, zlib.error, OSError, EOFError, NotImplementedError, RuntimeError):
                 z.error = "the zip is damaged"

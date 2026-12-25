@@ -20,3 +20,42 @@
 -     SetMoney(0,GetMoney(0)+GetVid(165,VID_COUNT0));
 +     MineIncome();
       money_time=GetTime();
+@@ -39,12 +48,20 @@
+-      if(GetVidData(GetUnitVid(i1),VID_MAXHP)>0 && !found)
++      if(GetVidData(GetUnitVid(i1),VID_MAXHP)>0 && !found && !IsMine(i1))   // OpenLocoland: a mine is buried, not under the water
+       {
+-         int diff_z=0;
++         int diff_z=0,water_z=0;
++         water_z=WATER_Z;
++#ifdef WATER_Z_LOCAL
++         // OpenLocoland (the editor writes it): the depth is the water's over the unit, not the map's highest
++         water_z=GetUnitWaterZ(i1);
++         if(!water_z) water_z=GetZ(i1);
++         diff_z=water_z-GetZ(i1);
++#else
+          diff_z=WATER_Z-GetZ(i1);
++#endif
+          if(diff_z>0)
+          {
+-           Create(207,GetX(i1)-20+Random(40),GetY(i1)-15+Random(30),WATER_Z);
+-           Create(207,GetX(i1)-20+Random(40),GetY(i1)-15+Random(30),WATER_Z);
+-           Create(207,GetX(i1)-20+Random(40),GetY(i1)-15+Random(30),WATER_Z);
+-           Create(207,GetX(i1)-20+Random(40),GetY(i1)-15+Random(30),WATER_Z);
+-           Create(207,GetX(i1)-20+Random(40),GetY(i1)-15+Random(30),WATER_Z);
++           Create(207,GetX(i1)-20+Random(40),GetY(i1)-15+Random(30),water_z);
++           Create(207,GetX(i1)-20+Random(40),GetY(i1)-15+Random(30),water_z);
++           Create(207,GetX(i1)-20+Random(40),GetY(i1)-15+Random(30),water_z);
++           Create(207,GetX(i1)-20+Random(40),GetY(i1)-15+Random(30),water_z);
++           Create(207,GetX(i1)-20+Random(40),GetY(i1)-15+Random(30),water_z);
+            PlaySFXFromCoor(30,GetX(i1),GetY(i1));
+@@ -54,6 +71,6 @@
+          {
+-           Create(207,GetX(i1),GetY(i1),WATER_Z);
+-           Create(207,GetX(i1),GetY(i1),WATER_Z);
+-           Create(207,GetX(i1),GetY(i1),WATER_Z);
+-           Create(509,GetX(i1),GetY(i1),WATER_Z);
++           Create(207,GetX(i1),GetY(i1),water_z);
++           Create(207,GetX(i1),GetY(i1),water_z);
++           Create(207,GetX(i1),GetY(i1),water_z);
++           Create(509,GetX(i1),GetY(i1),water_z);
+            Action(i1,ACT_DAMAGE,300);

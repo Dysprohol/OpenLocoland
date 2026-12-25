@@ -59,6 +59,7 @@ void window_size(int& w, int& h);              // screen_scaling.cpp
 void window_to_logical(POINT& p);
 void logical_to_window(POINT& p);
 bool menu_background_shown();
+bool factory_list_wheel(int notches);           // depot_rows.cpp: the wheel over a factory's longer list (582)
 bool editor_level_held();                      // editor.cpp
 bool panel_open();                             // editor_panel.cpp: a panel of the editor is open
 bool edit_busy();                              // editor_edit.cpp: a drag or a stroke under way
@@ -290,10 +291,25 @@ bool show_zoom(double z, double surface_z) {
     return true;
 }
 
+// A step whose view could not be shown (its surfaces not made: little memory left, 645): said once in the log, and
+// the step is the one of the zoom still shown, so the next notch counts from there. Not tried again for this notch -
+// the same surfaces asked for again in the same shortage fail the same way.
+void not_reached(int step) {
+    int now = g_own;
+    for (int i = 0; i < g_step_count; ++i)
+        if (std::fabs(std::log(g_steps[i] / g_zoom)) < std::fabs(std::log(g_steps[now] / g_zoom))) now = i;
+    patch::log("zoom: step %d/1000 not shown - no surfaces for its view; the zoom stays %d/1000",
+               static_cast<int>(g_steps[step] * 1000 + 0.5), static_cast<int>(g_zoom * 1000 + 0.5));
+    g_step = now;
+}
+
 // The step reached (the end of a glide, or at once): logged and measured.
 void reached(int step, int64_t t0) {
     const double z = g_steps[step];
-    if (!show_zoom(z, z)) return;
+    if (!show_zoom(z, z)) {
+        not_reached(step);
+        return;
+    }
     int w, h;
     zoom_view_size(z, w, h);
     wsprintfA(g_measure_what, "zoom %d/1000 %dx%d", static_cast<int>(z * 1000 + 0.5), w, h);
@@ -333,7 +349,9 @@ void glide() {
     const double z = g_from * std::pow(g_to / g_from, t);
     if (!show_zoom(z, (std::min)(g_from, g_to))) {   // the surfaces of the bigger view: no new ones per frame
         g_gliding = false;
-        reached(g_step, now_counter());
+        // going out these were the step's own surfaces: not asked for again (645); going in its view is smaller
+        if (g_to < g_from) not_reached(g_step);
+        else reached(g_step, now_counter());
     }
 }
 
@@ -427,6 +445,10 @@ void zoom_editor_settle() {
 // The zoom against the level's own: 1 at its own zoom, 2 at twice as big, 0.5 at half (the editor's status line).
 double zoom_relative() { return g_made && g_steps[g_own] > 0 ? g_zoom / g_steps[g_own] : 1.0; }
 
+// The window's pixels to a map pixel now (the editor's RANGES keep their lines this thick on the screen at any zoom):
+// the zoom drawn, or before the level's steps are made the stretch of the level's own view to the window.
+double zoom_now() { return g_made && g_zoom > 0 ? g_zoom : zoom_view_base(); }
+
 // editor.cpp, Run the level: the zoom the editor had and the view's middle (map point), asked for again by
 // zoom_editor_restore when the editor is back.
 bool zoom_editor_kept(double& z, float& x, float& y) {
@@ -480,6 +502,13 @@ void zoom_after_frame() {
     const int notches = editor ? g_editor_notches : at<int>(w, MOUSE_WHEEL);
     g_editor_notches = 0;
     if (!notches) return;
+    if (!editor && factory_list_wheel(notches)) {   // over a factory's longer list: its page turns (depot_rows.cpp)
+        at<int>(w, MOUSE_WHEEL) = 0;
+        static const bool test = test_mode();
+        if (test) patch::log("zoom: %d notch(es) taken by the factory's list (its page), the zoom stays %d/1000", notches,
+                             static_cast<int>(g_zoom * 1000 + 0.5));
+        return;
+    }
     if (const char* why = refused(w)) {
         static const bool test = test_mode();   // the tests see why a turn did nothing; a player's log stays quiet
         if (test) patch::log("zoom: %d notch(es) not taken - %s", notches, why);

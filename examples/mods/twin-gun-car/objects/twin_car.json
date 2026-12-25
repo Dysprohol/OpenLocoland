@@ -1,0 +1,32 @@
+{
+  "format": 1,
+  "$schema": "../../../../docs/schema/object.schema.json",
+  "note": "The car: the game's gun car (VID 20), its own price, its gun copied to take a target of its own, a second gun at its back and a headlamp - the fields new in 0.2.15-beta.5.",
+  "base": "game:20",
+  "price": 60,
+  "linkNvid": {
+    "id": "front_gun",
+    "note": "The car's own gun (the game's 21), the one linkNvid carries: spreadFire leaves the targets of the train's other guns alone while it has another in reach.",
+    "base": "game:21",
+    "spreadFire": 1
+  },
+  "nextGun": {
+    "id": "rear_gun",
+    "note": "A second gun of the same kind at the car's back, facing backwards and turning 120 degrees to either side. It shoots from the car's one store of shells.",
+    "base": "game:21",
+    "gunAhead": -14,
+    "gunUp": 11,
+    "gunFacing": 180,
+    "gunArc": 120,
+    "spreadFire": 1,
+    "nextGun": {
+      "id": "headlamp",
+      "note": "No gun: a part without a weapon turns with its car. The game's light spot (VID 555), 40 px ahead of the car's middle, drawn by night only (nightLight).",
+      "base": "game:555",
+      "gunAhead": 40,
+      "nightLight": 1
+    }
+  },
+  "palette": { "group": "GroupTrainCombat" },
+  "names": { "en": "Twin gun car", "pl": "Wagon z dwoma działkami", "de": "Wagen mit zwei Geschützen" }
+}

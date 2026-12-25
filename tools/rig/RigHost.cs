@@ -81,10 +81,23 @@ public static class RigHost {
   }
 
   // The top-level windows of sandbox processes on a desktop (null = this thread's, the user's).
+  // The sandbox's processes (id -> name) are read once per enumeration: asking for the process of each
+  // window (Process.GetProcessById reads the whole process list every time) cost seconds of CPU on the
+  // user's desktop, which has hundreds of windows - and every waiting rig.ps1 enumerates often.
   static IntPtr held = IntPtr.Zero; static string heldName;
-  public static List<IntPtr> SandboxWindows(string desktop) {
+  static Dictionary<uint, string> SandboxProcs() {
+    var d = new Dictionary<uint, string>();
+    foreach (var p in Process.GetProcesses()) {
+      try { string n = p.ProcessName; if (n.StartsWith("WindowsSandbox", StringComparison.OrdinalIgnoreCase)) d[(uint)p.Id] = n; } catch { }
+      p.Dispose();
+    }
+    return d;
+  }
+  public static List<IntPtr> SandboxWindows(string desktop) { Dictionary<uint, string> procs; return SandboxWindows(desktop, out procs); }
+  static List<IntPtr> SandboxWindows(string desktop, out Dictionary<uint, string> procs) {
     var list = new List<IntPtr>();
-    EnumProc f = (h, p) => { if (IsSandbox(h)) list.Add(h); return true; };
+    var sp = SandboxProcs(); procs = sp;
+    EnumProc f = (h, p) => { uint pid; GetWindowThreadProcessId(h, out pid); if (sp.ContainsKey(pid)) list.Add(h); return true; };
     if (string.IsNullOrEmpty(desktop)) EnumWindows(f, IntPtr.Zero);
     else {
       // The handle stays open: windows of another desktop can be read (class, title, process)
@@ -97,8 +110,11 @@ public static class RigHost {
 
   // The sandbox's own window (the remote session's client) on a desktop.
   public static IntPtr ClientWindow(string desktop) {
-    foreach (IntPtr h in SandboxWindows(desktop))
-      if (IsWindowVisible(h) && Class(h) == "WinUIDesktopWin32WindowClass" && ProcName(h) == "WindowsSandboxRemoteSession") return h;
+    Dictionary<uint, string> procs;
+    foreach (IntPtr h in SandboxWindows(desktop, out procs)) {
+      uint pid; GetWindowThreadProcessId(h, out pid); string n;
+      if (IsWindowVisible(h) && Class(h) == "WinUIDesktopWin32WindowClass" && procs.TryGetValue(pid, out n) && n == "WindowsSandboxRemoteSession") return h;
+    }
     return IntPtr.Zero;
   }
   // ---- the host's monitors and the box window's place (in real pixels: a per-monitor-aware thread)

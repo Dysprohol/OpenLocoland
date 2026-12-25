@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "$schema": "../../../../docs/schema/object.schema.json",
+  "note": "A lamp like the game's lit one (VID 158): the plain post (VID 151) drawn in its own colours (P_Gamma, OWN_COLOURS), so the night does not darken it. It carries a copy of the game's star (VID 583), and the star carries the game's pool of light (VID 310) - the base gives the star its link to that light and the offsets that put the light back on the ground. The star shines by day too: the game shows its dark lamp (157) by day and swaps it for the lit one at dusk from its script, as the example night-lamps does.",
+  "base": "game:151",
+  "flags": "P_Gamma",
+  "linkNvid": {
+    "id": "lamp_star",
+    "base": "game:583"
+  },
+  "palette": {"group": "GroupRailway", "army": 0},
+  "names": {"en": "Lamp, lit", "pl": "Latarnia, zapalona"}
+}

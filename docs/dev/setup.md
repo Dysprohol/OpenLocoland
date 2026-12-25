@@ -51,19 +51,26 @@ release (LocoFix fix 33) and always answers in a box as well as on its line: a n
 question "New version v0.2.13 is out (you have v0.2.12). Download and install it now?" with Yes /
 Later (the buttons named in the pack's language by a hook, not Windows' Yes / No), anything else as
 a plain message. Yes downloads its Setup.exe into the Downloads folder (size, SHA-256, the zone
-mark) and starts it with `--target` this game's folder, and the game closes; Later leaves Download
-(then Run Setup, which asks first) on the line. Three boxes under the button, each with a
+mark) and starts it with `--target` this game's folder, and the game closes; Later leaves Download on
+the line, which downloads and then asks "Version ... is downloaded. Install it now?" (Later there leaves
+Run Setup, which asks first); a download the player asked for that fails says so in a box too. Three boxes under the button, each with a
 one-sentence hint (a tooltip: what it does and what it does not), kept as soon as they are clicked:
 "Sprawdzaj aktualizacje przy starcie" / "Check for updates at start" (`UpdateCheckAtStart`, on by
 default) checks as the launcher opens, at most once a day, and asks the same question once per
-version found (`UpdateAsked`, the tag asked about; after that only the line says it; no connection
-gives no box, only a calm line); "Pobieraj aktualizacje automatycznie" / "Download updates
+version found (`UpdateAsked`, the tag asked about, written only once the box was shown and answered;
+after that the line says it with Download; no connection gives no box, only a calm line). The rule
+(changes.md 567, `update_flow.h`, `tools\test_update_flow.py`): nobody is left with only a passive line
+for a newer version never asked about - an answer after the check's 5 s asks as one in time, one that
+comes as the launcher closes (Play) shows and saves nothing, a day's check that found a version not asked
+about is made again at the next start, and with the box off a newer version found earlier opens the
+launcher on the line with Download; "Pobieraj aktualizacje automatycznie" / "Download updates
 automatically" (`UpdateAutoDownload`, off by default: `AUTO_DOWNLOAD_DEFAULT` in `update_check.cpp`,
 the one place) downloads a newer version found at start in the background instead and then asks
 "Version v0.2.13 is downloaded. Install it now?"; "Także wersje testowe" / "Include pre-releases"
-(off by default) takes the newest release pre-releases included and names one "(test version)";
-without it a player on a pre-release is offered the next release as anyone else (`update_version.h`:
-v0.2.12 < v0.2.13-beta.1 < v0.2.13). The automatic download follows that box as the check does.
+(off by default) takes the newest release pre-releases included and names one "(test version)"; a
+build that is itself a test version takes the list whatever the box says and shows the box ticked and
+greyed (changes.md 573: a beta hears of the next beta and of its stable release, `update_version.h`:
+v0.2.12 < v0.2.13-beta.1 < v0.2.13); a stable build without the box gets stable releases only. The automatic download follows that box as the check does.
 Nothing installs without a Yes, and the launcher never waits for the network: OK starts the game at
 any time and stops a download. With no check under way the line names both versions, "You have
 v0.2.14-beta.2. Latest: v0.2.14-beta.2 (checked today)." LocoFix.log gets a line for every step: the
@@ -90,7 +97,7 @@ languages and both sides' lists of the files that differed - the last 48 KB, so 
 only the last run's), and `multiplayer.txt`, made at the report: the edition and the language, the build's own
 list of the files a match compares (`logs\installed.tsv`, written by `build.py` and so Setup: each file's size and
 SHA-256) against the files now - which are changed since and which missing -, every script of `maps\script` with
-its hash and state, the mods in use with the hash of their files, and the maps of `maps\pvp.lst` with theirs.
+its hash and state, the mods in use with the hash of their files, and the maps of `maps\custom_maps\pvp.lst` with theirs.
 `install.log` says what the install was made over ("Over an earlier install: v0.2.15-beta.1", or a new install).
 After a refusal of files the MULTIPLAYER page has a row of its own, MAKE A PROBLEM REPORT (`LanReport`, extern
 192), which makes the same zip as `OpenLocoland-mp-report-<date>.zip` and asks about GitHub's page, its text the
@@ -131,7 +138,9 @@ language - from `[textures_readme]` of that pack's `language.ini`, else English;
 "Updating"); nothing else of a build ever goes into `mods\`, so no build, update or clean-up takes
 anything else from it.
 
-A list of ours that a player may add lines to by hand - `maps\pvp.lst`, the maps of a network match (a map of their
+A list of ours that a player may add lines to by hand - `maps\custom_maps\pvp.lst` (`maps\pvp.lst` up to
+v0.2.15-beta.4: an update reads the player's lines from the old place too, a map once, and `move_old_lists` removes the
+old file once every map of it is in the new one - changes.md 665), the maps of a network match (a map of their
 own: "<map> = <title>") - is merged, not copied (`PLAYER_LISTS`, `merge_player_list`; `build.py` `copy_list` when it
 builds into a game folder, Setup in its work folder before it puts the files in, `installer.py` `commit` ->
 `build.merge_player_lists`): ours as we ship it, a line of
@@ -139,8 +148,10 @@ ours with the title the player gave that map instead (a title no version of ours
 map is not among ours; their line ends and bytes stay. A file still byte for byte one of the versions we shipped
 (their SHA-256 in `PLAYER_LISTS`; a change of the list adds its own, `tools/test_player_lists.py` checks it) is simply
 replaced, so is one equal to ours, and a second update writes nothing. Before this an update overwrote the list and a
-player's line was lost (changes.md 398). The other files a player might touch: `maps\custom.lst` is LocoFix's (written
-from the folders of `maps\`, never by a build), the high scores are never overwritten, the mods' folder and the
+player's line was lost (changes.md 398). The other files a player might touch: `maps\custom_maps\custom.lst` (`maps\custom.lst` up to v0.2.15-beta.4, removed by an update) is LocoFix's (written
+from the folders of `maps\`, never by a build), so is `editor_favourites.txt` (the editor palette's favourites,
+changes.md 492; in `PLAYER_FILES`: an update never removes it, Uninstall keeps it with the player's files when asked
+to and takes it with everything else otherwise), the high scores are never overwritten, the mods' folder and the
 players' own maps and campaigns are never written.
 
 `Locoland.cfg` (the original's settings file, which the game reads at its start: the first resolution, the start
@@ -151,6 +162,24 @@ their section does not have, after that section's last line (a key they commente
 and stays out; one they deleted comes back with our value), and a section they do not have, at the end. A changed
 default of ours never replaces their value. An install into an empty folder writes ours; an uninstall still takes
 the file away as the game's own (`GENERATED_FILES`). Until changes.md 408 every update overwrote it.
+
+`OpenLocoland.json`, the install's record, is Setup's and the player's: the game reads keys a player adds to it by
+hand (`"wormholeServers"`, GUIDE.md). Setup writes it last in every run - an install, an update from the window,
+`--silent` or `--auto` (the launcher's update), an install as it is - through `installer.py` `write_record`: Setup's
+own keys (`RECORD_KEYS`: `version`, `steam`, `skip_verify`, `captured`, `shortcuts`, `files`, `edition`,
+`edition_code`; no released version wrote a key that is not among them) take this run's values, and every other
+key of the record already there follows them with its value as it was, in the player's order. Written as before
+(`write_json_safely`: a temporary file and a rename, `json.dump` with an indent of 2, ASCII with `\u` escapes, so
+the game reads either the old file or the whole new one); a second update with nothing new writes the same bytes.
+The record is read as LocoFix's reader (`mod_json.h`) reads it (`read_record`, also for `read_manifest`): a byte order
+mark, UTF-16 and the system's ANSI code page (what Notepad may save), `//` and `/* */` comments and a comma before
+`}` or `]`, a key written twice (the first, as the game takes it). When the file had to be read so (all but the byte
+order mark), or cannot be read at all (not JSON, not an object, held by another program), a copy of it as it was
+goes beside it as `OpenLocoland.json.old` (`.old2`, `.old3` when there is one), install.log says so, and an
+unreadable record is written anew; the update never stops on it. An empty file is written anew. Uninstall takes the
+record away with everything else, also when it keeps the player's files (`GENERATED_FILES`), as before; a copy set
+aside is the player's and stays then. `tools/test_record_keys.py` tests it. Until changes.md 670 every update wrote
+the record anew and the player's keys were lost.
 
 The Steam copy has to be the original. `build.py` (and so Setup) stops when `Steam.exe` is not
 the exe of 2003-10-07 that LocoFix is made for (its SHA-256 in `build.py`; the same exe for every
@@ -262,9 +291,9 @@ For working on the engine, generate the local reverse-engineering output (not in
 
 | Folder | Contents |
 |---|---|
-| `game/` | Our files for the game folder (`Locoland.cfg`) and changes to original files as `<file>.patch` (`maps/logo.lgc.patch`, `maps/menu.lgc.patch`) - same structure as the game folder; `maps/script/cheats.lgc`, `unlock.lgc` and their `_on` variants are the launcher's options (LocoFix fix 30); `update.txt` is the launcher's notice when the update check cannot reach GitHub (fix 33). `objects.override/` would hold changed values of `objects.res` (see "Editing objects.res"), `maps.override/<map>/` changed objects of a map (`l11`: a rail of mission 11, `BUGS.md` F21) and `maps.new/<map>/` whole new maps (see "Editing maps and images"); `maps.new/template` (the empty template) and `maps.new/sandbox` (the one to play) at the moment, and `run_map.cmd` - a double-click at the game starts the sample map, `run_map <map>` any map; `edit_map.cmd` the same in editor mode (see "Editor mode"); these two are developer helpers, copied only by `build.py --dev`. |
+| `game/` | Our files for the game folder (`Locoland.cfg`) and changes to original files as `<file>.patch` (`maps/logo.lgc.patch`, `maps/menu.lgc.patch`) - same structure as the game folder; `maps/script/cheats.lgc`, `unlock.lgc` and their `_on` variants are the launcher's options (LocoFix fix 30); `update.txt` is the launcher's notice when the update check cannot reach GitHub (fix 33). `objects.override/` would hold changed values of `objects.res` (see "Editing objects.res"), `maps.override/<map>/` changed objects of a map (`l11`: a rail of mission 11, `BUGS.md` F21) and `maps.new/<map>/` whole new maps (see "Editing maps and images"); `maps.new/template` (the empty template), the try-out map `maps.new/SANDBOX`, the match maps `PERMAFROST` and `CLIFFWOOD` (their folders in capitals) and a campaign at the moment (POLIGON's files are the tests' map `rigtest` in `tools/test_maps/` since changes.md 666, installed by `build.py --dev` only), and `run_map.cmd` - a double-click at the game starts the sample map, `run_map <map>` any map; `edit_map.cmd` the same in editor mode (see "Editor mode"); these two are developer helpers, copied only by `build.py --dev`. |
 | `examples/` | Examples for modders, not installed by Setup: `mods/mortar-test/`, a mod with a mortar gun and a mortar car of its own, and in its `model/` how the car gun's picture was made in Blender (see [mods.md](mods.md)); copied into a game's `mods\` folder to try it, and used by `tools/test_mods.py`. |
-| `docs/` | The player's guide for the release, in Polish and English only (the German, Hungarian and Russian players get the English one): `PRZEWODNIK.md` (Polish) and `GUIDE.md` (English) - installing, what is new in the game, the custom maps page, the map editor with a tutorial and its keys - and a few screenshots of the game in `docs/img/`; `MODDING.md`, "Your first mod", a walk-through for players who make mods (English; the reference is `docs/dev/mods.md`), beside `MODDING-constants.md` and the JSON schemas in `schema/`; `TRANSLATING.md`; `MULTIPLAYER-SERVER.md`; `README.md`, the index. Version 0.2.9; keep the guides in step with the in-game help pages (`maps/edithelp*.txt`) and "Editor mode" below. |
+| `docs/` | The player's guide for the release, in Polish and English only (the German, Hungarian and Russian players get the English one): `PRZEWODNIK.md` (Polish) and `GUIDE.md` (English) - installing, what is new in the game, the custom maps page, the map editor with a tutorial and its keys - and a few screenshots of the game in `docs/img/`; `MODDING.md`, "Your first mod", a walk-through for players who make mods (English; the reference is `docs/dev/mods.md`), beside `MODDING-constants.md` and the JSON schemas in `schema/`; `TRANSLATING.md`; `MULTIPLAYER-SERVER.md`; `README.md`, the index. Version 0.2.9; keep the guides in step with the in-game help pages (`maps/editor_help/edithelp*.txt`) and "Editor mode" below. |
 | `lang/<code>/` | Our translation work for each language pack (`cs`, `de`, `en`, `hu`, `pl`, `ru`): `language.ini` (the launcher's name and labels, `codepage`, `base` for a translation Steam does not ship) and in `game/` the texts by kind, each assembled into its place in `<game>\lang\<code>\` (`languages.pack_path`): `game/strings.override.ini` -> `strings.ini` (changes to the captured file), `game/briefings/<map>/` -> `maps\<map>\` (the missions', POLIGON's and the template's texts), `game/menus/menu*.txt` -> `maps\` (the menu's pages), `game/editor/edithelp*.txt` -> `maps\` (the editor's help pages), `game/scripts/*.lgc.patch` -> `maps\script\` and `game/scripts/shiftb.txt.patch` -> `maps\` (the developer mode); and in `fonts/` a pack's own letters, `<font>.png` pasted into the captured `fonts\<font>*.bmp` (`tools/font_cells.py`, Czech - see "Languages"). A pack ships only what it changes; the rest comes from its capture. `lang/_template/` is the starting point of a new translation (a placeholder for every file and `README.md` notes per folder) and not a pack: `languages.packs()` leaves out folders starting with `_`, and no `README.md` is shipped. Each pack's texts are in its code page (CP1250/1251/1252); format details in `docs/TRANSLATING.md` and `tools/patch_text.py`. |
 | `docs/dev/` | This developer documentation, one file per area; `DEVELOPERS.md` is its index. |
 | `.github/workflows/ci.yml` | CI on every push and pull request: builds `LocoFix.dll` (MSVC x86) and runs the tests that need no copy of the game. |

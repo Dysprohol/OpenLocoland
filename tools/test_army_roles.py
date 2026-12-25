@@ -2,7 +2,8 @@ r"""Tests of the armies' roles (src/LocoFix/army_roles.cpp, docs/dev/armies.md) 
 
 - tools/test_army_roles.cpp built and run: a map without a table of its own plays as LocoFix's rules by army number
   did (who fires at whom, the grudges, the click, the repair classes: every pair of armies, every FACTIONS_PEACEFUL
-  mask, the single game and a network match), then a map's own table and the reader of a map's script;
+  mask, the single game and a network match), then a map's own table and the reader of a map's script, and whether a
+  unit's bars are drawn (unit_bars.h: without a mod's field `bars` as before, with it as it says);
 - the scripts' money goes through them: in the repository's script changes and the editor's runner no money is
   given to or taken from an army by its number (SetMoney / GetMoney of a literal army), the changes that took the
   original's "army 0" lines away are there, and the creatures' coins go to the army that clicked them;
@@ -50,7 +51,8 @@ def fail(text):
 def build():
     os.makedirs(OUT_DIR, exist_ok=True)
     source = os.path.join(HERE, "test_army_roles.cpp")
-    inputs = [source, os.path.join(LOCOFIX, "army_roles.cpp"), os.path.join(LOCOFIX, "army_roles.h")]
+    inputs = [source, os.path.join(LOCOFIX, "army_roles.cpp"), os.path.join(LOCOFIX, "army_roles.h"),
+              os.path.join(LOCOFIX, "unit_bars.h")]
     if os.path.isfile(TEST_EXE) and os.path.getmtime(TEST_EXE) >= max(os.path.getmtime(p) for p in inputs):
         return
     bat = vcvars32()
@@ -140,6 +142,13 @@ def check_unit_info():
             fail(f"unit_info.cpp does not patch Unit_Draw's test at {site}")
     if "army_sees_hidden(" not in info:
         fail("unit_info.cpp does not ask army_sees_hidden for a hidden object")
+    # a mod's bars (676): the decision test_army_roles.cpp checks is the one drawn, and only the drawing reads the field
+    if "unit_bars_drawn(" not in info or "mod_look_bars(" not in info:
+        fail("unit_info.cpp does not decide by unit_bars_drawn with the type's mod_look_bars")
+    for name in os.listdir(LOCOFIX):
+        if name.endswith((".cpp", ".h")) and name not in ("unit_info.cpp", "mod_looks.cpp", "mod_looks.h"):
+            if "mod_look_bars(" in open(os.path.join(LOCOFIX, name), encoding="utf-8", errors="replace").read():
+                fail(f"{name} reads a mod's bars (mod_look_bars): only unit_info.cpp's drawing may")
     for name in os.listdir(LOCOFIX):
         if name.endswith(".cpp") and name != "unit_info.cpp":
             text = open(os.path.join(LOCOFIX, name), encoding="utf-8", errors="replace").read().lower()

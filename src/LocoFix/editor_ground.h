@@ -29,6 +29,33 @@ bool ground_band_given(const std::string& image, float x, float y, const short* 
 // walked as the relief walks it: f(px, py, y, z) for each pixel some ground reaches - its point y and level z.
 void ground_seen(const short* grid, int gw, int gh, int pw, int ph, float left, float top,
                  const std::function<void(int px, int py, float y, float z)>& f);
+struct PaintPatch;   // below
+// ---- the ground from pictures (editor-ground.md "Import and export of the ground", changes.md 506) ----
+// The colour picture of an import: the size of the map's picture (ground_picture_size), R5G6B5, with a PNG's alpha (empty:
+// opaque). AS SEEN: its pixels are the picture's own (the export's AS SEEN); else (FROM ABOVE) the pixel px, py is the
+// colour of the ground point at the map's x = px + left, y = py + top, seen from above and unlit.
+struct GroundImportColour {
+    bool as_seen = false;
+    const std::vector<uint16_t>* pixels = nullptr;
+    const std::vector<uint8_t>* alpha = nullptr;
+};
+// Inside a stroke (ground_stroke_begin), the GRID already the new one (`grid`, gw x gh: the editor's rows, the ones past
+// the last too): the whole picture made anew - each pixel the ground point it shows (as the relief walks it), its colour
+// the picture's (AS SEEN) or that point's lit by the slope (FROM ABOVE), its depth 1026 + 8 that point's level -, the land
+// each point's unlit colour in the new GRID's layout, the textures painted none, the Water tool's bits cleared (their
+// state before is in the stroke's patch: undo gives it back). `unreached`: pixels no ground reaches (the picture's
+// colour, the depth of the nearest one reached in the column). False (and why) when the picture is not read or sizes
+// differ.
+bool ground_import(const short* grid, int gw, int gh, const GroundImportColour& colour, int& unreached, std::string& why);
+// After that stroke's ground_stroke_end: its patch takes the import's state (nothing for another stroke).
+void ground_import_patch(PaintPatch& p);
+// The picture in memory: its size and where its top left corner is on the map; false when it is not read.
+bool ground_picture_size(int& w, int& h, float& left, float& top);
+// The colour picture of an export: the picture as it is (AS SEEN), or each ground point's own colour (FROM ABOVE: the
+// land, read at the row where the GRID shows the point; without the land the picture's pixel there, its light taken
+// out). `hidden`: FROM ABOVE's points no pixel shows now (hidden behind ground in front), given the land's colour there.
+bool ground_export_colour(bool as_seen, const short* grid, int gw, int gh, std::vector<uint16_t>& out, int& hidden);
+
 // The relief's light at a point of the GRID's ground (the sun's, or the earlier editor's from the upper left), and a
 // colour lit by it (within 0.55-1.4, as the relief lights).
 float ground_light_at(const short* grid, int gw, int gh, float x, float y, bool sun);
@@ -47,6 +74,10 @@ struct PaintPatch {
     // the cells of the GRID whose light the picture shows that the stroke changed (a rectangle of cells)
     int shade_x = 0, shade_y = 0, shade_w = 0, shade_h = 0;
     std::vector<short> shade_before, shade_after;
+    // an import of the ground (ground_import): what else it changed for the whole picture - the land's GRID and light, the
+    // Water tool's bits - before and after; its bytes for the history's count
+    std::shared_ptr<void> whole;
+    size_t whole_bytes = 0;
 };
 
 constexpr uint8_t NO_TEXTURE = 255;
@@ -217,6 +248,12 @@ std::shared_ptr<PaintPatch> ground_stroke_end();
 // The last ground_stroke_end had no memory for the patch (it said so in the status line): the caller
 // keeps no step of the history for the stroke. Asked once (the answer is taken).
 bool ground_stroke_lost();
+// A stroke whose ground_stroke_begin threw (out of memory): no longer under way, its copies freed.
+void ground_stroke_drop();
+// The ground import's highest address space in use (MB), marked at its stages (editor_edit.cpp; LocoFix.log): reset with
+// true at its start, read with import_peak_mb.
+void import_peak_mark(bool reset = false);
+unsigned import_peak_mb();
 // A stroke is under way (between ground_stroke_begin and ground_stroke_end).
 bool ground_in_stroke();
 // The picture's changes into the live image's textures: the brushes and the relief only note the

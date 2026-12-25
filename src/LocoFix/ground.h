@@ -2,6 +2,7 @@
 // building, as map_tool.py place does it (_flatten_footprint) - for the editor (editor_edit.cpp)
 // and the script function 81 ReCalcGridZ (ground.cpp).
 #pragma once
+#include <algorithm>
 #include <cmath>
 #include <set>
 #include <utility>
@@ -47,6 +48,36 @@ inline std::vector<Height> footprint(const short* grid, int width, int height, d
         out.push_back({c.first, c.second, static_cast<short>(original + (d >= 0 ? d / 2 : -((-d + 1) / 2)))});
     }
     return out;
+}
+
+// The ground a point of the screen shows. A ground point x, y at level z is drawn at x, y - z (MAP_RULES.md 1), so
+// several points of a column can lie under one screen point; the one drawn there is the nearest to the viewer (the
+// largest y) whose y - z reaches up to it - raised ground hides what is behind it. The editor's cursor
+// (editor_edit.cpp map_point) and a shot at a point (point_attack.cpp) take it so.
+// The highest ground of column cells rows that could show at screen_y (the ground is 0-400): `cell(cy)` its height.
+template <typename Cell> int highest_under(float screen_y, int rows, Cell cell) {
+    int highest = 0;
+    const int last = (std::min)(rows - 1, static_cast<int>((screen_y + 400) / CELL) + 1);
+    for (int cy = (std::max)(0, static_cast<int>(screen_y / CELL)); cy <= last; ++cy)
+        highest = (std::max)(highest, static_cast<int>(cell(cy)));
+    return highest;
+}
+// The height z of the ground shown at screen_y, searched from below the point up a pixel at a time as far as `highest`
+// allows (`ground_z(y)`: the height at the column's y); false when no point of the column shows there. The steps are
+// counted: from 2^24 up a float's y less 1 is the same y, and the search never ended (a script's ACT_COOR_ATTACK at
+// such a y hung the game, changes.md 526).
+template <typename GroundZ> bool shown_at(float screen_y, int highest, GroundZ ground_z, float& z) {
+    const float top = screen_y + highest + 8;
+    for (int step = 0; step <= highest + 16; ++step) {
+        const float wy = top - static_cast<float>(step);
+        if (!(wy >= screen_y - 8)) break;
+        const float gz = ground_z(wy);
+        if (wy - gz <= screen_y) {
+            z = gz;
+            return true;
+        }
+    }
+    return false;
 }
 
 }  // namespace ground

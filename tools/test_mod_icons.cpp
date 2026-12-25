@@ -11,6 +11,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <set>
 
 #pragma comment(lib, "windowscodecs.lib")
 #pragma comment(lib, "ole32.lib")
@@ -134,7 +135,32 @@ int main(int argc, char** argv) {
         std::string w;
         return mod_icons::icon_layers(res, nvid, read, layers, w);
     };
-    const auto plans = mod_icons::plan_icons(res, game_weapons, added, first, mod_icons::MOST_FRAMES - first, exists, readable);
+    // what the editor's palette offers, as mods.cpp read_palette decides it: a palette.tsv row, else a JSON thing's
+    // "palette", "-" leaving it out; with neither, the flag P_SkipMapEd leaves it out
+    std::set<int> palette;
+    for (const auto& r : results) {
+        if (!r.applied) continue;
+        std::map<std::string, std::string> rows;
+        mods_merge::Tsv tsv;
+        std::string w;
+        const std::string file = game + "mods\\" + r.folder + "\\palette.tsv";
+        if (mods_merge::is_file(file) && mods_merge::read_tsv(file, "palette.tsv", tsv, w)) {
+            const auto at = [&](const char* c) { return static_cast<size_t>(std::find(tsv.columns.begin(), tsv.columns.end(), c) - tsv.columns.begin()); };
+            for (const auto& [line, cells] : tsv.rows)
+                if (at("nvid") < cells.size()) rows[mods_merge::trim(cells[at("nvid")])] = at("group") < cells.size() ? mods_merge::trim(cells[at("group")]) : "";
+        }
+        for (const auto& p : r.palette) rows.emplace(p.id, p.group);
+        for (const auto& [id, nvid] : r.objects) {
+            const auto row = rows.find(id);
+            const mods_merge::Object* ob = mod_icons::object_of(res, nvid);
+            if (row != rows.end() ? row->second != "-" : !(ob && ob->fixed.size() >= 12 && (mods_merge::u32(ob->fixed, 0x08) & 0x2000)))
+                palette.insert(nvid);
+        }
+    }
+    std::vector<mod_icons::IconPlan> shared;
+    const auto plans = mod_icons::plan_icons(res, game_weapons, added, first, mod_icons::MOST_FRAMES - first, exists, readable,
+                                             [&](int nvid) { return palette.count(nvid) > 0; }, &shared);
+    for (const auto& s : shared) std::printf("%s:%s = %d: shows frame %d, of %s\n", s.folder.c_str(), s.id.c_str(), s.nvid, s.frame, s.own.c_str());
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     IWICImagingFactory* wic = nullptr;
     CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic));

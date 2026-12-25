@@ -28,7 +28,10 @@ from their own Steam copy, as `build.py` does it for a developer.
    `LocoFix.dll` and Setup's copyright line (`build_locofix.COPYRIGHT`). A `build.py` build has no
    version: "dev", 0.0.0.0,
 3. the payload (`build\release\payload`) has our files in the repository's layout: `game\` and
-   `lang\` (only files git knows; the packs stay in the `lang/<code>/game/` layout
+   `lang\` (only files git knows: one Setup would carry that git neither tracks nor ignores stops the build
+   before step 1's DLL, named - `--allow-untracked` builds anyway, leaving it out, with the version marked
+   `+untracked`, no release; ignored files are left out quietly, and every map of `game\maps.new` is then
+   read as an install reads it, a missing picture stopping the build, changes.md 598; the packs stay in the `lang/<code>/game/` layout
    and are assembled at install time, `lang\_template` is carried but not built; the developers'
    `run_map.cmd` and `edit_map.cmd` of `game\` are left out), of `tools\` only what an install runs -
    `installer.py` with the modules it imports (`release.install_modules` follows the import statements:
@@ -303,8 +306,11 @@ deleted, is not filled again; until 2026-12-04 `--auto` and `--silent` made both
 itself, since Tk's buttons take no posted clicks); `--test-system-language <code>` (tests only) sets the
 display language Setup sees - its window's language and the game language's first choice
 (`tools\test_setup_language.py` checks that choice for every edition without running Setup;
-`tools\rig\guest\setup_language_job.ps1` runs Setups in the test rig and starts each install). The Install / Update button has the focus,
-so Enter or Space installs. The window started without `--target` (by the launcher of v0.2.10 and
+`tools\rig\guest\setup_language_job.ps1` runs Setups in the test rig and starts each install);
+`OPENLOCOLAND_TEST_LAYOUT=<file>` (tests only, from the environment, so a Setup the launcher starts has it too)
+makes the window write its buttons' places on the screen there, for a test's real mouse clicks. The Install /
+Update button has the focus, so Enter or Space installs. Play starts the game (asked of Explorer, so it is no
+child of Setup) and closes Setup - its window and its process (changes.md 566). The window started without `--target` (by the launcher of v0.2.10 and
 before, by a double-click) opens on the existing install (`installer.find_install`): the folder of a
 running Locoland.exe (a player with two installs who updates one from its own launcher), else the
 folder the last install finished through the window went to (remembered in
@@ -333,9 +339,9 @@ player's own textures (`mods\textures\`: the build makes the folder and writes o
 (`languages.textures_readme`, `[textures_readme]` of the pack's `language.ini`, English when the pack
 has none) -, which every update writes again, an edited one too; `mods\` is not one of the clean-up's
 owned folders, so every other file there stays), and everything in the registry: the settings, the
-options as they were and the campaign progress (`Players`). The two maps of the release itself,
-`maps\sandbox` and `maps\template`, are written anew - a map edited in place there is lost, a map
-saved under a name of its own is not.
+options as they were and the campaign progress (`Players`). The maps of the release itself,
+`maps\custom_maps\SANDBOX`, `PERMAFROST`, `CLIFFWOOD` and `maps\template`, are written anew - a copy of one of
+the first three the player changed is kept beside it as `<NAME>_OLD`, a map saved under a name of its own stays.
 
 What earlier versions left and this one does not write is removed after the build (`build.py`
 `clean_up`), each file named in `logs\install.log` ("removed <path> (<reason>)"); `--no-clean` (of
@@ -349,8 +355,8 @@ Setup and of `build.py`) skips it. The candidates:
   `video\` (the Steam intros 0.1 copied and the logo clip `openlocoland.wmv` of the test builds after
   v0.2.0), `DEV_FILES` (`run_map.cmd`, `edit_map.cmd`; not with `--dev`), the files
   of `lang\` and `editor\` the build did not write (an older pack layout, e.g.
-  `lang\cs\maps\l08\brief2.txt` of v0.1.10), help pages `maps\edithelp*.txt` / `.lst` beyond the
-  current ones, and files of the Steam folder's root an older build copied (the same size, not ours),
+  `lang\cs\maps\l08\brief2.txt` of v0.1.10), help pages `maps\edithelp*.txt` / `.lst` at the root of `maps\`
+  (their place before changes.md 501; now `maps\editor_help\`), and files of the Steam folder's root an older build copied (the same size, not ours),
 - the editor's scratch: `maps\_new*\` folders marked with `editor_new.txt` and `*.saving` files (a
   save that did not finish, `level_save.cpp`) - in the player's map folders too,
 - the logs of the root, which move into `logs\` (one `logs\` has already is removed).
@@ -361,7 +367,7 @@ ship); the path must resolve inside the install folder - not the folder itself, 
 or junction, not inside the Steam folder (and nothing is removed when the two overlap), so a list
 naming `..\x` or an absolute path is refused; the player's data is excluded by name whatever a list
 says: the high scores (`hiscores`, `hiscores.txt`), `maps\custom.lst`, `OpenLocoland.json`,
-`Locoland.cfg` and `logs\`; and a `lang\<code>\` or `maps\<name>\` the build wrote nothing into this
+`Locoland.cfg`, `editor_favourites.txt` (the editor palette's favourites, changes.md 492) and `logs\`; and a `lang\<code>\` or `maps\<name>\` the build wrote nothing into this
 time - a player's map, a pack whose language could not be built - is left alone (apart from the
 scratch above), so a missing capture never takes a working pack with it. Folders the removals leave
 empty go too. The settings and the progress are in the registry, which the clean-up never touches.
@@ -472,9 +478,12 @@ install folder (the two licence texts too) and `%LOCALAPPDATA%\OpenLocoland`; de
 folder by hand does the same apart from the shortcuts and the captures. When the folder holds files of the
 player's own, a second question asks whether to keep them (Yes: kept, No: deleted too, the question closed: nothing
 is removed). The player's own (`players_files`) is everything the install's record `OpenLocoland.json` does not
-list - maps made in the editor or added, mods, high scores, screenshots - less what the game or an update makes
+list - maps made in the editor or added, mods, high scores, screenshots, the editor's favourites
+(`editor_favourites.txt`) - less what the game or an update makes
 by itself (`logs\`, `mods\.merged\`, `draw\`, the editor's scratch maps `maps\_new*` / `maps\_run*`, Setup's record
-and work folder). Kept files stay where they are, in their folders, and everything else goes; a later install into
+and work folder) - and a list a player adds lines to (`build.PLAYER_LISTS`: `maps\pvp.lst`) that is not byte for
+byte one of the versions we shipped: the record lists it and an update merges the player's lines into it, so until
+changes.md 505 a "keep" removed it with their lines. Kept files stay where they are, in their folders, and everything else goes; a later install into
 that folder asks its usual "the folder is not empty" question and leaves them alone, so the maps are there again.
 Until 2026-12-09 the one question removed the whole folder, and a player lost the maps he had made (the question
 said so, in his language; an answer in the chat said otherwise). Tests: `--target <folder> --test-uninstall keep`

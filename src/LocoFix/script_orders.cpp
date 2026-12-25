@@ -275,7 +275,7 @@ void __cdecl order_runs(Command* c, uint8_t* o) {
     GuardTimer timer;
     if (int32_t* v = object_var(*c)) {
         if (*v && !live_object(static_cast<uint32_t>(*v))) {
-            if (++g_pop_changed <= 10) say("an order (act %d) whose object %d is none any more left out as it was to run", c->act & 0xff, *v);
+            if (++g_pop_changed <= 10) say("an order (act %d) whose object 0x%08x is none any more left out as it was to run", c->act & 0xff, static_cast<uint32_t>(*v));
             leave_out(*c, v);
             return;
         }
@@ -293,7 +293,7 @@ void __cdecl order_runs(Command* c, uint8_t* o) {
     if ((c->act & 0xff) == ACT_ORDER && is_engine(o)) {
         for (int32_t* p : {&c->var2, &c->var3})
             if (*p && !rail_point_at(static_cast<uint32_t>(*p))) {
-                if (++g_pop_changed <= 10) say("an engine's order (act 74) whose rail point %d is none any more: no point", *p);
+                if (++g_pop_changed <= 10) say("an engine's order (act 74) whose rail point 0x%08x is none any more: no point", static_cast<uint32_t>(*p));
                 *p = 0;
             }
     }

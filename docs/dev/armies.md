@@ -217,6 +217,10 @@ In menuend.lgc: `ArmyNoDepo(army)` (`IsNoDepo()` is the first player's) and the 
 (`lang/<code>/game/scripts/*.lgc.patch`: menuend.lgc in en and pl) is read in the place of the game's, so a change to
 such a script is made in each copy.
 
+A robot with nothing to do (ai_default_event.lgc `F070_0`) goes back to an infantry car of its army with room for it:
+a standing one for any army, a moving one only for the full AI's army, whose train it then stops where it stands to
+board (the original's test was army 1, which in a match is the red player: changes.md 465).
+
 The scripts never read role defines of their own: the game's compiler ends a skipped `#ifdef` at the first `#endif`
 inside it, so a role is a run-time call.
 
@@ -319,6 +323,9 @@ shown is a read of the table: its own army's and its allies' (`ARMY_ALLIES` on a
 without one has allies). The match's
 own patches of these tests are gone from mp.cpp. Only the drawing changes: the bars' pictures take their random numbers
 from the presentation's generator (draw_random.cpp), so no step of the game differs (changes.md 403).
+Some kinds show no bar whatever the army (the money crate, the creatures; a civil robot only under the cursor), and a
+mod's type can say when its bars are drawn (`bars`: always, cursor, never - mods.md "When a unit's bars are drawn",
+676); `unit_bars.h` holds that decision, the hidden row above it still.
 
 ### The player of any army
 

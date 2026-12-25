@@ -1,6 +1,7 @@
 // The player's mods (mods.cpp): what the editor's palette needs of them.
 #pragma once
 
+#include <map>
 #include <string>
 #include <vector>
 
@@ -18,6 +19,13 @@ std::vector<ModPaletteObject> mods_palette();
 // panel's click-and-hold strip after the game's units.
 std::vector<int> mods_cars();
 
+// The cheat keys' build mode's things (dokeys.lgc's mods' box, ModVehicle(n)): the mods' vehicles, then their mines,
+// then the rest of their units and creatures (GroupUnits), each in the mods' order; and how each is made
+// (ModThingKind(n)): 0 at the cursor as a vehicle or a robot, 1 a mine (the player's, as 086), 2 a flier (as 040), 3 on
+// the ground (as 545).
+std::vector<int> mods_build_things();
+int mods_build_kind(int nvid);
+
 // The script's ModVehicle(n), ModVehicles(), MouseScreenX/Y(), ModBoxWidth() (externs 220-223, 227) and ModCount(), ModName(n),
 // ModState(n) (224-226; restart.cpp's dispatch):
 // true when `function` was one of them.
@@ -28,10 +36,15 @@ bool mods_object(int nvid);
 // Whether the game opened the merged objects.res (mods\.merged\) in place of its own: mods are in use and the merge
 // was written. mp.cpp's handshake compares the mods only then - the folder stays on the disk when mods are switched off.
 bool mods_opened_merged();
+bool mods_objects_opened();   // the game has opened objects.res - for lan.cpp's match test thread only (603)
 
 // Whether a type is one a mod in use gave syncWithParent: a part of it takes the phase of the type it is linked on
 // (linked_phase.cpp; docs/dev/mods.md "A part in step with its parent").
 bool mods_in_step(int nvid);
+
+// What a factory takes for a type a mod in use gave `price` (0 or more), -1 for one that costs its build time in seconds,
+// as the engine has it (factory_price.cpp; docs/dev/mods.md "In a factory").
+int mods_price(int nvid);
 
 // A mod's object type by its name, mod:name (the folder and the name in its objects.tsv), which every game numbers its
 // own way: the editor's clipboard carries the name, so a paste in another game finds its own number. Empty / -1: none.
@@ -45,6 +58,11 @@ int mods_palette_frame(int nvid);
 // army_colours.cpp gives them every colour the scripts give that VID.
 const std::vector<int>& mods_colour_followers(int nvid);
 
+// The mods' types with a colour of their own (591, the field colour): nvid -> its 4 bytes (mods_merge.h colour_bytes:
+// red, green, blue as signed levels, then the ready colour's number from 1, 0 for the levels); none with mods off or
+// before the game opened objects.res. editor_vid_colour.cpp paints them once, before level_types takes the types.
+const std::map<int, std::string>& mods_kind_colours();
+
 // level_save.cpp, after a map was saved: the table of the mods' objects it holds, beside it (<map>.mods).
 void mods_map_saved(const std::string& map);
 
@@ -53,6 +71,34 @@ std::string mods_id(int nvid);
 
 // The number a mod's type ("folder:name") has now, -1 when its mod is not in use.
 int mods_number(const std::string& id);
+
+// Whether the mods in use are numbered as a fresh copy of the same mods numbers them (606, mods_merge.h plain_numbering):
+// the match page tells a game that is not to delete its mods\.merged\numbers.tsv.
+bool mods_numbering_plain();
+
+// A map's own script writing a mod's type as a plain number (605; mods_merge.h plain_type_numbers): what the editor
+// says when such a map opens renumbered, and writes by name at a save the map maker agrees to.
+struct PlainUse {
+    int line;
+    int number;
+    std::string id;   // the name the map's .mods gives the number ("" when it gives none: a type only the script makes)
+    int now;          // that name's number in this game (-1: its mod is not in use; unused when `id` is "")
+};
+struct PlainCheck {
+    std::vector<PlainUse> uses;
+    bool renumbered = false;   // a number of the map's .mods stands for its name no more here (the map opens renumbered)
+};
+// `map`: a map's game path (maps\<name>\<name>.map); its .mods as the disk has it now (number -> "mod:name").
+std::map<int, std::string> mods_map_table(const std::string& map);
+// Run the level's copy `copy` of a map opened renumbered: its .mods is written with this game's numbers, so its script's
+// plain numbers are read by `table`, the .mods the map was opened with (empty: by its own again).
+void mods_map_reads_by(const std::string& copy, const std::map<int, std::string>& table);
+// The plain numbers of the script beside `map` (<name>.lgc), named by `table` where it names them.
+PlainCheck mods_plain_check(const std::string& map, const std::map<int, std::string>& table);
+// The script beside `map` written with the numbers `table` names by name ("<now>/*mod:name*/"); how many, `left` the
+// plain numbers it does not name (they stay). 0: none to write; -1: the file could not be replaced and is as it was
+// (written whole or not at all, mods_merge.h replace_file).
+int mods_name_plain(const std::string& map, const std::map<int, std::string>& table, int& left);
 
 // The game's type whose script events a mod's type takes (its events.tsv, docs/dev/mods.md "A type's script events"),
 // -1 when it takes none or its mod is not in use: the editor tells a mod's mine by it (86).

@@ -21,7 +21,14 @@ device. Each frame `GameWorld_Run` calls `Graphics_BeginScene` (restores lost su
   regions, squall, earthquake - `ENV_` bits from `SetEnvironment` and the map's `GRPH`);
 - finally the timed screen effects of script `Effect` (`Graphics_DrawEffects`: `EFF_NUKE`
   flash, `SCROLL`, `FADE`/`FADE_IN`/`FADE_OUT` as blended full-screen quads, `ALPHAAPPEAR`
-  fading out a snapshot of the previous screen).
+  fading out a snapshot of the previous screen). `EFF_NUKE` is every flash of the screen there is: the storm's
+  lightning (`daynight.lgc`, only in a clear sky or while rain of type 0 falls, timed by the script's `Random`),
+  the nuclear blast (VID 345's event `F345_15`), the volcano (VID 290), the captures, the win and the outro's
+  salute - three quads of `Graphics_BrightenRect` (0x40fe21/3b/55), the screen times (1 + colour)^3 at k's peak,
+  k up in a ninth of the 2304 ms and down over the rest. The player's FLASHES row (517, `side_flash.cpp`) draws
+  them as they are, as one slow glow a third as bright (SOFT: +0.14 where FULL is +0.45), or not at all; measured on mission 15 at 1024x768 (FULL) the
+  picture's mean relative luminance goes up by 0.45 in 0.55 s at each strike (`LOCOFIX_TEST_LUMA`,
+  `tools/flash_luma.py`).
 
 `Graphics_EndScene` presents: `Flip` in full screen, `Blt` of the view rectangle to the
 window otherwise. Colours of VID images pass through `Gamma` (multiply + add per channel):
@@ -253,8 +260,8 @@ lights of the missions alike, in the original game as in ours (the Discord repor
 night in editor some lights may disappear"; seen in the rig on 2026-12-10 in play: 311 placed alone and a mod's linked
 light shine by day, faint in the evening, gone at night; the editor shows it since it shows the time of day, changes
 346). What stays lit at night is a picture with its own colours (the street lamp 158, which `daynight.lgc`'s
-`ChangeFonarState` swaps with 157 by the light's strength; the glowing plant 216) and what a light falls on of such
-pictures.
+`ChangeFonarState` swaps with 157 by the light's strength - which the editor draws so since changes 495; the glowing
+plant 216) and what a light falls on of such pictures.
 Its cost under dgVoodoo was mostly not the fill but the reuse of the two textures: one locked again while
 the GPU still draws it makes the next draw wait for the GPU and upload it (LocoFix fixes 54 and 55 in
 `changes.md`).
@@ -289,7 +296,10 @@ from scratch, given to the engine instead of dgVoodoo's when the launcher's Grap
 (`GraphicsApi` 3, `options.cpp`): the exe's two DDRAW imports (`DirectDrawCreateEx` 0x47501c, `DirectDrawEnumerateExA`
 0x475020) then point at LocoFix, and every call of the engine and of LocoFix lands in our objects. Without the
 choice nothing of it is installed and dgVoodoo draws as before; changed in the launcher, it takes effect at its OK.
-Every surface keeps its picture in memory in its own format (16-bit colour, P8, 16-bit depth). The render targets,
+Every surface keeps its picture in memory in its own format (16-bit colour, P8, 16-bit depth). Its source colour key
+comes from SetColorKey or, as DirectDraw takes it, from the description it is made with (`DDSD_CKSRCBLT`; until 471
+only from SetColorKey, so the settings page's preview of the bar, `menu_version.cpp`, was keyed on black: its
+transparent magenta showed as a line along the bar's top and its black pixels were left out). The render targets,
 the video-memory z-buffer and the flip chain have their picture on the graphics card in 32-bit colour, as dgVoodoo
 keeps it; their copy in memory is that picture cut to 16 bits, read back by a lock when the card drew since the last
 one, and the unlock puts back only the 2 x 2 blocks of the pixels that changed, widened again ("Locks under
@@ -579,7 +589,9 @@ nearest train of the player at once (no enemy repair point on the map: ammunitio
 numbers against the 122 cases of `re/symbols.csv`. The numbers `export.lgc` does not declare: 78, 91-95, 129, 149-151,
 186-191, 198-209, 213-229, 232-238 (the opcodes end at 254) - all of them ours now, so 180, which it has only as a
 commented-out `PrintText` and the engine does not implement, is `PlayerOrder` (the arrivals' runner: a player's own
-order to a train it leads, `player_orders.cpp`, editor-mission.md "The player's order wins"); ours so far 78, 91-95, 129, 150, 186-187, 189-191 (the MULTIPLAYER page and the match, `lan.cpp`, `restart.cpp`; 78 `LanCopyCode`, the join code on the clipboard), 188 (`RepairPointFor`, the enemy's repair point, `repair_choice.cpp`, "The repair point a train goes to"), 198-209, 213-229 and 232-238 (150 `EntryTrain`, the arrivals' runner: a car on an entry's own track, `arrival_entry.cpp`; 219 `LanMap`; 218 `RemoveCar`, the arrivals' runner: a car taken away with the script's events off; 229 `ModScriptsStarted`, declared only in the mods' scripts' level file, mods.md "A mod's script"), and 210 and 211
+order to a train it leads, `player_orders.cpp`, editor-mission.md "The player's order wins"), and 171, which it has
+only as a commented-out `SetHpCoeff` (a script function of `obsolete.lgc` now), is `GetUnitWaterZ`, and 67, which it
+has only as a commented-out `GetObject` and the engine does not implement, is `IsMine`; ours so far 78, 91-95, 129, 150, 186-187, 189-191 (the MULTIPLAYER page and the match, `lan.cpp`, `restart.cpp`; 78 `LanCopyCode`, the join code on the clipboard), 188 (`RepairPointFor`, the enemy's repair point, `repair_choice.cpp`, "The repair point a train goes to"), 198-209, 213-229 and 232-238 (150 `EntryTrain`, the arrivals' runner: a car on an entry's own track, `arrival_entry.cpp`; 219 `LanMap`; 218 `RemoveCar`, the arrivals' runner: a car taken away with the script's events off; 229 `ModScriptsStarted`, declared only in the mods' scripts' level file, mods.md "A mod's script"), and 210 and 211
 (`EditorBriefing`, `CustomMapTitle`), which `export.lgc` declares as `GetStatistics` and `CalcStatistics` but the
 engine does not implement; 95 `SetGoalsShown(int mode)` and 129 `SetGoal(int slot, int state, string text)` are the
 goals' block (`goals_block.cpp`: a map's goals drawn at the top right in the objectives' font, white open, green met,
@@ -587,7 +599,11 @@ red failed; slots 0-3 to win, 4-7 to lose; mode 2 draws it), declared in the map
 as `MessageText`, so a game without them only logs "Unknown extern" for each call and plays on. `script_safety.cpp` alone wraps the engine's own functions on purpose (`Exec`, the files,
 the registry). Most of ours are declared in the one script that calls them; `GetModVid` (228, a mod's type's number by
 its name, mods.md "A mod's type in a map's script") is for any map's script, so `export.lgc` declares it
-(`game/maps/script/export.lgc.patch`), as it declares the engine's own.
+(`game/maps/script/export.lgc.patch`), as it declares the engine's own - and so is `GetUnitWaterZ(int unit)` (171,
+`water_depth.cpp`: the level of the highest light, dark or swamp water tile or 750 region over the unit's place, 0 none; the
+drowning of an editor map, editor-mission.md "The water's depth") and `IsMine(int unit)` (67, `water_depth.cpp`: 1
+for a mine - 86 or a mod's type that takes 86's script events, the editor's `is_mine` of `water_spared.h` -, else 0;
+`gametact.lgc`'s drowning spares a mine by it, changes.md 488).
 
 Quirks found on the way (to keep in mind for a rewrite - scripts may rely on them):
 `AddUnitLimit` (249) uses army and value swapped; `TrainProperty` `PROP_FREE` always
@@ -865,7 +881,10 @@ still in the constructor, `Object_CreateLinked` (0x44aaf0) makes the VID's link 
 `notCreateAsChild`) through the world's `CreateObject` with no parent - a constructor of its own, so a random start of
 its own - at the link offset turned by the parent's direction, links it (`Object_SetLink`: the parent's `link`, the
 part's `uplink`) and gives it the parent's army. It is called again by `ACT_CHANGE_VID` (62, after the new VID's
-animation 0, frame 0) and by act 86 (the repair point: a part lost is made again). A map saves no part (formats.md
+animation 0, frame 0; the old VID's parts deleted before, `Object_DeleteLinkedOfVid` - the new part is a new object,
+which a parent hidden by act 98 hides with it since LocoFix, BUGS.md F63; act 62 sets the parent's direction to 0
+around the call and turns it back after, so the part faced 0 - LocoFix makes it with the parent's direction, F64) and
+by act 86 (the repair point: a part lost is made again). A map saves no part (formats.md
 "Map": objects with an `uplink` are skipped) and no frame: a load constructs every object anew from the seeded `rand()`,
 its parts with it. The frames then move by one clock: `Object_Update` moves an object's frame one on in a step where the
 game's time passes a multiple of its VID's `frameSpeed` (`g_gameTime - g_gameTime % frameSpeed > g_prevGameTime`; never
@@ -914,10 +933,18 @@ the same frame, pixel for pixel; in play a script line's `AskPlace(173, ...)` at
 takes its place) and `Action(u, ACT_DAMAGE, 1000)` at 40 s kills it - "NOT held - animation 15", and its DEATH
 child, a new windmill, turns.
 
-**Screenshots** are TGAs: `Graphics_SaveScreenshot` builds a `Picture` of the screen size, draws the
-HUD text into it with `Picture_SetColor` (0x413120) and writes it with `PictureImpl_SaveTga`
-(0x4279d0) to `Screens\<date> <time>.tga` - an 18-byte header, the rows from the bottom up, 24-bit
-(32-bit with alpha for a 4-byte picture) and no colour map.
+**Screenshots** are TGAs: Shift+F9 (AppAccel's only entry without Alt: flags 0x87, key 0x78) is menu
+command 40023, which `GameWindow_WndProc` handles with `Graphics_SaveScreenshot` (0x40f8c0) for the
+whole screen. It builds a 24-bit `Picture` of the screen's size, copies the back buffer into it pixel
+by pixel with `Picture_SetColor` (0x413120; black outside the view rectangle), and writes it with
+`PictureImpl_SaveTga` (0x4279d0) to `Screens\<yyyy-mm-dd> <hh>h<mm>m<ss>.tga` - an 18-byte header, the
+rows from the bottom up, 24-bit (32-bit with alpha for a 4-byte picture) and no colour map; two in the
+same second are one file. Under the zoom view the picture is the window-sized final one
+(`zoom_view.cpp` `save_screenshot`). The engine reads and writes a 3-byte pixel as a 4-byte word, which
+for the last pixel reaches a byte past the buffer: at 1680 x 1050 that byte was on a page that is not
+there and the screenshot ended the game (BUGS.md F71); `picture_buffer.cpp` gives every picture's
+buffer 3 bytes more. In the test rig the files are whole at 1024 x 768, 1280 x 1024, 1680 x 1050 and
+1920 x 1080 (`width * height * 3 + 18` bytes).
 
 **The VID converter** (0x4223f0, vtable 0x4756bc, 0x430 bytes) turns pictures into the `.vid`
 resources of the game: it holds up to three `Picture`s (the image, a second one for the colour box or
@@ -1099,6 +1126,27 @@ distance of the goal (the shortest range of the train's turrets) while the turre
 COM_ATTACK/COM_ONEATTACK. ACT_ATTACK, ACT_LINK_ENGINE (150), ACT_CLASH_ENGINE (151),
 ACT_FORCELINK_ENGINE (152) of an engine map to these.
 
+**A shot at a point** (ACT_COOR_ATTACK, 37 = act 0x25, var1 x, var2 y; the player's forced attack, Shift and the
+second button on the ground: `Player_HandleMouse` 0x4315cf gives it to the flagman with the cursor's map point). x, y
+is a point of the screen's plane (a ground point at height z is drawn at y - z). `Engine_Action` (case at 0x4074da):
+the repair car (VID 85) takes COM_ENGINE_MINE and the brander (97) COM_ENGINE_CLASH at `RailMap_FindNearestDot(x, y)`;
+any other car makes a marker object of the empty VID at x, y + h, h + 19 (h the ground's height, 0x475394 = 19.0 the
+marker's lift; the code adds ftol(h + 19) - 0x13 to y) and gives the train COM_ENGINE_ONEATTACK (29) at it. A car
+without power so ordered becomes the train's attack car, and only its gun gets the gun's COM_ONEATTACK (4); the
+flagman's order goes to every gun. The train drives (route to shooting distance) when no gun reaches the marker. Each
+gun fires once and drops the command; the train's goes back to 0 (measured in the test rig, changes.md 447: a mortar
+train 300 px from the point - two shells, ammo 40 to 38; 1100 px away - drove some 60 s round the loop, one shell).
+`Object_Action` (case at 0x447855) does the same for a gun or a unit given the act itself: the marker as above (a VID
+whose kind word is 8 takes the height at y + 80 and 80 above it) and the unit's own COM_ONEATTACK; a gun so ordered
+out of its range drops the command within 2 s and nothing moves. A gun busy with an enemy (COM_ATTACK) fires at
+the point when ordered and takes the enemy up again. `FindNearestSprite` (script 72) finds a car by its map x, y but
+not a linked gun; a script takes the gun with ACT_GET_LINK. h was read at x, y -
+north of the ground drawn there on raised ground; LocoFix reads the ground shown at the point (`point_attack.cpp`,
+`ground.h` shown_at, the editor cursor's rule; F75, changes.md 448). `Object_Attack` (ACT_ATTACK on an object) checks
+`Object_CanAttack` (0x44b360, the weapon's mask against the target's sprite type) except for a marker of the empty
+VID; a decoration (U_Terrain) is never attacked so - the train keeps COM_ENGINE_ATTACK at it and no gun takes it (a
+snowdrift 283, measured 50 s) - and ACT_COOR_ATTACK at its point is the way.
+
 **Driving** (`Train_Update`, every frame for the first car): the train accelerates toward
 `targetSpeed` (`Engine_Accelerate`; `Train_StartRoute` sets it to the stats speed, its sign is
 the direction), the front advances along its link (distance + a 16-bit fraction), and at each
@@ -1172,9 +1220,43 @@ by car that way); `Train_HandleContact` couples the moving train's first car beh
 (reversing the touched train for the contacts front-to-front and rear-to-rear, or when it has a car
 behind).
 
+A car longer than two links (`BUGS.md` F88: a mod's car of 81 or 94 px; the links are 35-51 px) can be
+put on the rails with its `rear.dot` no neighbour of `front.dot`: a map's saved ends, `Engine_PutOnRails`
+(each end on the point nearest to it) and so a script's `CreateSprite`, a factory and an arrival. The
+branch for a front that did not cross a point then logs `ENGINE n: 0 rail 1`, takes the point next to
+`front.dot` the straightest way back as `rear.dot` and keeps `rear.link` - an index into the old point's
+links. Outside the new point's list (an edited map's junction with its link back at index 2, the new
+point of two links) `Train_MoveCars` lays the next car's front from it before `Engine_UpdatePosition`
+notices it (`link>nolink`, which sets the last link): that front's link leads to no point and
+`Engine_UpdatePosition` reads it at 0x408c45 (C0000005, the level's first frame). Inside the list it is
+a link picked by chance. The game's own cars meet `rail 1` too (l13 every run: the carts and
+locomotives a script makes on taken places) but never with a link outside the list (no `link>nolink`
+in any of the rig's archived logs). `train_fold.cpp` puts `rear.link` right after such a call: outside
+the list for every car, inside it only for a car longer than 63 px (the game's longest rail object, the
+stone on rails); the link toward the old point when it is the new one's neighbour, else the one that
+goes on the straightest, else past a dead end on the line of the link to it.
+
+The engine's rule keeps `rear.dot` at most one point from `front.dot` and puts the rest of the car on that
+point's link: for a car longer than two links `rear.distance` goes past the link's end (95-105 on links of
+35-36 for cars of 80-106 px) and the rear end on along the link's line - off the rails in a curve, and a
+link out of its place where the next car's front is laid from it (`Train_MoveCars` gives that front a
+negative distance, and the car behind, of any length, a rear past its link in turn). Turned round
+(`Train_Reverse` swaps the ends), such a rear is the first car's front, past its link; at the next step
+`RailPos_FindRoute` (0x4334f0) takes one link off it and cuts the rest to the next link's length (its last
+lines), and the train jumps back the way it came by what was cut (33 px on the try-out map's south bridge;
+`BUGS.md` F90). So a car longer than 63 px has its rear end laid by `train_fold.cpp` with `long_car.h`
+instead of `Engine_UpdateRear`: from the front back along the rails point by point until the car's length
+is used up, `rear.distance` under its link's length but past a dead end (on the line of the last link, the
+engine's rule there); at a junction the way that reaches the car's old `rear.dot` (the way it came by, at
+that point its old `rear.link`), when that point is not found the straightest (`RailDot_LinkTowards`).
+`rear.dot` is then no neighbour of `front.dot` for such a car, which only `Engine_UpdateRear` assumed;
+`Engine_OccupyDots` marks the two end points as for any car (the points between are not marked, as the
+points under a long car were not before). Cars of 63 px and less are laid by the engine as before.
+
 **Repair car and arsenal**: once a second the repair car (VID 85) heals the most damaged car
 of its train by `Options.repairAmount` and rebuilds destroyed turrets; the arsenal (VID 45)
-gives `Options.arsenalAmmo` to the car missing the most ammo. The repair point (building
+gives `Options.arsenalAmmo` to the car missing the most ammo. The engine knows the two by these numbers
+only; a mod's car with a `carRole` counts as one of them (`car_roles.cpp`, mods.md "A car's role"). The repair point (building
 VID 104, `Building_UpdateWorkshop`) repairs cars of its army that stop next to it - only
 the car nearest to it, within 50 px (checked in the sandbox: a locomotive standing in the
 repair point went from 45 to 150 hp at once, the gun wagon behind it stayed at 22 hp; with the
@@ -1212,13 +1294,128 @@ army's points only: `RepairPointFor(unit)` (188, `game/maps/script/trainstact.lg
 starts needing a repair and again at each of its 3 s retries, and the train's own goal (`ai_repair_x`, `ai_repair_y`)
 ends the repair within 50 px; with no point of its army the old point stays (there is none: the gate
 `GetVid(104, VID_COUNT1)` sends such a train to `ATA_CLASH`). The AI captures nothing, so a neutral point would only
-hold it. LocoFix.log says each pick (`repair:` lines, with each searched point's cost and the searches' time); a
+hold it. The original sent every train that needed it at once (health under 70 %, ammunition under 10 %): trains with
+the same goal do not see each other in the route search (`RailDot_CanPass`), so two of them met nose to nose and stood
+for good (missions 11 and 17 in the rig, 2026-12-22), and a moving train couples to a train of its army that the
+point's push line pushes (`Train_HandleContact`; mission 17: two trains became one of 6 cars at the point). Its move
+was given again only when the train had no command, so a train stuck with one never tried again. Now one train at a
+time goes to a point (`RepairFree`, changes.md 469): a train that needs a repair keeps its task while the point is
+busy and asks again at its next turn. The point is busy while a train of its army that can move (PROP_SPEED) is on
+its way to it - it has moved 20 px within 30 s and come nearer to the point within 120 s (a route may lead away from
+the point first: mission 11's does for some 40 s) - and after that train's trip, until it is 250 px from the point or
+40 s have passed; a train that stops within that after its trip is sent off once (`MoveAway`, as the AI sends a new
+train off its factory). A trip that is stuck so does not hold the point, and its move is given again every 30 s
+(`RepairProgress`; the log says `AI: the train ... on its way to repairs is stuck`). The point counts as just left
+from the moment a trip ends (`RepairEnd`), not from the train's next turn. With many damaged at once the
+last waits its turn: in mission 17 with nine hit at once one trip ended every 30-90 s, none stuck. The trains still
+couple on a push line (mission 14: 10 cars, mission 11: 16 in one run of two); 550 splits them again (below, "The
+enemy's trains coupling with each other"). LocoFix.log says each pick (`repair:` lines, with each searched point's cost and the searches' time); a
 class of two points cost 0.1 ms on POLIGON and 0.4-0.8 ms on a 2048 x 2048 map with some 30 trains (the rig,
 2026-12-10), once per key press or per AI train starting a repair (and its 3 s retries while it stands).
 When the player has no repair point of their own, R says so on the message lines of the train's army's player, as
 the scripts' `MessageText` (script 114, 0x4325b0 with a `String*` and the place as floats): `[Editor]
 PlayRepairCapture` going to a neutral one (its place is the line's click), `PlayRepairNone` with none to go to or
 only a ruin. Not in a match: a message's line is an object of the world, made there for one machine's player only.
+
+**The enemy's trains coupling with each other** (changes.md 550; the maintainer, 2026-12-22: the computer's trains
+may couple, but it must see when a train has become too long and uncouple it by the make-up it had). Two trains of one
+army couple without an order in three places only:
+- the engine, `Engine_CanCoupleWith` (0x40ab30) at the contact (`Train_HandleContact` 0x40abb0): besides a link
+  order aimed at the other train, two trains of one army couple when either is `pushed` - it stands or rolls on a
+  push line with push_flag 1 (a factory's exit, a repair point's line, a level's entry; `Train_Update` sets the flag
+  each frame, 0x40b6e5). Nothing else is asked: no speed, no direction, no command. Anywhere else they collide
+  (`Train_Collide`, the script event TrainClash). The same rule makes a factory's cars into a train (each new car is
+  pushed into the ones before it) and lets a train arriving over an entry's push line join one standing there;
+- the authors' `TrainClash` (`ai_events.lgc`): two army-1 trains that collide are coupled at once
+  (`act_forcelinkengine` both ways) when either has no locomotive or either is not in the AI's list (`ai_trains`);
+- the authors' `dTrainSplit` (`ai_default_event_inherit.lgc`): the two parts of a train of one army are coupled again
+  when the engine splits it - only when a car in its middle is destroyed (`Engine_Destruct`, the event TrainSplit);
+  `BreakTrain` raises no event. Mission 2 couples all its AI trains to each other once its objects 21 or 26 are gone.
+The AI's own orders to couple to its army's trains (`ATA_LINK`: a lone locomotive, "Single Steam"; a miner with no
+mines left, `ConnectExistsTrain`; the rebuild part, changes.md 470) all fail in the original: the `ATA_LINK` step
+couples only to a train with another army's car in it (`!CheckEnemyInTrain`) and otherwise sends the train to ram.
+
+What the original then did: when two of its trains are in one chain, `TrainsTact` lets one slot go ("U_Trains:
+Annulating One" - its train, task and type are cleared), so the long train drives on under the other slot's orders
+and the start train of the slot let go is built again where the mission renews it (`start_trains_renew`: missions 11,
+14 and 17 renew some of theirs). The authors' own split, which cut such a train by its number of cars and at its
+locomotives wherever it stood, is commented out. In the rig (the probes of changes.md 469, which damage several trains
+at once) every long train came from a coupling on a push line followed by that letting go, and none came apart again:
+mission 14 - a train just repaired, pushed along the point's line, and the patrol train crossing it, 7 cars and then
+10 with a third (to the end of the run); mission 11 - 6 cars, and 16 with five locomotives in one run (its stand
+trains stand about its point); mission 17 - 6 cars; foundry 9; Guarded Highground 10.
+
+Now (550, `trainstact.lgc.patch`, `CoupledTact` before each AI train's turn): each AI train's make-up is remembered
+while it runs alone - its first and its last car and how many (`ai_mk_a`, `ai_mk_b`, `ai_mk_n`, script globals; at a
+RESTART the level's script starts again and so does the memory). Two trains of the AI in one chain are no longer let
+go: the one whose make-up stands at an end of the chain is split off there with `BreakTrain`, at once when no car of
+the chain is on a push line (`TrainPushed`, script function 73, LocoFix `train_pushed.cpp` - on one the engine would
+couple them again at their next touch) and when each part keeps a locomotive. `BreakTrain` uncouples the car from its
+neighbour nearer to the place it is given, compared with the cars' own x, y: the script passes the place of the car
+across the cut (the original's own call added the ground's height to y, which picks the wrong joint on a slope -
+mission 11, one wagon off, before it was fixed). The part split off stands 10 s (`COUPLED_HOLD`) while the other
+drives on, then starts its task again; until the split the chain follows the orders of its lowest slot only. A chain
+of three is split one end at a time. A make-up that no longer fits (a car destroyed, a train the AI did not know as
+one) or a split not possible in 90 s (`COUPLED_WAIT`): the original's letting go. The log says each step (`AI: a
+train coupled on touch ...`, `AI: a train of N cars split at ...`, `AI: ... could not be split ...`, and a split that
+did not give back the remembered cars). Left as they were: a factory's train, lone wagons coupled by TrainClash (no
+locomotive), the AI's link orders and 470's rescue, the player's trains (only the AI's slots are read), a match: there
+is no AI army in one and `TrainsTact` - the only caller of `CoupledTact` and `TrainPushed` - never runs (the match maps
+PERMAFROST and CLIFFWOOD do not call it; SANDBOX's tact returns under `#ifdef PVP` before its call,
+`maps\custom_maps\SANDBOX\SANDBOX.lgc`; lockstep-design.md "No AI for army 1"), so a match only compiles the patched script. Not done (a later step): giving way at a switch
+or a push line, a train waiting off the main line, and a limit by the length of the place a train has to use (the
+script cannot read a push line's or a siding's length).
+
+**Wagons left without a locomotive** (changes.md 470, a design for the maintainer, 2026-12-22; nothing built). Today:
+- army 1 under the AI (`trainstact.lgc`, campaign and editor maps alike): `UnitDestroy` moves the train's slot to its
+  next car, so the wagons keep the slot and its task. Where the authors' rebuild is on (missions 5, 8 and 9 and the
+  editor's maps; missions 3 and 10-20 have `NOT_REBUILD`, missions 1, 2, 4, 6 and 7 no factory of army 1) the slot is
+  marked to be rebuilt (task2 `ATA_REBUILD`) and the factory builds the lost cars and a locomotive
+  (`BuildRebuldTrain`, a "part", type `ATT_REBUILD_PART`, one part in the whole AI at a time, `BuildLinker`). The
+  part never couples: its `ATA_LINK` step couples only to a train with another army's car (`!CheckEnemyInTrain`)
+  and else rams (`ATA_CLASH`), and a new part is built every ~40 s (mission 5 in the rig: 7 lone locomotives at its
+  factory by t=420). The wagons' own turn to the rebuild (`DepoFree`, `ai_change_task(i, ATA_REBUILD,
+  O_TO_TASK2)`) does nothing - `O_TO_TASK2` returns when task2 is set, and it is. Everywhere the wagons stand for good
+  and their slot keeps its task, so the start train's renew (`start_trains_renew`, which builds a lost train again
+  only when no slot has its task) never comes: a lost train is not built again while its wagons stand. In the rig
+  (a trial of the fix below, mission 5) both rescues coupled at t~75 and ~150 and the trains went back on patrol.
+- other armies have no AI; the editor's "rebuilt when lost" (`PlanWatch`) builds the whole train again when the
+  locomotive is lost, and the wagons stand. For army 1 both run: the AI's part and the runner's replacement, one after
+  the other in the one factory (Guarded Highground: the replacement 186 s late).
+- a match: every AI event returns under `PVP` (army 1 is a player); nothing of this runs.
+- the missions' own scripts: none places a wagon meant to be captured or counts the enemy's trains by their cars; 13,
+  17, 18 and 20 read the AI's slots for their kamikaze and fight rules, 2 couples its AI trains, 19 makes a start train.
+
+The rule (one train per lost slot; what the original evidently meant - the part exists for this):
+1. A lost locomotive: the wagons keep their slot and wait (as now) when they are army 1's and have 40 % health or
+   more (the original's own line for giving a train up to ramming); else the slot is freed at once.
+2. The factory's part is the rebuild: it holds the lost cars and a locomotive, drives to the wagons and couples (the
+   `ATA_LINK` test lets a part through to its army's wagons); the slot then has its train again, whole, and goes on
+   with its task; the part's slot is freed (the original does this when it has coupled).
+3. Called off - the wagons are taken (EnemyLinked already empties their slot), destroyed, under 40 %, or not reached
+   in 300 s: the part goes for other wagons of its army that wait and that no part is on its way to, and becomes their
+   rebuild; else it takes the lost train's slot and task itself and is the lost train from then on: it lacks the cars
+   the wagons had, so the original's own completion runs - a slot with cars missing is marked `ATA_REBUILD`, its
+   train drives to the factory (`ATA_REBUILD` with no part yet: `ACT_MOVE` to the factory), the factory builds only
+   the missing cars without a locomotive (`BuildRebuldTrain` adds one only when the train cannot move) and the train
+   couples them by an order (`ACT_LINK_ENGINE`, which the engine allows). This needs the `O_TO_TASK2` call fixed.
+   No reserve: the AI knows no place to hold a train that is safe - by a factory or a repair point a standing train
+   is coupled by the next one pushed along the line (above). Ramming stays the last end only where the part has no
+   slot to take (its lost train's slot was taken back meanwhile).
+4. The slot freed (1 or 3): the start train's renew builds it again at its own pace (RENEW_TIMEOUT), and the AI's
+   limits hold - the renew counts slots by task. The editor's `PlanWatch` must wait for the same: for a train of army
+   1 under the AI it builds again only when the AI has freed the slot (or never, when the part took it).
+Counting at each moment: one lost slot has its wagons and at most one part (two slots, one train's cars, as the
+original); a part that couples frees its own slot; a part that takes the slot is that slot's train; nothing is built
+for a slot that has a train or a part. Balance: in missions 5, 8 and 9 a lost train comes back sooner, with its old
+wagons; in missions 3 and 10-20 the rescue stays off (`NOT_REBUILD`), but step 1 and 4 change them - a train whose
+locomotive is lost is built again by its renew (missions 3, 10-12, 14-18 have renewing start trains), where today its
+standing wagons stop that; the maintainer decides whether that is meant (the authors' renew) or the rescue's rule
+should leave `NOT_REBUILD` missions as they are. Saves: the new state is in script globals beside the AI's own;
+whether a saved game keeps the script's globals was not checked. Cost: the script some 150 lines (a trial is in the
+proof folder), the runner's `PlanWatch` some 30, then the rig: the cases of changes.md 470 (worth / not worth / cut
+off / part destroyed / taken by the player before and during / whole train lost) on an editor map and missions 5, 8,
+9, and the 20 missions' logs before and after for trains built, coupled and lost - one to two days.
 
 **Fire on damaged cars**: at half hp `Object_SetHp` (0x44a840) starts ANI_WOUND, whose child is
 for every car and gun the fire generator VID 300 - a Linker (B_LINKER, `Linker.parent` +0x80) that
@@ -1237,8 +1434,27 @@ player's wagons; reproduced in the test rig, `BUGS.md` F45). LocoFix `repair_fir
 `Object_SetHp`: after a rise above half it deletes every fire generator of the object's own (the
 Linkers of its ANI_WOUND child VID whose parent it is) that is still linked.
 
+**A missile's steering and target** (LocoFix `cannon_goal.cpp`, `BUGS.md` F65, F66). Shells, missiles and explosions
+are class Cannon (B_CANNON, vtable 0x4752bc). A gun's FIGHT animation makes them (`Object_SpawnChildren` 0x44a1a0):
+with a self-directing weapon (P_SelfDirecting) the shot attacks the gun's goal itself (`Object_Attack`), otherwise it
+is sent at a point near it (`Object_AttackPoint`: an empty object there, its goal). `Cannon_Move` (0x4024d0) steers
+one with P_SelfMoving toward its goal - the missiles 318 (rocket car), 343 (missile tower) and the big missile's
+second phase 341 (launched by the first, 340, from VID 62/63, which hands it the gun's goal, the car itself) - with
+`Object_RotateTowards` (0x449c70), and explodes it (ANI_DEATH) on reaching it (within 10 px, 20 px in height). A
+missile that passes over its goal too high turns back toward it; with its goal close (10-30 px) and more than 0x46
+to turn it is not steered for a while (`+0x70` bit 0, until its vertical speed is spent or it is above the goal). A shell with no goal flies on unsteered, and any Cannon but a falling
+one (P_Gravity) ends 220 px left or right of the map or 200 px above or below it (an aircraft 120 and 100 px).
+`Object_RotateTowards` is every object's turning: `ftol(step * rate + 0.5)` direction units (256 a full turn) a step,
+the rate 256 / the VID's rotation time (+0x3c), each step rounded on its own, and the step is the real time since the
+previous frame (`Game_Step`, whole ms, at most 71). Short steps round to 0: the big missile (5000 ms, 0.0512 a ms) does
+not turn with steps of 9 ms or less, the objects of 2500 ms (most of the game's) with steps of 4 ms or less, and steps
+just above that turn by 1, faster than the rate (at the default 60 fps the 2500 ms objects turn 18 % faster than their
+data says). LocoFix carries the fraction over for the steered missiles only. A goal deleted in flight is replaced by
+`Cannon_OnObjectDeleted` (0x402f10) with an empty object at its last place; LocoFix does the same when a command
+takes the goal - the big missile (P_Map) is a unit of the object map, so `Object_CancelAttacksOn` (0x40b050) reaches
+it when its target changes sides.
 **Factories** (B_DEPO) build cars from a queue of up to 10 VIDs (`Depo_AddToQueue`...
-`Depo_ReleaseUnit`); the price is the build time in seconds, taken from `Player.money`. A built
+`Depo_ReleaseUnit`); the price is the build time in seconds (a mod may give another: mods.md "In a factory"), taken from `Player.money`. A built
 car appears at the factory (objects in the way are deleted), gets the factory's train number and
 flag 0x1; the cars of one queue form a train that is pushed out along the factory's push line.
 When it leaves the line the cars lose flag 0x1, the locomotives are registered with the player
@@ -1360,15 +1576,16 @@ else the biggest that does. The bigger frames are VIDs 950 and 951
 into `World.vids[464]` while `Player_ShowStateBar` builds the bar, so the engine places it by its
 own size; `MenuNVidUnderCursor` answers 464 for them, and the points, dots and the smallest
 highlight (7 x 5 px) grow by the same step. The frame stands above the bar in the map's bottom right
-corner - the original one hides the map's last 30 rows there, the bigger ones would hide 208 x 108 or
-312 x 186 px for good - so with a frame bigger than the interface the camera may go below the map as
-far as the frame is high (`boundsBottom` = map height + the frame's height, set after every
-`Player_ShowStateBar`); with a frame of the interface's own scale the bar is as many times higher and
-the engine's own room (the bar's height less 2) leaves the corner hidden in the original's proportion,
-with no strip below the map; there
-the engine draws what it draws outside a map: the edge of the map's ground (flat lava on mission
-13, water on mission 8) or black (mission 17); at the original size the bounds are the engine's
-own. The held editor releases the state bar
+corner, and the camera's room below the map is the engine's own at every size (the bar's height less
+2, `status_bar.cpp`): the original frame hides the map's last 104 x 30 px there for good, a frame of
+the interface's own scale the same in proportion (the bar is as many times higher), and a frame bigger
+than the interface more - at the normal interface 208 x 108 px twice and 312 x 186 px three times, at
+the interface twice 312 x 136 px for the frame three times (map pixels at the level's own zoom; under a
+zoom the same window pixels). Until changes.md 445 a frame bigger than the interface let the camera go
+below the map as far as the frame was high, so that it hid no more than the original's; below the map
+the engine draws what it draws outside a map - the edge of the map's ground (flat lava on mission 13,
+water on mission 8) or black (mission 17) - and that strip, across the whole view, was the price. The
+held editor releases the state bar
 (`Player_ReleaseLevel`) and draws its own bar, and its minimap through the same `Minimap_Draw` (editor-ui.md "The
 minimap in the editor"); Run the level has the game's. The dots of armies 0 and 1
 are colours of the exe (ours 0x4a95e0, planes and balloons the constant 0xff00ffd2; the enemy's 0x4a95d4, its
@@ -1518,7 +1735,9 @@ engine's cursor stays logical (`WM_NCHITTEST` mapped) for world picking, orders 
 window's pixels, and the minimap's right-click order its rectangle in logical pixels (0x431fce: the engine
 takes the map point as (screenX - left) * map / width). The bar is built with the screen and the view set to
 the window's (so it has the window's layout and the interface's scale) and again when a zoom view starts or
-ends; the camera's room below the map is its height / z in map pixels. Script functions 119 `ScreenX` and 120
+ends; the camera's room below the map is its height / z in map pixels - only what of it stands over the map's
+picture: a small map shown whole and less high than the window has black below its picture, which the bar covers
+first (`zoom_view_below`; changes.md 445). Script functions 119 `ScreenX` and 120
 `ScreenY` and `MenuLoad` give the window's size under a zoom view, as on a map as big as the window, so the
 scripts' texts and the menus are laid out as at zoom 1; a menu up gets a window-sized screen drawn in one
 pass. Edge and arrow scrolling move the camera in map pixels a frame; `World_UpdateScroll`'s move
@@ -1534,10 +1753,16 @@ frame. At the level's own zoom none of this runs: every hook passes the engine's
 
 **Panels** (`Player.panel`, `Player_SetPanel`): 0 the unit bar, 1 the cars of the flagman train, 2 the
 build list of the flagman factory, 5 the queue of that factory, 6 hidden. The ten bar slots
-(`Player.barUnits`) are filled by `Player_SetBarSlot` - `Shift`+1..9 puts the flagman there (a train
-car puts its locomotive); 1..9 alone make a slot the flagman again (`Player_HandleHotkey`).
-`Player_AddBarUnit` (vtable slot 10) would add an object to the first free slot, but nothing in this
-exe calls it (see BUGS.md "Checked, not bugs").
+(`Player.barUnits`) are filled by `Player_AddBarUnit` (0x4309a0, vtable slot 10; Ghidra names the
+slot `NoOp` where the caller holds a `PlayerBase`): a factory goes to slot 0 when it is free, anything
+else - and a factory when slot 0 is taken - to the first free slot of 1-9, none when they are all taken. It
+is called for a factory made or loaded (`Depo_Action` acts 0x51 and 200) and for one whose army changes (act
+0x61: a capture, so a factory taken during play gets the first free slot after the trains), and for a
+locomotive made or loaded (`Engine_Action` 0x51 and 200) and a new one (`Train_Update`). `Player_SetBarSlot`
+moves one: `Ctrl`+1..9 puts the flagman there (the engine reads Ctrl, VK 0x11, not Shift; slot 0 has no such key), swapping with the slot's unit (a train car puts its
+locomotive; only a train); 0..9 alone make a slot the flagman again (`Player_HandleHotkey`). The digit drawn
+on a slot is its number and its key. LocoFix draws the unit bar's factories first without changing a slot,
+its digit or its key (`bar_order.cpp`, changes.md 581).
 
 **The factory panels** list the buildable units of the flagman (`Depo`, VID 102 and the stations - the
 `Unit.items` of the OBJ record). Every entry shows its function key (`F1`..`F12`, `[` and `]` for the

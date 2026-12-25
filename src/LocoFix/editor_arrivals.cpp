@@ -39,6 +39,7 @@
 void edit_draw_picture(int nvid, int frame, float x, float y, int step);
 void edit_texts_flush();   // the queued texts of the panel, under one lock
 int edit_time_step();   // - + of a time: 10 s, with Shift 1 s
+bool edit_shift_down();
 void edit_commit_arrivals(const UiText& what, const ArrivalsState& before);
 void edit_convert_arrivals();
 bool edit_reinforcement_marker(int& x, int& y, int& z);
@@ -126,7 +127,9 @@ float label(float y, const char* key, const char* english) {
     return g_px + LEFT + LABEL;
 }
 
-float number(float x, float y, const std::string& shown, std::function<void(int)> by) { return g_rows.number(x, y, shown, std::move(by)); }
+float number(float x, float y, const std::string& shown, std::function<void(int)> by, const NumberInput& in = {}) {
+    return g_rows.number(x, y, shown, std::move(by), in);
+}
 
 std::string seconds(int s) { return ui_printf("%d:%02d", s / 60, s % 60); }
 
@@ -179,13 +182,14 @@ bool needs_point(const Arrival& a) {
 
 // ---- WHEN and REPEAT: the arrival's time and condition as one choice ----
 
-enum class When { AtStart, After, NoTrain, Pays, Dropped, Other };
+enum class When { AtStart, After, NoTrain, Pays, Dropped, Level, Other };
 
 When when_of(const Arrival& a) {
     if (a.cond == IF_NONE) return a.first > 0 ? When::After : When::AtStart;
     if (a.cond == IF_NO_TRAIN && !a.earlier) return When::NoTrain;
     if (a.cond == IF_MONEY && !a.earlier) return When::Pays;
     if (a.cond == IF_CARGO_DROPPED && !a.earlier) return When::Dropped;
+    if (a.cond == IF_LEVEL && !a.earlier) return When::Level;   // 570: only from a level of the game up
     return When::Other;   // another condition of an older map: shown as it is
 }
 
@@ -202,6 +206,10 @@ void set_when(Arrival& a, When w) {
             a.times = 0;
         }
         a.cond = IF_CARGO_DROPPED;
+        a.earlier = false;
+    } else if (w == When::Level) {   // NORMAL first: "at least EASY" is every level, AT THE START
+        if (a.cond != IF_LEVEL) a.cond_n = 2;
+        a.cond = IF_LEVEL;
         a.earlier = false;
     } else {
         if (w == When::Pays && a.cond != IF_MONEY) a.cond_n = 300;
@@ -246,6 +254,7 @@ std::string when_words(const Arrival& a) {
     case When::NoTrain: w = ui_text("ArrListNoTrain", "WHEN THE PLAYER HAS NO TRAIN"); break;
     case When::Pays: w = ui_printf(ui_format("ArrListPays", "WHEN THE PLAYER PAYS %d"), a.cond_n); break;
     case When::Dropped: w = ui_text("ArrWhenDropped", "WHEN THE CARGO IS DROPPED"); break;
+    case When::Level: w = ui_printf(ui_format("ArrListLevel", "WHEN THE LEVEL IS AT LEAST %s"), level_word(a.cond_n).c_str()); break;
     case When::Other: w = ui_text(mission_condition(a.cond).key, mission_condition(a.cond).english); break;
     }
     if (a.times == 1) return w + ", " + ui_text("ArrOnce", "ONCE");
@@ -452,6 +461,16 @@ float draw_entry(const Arrival& a, float y) {
     return y + g_row;
 }
 
+// A time of the chosen arrival typed in place of its m:ss (changes.md 479): `field` within min.., one step of the history.
+NumberInput typed_time(const char* name, int value, int min, int Arrival::*field, bool after = false) {
+    return {name, value, min, ROW_SECONDS_MAX, true, [field, after](int v) {   // a day at most (changes.md 626)
+                change({"OpArrivalWhen", "arrival time"}, [field, after, v](Arrival& r) {
+                    if (after) set_when(r, When::After);
+                    r.*field = v;
+                });
+            }};
+}
+
 float draw_when(const Arrival& a, float y) {
     const When w = when_of(a);
     auto pick = [](When to) {
@@ -464,9 +483,9 @@ float draw_when(const Arrival& a, float y) {
         number(x, y, seconds(a.first), [](int by) {
             change({"OpArrivalWhen", "arrival time"}, [by](Arrival& r) {
                 set_when(r, When::After);
-                r.first = (std::max)(10, r.first + by * edit_time_step());
+                r.first = (std::max)(10, step_capped(r.first, by * edit_time_step(), ROW_SECONDS_MAX));   // (626)
             });
-        });
+        }, typed_time("arrival after", a.first, 10, &Arrival::first, true));
     y += g_row;
     const float vx = g_px + LEFT + LABEL;
     put(vx, y, ui_text("ArrWhenNoTrain", "WHEN THE PLAYER HAS NO TRAIN"), w == When::NoTrain, pick(When::NoTrain));
@@ -474,11 +493,23 @@ float draw_when(const Arrival& a, float y) {
     x = put(vx, y, ui_text("ArrWhenPays", "WHEN THE PLAYER PAYS"), w == When::Pays, pick(When::Pays));
     if (w == When::Pays)
         number(x, y, std::to_string(a.cond_n), [](int by) {
-            change({"OpArrivalWhen", "arrival time"}, [by](Arrival& r) { r.cond_n = (std::max)(50, r.cond_n + by * 50); });
-        });
+            change({"OpArrivalWhen", "arrival time"}, [by](Arrival& r) { r.cond_n = (std::max)(50, step_capped(r.cond_n, by * (edit_shift_down() ? 1 : 10), ROW_MONEY_MAX)); });   // 10, Shift 1 (589; 50)
+        }, {"arrival pays", a.cond_n, 50, ROW_MONEY_MAX, false, [](int v) {
+                change({"OpArrivalWhen", "arrival time"}, [v](Arrival& r) { r.cond_n = v; });
+            }});
     y += g_row;
     if (cargo_on() || w == When::Dropped) {   // the car to bring's cargo dropped: a wave a drop
         put(vx, y, ui_text("ArrWhenDropped", "WHEN THE CARGO IS DROPPED"), w == When::Dropped, pick(When::Dropped));
+        y += g_row;
+    }
+    // 570: only on the game's level from NORMAL or HARD up (the missions' way: more on a harder level, never fewer)
+    put(vx, y, ui_text("ArrWhenLevel", "WHEN THE LEVEL IS AT LEAST"), w == When::Level, pick(When::Level));
+    y += g_row;
+    if (w == When::Level) {
+        x = vx + 3 * g_cw;
+        for (int level = 2; level <= 3; ++level)
+            x = put(x, y, level_word(level), a.cond_n == level,
+                    [level] { change({"OpArrivalWhen", "arrival time"}, [level](Arrival& r) { r.cond_n = level; }); }) + g_cw;
         y += g_row;
     }
     if (w == When::Other) {   // a condition of an older map, as it is
@@ -491,8 +522,8 @@ float draw_when(const Arrival& a, float y) {
     if (w != When::AtStart && w != When::After) {
         x = put(vx, y, ui_text("ArrNotBefore", "NOT BEFORE"));
         number(x, y, seconds(a.first), [](int by) {
-            change({"OpArrivalWhen", "arrival time"}, [by](Arrival& r) { r.first = (std::max)(0, r.first + by * edit_time_step()); });
-        });
+            change({"OpArrivalWhen", "arrival time"}, [by](Arrival& r) { r.first = (std::max)(0, step_capped(r.first, by * edit_time_step(), ROW_SECONDS_MAX)); });
+        }, typed_time("arrival not before", a.first, 0, &Arrival::first));
         y += g_row;
     }
     return y;
@@ -507,10 +538,15 @@ float draw_repeat(const Arrival& a, float y) {
     };
     x = number(x + g_cw, y, std::to_string(a.times >= 2 ? a.times : 3), [repeat](int by) {
         change({"OpArrivalTimes", "arrival waves"}, [by, repeat](Arrival& r) {
-            r.times = (std::max)(2, (r.times >= 2 ? r.times : 3) + by);
+            r.times = (std::max)(2, step_capped(r.times >= 2 ? r.times : 3, by, ROW_COUNT_MAX));
             repeat(r);
         });
-    });
+    }, {"arrival times", a.times >= 2 ? a.times : 3, 2, ROW_COUNT_MAX, false, [repeat](int v) {
+            change({"OpArrivalTimes", "arrival waves"}, [v, repeat](Arrival& r) {
+                r.times = v;
+                repeat(r);
+            });
+        }});
     x = put(x, y, ui_text("ArrTimesWord", "TIMES"), a.times >= 2, [repeat] {
         change({"OpArrivalTimes", "arrival waves"}, [repeat](Arrival& r) {
             if (r.times < 2) r.times = 3;
@@ -528,8 +564,8 @@ float draw_repeat(const Arrival& a, float y) {
     auto every = [&a](float at, float row) {
         const float after = put(at, row, ui_text("ArrEveryWord", "EVERY"));
         number(after, row, seconds(a.every), [](int by) {
-            change({"OpArrivalTime", "arrival time"}, [by](Arrival& r) { r.every = (std::max)(10, r.every + by * edit_time_step()); });
-        });
+            change({"OpArrivalTime", "arrival time"}, [by](Arrival& r) { r.every = (std::max)(10, step_capped(r.every, by * edit_time_step(), ROW_SECONDS_MAX)); });
+        }, typed_time("arrival every", a.every, 10, &Arrival::every));
     };
     // a screen with more rows than the panel holds: EVERY - m:ss + after WITHOUT END, where the row has its room
     const size_t every_chars = std::strlen(ui_text("ArrEveryWord", "EVERY")) + 1 + (1 + UI_CLICKABLE_EXTRA + 1) + seconds(a.every).size() + 1 +
@@ -542,8 +578,8 @@ float draw_repeat(const Arrival& a, float y) {
     if (a.times != 1) {
         x = put(g_px + LEFT + LABEL, y, ui_text("ArrEveryWord", "EVERY"));
         number(x, y, seconds(a.every), [](int by) {
-            change({"OpArrivalTime", "arrival time"}, [by](Arrival& r) { r.every = (std::max)(10, r.every + by * edit_time_step()); });
-        });
+            change({"OpArrivalTime", "arrival time"}, [by](Arrival& r) { r.every = (std::max)(10, step_capped(r.every, by * edit_time_step(), ROW_SECONDS_MAX)); });
+        }, typed_time("arrival every", a.every, 10, &Arrival::every));
         y += g_row;
     }
     return y;
@@ -631,9 +667,11 @@ float draw_then(const Arrival& a, float y) {
         if (area)
             number(x + g_cw, y, radius, [](int by) {
                 change({"OpArrivalTask", "arrival task"}, [by](Arrival& r) {
-                    r.radius = (std::max)(ARRIVAL_RADIUS_MIN, (std::min)(ARRIVAL_RADIUS_MAX, r.radius + by * 50));
+                    r.radius = (std::max)(ARRIVAL_RADIUS_MIN, (std::min)(ARRIVAL_RADIUS_MAX, r.radius + by * (edit_shift_down() ? 10 : 50)));   // as AREA
                 });
-            });
+            }, {"arrival radius", a.radius, ARRIVAL_RADIUS_MIN, ARRIVAL_RADIUS_MAX, false, [](int v) {
+                    change({"OpArrivalTask", "arrival task"}, [v](Arrival& r) { r.radius = v; });
+                }});
         y += g_row;
     }
     return y;
@@ -822,6 +860,7 @@ bool arrivals_click(POINT m) { return g_rows.press(m) || g_rows.click(m); }
 // The left button let go: a short click on a car or + CAR does what a click does, a long one takes the
 // unit let go on from the strip.
 bool arrivals_release(POINT m) { return g_rows.release(m); }
+bool arrivals_wheel(POINT m, int by) { return g_rows.hold_wheel(m, by); }   // the held [+ CAR]'s strip's pages (582)
 // The status line's text for the row under the mouse (or the strip's unit), nullptr none.
 // The same for the hint beside the control (editor_panel.cpp panel_hint): the row's words and its band; nullptr none.
 const char* arrivals_hint(POINT m, float* box) { return g_rows.held() ? nullptr : g_rows.tip_at(m, box); }

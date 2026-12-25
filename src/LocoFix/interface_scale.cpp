@@ -39,8 +39,11 @@
 // bigger VID (minimap.cpp's hook); the icon atlas' army colours, set by the scripts on VID 455
 // (SetVid(455, VID_GAMMA + army, ...)), are copied to its bigger copies whenever the bar is built.
 #include "patch.h"
+#include "reg_number.h"
 #include <algorithm>
 #include <cstdlib>
+
+int bar_order_slot_of(void* player, void* hover);   // bar_order.cpp: the unit bar's slot of a clicked icon, or -1
 
 void window_size(int& w, int& h);   // screen_scaling.cpp: the game area of the window, real pixels
 bool zoom_view_split();             // zoom_view.cpp: a zoom's view in effect (the interface in the window)
@@ -109,15 +112,7 @@ int chosen(bool fresh = false) {
 }
 
 int read_chosen(const char* name) {
-    HKEY key;
-    if (RegOpenKeyExA(HKEY_CURRENT_USER, REG_KEY, 0, KEY_QUERY_VALUE, &key) != ERROR_SUCCESS) return 1;
-    char text[16] = {};
-    DWORD size = sizeof text - 1, type = 0;
-    const LONG r = RegQueryValueExA(key, name, nullptr, &type, reinterpret_cast<BYTE*>(text), &size);
-    RegCloseKey(key);
-    int value = 0;
-    if (r == ERROR_SUCCESS && type == REG_SZ) value = std::atoi(text);
-    if (r == ERROR_SUCCESS && type == REG_DWORD && size == 4) std::memcpy(&value, text, 4);
+    const int value = reg_number(HKEY_CURRENT_USER, REG_KEY, name).or_default(1);   // as the page reads it
     return value >= 1 && value <= MAX_SCALE ? value : 1;
 }
 
@@ -343,6 +338,10 @@ int __cdecl slot_entry(uint8_t* player, uint8_t* hover) {
     if (count > 0x50 && at<float>(items[0x50], 0x34) == at<float>(hover, 0x34))
         return (x - static_cast<int>(at<float>(items[0x50], 0x30))) / pitch + 1;
     const int panel = at<int>(player, 0x2c) & ~0x10;
+    // the unit bar draws its factories first (bar_order.cpp): the slot is the clicked icon's own (the entry is
+    // the slot + 1: Player_HandlePanelAction takes barUnits[entry - 1])
+    const int own = bar_order_slot_of(player, hover);
+    if (own >= 0) return own + 1;
     const int entry = (x - static_cast<int>(at<float>(items[22], 0x30))) / pitch;
     return panel == 2 || panel == 5 ? entry + 100 : entry;
 }

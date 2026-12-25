@@ -213,11 +213,13 @@ inline bool digits(const std::string& s, size_t from, size_t to) {
 
 // The values of the Players key a script may set or delete: those the game's scripts use - a player's name, rank,
 // difficulty, progress and scores (p<n>, r<n>, d<n>, l<n>, s<n>l<level>, c<n>_<campaign>, pstatebar<n>, pd), the
-// menus' return flag and the campaign being played, the sound settings and LocoFix's own settings of the settings page.
+// menus' return flag and the campaign being played, the sound settings, LocoFix's own settings of the settings page and
+// the MULTIPLAYER page's fields it remembers (multi_..., never the password: menu.lgc.patch MultiRemember).
 inline bool reg_value(const std::string& name) {
     const std::string n = lower(name);
     static const char* const NAMES[] = {"pd", "return", "campaign", "campaign_place", "sound", "music", "mouse_swap", "minimapsize",
-                                        "interfacescale", "editorinterfacescale", "mergedshadows", "cores"};
+                                        "interfacescale", "editorinterfacescale", "mergedshadows", "cores", "flashes", "multi_net",
+                                        "multi_join", "multi_server", "multi_map", "multi_speed", "multi_money"};
     for (const char* x : NAMES)
         if (n == x) return true;
     if (n.size() >= 2 && (n[0] == 'p' || n[0] == 'r' || n[0] == 'd' || n[0] == 'l') && detail::digits(n, 1, n.size())) return true;

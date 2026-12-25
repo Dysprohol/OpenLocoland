@@ -13,7 +13,7 @@
 // script puts its pictures (22 px right of the device's middle, 18 up), the title in the menu
 // titles' font (VID 3), the text in the menu font (VID 2, ESC 7 / ESC 2 switch to the lit one, VID
 // 7, and back, as in maps\menu41.txt), the page arrows (VIDs 475 / 476) and the start button (VID
-// 477) with "back to the map". Help shows the pages of maps\edithelp.lst (edithelp1.txt ... - the
+// 477) with "back to the map". Help shows the pages of maps\editor_help\edithelp.lst (edithelp1.txt ... - the
 // chosen language pack's copies: the files are opened through the game's own CreateFileA import,
 // which language.cpp redirects). It opens on its contents: the categories of the list's second
 // column down the left, the pages of the one under the mouse on the right (a lamp and the page's
@@ -48,14 +48,17 @@
 // game's pause menu has its own: Mission settings, Undo, Options (off), Help, the army, Back to the menu,
 // Back to the map ("the frame's sockets" below; DEVELOPERS.md "The frame's sockets").
 #include "patch.h"
+#include "editor_kinds.h"
 #include "editor_text.h"
 #include "mods.h"
+#include "type_list.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
 #include <map>
 #include <string>
 #include <vector>
@@ -70,11 +73,13 @@ void edit_texts_flush();   // the queued pictures and texts of the panel under o
 bool edit_font_size(int font, float& w, float& h);
 void edit_view_box(float& l, float& t, float& r, float& b);
 void edit_bar_box(float& l, float& t, float& r, float& b);
-void edit_pick_object(int nvid, int army);
+void edit_pick_object(int nvid, int army, int look = -1);   // look: a kind's first (editor_kinds.h), -1 none
+int edit_vid_looks(int nvid);   // editor_edit.cpp: a VID's number of looks (nDir), 0 when it has none
 // editor_arrivals.cpp: the Arrivals panel
 void arrivals_draw(POINT mouse);
 bool arrivals_click(POINT mouse);
 bool arrivals_release(POINT mouse);
+bool arrivals_wheel(POINT mouse, int by);   // the held [+ CAR]'s strip (582)
 void arrivals_add_car(int nvid);
 bool arrivals_back();   // a step back inside the panel (an arrival -> the list); false at the list
 bool arrivals_has_back();
@@ -89,11 +94,16 @@ void factory_add_car(int nvid);
 bool factory_back();   // the templates -> the queue; false at the queue
 bool factory_has_back();
 void factory_open(void* factory);
+void factory_list_arrows(bool& previous, bool& next);   // the build list's pages (582): which arrows it has now
+std::string factory_list_mark();                        // ... and its mark, "" while it fits (639)
+void factory_list_turn(int by);
+bool factory_wheel(POINT mouse, int by);                // the wheel over the build list's cells
 // editor_mission_panel.cpp: the Mission settings window
 void mission_panel_open();
 void edit_put_tool_down();   // editor_edit.cpp: the placing tool put down (Select)
 void mission_panel_draw(POINT mouse);
 bool mission_panel_message(UINT m, WPARAM w, POINT mouse);   // true when the window took it
+bool mission_panel_typing();   // a line typed or the search in use
 bool edit_ctrl_down();   // editor_edit.cpp: Ctrl held, as the editor knows it
 void mission_panel_closed();   // the window closed (not stepped aside for a pick)
 void mission_panel_reset();
@@ -113,6 +123,7 @@ bool edit_can_undo();           // editor_edit.cpp: the history has a step to un
 int mission_player_side();      // editor_mission.cpp: the colour the player took (0 the game's, 1-3)
 std::string language_code();    // language.cpp: the chosen pack's code ("en" without packs)
 unsigned language_codepage();   // and its code page
+void edit_message_line(const std::string& text);   // editor_edit.cpp: the status line's message
 
 namespace {
 
@@ -133,12 +144,13 @@ constexpr float MENU_GAP = 10, MENU_RIGHT = 182;   // the Menu panel: from a lef
 // (a page's CONTENTS and its number), the text's right end
 constexpr float CONTENTS_Y = -57, CONTENTS_DY = 30, GROUP_W = 125, PAGE_LAMP_X = -32, TEXT_RIGHT = 177;
 constexpr float STRIP_X = -168, STRIP_Y = -132;
+constexpr float BAND_RIGHT = 186;   // a list's band in the strip ends where the factory's rows end (639)
 constexpr int STEP = 10;   // in front of the bar (its parts are steps 0-4)
 
 // the window menu's commands (editor.cpp)
 constexpr int ID_LOAD = 40001, ID_SAVE = 40002, ID_EXIT = 40004, ID_RUN = 40010, ID_BACK = 40011, ID_PLAY = 40012,
               ID_MISSION = 40013, ID_NEW = 40014, ID_RESIZE = 40015, ID_EXPORT = 40016, ID_IMPORT = 40017, ID_FILES = 40018, ID_UNDO = 40030,
-              ID_REDO = 40031, ID_CHECK_TRACK = 40037, ID_MIRROR = 40038, ID_MAP_PICTURE = 40081;
+              ID_REDO = 40031, ID_CHECK_TRACK = 40037, ID_MIRROR = 40038, ID_MAP_PICTURE = 40081, ID_GROUND_PICTURES = 40019;
 
 using CreateFileA_t = HANDLE(WINAPI*)(LPCSTR, DWORD, DWORD, LPSECURITY_ATTRIBUTES, DWORD, DWORD, HANDLE);
 
@@ -147,13 +159,15 @@ struct Command {
     const char* english;
     int id;
 };
-// two columns: eight of the file, then nine of playing, editing (Check the track, issue #7; the mirror; the map's picture,
-// 2026-12-19: the ninth row brought the rows 20 px apart, from 23) and leaving
+// two columns: nine of the file (the ground's pictures, changes.md 506: its import and export), then nine of playing,
+// editing (Check the track, issue #7; the mirror; the map's picture, 2026-12-19: the ninth row brought the rows 20 px
+// apart, from 23) and leaving
 const Command COMMANDS[] = {
     {"PanelNew", "NEW MAP", ID_NEW},          {"PanelLoad", "LOAD MAP", ID_LOAD},
     {"PanelSave", "SAVE MAP", ID_SAVE},       {"PanelExport", "EXPORT MAP", ID_EXPORT},
     {"PanelImport", "IMPORT MAP", ID_IMPORT}, {"PanelFiles", "RENAME OR DELETE", ID_FILES},
     {"PanelMission", "MISSION SETTINGS", ID_MISSION}, {"PanelMapSize", "MAP SIZE", ID_RESIZE},
+    {"PanelGroundPictures", "GROUND PICTURES", ID_GROUND_PICTURES},
     {"PanelPlay", "PLAY THE SAVED MAP", ID_PLAY}, {"PanelUndo", "UNDO", ID_UNDO},
     {"PanelRedo", "REDO", ID_REDO},           {"PanelCheckTrack", "CHECK THE TRACK", ID_CHECK_TRACK},
     {"PanelMirror", "MIRROR THE SELECTED", ID_MIRROR}, {"PanelMapPicture", "SAVE A MAP PICTURE", ID_MAP_PICTURE},
@@ -161,7 +175,7 @@ const Command COMMANDS[] = {
     {"PanelBack", "BACK TO THE MENU", ID_BACK}, {"PanelExit", "EXIT THE GAME", ID_EXIT},
 };
 constexpr int COMMAND_COUNT = sizeof COMMANDS / sizeof COMMANDS[0];
-constexpr int ROWS = 8;   // the left column's; the right one has the rest (row_place)
+constexpr int ROWS = 9;   // the left column's; the right one has the rest (row_place)
 
 enum class Panel { None, Help, Menu, Palette, Arrivals, Factory, Mission };
 Panel g_panel = Panel::None;
@@ -174,7 +188,7 @@ struct HelpGroup {
 };
 std::vector<HelpGroup> g_help_groups;   // in the order of their first pages
 std::vector<int> g_page_group;          // each page's
-std::vector<std::string> g_page_files;  // each page's file as the list names it (maps\edithelp8.txt)
+std::vector<std::string> g_page_files;  // each page's file as the list names it (maps\editor_help\edithelp8.txt)
 std::vector<std::vector<std::string>> g_pages_en;   // each page in English where the pack's differs (the search), else empty
 int g_help_group = 0;                   // the one whose pages the contents shows
 
@@ -220,11 +234,11 @@ std::vector<std::string> fields(const std::string& line) {
     return out;
 }
 
-// maps\edithelp.lst: a line per page - its file, the [Editor] key of its category and the category's
+// maps\editor_help\edithelp.lst (the help pages' own folder since 501; loose in maps\ before): a line per page - its file, the [Editor] key of its category and the category's
 // English name, tab-separated; a page without them is in the category of the page before.
 void load_pages() {
     if (!g_pages.empty()) return;
-    for (const std::string& line : lines_of(read_text("maps\\edithelp.lst"))) {
+    for (const std::string& line : lines_of(read_text("maps\\editor_help\\edithelp.lst"))) {
         const std::vector<std::string> f = fields(line);
         if (f[0].empty()) continue;
         g_pages.push_back(lines_of(read_text(f[0])));
@@ -240,7 +254,7 @@ void load_pages() {
         }
     }
     if (g_pages.empty()) {
-        g_pages.push_back({ui_text("HelpMissing", "NO HELP PAGES (MAPS\\EDITHELP.LST)")});
+        g_pages.push_back({ui_text("HelpMissing", "NO HELP PAGES (MAPS\\EDITOR_HELP)")});
         g_page_group.push_back(-1);
         g_page_files.push_back("");
     }
@@ -434,12 +448,34 @@ std::vector<std::string> wrap(const std::string& text, size_t width) {
     return out;
 }
 
+// `text` in at most `lines` lines of `width` (wrap); a text that needs more ends its last line in "..." after its
+// last whole word that leaves room for it (a comma or colon before the cut dropped), so a cut title never reads as
+// a whole one ("TURNING: R, E AND" was the title "TURNING: R, E AND T" cut at a word).
+std::vector<std::string> wrap_cut(const std::string& text, size_t width, int lines) {
+    std::vector<std::string> out = wrap(text, width);
+    if (lines < 1 || static_cast<int>(out.size()) <= lines || width < 4) return out;
+    std::string rest;
+    for (size_t i = lines - 1; i < out.size(); ++i) rest += (rest.empty() ? "" : " ") + out[i];
+    out.resize(lines - 1);
+    std::string last = wrap(rest, width - 3)[0];
+    while (!last.empty() && (last.back() == ',' || last.back() == ':' || last.back() == ';' || last.back() == ' ' ||
+                             last.back() == '-'))
+        last.pop_back();
+    out.push_back(last + "...");
+    return out;
+}
+
 // ---- the palette's objects ----
 
 struct PaletteObject {
     std::string group, key, english, items;
     int nvid = 0, army = 0, frame = -1, behave = 0;
     bool has_state = false;
+    // one kind of a VID whose looks are two different things (editor_kinds.h): its looks in turning order, the VID's
+    // number of looks they are of, whether they cover half a turn; empty: every look is the object
+    std::vector<int> looks;
+    int looks_of = 0;
+    bool half_turn = false;
 };
 std::vector<PaletteObject> g_palette;
 std::vector<std::string> g_all_groups;   // their keys, in the list's order
@@ -450,7 +486,9 @@ const char DECALS_GROUP[] = "GroupDecals";   // the Decals tool's list (editor_e
 bool g_strip_decals = false;                 // the strip above the bar shows that list ([ and ], choose_decal)
 
 bool vehicle_group(const std::string& g) { return g.compare(0, sizeof VEHICLE_GROUP - 1, VEHICLE_GROUP) == 0; }
-int g_group_of[2] = {0, 0}, g_palette_page = 0;   // the group chosen in each palette (0 All objects, 1 Vehicles)
+// the group chosen in each palette (0 All objects, 1 Vehicles): at first the one after FAVOURITES, as before them
+int g_group_of[2] = {1, 1}, g_palette_page = 0;
+const char FAVOURITES_GROUP[] = "GroupFavourites";   // the favourites' place in the lists (changes.md 492)
 int& group_index() { return g_group_of[g_vehicles ? 1 : 0]; }
 constexpr int VID_PALETTE_ICONS = 944, VID_FRAME = 456, PALETTE_COLUMNS = 4, PALETTE_ROWS = 3;
 // The palette's window (from the picture's middle; its light inner field is about -182..186 by -84..114):
@@ -505,6 +543,20 @@ void load_palette() {
             o.items = f.size() > 7 ? f[7] : "";
             o.has_state = true;
         }
+        if (f.size() > 8 && !f[8].empty()) {   // "0,1,2,3/8h": a kind's looks (patch_data.py palette_looks)
+            const size_t slash = f[8].find('/');
+            for (size_t a = 0; slash != std::string::npos && a < slash;) {
+                const size_t c = f[8].find(',', a);
+                const size_t end = c == std::string::npos || c > slash ? slash : c;
+                o.looks.push_back(std::atoi(f[8].substr(a, end - a).c_str()));
+                a = end == slash ? slash : end + 1;
+            }
+            if (slash != std::string::npos) {
+                o.looks_of = std::atoi(f[8].c_str() + slash + 1);
+                o.half_turn = f[8].back() == 'h';
+            }
+            if (!o.looks_of) o.looks.clear();
+        }
         if (std::find(g_all_groups.begin(), g_all_groups.end(), o.group) == g_all_groups.end())
             g_all_groups.push_back(o.group);
         g_palette.push_back(o);
@@ -533,10 +585,22 @@ extern "C" void reset_palette_cache() {
     load_palette();
 }
 
+// A kind's row in use: its VID has the number of looks the row is for (a mod's type of that VID with other looks is one
+// object again: its first row stands for it, the others are not shown).
+bool kinds_apply(const PaletteObject& o) { return !o.looks.empty() && edit_vid_looks(o.nvid) == o.looks_of; }
+bool entry_shown(const PaletteObject& o) {
+    if (o.looks.empty() || kinds_apply(o)) return true;
+    for (const PaletteObject& p : g_palette)
+        if (p.nvid == o.nvid) return &p == &o;   // the VID's first row
+    return true;
+}
+// The first look of a row's kind, -1 for a whole VID.
+int first_look(const PaletteObject& o) { return kinds_apply(o) ? o.looks[0] : -1; }
+
 // The groups of one palette: all but the vehicles', or those. GroupDecals is the Decals tool's list (every
 // decal, each also in the group of its land), not a group of All objects: a decal stands in one group there.
 std::vector<std::string> groups_of(bool vehicles) {
-    std::vector<std::string> out;
+    std::vector<std::string> out{FAVOURITES_GROUP};   // the nine favourites at the head of both lists (below)
     for (const std::string& g : g_all_groups)
         if (vehicle_group(g) == vehicles && g != DECALS_GROUP) out.push_back(g);
     return out;
@@ -549,11 +613,19 @@ void show_groups(bool vehicles) {
     g_groups = groups_of(vehicles);
 }
 
+const PaletteObject* favourite_object(int i);   // below: a favourite's row
+constexpr int FAVOURITES = 9;
+
 std::vector<const PaletteObject*> group_objects(int group) {
     std::vector<const PaletteObject*> out;
     if (group < 0 || group >= static_cast<int>(g_groups.size())) return out;
+    if (g_groups[group] == FAVOURITES_GROUP) {   // the favourites that find their object, in their places' order
+        for (int i = 0; i < FAVOURITES; ++i)
+            if (const PaletteObject* o = favourite_object(i)) out.push_back(o);
+        return out;
+    }
     for (const PaletteObject& o : g_palette)
-        if (o.group == g_groups[group]) out.push_back(&o);
+        if (o.group == g_groups[group] && entry_shown(o)) out.push_back(&o);
     return out;
 }
 
@@ -582,10 +654,11 @@ std::vector<const PaletteObject*> search_objects() {
     std::vector<const PaletteObject*> exact, number, named;
     const std::string text = lowered(g_search);
     const bool digits = text.find_first_not_of("0123456789") == std::string::npos;
-    std::vector<int> seen;
+    std::vector<std::pair<int, int>> seen;   // the VID and its kind's first look: each kind once
     for (const std::string& group : g_groups)
         for (const PaletteObject& o : g_palette) {
-            if (o.group != group || std::find(seen.begin(), seen.end(), o.nvid) != seen.end()) continue;
+            const std::pair<int, int> id(o.nvid, first_look(o));
+            if (o.group != group || !entry_shown(o) || std::find(seen.begin(), seen.end(), id) != seen.end()) continue;
             const std::string vid = std::to_string(o.nvid);
             std::vector<const PaletteObject*>* into = nullptr;
             if (digits && vid == text) into = &exact;
@@ -594,7 +667,7 @@ std::vector<const PaletteObject*> search_objects() {
                 into = &named;
             if (!into) continue;
             into->push_back(&o);
-            seen.push_back(o.nvid);
+            seen.push_back(id);
         }
     exact.insert(exact.end(), number.begin(), number.end());
     exact.insert(exact.end(), named.begin(), named.end());
@@ -604,6 +677,179 @@ std::vector<const PaletteObject*> search_objects() {
 // What the page shows: the chosen group's objects, or what the search found.
 std::vector<const PaletteObject*> shown_objects() {
     return g_search.empty() ? group_objects(group_index()) : search_objects();
+}
+
+// ---- the palette's favourites (changes.md 492, GitHub issue #9) ----
+//
+// Nine places the map maker fills (a right click on an object of the palette, Alt+Shift+digit) and picks with
+// Alt+1 ... Alt+9 from any tool; FAVOURITES at the head of All objects' list shows them in their places, as the strip
+// above the bar does while it is chosen. Kept for the game folder, not the map, in editor_favourites.txt in its root
+// (docs/dev/editor-ground.md "The palette's favourites"): a line a place, "<place>\t<key>\t<army>". The key:
+// vid:<n> a game's object, mod:<folder>:<name> a mod's type (its number changes between merges, its name stays),
+// with :kind:<look> after it for a kind of one VID (editor_kinds.h, its first look). A place whose key finds no
+// object - its mod not in use, a key of a later version - is shown greyed, picks nothing and stays in the file.
+const char FAVOURITES_FILE[] = "editor_favourites.txt";
+const char FAVOURITES_HEAD[] = "# OpenLocoland editor favourites 1";
+struct Favourite {
+    std::string key;           // empty: an empty place
+    std::string army = "-";    // kept for later (-: the palette's ARMY choice decides, as for every pick)
+};
+Favourite g_favourites[FAVOURITES];
+bool g_favourites_read = false;
+
+void read_favourites() {
+    if (g_favourites_read) return;
+    g_favourites_read = true;
+    std::ifstream in(patch::game_folder() + FAVOURITES_FILE, std::ios::binary);
+    std::string line;
+    unsigned n = 0;
+    while (std::getline(in, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.empty() || line[0] == '#') continue;
+        const std::vector<std::string> f = fields(line);
+        const int place = f.empty() ? 0 : std::atoi(f[0].c_str());
+        if (place < 1 || place > FAVOURITES || f.size() < 2 || f[1].empty()) continue;
+        g_favourites[place - 1].key = f[1];
+        g_favourites[place - 1].army = f.size() > 2 && !f[2].empty() ? f[2] : "-";
+        ++n;
+    }
+    if (n) patch::log("panel: %u favourites of %s", n, FAVOURITES_FILE);
+}
+
+// False when the file could not be written (the folder read-only, the disk full): the log says why, the caller tells
+// the player - the change holds until the game closes, the file keeps what it had.
+bool write_favourites() {
+    std::string text = std::string(FAVOURITES_HEAD) + "\r\n# the map editor's favourites in this game folder: place (Alt+1 ... Alt+9), "
+                                                     "object, army (- the palette's)\r\n";
+    for (int i = 0; i < FAVOURITES; ++i)
+        if (!g_favourites[i].key.empty()) text += std::to_string(i + 1) + "\t" + g_favourites[i].key + "\t" + g_favourites[i].army + "\r\n";
+    const std::string path = patch::game_folder() + FAVOURITES_FILE, part = path + ".part";
+    {
+        std::ofstream out(part, std::ios::binary | std::ios::trunc);
+        out << text;
+        if (!out) {
+            patch::log("panel: favourites not written - %s could not be made", part.c_str());
+            return false;
+        }
+        // the text is written at the close (it fits the stream's buffer): a full disk fails there - the file beside
+        // kept the old one's place empty or cut before (changes.md 613)
+        out.close();
+        if (out.fail()) {
+            patch::log("panel: favourites not written - %s could not be written (the disk full?), %s kept as it was",
+                       part.c_str(), FAVOURITES_FILE);
+            DeleteFileA(part.c_str());
+            return false;
+        }
+    }
+    if (!MoveFileExA(part.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+        patch::log("panel: favourites not written - %s (error %lu)", path.c_str(), GetLastError());
+        DeleteFileA(part.c_str());
+        return false;
+    }
+    return true;
+}
+
+// A favourite's key for an object of the palette (a kind: its first look).
+std::string favourite_key(int nvid, int look) {
+    const std::string id = mods_id(nvid);
+    return (id.empty() ? "vid:" + std::to_string(nvid) : "mod:" + id) + (look >= 0 ? ":kind:" + std::to_string(look) : "");
+}
+
+// The palette's row of an object (a kind: its first look; -1 the whole VID), nullptr when it has none. A kind whose
+// looks no longer apply (a mod gave the VID another number of them): the VID's row.
+const PaletteObject* palette_row(int nvid, int look) {
+    if (nvid <= 0) return nullptr;
+    for (const PaletteObject& o : g_palette)
+        if (o.nvid == nvid && entry_shown(o) && first_look(o) == look) return &o;
+    for (const PaletteObject& o : g_palette)
+        if (o.nvid == nvid && entry_shown(o)) return &o;
+    return nullptr;
+}
+
+// The palette's row a place stands for, nullptr for an empty place or a key that finds none (its mod not in use).
+const PaletteObject* favourite_object(int i) {
+    read_favourites();
+    const std::string& key = g_favourites[i].key;
+    if (key.empty()) return nullptr;
+    std::string base = key;
+    int look = -1;
+    if (const size_t k = key.rfind(":kind:"); k != std::string::npos) {
+        look = std::atoi(key.c_str() + k + 6);
+        base = key.substr(0, k);
+    }
+    int nvid = -1;
+    if (base.compare(0, 4, "vid:") == 0 && base.size() > 4 && base.find_first_not_of("0123456789", 4) == std::string::npos)
+        nvid = std::atoi(base.c_str() + 4);
+    else if (base.compare(0, 4, "mod:") == 0)
+        nvid = mods_number(base.substr(4));
+    return palette_row(nvid, look);
+}
+
+// The place (0-8) an object of the palette has, -1 when it is none.
+int favourite_place(const PaletteObject& o) {
+    read_favourites();
+    const std::string key = favourite_key(o.nvid, first_look(o));
+    for (int i = 0; i < FAVOURITES; ++i)
+        if (g_favourites[i].key == key) return i;
+    return -1;
+}
+
+// What a place that finds no object holds, for its tip: the mod's type (folder:name), else the key itself.
+std::string favourite_missing(int i) {
+    const std::string& key = g_favourites[i].key;
+    return key.compare(0, 4, "mod:") == 0 ? key.substr(4) : key;
+}
+
+// The change written; false (the status line has said so) when the file could not be.
+bool favourites_changed(const char* what, int i) {
+    patch::log("panel: favourite %d %s - %s", i + 1, what, g_favourites[i].key.empty() ? "empty" : g_favourites[i].key.c_str());
+    if (write_favourites()) return true;
+    edit_message_line(ui_printf(ui_format("MsgFavouritesNotSaved", "favourite %d changed for now only - %s could not be written "
+                                                                   "in the game folder (logs\\LocoFix.log says why)"),
+                                i + 1, FAVOURITES_FILE));
+    return false;
+}
+
+// An object of the palette into place i (another place holding it is emptied: an object stands in one place).
+void favourite_set(int i, const PaletteObject& o) {
+    read_favourites();
+    const std::string key = favourite_key(o.nvid, first_look(o));
+    for (Favourite& f : g_favourites)
+        if (f.key == key) f.key.clear();
+    g_favourites[i].key = key;
+    g_favourites[i].army = "-";
+    if (favourites_changed("set", i))
+        edit_message_line(ui_printf(ui_format("MsgFavouriteSet", "favourite %d (Alt+%d): %s"), i + 1, i + 1, name_of(o)));
+}
+
+void favourite_clear(int i) {
+    read_favourites();
+    if (g_favourites[i].key.empty()) return;
+    g_favourites[i].key.clear();
+    if (favourites_changed("taken out", i))
+        edit_message_line(ui_printf(ui_format("MsgFavouriteOut", "favourite %d taken out - the place is empty"), i + 1));
+}
+
+// A right click on an object of the palette: out of the favourites when it is one, else into the first empty place.
+void favourite_toggle(const PaletteObject& o) {
+    const int had = favourite_place(o);
+    if (had >= 0) {
+        favourite_clear(had);
+        return;
+    }
+    for (int i = 0; i < FAVOURITES; ++i)
+        if (g_favourites[i].key.empty()) {
+            favourite_set(i, o);
+            return;
+        }
+    edit_message_line(ui_text("MsgFavouritesFull", "favourites: all nine places are taken - Alt+Shift+digit over an object puts it "
+                                                   "in that place, a right click on a favourite takes it out"));
+}
+
+// The palette shows FAVOURITES (its group chosen, no search): its cells are the nine places, each where it is.
+bool favourites_page() {
+    const int g = group_index();
+    return g_search.empty() && g >= 0 && g < static_cast<int>(g_groups.size()) && g_groups[g] == FAVOURITES_GROUP;
 }
 
 // ---- where things are ----
@@ -1006,8 +1252,8 @@ void draw_contents(POINT m) {
     const int hover = help_page_at(m);
     for (int i = 0; i < pl.shown; ++i) {
         const Place r = contents_row(i, true, count);
-        std::vector<std::string> lines = wrap(page_title(pages[i]), static_cast<size_t>((p.x + TEXT_RIGHT - r.x - LAMP_TEXT) / w));
-        if (static_cast<int>(lines.size()) > pl.lines) lines.resize(pl.lines);
+        const std::vector<std::string> lines =
+            wrap_cut(page_title(pages[i]), static_cast<size_t>((p.x + TEXT_RIGHT - r.x - LAMP_TEXT) / w), pl.lines);
         draw_lamp(r.x, r.y, pages[i] == hover);
         const float top = r.y - lines.size() * h / 2;
         for (size_t k = 0; k < lines.size(); ++k)
@@ -1047,7 +1293,7 @@ void draw_found(POINT m) {
         const Place r = found_row(i);
         const bool lit = hover >= 0 ? k == hover : k == g_found_pick;
         draw_lamp(r.x, r.y, lit);
-        const std::string title = wrap(page_title(found[k].page), width)[0];
+        const std::string title = wrap_cut(page_title(found[k].page), width, 1)[0];
         draw_marked(r.x + LAMP_TEXT, r.y - h, (lit ? "\x1b\x07" : "") + title, words);
         draw_marked(r.x + LAMP_TEXT, r.y, fit_around(found[k].line, words, width), words);
     }
@@ -1243,8 +1489,19 @@ int shown_pages() {
     return (std::max)(1, (n + per - 1) / per);
 }
 
-const PaletteObject* object_at(POINT m) {
-    const std::vector<const PaletteObject*> objects = shown_objects();
+// The favourites' place (0-8) under the mouse while FAVOURITES is shown, an empty one too; -1 none.
+int favourite_cell_at(POINT m) {
+    if (!favourites_page()) return -1;
+    for (int i = 0; i < FAVOURITES; ++i) {
+        const Place c = cell_place(i);
+        if (inside(m, c.x, c.y, CELL, CELL)) return i;
+    }
+    return -1;
+}
+
+// The object of the page's cell under `m`; `objects` what the page shows (shown_objects()).
+const PaletteObject* object_at(POINT m, const std::vector<const PaletteObject*>& objects) {
+    if (favourites_page()) return favourite_cell_at(m) >= 0 ? favourite_object(favourite_cell_at(m)) : nullptr;
     const int per = PALETTE_COLUMNS * PALETTE_ROWS;
     for (int i = 0; i < per; ++i) {
         const int k = g_palette_page * per + i;
@@ -1253,6 +1510,9 @@ const PaletteObject* object_at(POINT m) {
         if (inside(m, c.x, c.y, CELL, CELL)) return objects[k];
     }
     return nullptr;
+}
+const PaletteObject* object_at(POINT m) {
+    return object_at(m, favourites_page() ? std::vector<const PaletteObject*>() : shown_objects());
 }
 
 // The palette's army choices where they are drawn: -1 (as in the missions, All objects only), 0-3.
@@ -1293,14 +1553,69 @@ const ArmyChoice* army_at(POINT m, const std::vector<ArmyChoice>& choices) {
     return nullptr;
 }
 
-bool on_palette_previous(POINT m) {
-    const Place p = picture();
-    return g_palette_page > 0 && inside(m, p.x + PREVIOUS_X, p.y + BUTTONS_Y, ARROW_W, BUTTON_H);
+// A list of types in a window (the palette, a factory's BUILD LIST): its band "<<< 13-24 OF 40 >>>" in the strip above
+// the title, at the strip's right end (type_list.h list_band, 639 - 582 had the arrows on the bottom bar, where the
+// windows' own arrows stay: the help's pages, the way back). `mark` empty: no band.
+ListBand window_band(const std::string& mark) {
+    return list_band(picture().x + BAND_RIGHT, text_width(FONT_TEXT, mark.c_str()));
+}
+float band_y() {   // the band's middle: the strip's text's
+    float w, h;
+    edit_font_size(FONT_TEXT, w, h);
+    return picture().y + STRIP_Y + h / 2;
+}
+void draw_band(const std::string& mark, bool previous, bool next) {
+    if (mark.empty()) return;
+    float w, h;
+    edit_font_size(FONT_TEXT, w, h);
+    const ListBand b = window_band(mark);
+    const float y = band_y();
+    if (previous) edit_draw_picture(VID_PREVIOUS, 0, b.previous, y, STEP + 2);
+    if (next) edit_draw_picture(VID_NEXT, 0, b.next, y, STEP + 2);
+    edit_draw_text(FONT_TEXT, b.mark, y - h / 2, mark.c_str(), STEP + 3);
+}
+// -1 the band's arrow back under `m`, 1 the one on, 0 none (only an arrow drawn)
+int band_arrow(POINT m, const std::string& mark, bool previous, bool next) {
+    if (mark.empty()) return 0;
+    const ListBand b = window_band(mark);
+    if (previous && inside(m, b.previous, band_y(), ARROW_W, BUTTON_H)) return -1;
+    if (next && inside(m, b.next, band_y(), ARROW_W, BUTTON_H)) return 1;
+    return 0;
 }
 
-bool on_palette_next(POINT m) {
-    const Place p = picture();
-    return g_palette_page + 1 < shown_pages() && inside(m, p.x + NEXT_X, p.y + BUTTONS_Y, ARROW_W, BUTTON_H);
+// The palette's page as one reader takes it (643): what it shows, the mark ("" while its objects fit one page) and
+// which arrows its band has. shown_objects() with a search typed is the whole search, so a frame's drawing and its
+// tips each make one of these and read it, rather than asking for the objects again at every question.
+struct PalettePage {
+    std::vector<const PaletteObject*> objects;
+    std::string mark;
+    bool previous = false, next = false;
+};
+PalettePage palette_page() {
+    PalettePage p;
+    p.objects = shown_objects();
+    const int n = static_cast<int>(p.objects.size()), per = PALETTE_COLUMNS * PALETTE_ROWS;
+    if (n <= per) return p;
+    TypePages part;
+    part.page = g_palette_page;
+    p.mark = type_list_mark(part, n, per);
+    p.previous = g_palette_page > 0;
+    p.next = g_palette_page + 1 < (n + per - 1) / per;
+    return p;
+}
+int palette_arrow_at(POINT m, const PalettePage& p) { return band_arrow(m, p.mark, p.previous, p.next); }
+
+// The palette's arrows in its band (639). Also what a caller outside the panel asks: is one of them under `m`.
+bool on_palette_previous(POINT m) { return g_panel == Panel::Palette && palette_arrow_at(m, palette_page()) < 0; }
+bool on_palette_next(POINT m) { return g_panel == Panel::Palette && palette_arrow_at(m, palette_page()) > 0; }
+
+// A factory's build list longer than its cells (582): the arrows in its band as the palette's (639); -1 the one
+// before, 1 the next, 0 none.
+int factory_arrow_at(POINT m) {
+    if (g_panel != Panel::Factory) return 0;
+    bool previous, next;
+    factory_list_arrows(previous, next);
+    return band_arrow(m, factory_list_mark(), previous, next);
 }
 
 void draw_palette(POINT m) {
@@ -1318,11 +1633,14 @@ void draw_palette(POINT m) {
     const Place p = picture();
     float w, h;
     edit_font_size(FONT_TEXT, w, h);
-    if (!group.empty() || searching) edit_draw_text(FONT_TEXT, p.x + STRIP_X, p.y + STRIP_Y, header, STEP + 3);
-    if (shown_pages() > 1) {   // the page of the icons at the strip's right end, as the help's pages have it
-        const std::string number = ui_printf(ui_format("HelpPageNumber", "%d / %d"), g_palette_page + 1, shown_pages());
-        edit_draw_text(FONT_TEXT, p.x + TEXT_RIGHT - text_width(FONT_TEXT, number.c_str()), p.y + STRIP_Y, number.c_str(), STEP + 3);
-    }
+    // the pages' band at the strip's right end (639); ALL OBJECTS / VEHICLES at its left when the two fit side by side,
+    // else the band alone - the title names the group (a long header beside a long mark: Hungarian, a search's
+    // hundreds; tools/check_lang.py says which)
+    const PalettePage page = palette_page();   // the search once for the whole frame's drawing (643)
+    const std::string& mark = page.mark;
+    const bool header_fits = mark.empty() || p.x + STRIP_X + text_width(FONT_TEXT, header) + LIST_BAND_GAP <= window_band(mark).left;
+    if ((!group.empty() || searching) && header_fits) edit_draw_text(FONT_TEXT, p.x + STRIP_X, p.y + STRIP_Y, header, STEP + 3);
+    draw_band(mark, page.previous, page.next);
     // (the search's field and magnifier: draw_search, as in the help)
     // the groups in view, the chosen one lit; the small arrows while the list does not fit; the tube as its gauge
     const int hover_group = group_at(m);
@@ -1336,14 +1654,40 @@ void draw_palette(POINT m) {
         draw_list_arrow(p.x + LIST_ARROW_X, p.y + LIST_Y + (list_rows() - 0.5f) * LIST_DY, false, list_top() + list_rows() < group_count());
     }
     draw_tube();
-    const std::vector<const PaletteObject*> objects = shown_objects();
+    const std::vector<const PaletteObject*>& objects = page.objects;
     const int per = PALETTE_COLUMNS * PALETTE_ROWS;
-    const PaletteObject* hover = object_at(m);
-    for (int i = 0; i < per; ++i) {
+    const PaletteObject* hover = object_at(m, objects);
+    const bool favourites = favourites_page();
+    const int hover_place = favourite_cell_at(m);
+    // FAVOURITES: the nine places where they are, each with its digit at the top left - an object's icon, an empty
+    // place's faint frame, a greyed square with a question mark for a key that finds no object (its mod not in use)
+    for (int i = 0; favourites && i < FAVOURITES; ++i) {
+        const Place c = cell_place(i);
+        const float l = c.x - CELL / 2 + 3, t = c.y - CELL / 2 + 3, r = c.x + CELL / 2 - 3, b = c.y + CELL / 2 - 3;
+        const PaletteObject* o = favourite_object(i);
+        const bool missing = !o && !g_favourites[i].key.empty();
+        if (o) {
+            if (o->frame >= 0 && first_look(*o) >= 0) edit_draw_picture(VID_PALETTE_ICONS, o->frame, c.x, c.y, STEP + 2);
+            else palette_draw_icon(o->nvid, c.x, c.y, STEP + 2);
+            if (i == hover_place) edit_draw_picture(VID_FRAME, 0, c.x, c.y, STEP + 3);
+        } else {
+            if (missing) edit_fill(l, t, r, b, 0x90404040);
+            const uint32_t edge = i == hover_place ? 0xc0f0e080 : 0x60f0e080;
+            edit_fill(l, t, r, t + 1, edge);
+            edit_fill(l, b - 1, r, b, edge);
+            edit_fill(l, t, l + 1, b, edge);
+            edit_fill(r - 1, t, r, b, edge);
+            if (missing) edit_draw_text(FONT_TEXT, c.x - text_width(FONT_TEXT, "?") / 2, c.y - h / 2, "?", STEP + 3);
+        }
+    }
+    for (int i = 0; i < per && !favourites; ++i) {
         const int k = g_palette_page * per + i;
         if (k >= static_cast<int>(objects.size())) break;
         const Place c = cell_place(i);
-        palette_draw_icon(objects[k]->nvid, c.x, c.y, STEP + 2);
+        if (objects[k]->frame >= 0 && first_look(*objects[k]) >= 0)   // a kind of a VID: its own icon
+            edit_draw_picture(VID_PALETTE_ICONS, objects[k]->frame, c.x, c.y, STEP + 2);
+        else
+            palette_draw_icon(objects[k]->nvid, c.x, c.y, STEP + 2);
         if (objects[k] == hover) edit_draw_picture(VID_FRAME, 0, c.x, c.y, STEP + 3);
     }
     // under the icons, broken at spaces into lines of NAME_RIGHT: the name of the one under the mouse (and its
@@ -1365,11 +1709,18 @@ void draw_palette(POINT m) {
     if (hover) {
         add(name_of(*hover), FONT_LIT);
         add("(VID " + std::to_string(hover->nvid) + ")", FONT_LIT, true);
+        if (const int place = favourite_place(*hover); place >= 0) add("Alt+" + std::to_string(place + 1), FONT_TEXT, true);   // a favourite
         const std::string mod = mods_title_of(hover->nvid);   // a mod's type: which mod, on a line of its own
         if (!mod.empty()) {
             words.push_back({"\n", FONT_TEXT});
             add(ui_printf(ui_format("PaletteFromMod", "mod: %s"), mod.c_str()), FONT_TEXT);
         }
+    } else if (hover_place >= 0 && g_favourites[hover_place].key.empty()) {   // (the name's room: 3 lines of 24)
+        add(ui_printf(ui_format("PaletteFavouriteEmpty", "place %d: empty - right-click an object"), hover_place + 1), FONT_TEXT);
+    } else if (hover_place >= 0) {   // a key that finds no object: what it holds, and why it is grey (2 lines)
+        add(favourite_missing(hover_place), FONT_LIT, true);
+        words.push_back({"\n", FONT_TEXT});
+        add(ui_text("PaletteFavouriteMissing", "its mod is not in use"), FONT_TEXT);
     } else if (searching && objects.empty()) {
         add(ui_text("PaletteNothingFound", "NOTHING FOUND"), FONT_TEXT);
     } else if (searching) {
@@ -1401,8 +1752,19 @@ void draw_palette(POINT m) {
             if (chosen) edit_fill(c.x + w, c.y + h + 1, c.x + c.w - w, c.y + h + 3, 0xe0f0e080);   // its words, not the brackets
         }
     }
-    if (g_palette_page > 0) edit_draw_picture(VID_PREVIOUS, 0, p.x + PREVIOUS_X, p.y + BUTTONS_Y, STEP + 2);
-    if (g_palette_page + 1 < shown_pages()) edit_draw_picture(VID_NEXT, 0, p.x + NEXT_X, p.y + BUTTONS_Y, STEP + 2);
+    // the favourites' digits at their cells' top left, last: an icon drawn after a text covered it - FAVOURITES' nine,
+    // and in another group the objects that are favourites
+    for (int i = 0; i < per; ++i) {
+        int place = -1;
+        if (favourites) place = i < FAVOURITES ? i : -1;
+        else if (const int k = g_palette_page * per + i; k < static_cast<int>(objects.size())) place = favourite_place(*objects[k]);
+        if (place < 0) continue;
+        const Place c = cell_place(i);
+        // on a dark square (Direct3D, drawn after the icons), so a digit reads over a light icon too
+        const float dx = c.x - CELL / 2 + 4, dy = c.y - CELL / 2 + 3;
+        if (favourites ? favourite_object(i) != nullptr : true) edit_fill(dx - 1, dy - 1, dx + w + 2, dy + h + 1, 0xc0000000);
+        edit_draw_text(favourites && i == hover_place ? FONT_LIT : FONT_TEXT, dx + 1, dy + 1, std::to_string(place + 1).c_str(), STEP + 3);
+    }
     draw_close(m);
 }
 
@@ -1570,12 +1932,12 @@ int army_colour(int army) {
     return side && army == 0 ? side : side && army == side ? 0 : army;
 }
 
-// The help page of the window (its file in maps\edithelp.lst), -1 none: the contents.
+// The help page of the window (its file in maps\editor_help\edithelp.lst), -1 none: the contents.
 int window_help_page() {
-    const char* file = g_panel == Panel::Palette    ? "maps\\edithelp8.txt"    // ALL OBJECTS AND DECALS
-                       : g_panel == Panel::Arrivals ? "maps\\edithelp13.txt"   // TRAIN ARRIVALS
-                       : g_panel == Panel::Factory  ? "maps\\edithelp14.txt"   // WHAT A FACTORY BUILDS
-                       : g_panel == Panel::Menu     ? "maps\\edithelp10.txt"   // SAVING AND PLAYING (the Menu panel's commands)
+    const char* file = g_panel == Panel::Palette    ? "maps\\editor_help\\edithelp8.txt"    // ALL OBJECTS AND DECALS
+                       : g_panel == Panel::Arrivals ? "maps\\editor_help\\edithelp13.txt"   // TRAIN ARRIVALS
+                       : g_panel == Panel::Factory  ? "maps\\editor_help\\edithelp14.txt"   // WHAT A FACTORY BUILDS
+                       : g_panel == Panel::Menu     ? "maps\\editor_help\\edithelp10.txt"   // SAVING AND PLAYING (the Menu panel's commands)
                        : g_panel == Panel::Mission  ? mission_panel_help_file()   // THE MISSION, WIN CONDITIONS 45
                                                     : nullptr;
     if (!file) return -1;
@@ -1739,10 +2101,12 @@ void panel_draw_open(POINT m) {
     } else if (g_panel == Panel::Factory) {
         factory_draw(m);
         draw_close(m);
-        if (factory_has_back()) {   // the arrow back to the queue
-            const Place p = picture();
+        const Place p = picture();
+        bool previous, next;   // the build list's pages (582): their band in the strip (639)
+        factory_list_arrows(previous, next);
+        draw_band(factory_list_mark(), previous, next);
+        if (factory_has_back())   // the arrow back to the queue, on the bottom bar as every window's way back
             edit_draw_picture(VID_PREVIOUS, 0, p.x + PREVIOUS_X, p.y + BUTTONS_Y, STEP + 2);
-        }
     }
     if (g_panel != Panel::None) {   // the frame's seven sockets and the search's magnifier, in every window
         draw_sockets(m);
@@ -1797,7 +2161,13 @@ const char* panel_tip(POINT m) {
 namespace {
 // The palette's object picked (a click on its icon, Enter on the search's first).
 void palette_pick(const PaletteObject* o) {
-    patch::log("panel: palette picks VID %d%s", o->nvid, g_search.empty() ? "" : " (the search's)");
+    if (g_for_train != Panel::None && !vehicle_group(o->group)) {   // FAVOURITES' object that is no car: not for a train
+        edit_message_line(ui_text("MsgFavouriteNotCar", "not a car - a train takes only the Vehicles' cars"));
+        return;
+    }
+    patch::log("panel: palette picks VID %d%s%s", o->nvid,
+               first_look(*o) >= 0 ? ui_printf(" (%s, look %d)", o->english.c_str(), first_look(*o)).c_str() : "",
+               g_search.empty() ? "" : " (the search's)");
     g_search.clear();
     g_search_on = false;
     if (g_for_train != Panel::None) {   // a car for the train of the panel it came from
@@ -1807,7 +2177,7 @@ void palette_pick(const PaletteObject* o) {
         else factory_add_car(o->nvid);
     } else {
         open(Panel::None);
-        edit_pick_object(o->nvid, o->army);   // in the army of the row (palette_army)
+        edit_pick_object(o->nvid, o->army, first_look(*o));   // in the army of the row (palette_army); a kind: its first look
     }
 }
 
@@ -1860,6 +2230,7 @@ bool panel_message(HWND window, UINT m, WPARAM w, POINT mouse) {
         else if (on_close(mouse)) open(g_for_train);
         else if (socket_at(mouse) >= 0) socket_click(window, socket_at(mouse));
         else if (on_previous(mouse) && g_panel == Panel::Arrivals) arrivals_back();
+        else if (factory_arrow_at(mouse)) factory_list_turn(factory_arrow_at(mouse));
         else if (on_previous(mouse) && g_panel == Panel::Factory) factory_back();
         else if (on_previous(mouse)) turn_page(-1);
         else if (on_next(mouse)) turn_page(1);
@@ -1896,6 +2267,13 @@ bool panel_message(HWND window, UINT m, WPARAM w, POINT mouse) {
                 patch::log("panel: palette search %s", g_search_on ? "on" : "off");
             } else if (const PaletteObject* o = object_at(mouse)) {
                 palette_pick(o);
+            } else if (favourite_cell_at(mouse) >= 0) {   // an empty or a greyed place picks nothing
+                const int i = favourite_cell_at(mouse);
+                if (g_favourites[i].key.empty())
+                    edit_message_line(ui_printf(ui_format("MsgFavouriteEmpty", "favourite %d is empty"), i + 1));
+                else
+                    edit_message_line(ui_printf(ui_format("MsgFavouriteMissing", "favourite %d: %s - its mod is not in use"), i + 1,
+                                                favourite_missing(i).c_str()));
             }
         }
         return true;
@@ -1903,7 +2281,10 @@ bool panel_message(HWND window, UINT m, WPARAM w, POINT mouse) {
         if (g_panel == Panel::Palette && g_tube_drag) tube_follow(static_cast<float>(mouse.y));
         return false;
     case WM_RBUTTONDOWN:
-        if (g_panel == Panel::Help && g_page >= 0) show_page(-1);   // a help page: back to the contents (the search's list)
+        // the palette's object: into the favourites' first empty place, or out of them; a greyed place: out
+        if (g_panel == Panel::Palette && object_at(mouse)) favourite_toggle(*object_at(mouse));
+        else if (g_panel == Panel::Palette && favourite_cell_at(mouse) >= 0) favourite_clear(favourite_cell_at(mouse));
+        else if (g_panel == Panel::Help && g_page >= 0) show_page(-1);   // a help page: back to the contents (the search's list)
         else if (found_shown()) show_contents();                    // the search's list: the search put away
         else if (!(g_panel == Panel::Arrivals && arrivals_back()) && !(g_panel == Panel::Factory && factory_back())) open(g_for_train);
         return true;
@@ -1913,6 +2294,10 @@ bool panel_message(HWND window, UINT m, WPARAM w, POINT mouse) {
             list_scroll_to(list_top() + (GET_WHEEL_DELTA_WPARAM(w) > 0 ? -1 : 1));
         else if (g_panel == Panel::Palette)   // the icons' pages
             g_palette_page = (std::max)(0, (std::min)(g_palette_page + (GET_WHEEL_DELTA_WPARAM(w) > 0 ? -1 : 1), shown_pages() - 1));
+        else if (g_panel == Panel::Factory)   // the build list's pages, with the pointer over its cells (582)
+            factory_wheel(mouse, GET_WHEEL_DELTA_WPARAM(w) > 0 ? -1 : 1);
+        else if (g_panel == Panel::Arrivals)   // the held [+ CAR]'s strip (582)
+            arrivals_wheel(mouse, GET_WHEEL_DELTA_WPARAM(w) > 0 ? -1 : 1);
         return true;
     case WM_KEYDOWN:
         if (window_searches()) g_search_key = true;   // the character of this key goes to the search (palette, help)
@@ -2117,18 +2502,32 @@ std::vector<int> panel_group_nvids(const char* group) {
 // group does not narrow it); the army the missions give each, the strip's name (the group's, VEHICLES
 // for the vehicles) and each object's group name.
 void panel_strip(int which, std::vector<int>& nvids, std::vector<int>& armies, std::string& name,
-                 std::vector<std::string>& group_names) {
+                 std::vector<std::string>& group_names, std::vector<int>& looks) {
     load_palette();
     nvids.clear();
     armies.clear();
+    looks.clear();
     name.clear();
     group_names.clear();
     if (!(which & 1) && g_strip_decals) {   // [ and ]: the Decals tool's list, DECORATIONS
         name = ui_text(DECALS_GROUP, "DECORATIONS");
         for (const PaletteObject& o : g_palette)
             if (o.group == DECALS_GROUP) {
+                // a decal whose VID has kinds (issue 513: the blue bush 121, the road posts 871) is its kinds here, at
+                // its place in the list, as in its land's group - the whole VID's entry only where they do not apply
+                bool kinds = false;
+                for (const PaletteObject& k : g_palette)
+                    if (k.nvid == o.nvid && kinds_apply(k)) {
+                        nvids.push_back(o.nvid);
+                        armies.push_back(o.army);
+                        looks.push_back(k.looks[0]);
+                        group_names.push_back(name);
+                        kinds = true;
+                    }
+                if (kinds) continue;
                 nvids.push_back(o.nvid);
                 armies.push_back(o.army);
+                looks.push_back(-1);
                 group_names.push_back(name);
             }
         return;
@@ -2136,13 +2535,26 @@ void panel_strip(int which, std::vector<int>& nvids, std::vector<int>& armies, s
     const std::vector<std::string> groups = groups_of(which & 1);
     if (groups.empty()) return;
     const int g = (std::max)(0, (std::min)(g_group_of[which & 1], static_cast<int>(groups.size()) - 1));
+    if (!(which & 1) && groups[g] == FAVOURITES_GROUP) {   // the nine places, each where it is: -1 an empty one, -2 a greyed one
+        name = ui_text(FAVOURITES_GROUP, "FAVOURITES");
+        for (int i = 0; i < FAVOURITES; ++i) {
+            const PaletteObject* o = favourite_object(i);
+            nvids.push_back(o ? o->nvid : g_favourites[i].key.empty() ? -1 : -2);
+            armies.push_back(o ? o->army : 0);
+            looks.push_back(o ? first_look(*o) : -1);
+            group_names.push_back(name);
+        }
+        return;
+    }
     for (const std::string& group : groups) {
+        if (group == FAVOURITES_GROUP) continue;   // the vehicles' strip: every car once, in its own group
         if (!(which & 1) && group != groups[g]) continue;
         const std::string shown = ui_text(group.c_str(), group.c_str() + 5);
         for (const PaletteObject& o : g_palette)
-            if (o.group == group) {
+            if (o.group == group && entry_shown(o)) {
                 nvids.push_back(o.nvid);
                 armies.push_back(o.army);
+                looks.push_back(first_look(o));   // a kind of a VID: its first look (editor_kinds.h)
                 group_names.push_back(shown);
             }
     }
@@ -2160,6 +2572,54 @@ void panel_choose_group(int which, const char* group) {
     if (found == groups.end() || g_group_of[which & 1] == static_cast<int>(found - groups.begin())) return;
     g_group_of[which & 1] = static_cast<int>(found - groups.begin());
     if (g_vehicles == ((which & 1) != 0)) g_palette_page = 0;
+}
+
+// The favourites (changes.md 492) for editor_edit.cpp's keys and strip.
+// Alt+digit: place i's object picked, as a click on it in the palette (an open palette closes); false when the place
+// picks nothing (empty, its mod not in use) - the status line says so.
+bool panel_favourite_pick(int i) {
+    load_palette();
+    if (i < 0 || i >= FAVOURITES) return false;
+    if (const PaletteObject* o = favourite_object(i)) {
+        if (g_panel != Panel::Palette) g_for_train = Panel::None;
+        palette_pick(o);
+        return true;
+    }
+    if (g_favourites[i].key.empty())
+        edit_message_line(ui_printf(ui_format("MsgFavouriteEmpty", "favourite %d is empty"), i + 1));
+    else
+        edit_message_line(ui_printf(ui_format("MsgFavouriteMissing", "favourite %d: %s - its mod is not in use"), i + 1,
+                                    favourite_missing(i).c_str()));
+    return false;
+}
+
+// Alt+Shift+digit: into place i the palette's object under the mouse while it is open, else the object given (the
+// strip's under the mouse, else the one placed now; 0 none - the status line says what to do).
+void panel_favourite_fill(int i, POINT mouse, int nvid, int look) {
+    load_palette();
+    if (i < 0 || i >= FAVOURITES) return;
+    const PaletteObject* o = g_panel == Panel::Palette ? object_at(mouse) : nullptr;
+    if (!o && g_panel != Panel::Palette) o = palette_row(nvid, look);
+    if (o) favourite_set(i, *o);
+    else edit_message_line(ui_printf(ui_format("MsgFavouriteNone", "favourite %d: no object - pick one, or point at one in the palette"), i + 1));
+}
+
+// A text is being typed in a window: the Help's search, a line or the search of Mission settings - the favourites'
+// keys wait (the palette's own search is no such text: Alt+digit picks there as a click would).
+bool panel_takes_text() {
+    if (g_panel == Panel::Help) return g_page < 0 && (g_help_search_on || help_searching());   // a page opened from it: no
+    if (g_panel == Panel::Mission) return mission_panel_typing();
+    return false;
+}
+
+// The strip's empty or greyed place i: its tip.
+std::string panel_favourite_tip(int i) {
+    if (i < 0 || i >= FAVOURITES) return std::string();
+    if (g_favourites[i].key.empty())
+        return ui_printf(ui_format("TipFavouriteEmpty", "favourite %d is empty: a right click in the palette or Alt+Shift+%d fills it"),
+                         i + 1, i + 1);
+    return ui_printf(ui_format("TipFavouriteMissing", "favourite %d: %s - its mod is not in use, so it picks nothing"), i + 1,
+                     favourite_missing(i).c_str());
 }
 
 // The Vehicles palette for a car of the Arrivals panel's train: its pick goes there, and closing it
@@ -2195,6 +2655,11 @@ void panel_picture(float& x, float& y) {
 // The palette's name of an object (the game's [Units] name first), or nullptr when it has none.
 const char* object_name(int nvid) {
     load_palette();
+    for (const PaletteObject& o : g_palette)   // a whole VID's row first (the Decals tool's of a VID with kinds: 121, 871)
+        if (o.nvid == nvid && o.looks.empty()) {
+            const char* name = name_of(o);
+            return *name ? name : nullptr;
+        }
     for (const PaletteObject& o : g_palette)
         if (o.nvid == nvid) {
             const char* name = name_of(o);
@@ -2225,6 +2690,38 @@ int palette_icon(int nvid) {
     for (const PaletteObject& o : g_palette)
         if (o.nvid == nvid && o.frame >= 0) return o.frame;
     return mods_palette_frame(nvid);
+}
+
+// The kinds of a VID (editor_kinds.h): the row whose looks hold `look`, while its VID has the looks it is for.
+const PaletteObject* kind_row(int nvid, int look) {
+    load_palette();
+    for (const PaletteObject& o : g_palette)
+        if (o.nvid == nvid && kinds_apply(o) && std::find(o.looks.begin(), o.looks.end(), look) != o.looks.end()) return &o;
+    return nullptr;
+}
+bool palette_has_kinds(int nvid) {
+    load_palette();
+    for (const PaletteObject& o : g_palette)
+        if (o.nvid == nvid && kinds_apply(o)) return true;
+    return false;
+}
+bool palette_kind(int nvid, int look, LookKind& kind) {
+    const PaletteObject* o = kind_row(nvid, look);
+    if (!o) return false;
+    kind.looks = o->looks;
+    kind.half_turn = o->half_turn;
+    return true;
+}
+const char* palette_kind_name(int nvid, int look) {
+    if (const PaletteObject* o = kind_row(nvid, look)) {
+        const char* name = name_of(*o);
+        if (*name) return name;
+    }
+    return object_name(nvid);
+}
+int palette_kind_icon(int nvid, int look) {
+    const PaletteObject* o = kind_row(nvid, look);
+    return o && o->frame >= 0 ? o->frame : palette_icon(nvid);
 }
 
 // Whether the palette offers the VID (a mod's object too) - what an author can place.
@@ -2289,12 +2786,13 @@ namespace {
 // The status line's words of a window's control that panel_tip has no words of (above), nullptr none.
 const char* window_tip(POINT m) {
     static std::string text;
+    if (factory_arrow_at(m)) return ui_text("TipListPages", "More of the list: the arrows, or the wheel over the list");
     if ((g_panel == Panel::Arrivals || g_panel == Panel::Factory) && on_previous(m))
         return ui_text("TipPanelBack", "Back one page (Esc and the right button too)");
-    if (g_panel == Panel::Help || g_panel == Panel::Palette) {
-        if (g_panel == Panel::Help ? on_previous(m) : on_palette_previous(m))
-            return ui_text("TipPagePrevious", "The page before (Left, Page Up, the wheel)");
-        if (g_panel == Panel::Help ? on_next(m) : on_palette_next(m)) return ui_text("TipPageNext", "The next page (Right, Page Down, the wheel)");
+    if (g_panel == Panel::Help || g_panel == Panel::Palette) {   // the palette's: its band, the page read once (643)
+        const int arrow = g_panel == Panel::Help ? (on_previous(m) ? -1 : on_next(m) ? 1 : 0) : palette_arrow_at(m, palette_page());
+        if (arrow < 0) return ui_text("TipPagePrevious", "The page before (Left, Page Up, the wheel)");
+        if (arrow > 0) return ui_text("TipPageNext", "The next page (Right, Page Down, the wheel)");
     }
     if (g_panel == Panel::Palette) {
         if (list_arrow_at(m))
@@ -2303,6 +2801,9 @@ const char* window_tip(POINT m) {
         if (on_tube(m)) return ui_text("TipTube", "How far down the list of groups is - a click or a drag scrolls it");
         if (group_at(m) >= 0) {
             const int g = group_at(m);
+            if (g_groups[g] == FAVOURITES_GROUP)
+                return ui_text("TipFavourites", "Your nine favourites, Alt+1 ... Alt+9 from any tool - a right click on an object "
+                                                "puts it here or takes it out, Alt+Shift+digit over one puts it in that place");
             text = ui_printf(ui_format("TipGroup", "%s: %d objects - a click shows them"), ui_text(g_groups[g].c_str(), g_groups[g].c_str() + 5),
                              static_cast<int>(group_objects(g).size()));
             return text.c_str();
@@ -2332,6 +2833,8 @@ const char* window_tip(POINT m) {
         case ID_IMPORT: return ui_text("TipImport", "A map from a .zip file into this game's maps");
         case ID_MISSION: return ui_text("TipMission", "The mission's settings: its texts, money, weather, music and rules");
         case ID_RESIZE: return ui_text("TipMapSize", "The map's size: what lies outside the new size goes (asked first)");
+        case ID_GROUND_PICTURES:
+            return ui_text("TipGroundPictures", "The ground from a colour and a height picture (one step, Ctrl+Z), or this map's ground as the two pictures");
         case ID_UNDO: return ui_text("TipUndo", "Undoes the last change (Ctrl+Z)");
         case ID_REDO: return ui_text("TipRedo", "Does the undone change again (Ctrl+Y)");
         case ID_BACK: return ui_text("TipBack", "Back to the game's main menu (asks first)");
@@ -2365,11 +2868,18 @@ bool tip_box(POINT m, float* box, const char*& sides) {
         sides = "barl";
         return set(d.x + FIELD_X - FIELD_W / 2, d.y + FIELD_Y - FIELD_H / 2, d.x + FIELD_X + FIELD_W / 2, d.y + FIELD_Y + FIELD_H / 2);
     }
-    const bool arrow_l = on_previous(m) || (g_panel == Panel::Palette && on_palette_previous(m));
-    if (arrow_l || on_next(m) || (g_panel == Panel::Palette && on_palette_next(m))) {
+    if (on_previous(m) || on_next(m)) {   // the window's own arrows on the bottom bar
         sides = "arl";
-        const float x = p.x + (arrow_l ? PREVIOUS_X : NEXT_X);
+        const float x = p.x + (on_previous(m) ? PREVIOUS_X : NEXT_X);
         return set(x - ARROW_W / 2, p.y + BUTTONS_Y - BUTTON_H / 2, x + ARROW_W / 2, p.y + BUTTONS_Y + BUTTON_H / 2);
+    }
+    const PalettePage page = g_panel == Panel::Palette ? palette_page() : PalettePage();
+    const int band = g_panel == Panel::Palette ? palette_arrow_at(m, page) : factory_arrow_at(m);
+    if (band) {   // a list's arrow in its band (639): the hint below it
+        sides = "brl";
+        const ListBand b = window_band(g_panel == Panel::Palette ? page.mark : factory_list_mark());
+        const float x = band < 0 ? b.previous : b.next, y = band_y();
+        return set(x - ARROW_W / 2, y - BUTTON_H / 2, x + ARROW_W / 2, y + BUTTON_H / 2);
     }
     if (g_panel == Panel::Palette) {
         sides = "rlba";

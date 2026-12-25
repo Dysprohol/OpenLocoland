@@ -60,7 +60,7 @@ static void marks() {
 
 static void paths() {
     CHECK(!*path_problem("maps\\my\\my.map"));
-    CHECK(!*path_problem("maps\\permafrost\\permafrost.map"));
+    CHECK(!*path_problem("maps\\PERMAFROST\\PERMAFROST.map"));
     CHECK(*path_problem("maps\\my map\\my map.map"));                          // a space: the lines split there
     CHECK(*path_problem(std::string("maps\\caf\xe9\\caf\xe9.map")));           // not ASCII
     CHECK(*path_problem("maps\\" + std::string(60, 'a') + "\\a.map"));         // too long
@@ -73,11 +73,14 @@ static void paths() {
 }
 
 static void lookups() {
-    const std::vector<Map> list = {{"maps\\permafrost\\permafrost.map", "PERMAFROST"},
-                                   {"maps\\cliffwood\\cliffwood.map", "CLIFFWOOD"},
+    const std::vector<Map> list = {{"maps\\PERMAFROST\\PERMAFROST.map", "PERMAFROST"},
+                                   {"maps\\CLIFFWOOD\\CLIFFWOOD.map", "CLIFFWOOD"},
                                    {"maps\\mine\\mine.map", "MINE"}};
     CHECK(find(list, "maps\\mine\\mine.map") == 2);
+    CHECK(find(list, "maps\\PERMAFROST\\PERMAFROST.map") == 0);
+    // a host of v0.2.15-beta.4 names the map as its list spelled it: the same map
     CHECK(find(list, "maps\\permafrost\\permafrost.map") == 0);
+    CHECK(find(list, "maps\\cliffwood\\cliffwood.map") == 1);
     // another case is the same folder to Windows: found - and the entry returned is ours, with our own spelling
     const std::vector<Map> mixed = {{"maps\\MyMatch\\MyMatch.map", "MYMATCH"}};
     CHECK(find(mixed, "maps\\mymatch\\mymatch.map") == 0);

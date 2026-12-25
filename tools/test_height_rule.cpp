@@ -73,6 +73,9 @@ int main() {
     check(step(Target::PlaceLift, false, true) == 16 && step(Target::BridgeLift, true, false) == 4, "HEIGHT and the bridges alike");
     check(step(Target::SheetLevel, true, false) == 1 && step(Target::SheetLevel, false, false) == 1 && step(Target::SheetLevel, false, true) == 4,
           "a sheet's level: a notch 1, PgUp 1, Shift+PgUp 4 (as LEVEL - +)");
+    check(step(Target::Selection, false, false, true) == 1 && step(Target::PlaceLift, false, false, true) == 1 &&
+              step(Target::BridgeLift, false, false, true) == 1 && step(Target::SheetLevel, false, false, true) == 1,
+          "Ctrl+PgUp: 1 for objects, HEIGHT, the bridges and a sheet alike");
     std::printf("%d passed, %d failed\n", g_passed, g_failed);
     return g_failed ? 1 : 0;
 }

@@ -34,9 +34,11 @@
 // the game's screen: never so wide that the frame would reach the bar's controls (the slots end 228
 // px right of the screen's middle, times the interface's scale), else the biggest that fits (a small
 // map's logical screen, screen_scaling.cpp - mission 1: 1024x768, stretched as a whole - takes twice
-// at most). The camera's room below the map is the engine's (the bar's height) while the frame is no
-// bigger than the interface - at the same scale the corner it hides is the original's in proportion;
-// a frame bigger than the interface gets its own room (minimap_bounds), a strip below the map.
+// at most). The camera's room below the map is the engine's (the bar's height, status_bar.cpp) at every
+// size, so the frame hides the map's bottom right corner under it: the original's 104 x 30 px, a frame
+// of the interface's scale as much in proportion, a bigger one more (at the normal interface 208 x 108
+// twice, 312 x 186 three times; until 2026-12-22 the camera went below the map as far as such a frame
+// was high, a strip under the map across the whole view).
 // The bigger frames are VIDs 950 and 951 (game/objects.override): the frame's picture enlarged
 // two and three times pixel by pixel (patch_data.make_minimap_frames), the size of the menu
 // item's box with it. Player_ShowStateBar takes the frame's VID from World.vids[464], so while
@@ -76,6 +78,7 @@
 // In the campaign army 3 is the money crates and the reinforcements' point locomotive: the engine's colour.
 #include "army_roles.h"
 #include "patch.h"
+#include "reg_number.h"
 #include "perf.h"
 #include "profile.h"
 #include <ddraw.h>
@@ -86,9 +89,9 @@ extern "C" int g_mp_nodraw;   // mp.cpp: a frame of the network mode that is not
 int interface_scale();                 // interface_scale.cpp
 int interface_original_nvid(int nvid);
 int interface_scale_for_window();
+bool edit_soft_unlock(void* surface);   // editor_edit.cpp: the editor's overlay put on the picture, its pass let go
 bool zoom_view_world_view(float& w, float& h);   // zoom_view.cpp: the world's view while drawn in its second pass
 bool zoom_view_defer_brighten(float l, float t, float r, float b, uint32_t color);
-double zoom_view_room();
 int player_side();         // army_colours.cpp
 int army_shows(int army);  // army_colours.cpp
 // the car to bring's place (delivery_mark.cpp) among the dots
@@ -120,7 +123,6 @@ constexpr int FRAME_W = 104;
 constexpr int BAR_CONTROLS_RIGHT = 228;   // the slots end there right of the screen's middle (times the scale)
 constexpr float HIGHLIGHT_MIN_W = 7, HIGHLIGHT_MIN_H = 5;
 constexpr int BAR_MINIMAP = 73;            // the frame's place in PlayerBase.bar
-constexpr int WORLD_BOUNDS_BOTTOM = 0x40;  // World: the camera's limits (left, right, top, bottom from +0x34)
 
 struct Minimap {   // re/types.txt
     uint32_t flags;
@@ -154,15 +156,7 @@ int chosen_size(bool fresh = false) {
 }
 
 int read_size() {
-    HKEY key;
-    if (RegOpenKeyExA(HKEY_CURRENT_USER, REG_KEY, 0, KEY_QUERY_VALUE, &key) != ERROR_SUCCESS) return 0;
-    char text[16] = {};
-    DWORD size = sizeof text - 1, type = 0;
-    const LONG r = RegQueryValueExA(key, "MinimapSize", nullptr, &type, reinterpret_cast<BYTE*>(text), &size);
-    RegCloseKey(key);
-    int value = 0;
-    if (r == ERROR_SUCCESS && type == REG_SZ) value = std::atoi(text);
-    if (r == ERROR_SUCCESS && type == REG_DWORD && size == 4) std::memcpy(&value, text, 4);
+    const int value = reg_number(HKEY_CURRENT_USER, REG_KEY, "MinimapSize").or_default(0);   // as the page reads it
     return value >= 1 && value <= MAX_SIZE ? value : 0;
 }
 
@@ -556,6 +550,11 @@ void __fastcall minimap_draw(Minimap* m, void* edx) {
     side_colours();
     float vw, vh;
     uint8_t* g = graphics();
+    // Inside a SoftwareLock of the editor's overlay (fix 61) backBufferBits is the overlay's first pass, not the picture:
+    // what the overlay drew so far goes onto the picture first, as the engine's unlock would put it, and the points go
+    // their own way after it - never into the pass, where a batch kept from frame to frame (changes.md 482) would not
+    // put them.
+    if (g && at<void*>(g, 0x208)) edit_soft_unlock(at<void*>(g, 0xc04));
     if (perf::off(58) || !g || (at<uint32_t>(g, 0) & 2) || at<void*>(g, 0x208) || zoom_view_world_view(vw, vh) ||
         !(m->width >= 1 && m->height >= 1 && m->width <= 4096 && m->height <= 4096)) {
         g_minimap_draw(m, edx);
@@ -847,29 +846,6 @@ int minimap_size_for_screen(int screen_w) { return size_for(screen_w, interface_
 
 void minimap_frame_back(void* original) {
     if (original) vid_slot(VID_MINIMAP) = static_cast<uint8_t*>(original);
-}
-
-// status_bar.cpp, after every Player_ShowStateBar: the camera's room below the map for a frame bigger
-// than the interface. The engine lets the camera go past the map's bottom by the bar's height less 2
-// (boundsBottom = map height + 48), so the bar hides none of the map; the frame stands above the
-// bar in the corner - the original's 104 x 78 one hides the map's last 30 rows there, a part the
-// original never shows. A bigger frame would hide 208 x 108 px (twice) or 312 x 186 px (three
-// times) of the map's bottom right corner for good: units, trains and buildings there could not be
-// seen or clicked. So with a bigger frame the camera goes down as far as the frame is high, the
-// map's bottom edge up to the frame's top, and nothing the original shows is hidden. Below the map
-// the engine draws black (Graphics_DrawScene clears the view where it leaves the map). A frame of the
-// interface's own scale needs none of it: the bar is as many times higher, the engine's room with it
-// (the bar's height less 2), and the frame hides the original's corner in proportion - no strip.
-void minimap_bounds(void* player) {
-    if (!g_installed || !world()) return;
-    const int count = at<int>(player, 0x18);   // PlayerBase.bar
-    if (count <= BAR_MINIMAP) return;
-    uint8_t* frame = at<uint8_t**>(player, 0x20)[BAR_MINIMAP];
-    if (!frame || size_of_frame(frame) <= interface_scale()) return;
-    const float height = static_cast<float>(at<short>(at<uint8_t*>(frame, 0x1c), 0x2a8));
-    float& bottom = at<float>(world(), WORLD_BOUNDS_BOTTOM);
-    const float wanted = at<float>(world(), 0x2c) + static_cast<float>(height * zoom_view_room());
-    if (bottom < wanted) bottom = wanted;
 }
 
 // ---- the held editor's minimap (editor_edit.cpp "the minimap") ----

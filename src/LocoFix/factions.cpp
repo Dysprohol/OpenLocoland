@@ -59,7 +59,11 @@
 #include <unordered_map>
 
 #include "army_roles.h"
+#include "car_guns.h"
 #include "local_army.h"
+#include "damage_vs.h"
+
+int view_walls_see(void* self, void* target);   // view_walls.cpp: no map's wall between them (1 on a map without walls)
 
 namespace {
 
@@ -148,7 +152,8 @@ float distance(void* a, void* b) {   // Object_FindTarget's: the longer side and
 bool can_answer(void* o) { return sight_of(o) > 0; }
 
 // Before an explosion damages `target`: an object hit by an army that its own army only answers holds a grudge
-// against it when it can answer, and so does every armed unit of its army that sees it. Per object damaged: one
+// against it when it can answer, and so does every armed unit of its army that sees it (within its range, and no
+// view wall of the map between them). Per object damaged: one
 // read of the table (no army of the original's table answers: nothing more is done there).
 //
 // THE place of "an army that answers only whoever attacks it": a grudge is made here and nowhere else, and
@@ -168,7 +173,7 @@ void __cdecl note_hit(void* target, void* source) {
         void* u = units[i];
         if (!u || u == target || army(u) != side) continue;
         const float sight = sight_of(u);
-        if (sight > 0 && distance(u, target) <= sight) add_grudge(u, by);
+        if (sight > 0 && distance(u, target) <= sight && view_walls_see(u, target)) add_grudge(u, by);
     }
 }
 
@@ -203,6 +208,8 @@ int __cdecl may_target(void* shooter, void* target) {
     void* own = at<void*>(shooter, O_VID);
     const bool any_army = (at<uint32_t>(at<void*>(own, V_WEAPON), W_FLAGS) & 0x80) != 0;
     if (at<uint32_t>(vid, V_FLAGS) & 0x20000) return 0;   // hidden (a mine on the rails): nobody's target
+    if (!car_guns_may_target(shooter, target)) return 0;  // a mod's gun that does not turn that way, or holds its fire (car_guns.cpp)
+    if (!car_guns_high_enough(shooter, target)) return 0;  // a mod's gun that takes only fliers and high things (minTargetHeight)
     void* car = carrier_car(target);
     int stance = -1;
     if (car && !g_own_stance.empty()) {
@@ -236,7 +243,8 @@ __declspec(naked) void army_test() {
 }
 
 // The two ACT_DAMAGE calls of an explosion: edi the object hit, esi the exploding projectile; the
-// arguments are pushed, the return address is ours (the bytes after the call).
+// arguments are pushed (85, the damage, the projectile, 0), the return address is ours (the bytes after the call). The
+// damage a mod's damageVs changes (damage_vs.cpp) is written back in its place: [esp+40] after pushad.
 __declspec(naked) void hit_radius() {
     __asm {
         fstp st(0)
@@ -245,6 +253,12 @@ __declspec(naked) void hit_radius() {
         push edi
         call note_hit
         add esp, 8
+        push dword ptr [esp + 40]
+        push esi
+        push edi
+        call damage_vs_scaled
+        add esp, 12
+        mov [esp + 40], eax
         popad
         mov ecx, edi
         jmp dword ptr [ebx + 4]
@@ -258,6 +272,12 @@ __declspec(naked) void hit_whole() {
         push edi
         call note_hit
         add esp, 8
+        push dword ptr [esp + 40]
+        push esi
+        push edi
+        call damage_vs_scaled
+        add esp, 12
+        mov [esp + 40], eax
         popad
         mov ecx, edi
         jmp dword ptr [edx + 4]

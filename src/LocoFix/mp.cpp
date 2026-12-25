@@ -181,7 +181,7 @@ bool repair_choice_hooked();        // repair_choice.cpp: the key R's hook is in
 // mp_files.cpp: the files the match compares, by name (docs/dev/lockstep-design.md "Which files differ")
 uint32_t mp_group_hash(const mp_files::Group& g);
 void mp_group_states(mp_files::Group& g);
-mp_files::Group mp_script_group(const std::string& map);
+mp_files::Group mp_script_group(const std::string& map, bool* cut = nullptr);
 mp_files::Group mp_map_group(const std::string& map);
 mp_files::Group mp_objects_group();
 mp_files::Group mp_mods_group();
@@ -195,7 +195,12 @@ void mp_mods_scripts_add(mp_files::Group& g);
 void mp_refusal_words(const std::vector<mp_files::Group>& mine, const std::vector<mp_files::Group>& theirs, size_t width, size_t lines,
                       std::string& page, std::string& detail);
 
+int vid_price(void* vid);   // factory_price.cpp: what a unit costs in a factory
 namespace {
+
+// The level includes more scripts than are compared (mp_files.cpp MAX_SCRIPTS; 599): set by the handshake's
+// summary, said in the chat as the match begins.
+bool g_scripts_cut = false;
 
 constexpr uintptr_t G_WORLD = 0x4a9d38, G_OBJECT_MAP = 0x4a9c10, G_RAIL_MAP = 0x5ced30;
 constexpr size_t WORLD_FLAGS = 0x04, WORLD_SPEED = 0x0c, WORLD_LAYERS = 0x4c, WORLD_PLAYERS = 0x220;
@@ -590,7 +595,7 @@ bool same_train(void* engine, void* car) {
 // player's panel or cursor, which only that player's machine has.
 constexpr uintptr_t ENGINE_FIND_LOCOMOTIVE = 0x407fa0;   // Engine method -> the train's first car that pulls, or 0
 constexpr uintptr_t TRAIN_HAS_ARMY = 0x407fe0, TRAIN_IS_UNPOWERED = 0x408970, TRAINSTATS_COMPUTE = 0x40bee0,
-                    OBJECT_HAS_TOWER_NEARBY = 0x432240, VID_BUILD_TIME_SEC = 0x44e440, G_DEFAULT_VID = 0x5d3a60;
+                    OBJECT_HAS_TOWER_NEARBY = 0x432240, G_DEFAULT_VID = 0x5d3a60;
 constexpr size_t O_ANIMATION = 0x48, VID_SPRITE_TYPE = 0x0c, VID_FLAGS = 0x14;
 constexpr uint32_t VID_INVISIBLE_FOR_ENEMY = 0x20000;   // Object_Construct hides such an object from the other armies
 constexpr int ANI_DEATH = 15, VID_GOLEM = 409, VID_AIRSHIP_CART = 35, CLASS_DEPO = 0x18, QUEUE_ENTRIES = 100;
@@ -684,7 +689,7 @@ void* vid_by_number(uint8_t* w, uint32_t nvid) {
     void* v = static_cast<int>(nvid) < at<int>(w, 0x290) ? at<void*>(w, 0x294 + 4 * nvid) : nullptr;
     return v ? v : *reinterpret_cast<void**>(G_DEFAULT_VID);
 }
-int price_of(void* vid) { return vid ? reinterpret_cast<F0>(VID_BUILD_TIME_SEC)(vid, nullptr) : 0; }
+int price_of(void* vid) { return vid_price(vid); }
 // The unit limits (Player_CanBuild 0x432390, which only greys the panel's entry - Depo_AddToQueue and
 // Depo_ReplaceInQueue know none): the army's units of the type and those in its factories' queues against the type's
 // limit for the army (+0x348), all four armies' and the queued against the total one (+0x344); below 0 is no limit.
@@ -1509,6 +1514,27 @@ uint32_t file_hash(const std::string& path) {   // 0: no such file
     std::fclose(f);
     return h ? h : 1;
 }
+// Locoland.exe's hash with the file header's IMAGE_FILE_LARGE_ADDRESS_AWARE taken as clear: the flag (patch_exe.py
+// LARGE_ADDRESS, docs/dev/large-address.md) changes how much memory the process may have, not what the game computes,
+// so a game with it meets one without it - and an exe without it hashes as before, so older versions meet this one.
+std::string module_path(HMODULE m);
+uint32_t exe_hash() {   // read shared, as read_file does: another game of this folder may have the exe open
+    HANDLE f = CreateFileA(module_path(nullptr).c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                           OPEN_EXISTING, 0, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return 0;
+    uint32_t h = 2166136261u;
+    char buf[65536];
+    bool first = true;
+    for (DWORD n = 0; ReadFile(f, buf, sizeof buf, &n, nullptr) && n > 0; first = false) {
+        if (first && n >= 0x40) {
+            const uint32_t pe = *reinterpret_cast<const uint32_t*>(buf + 0x3c);
+            if (pe <= n - 24 && std::memcmp(buf + pe, "PE\0\0", 4) == 0) buf[pe + 22] &= ~0x20;   // Characteristics' low byte
+        }
+        h = fnv_bytes(buf, n, h);
+    }
+    CloseHandle(f);
+    return h ? h : 1;
+}
 uint32_t files_hash(const std::string& folder, const char* pattern) {   // the names and contents, by name
     std::vector<std::string> names;
     WIN32_FIND_DATAA fd;
@@ -1659,7 +1685,7 @@ Hello make_hello(HelloMore& more) {
     h.army = static_cast<uint32_t>(g_army);
     const std::string game = patch::game_folder();
     h.locofix = file_hash(module_path(reinterpret_cast<HMODULE>(&__ImageBase)));
-    h.exe = file_hash(module_path(nullptr));
+    h.exe = exe_hash();
     h.objects = file_hash(game + "objects.res");
     // The merged mods only when the game opened their objects.res in place of its own (mods.cpp): the folder stays
     // on the disk when the launcher's Mods box is off, and two games with the same folder, one using it and one not,
@@ -1678,7 +1704,7 @@ Hello make_hello(HelloMore& more) {
     h.map = file_hash(game + map);
     if (map.size() > 4) h.script = file_hash(game + map.substr(0, map.size() - 4) + ".lgc");
     // the scripts the level includes (mp_script_group), as the menu compared them: not every file of maps\script
-    h.scripts = mp_group_hash(mp_script_group(map));
+    h.scripts = mp_group_hash(mp_script_group(map, &g_scripts_cut));
     std::snprintf(more.edition, sizeof more.edition, "%s", mp_edition_code().c_str());
     // The language is only told: two games in different languages play together. Their packs' copies of the scripts
     // differ only in texts (comments, debug lines, the end screen's score line), which the logic leaves out; any other
@@ -1709,7 +1735,7 @@ std::string game_version() {
     std::call_once(once, [] {
         char t[48];
         std::snprintf(t, sizeof t, "lf-%08x:exe-%08x", file_hash(module_path(reinterpret_cast<HMODULE>(&__ImageBase))),
-                      file_hash(module_path(nullptr)));
+                      exe_hash());
         version = t;
     });
     return version;
@@ -2329,6 +2355,13 @@ void exchange(unsigned turn, unsigned step, uint32_t hash, std::vector<Command>&
                  CHAT_SYSTEM);
         g_chat.back().shown = ui_wtext("MpChatHint", "Hint: You can communicate with your opponent by pressing TAB, "
                                        "writing the message and then pressing ENTER.");
+        // the level includes more scripts than were compared (599): said where it stays readable
+        if (g_scripts_cut) {
+            static const char CUT[] = "This map's level includes more than 400 scripts: those past them are not compared with the other "
+                                      "game's, so a difference there is not seen.";
+            chat_add(CUT, CHAT_SYSTEM);
+            g_chat.back().shown = ui_wtext("LanScriptsCut", CUT);
+        }
         controls_card_match_start();   // the keys, at the top centre for a while (controls_card.cpp)
     }
     drop_test(step);
@@ -4110,7 +4143,9 @@ void install_mp() {
                                // every match whose player opened the settings ended in a DESYNC. tools\test_script_view_vars.py
                                // keeps this list whole
                                "opt_cores,opt_cores_name,opt_cores_value,menu_editor_dark1,menu_editor_dark2,menu_editor_dark3,"
-                               "menu_editor_dark4,menu_editor_plate"}};   // this machine's own: the music, the menus, the end screen
+                               "menu_editor_dark4,menu_editor_plate,"
+                               // the OPTIONS page's flashes row (changes.md 517)
+                               "opt_flashes,opt_flashes_name,opt_flashes_value"}};   // this machine's own: the music, the menus, the end screen
     // A test's own value stays (set before the game starts), but what this game sets is the match's alone: a game this
     // one starts (restart_args: back to the MULTIPLAYER page, from there the next match) inherits the environment, and
     // the next match then kept this one's seed - both machines' handshakes agreed on the new --mp-seed while the one

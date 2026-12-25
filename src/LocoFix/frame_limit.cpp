@@ -23,6 +23,8 @@
 // every zoom step on its own (frame_rate_section).
 #include "patch.h"
 #include "profile.h"
+#include "start_time.h"
+#include "wait_cursor.h"
 #include <ddraw.h>
 #include <mmsystem.h>
 #include <cwchar>
@@ -50,6 +52,7 @@ void test_map_check(void* world);
 // editor.cpp: editor mode holds every level it loads
 void editor_level_loading(void* world);
 const char* editor_level_redirect(const char* map);
+void editor_ground_recover(const char* map);   // editor.cpp: a map without its ground, its own picture beside it
 void editor_level_loaded(void* world);
 void frozen_level_loaded(void* world);   // frozen.cpp
 void unit_state_level_loaded(void* world, bool held);   // unit_state.cpp
@@ -57,19 +60,26 @@ void train_stance_level_loaded(void* world, bool held);   // train_stance.cpp
 void mirrored_level_loaded(void* world, bool held);   // mirrored.cpp
 void target_mark_level_loaded(void* world, bool held);   // target_mark.cpp
 void target_mark_level_loading(const char* map);         // target_mark.cpp
+void view_walls_level_loading(const char* map);          // view_walls.cpp
+void trigger_mark_level_loaded(void* world, bool held);  // trigger_mark.cpp
 void shadow_bake_level_loaded(void* world, bool held);   // shadow_bake.cpp
 void water_level_loaded(void* world, bool held);         // water_play.cpp: the waters' marks out of the way in play
 void mods_level_loaded(void* world);   // mods.cpp
 bool editor_level_held();                // editor.cpp
+bool editor_mode_on();                   // editor.cpp
 void restart_level_loading(const char* map);   // restart.cpp
 void army_roles_level_loading(const char* map);   // army_roles.cpp: the roles' table of the level, from its map's script
 void own_army_level_start();   // own_army.cpp: this machine's player is the one the roles say (World.army, the players' types)
 void factions_level_loading();  // factions.cpp: no grudge outlives its level
+void damage_vs_level_loading();  // damage_vs.cpp: nor what a damage left over
 void red_lights_level_loading(const char* map);  // red_lights.cpp
 void delivery_mark_level_loading(const char* map);  // delivery_mark.cpp
 void goals_level_loading();                         // goals_block.cpp: no goals' lines in a new level
+void split_apart_level_loading();   // split_apart.cpp: no split's pair outlives its level
+void bar_order_level_loading();                     // bar_order.cpp: no unit bar's order outlives its level
 void wholes_level_loading(const char* map);   // wholes.cpp: the kinds of wholes maps\script\wholes.lgc works
 void level_types_loading(void* world);   // level_types.cpp: Level_Loads counted
+void kind_colour_level_loading(const char* map);   // editor_vid_colour.cpp
 const char* custom_maps_level_guard(const char* map);   // custom_maps.cpp: a map that is not there - the menu
 void zoom_after_frame();   // zoom.cpp: the wheel's zoom changes the screen between two frames
 void layer_lists_frame_end();   // layer_lists.cpp: the world's layer lists compacted when Game_Step did not compact them
@@ -78,11 +88,17 @@ void mods_scripts_level_loading(const char* map);   // mods_scripts.cpp: the mod
 void mods_scripts_level_loaded();                   // mods_scripts.cpp
 bool editor_level_running();   // editor.cpp: the editor's Run the level (Ctrl+R) is on
 void draw_random_level_loaded();
+void car_guard_level_loading(const char* map);   // car_guard.cpp: the cars a map gives, checked and put right (597)
+void car_guard_level_loaded(void* world);
 void fpu_game_word_now();   // fpu_word.cpp: the game's x87 control word   // draw_random.cpp: the drawing's own random numbers seeded
 
 namespace {
 
 constexpr uintptr_t G_GAME_TIME = 0x4a9d64;   // ms, advanced by Game_Step
+constexpr uintptr_t G_PAUSE_TIME = 0x4a9d28;  // the game time World_Pause (script Pause(1)) began at
+constexpr size_t WORLD_FLAGS = 0x004;
+constexpr uint32_t WORLD_PAUSED = 0x10;
+constexpr uint32_t LEVEL_START_TIME = 10;     // Level_Load starts every level's game time at 10 ms
 constexpr uintptr_t END_SCENE = 0x414d50;
 constexpr uintptr_t RUN_CALL_END_SCENE = 0x423cac;   // GameWorld_Run: call Graphics_EndScene
 constexpr uintptr_t LEVEL_LOAD = 0x41cff0;
@@ -205,31 +221,63 @@ void count_frame() {
     }
 }
 
+// The game time a level starts with (fix 497). Level_Load sets the game time to 10 ms but leaves the pause as it
+// was, and a level is nearly always loaded paused: RESTART MISSION and ABORT GAME from the Esc menu, the end screen
+// after a win or a loss (menuend.lgc Pause(1)), a mission started from the main menu (menu.lgc Pause(1), the pause
+// carried there from the level before). World_Pause keeps its time only when the game is not paused already, so
+// the pause's time was the one of the level before, and the new level's InitDefault (initdefault.lgc Pause(0):
+// World_Resume) put that time back - the new level's clock went on from the old one's (the clock Run the level shows
+// beside the FPS counter, the absolute GetTime() a script compares - "GetTime() < 20000" at a map's start), and in a
+// network match each side started from its own. The pause's time is the level's start now, so Pause(0) of the new
+// level starts its clock at 10 ms on every machine. Times measured from time_game_total (the missions' timers,
+// STARTS AFTER, the end screen's time and score) were right before too: InitDefault takes it after its Pause(0).
+void pause_time_from_level_start(void* world) {
+    const uint32_t flags = world ? *reinterpret_cast<uint32_t*>(static_cast<uint8_t*>(world) + WORLD_FLAGS) : 0;
+    uint32_t& pause_time = *reinterpret_cast<uint32_t*>(G_PAUSE_TIME);
+    if ((flags & WORLD_PAUSED) && pause_time != LEVEL_START_TIME)
+        patch::log("level load: paused at game time %u ms - the new level starts at %u ms", pause_time,
+                   LEVEL_START_TIME);
+    pause_time = LEVEL_START_TIME;
+}
+
 using LevelLoad_t = int(__fastcall*)(void* world, void* edx, const char* name);
 const auto g_level_load = reinterpret_cast<LevelLoad_t>(LEVEL_LOAD);
 
 int __fastcall LevelLoad_measured(void* world, void* edx, const char* name) {
+    WaitCursor busy;   // the load takes the game's thread: the hourglass, the window answering Windows (wait_cursor.h)
     level_types_loading(world);   // counted: the types are taken at the first release (level_types.cpp)
     report_level();
     const char* asked = editor_level_redirect(test_map_replace(name));
     mods_scripts_level_loading(asked);   // before the custom maps' guard compiles the map's script: with the mods' scripts
     const char* map = custom_maps_level_guard(asked);
     if (map != asked) mods_scripts_level_loading(map);   // the main menu instead
+    editor_ground_recover(map);   // before the engine reads it: a map saved without its ground points at its own again
     lstrcpynA(g_level, map ? map : "?", sizeof g_level);
     lstrcpynA(g_level_map, g_level, sizeof g_level_map);
     restart_level_loading(map);
     army_roles_level_loading(map);   // first: what follows may ask the roles
     own_army_level_start();
     factions_level_loading();
+    damage_vs_level_loading();
     red_lights_level_loading(map);
     delivery_mark_level_loading(map);
     target_mark_level_loading(map);   // WIN CONDITIONS' targets: shown in play when the script has the condition
+    view_walls_level_loading(map);    // the map's view walls (the script's VIEW_WALL<n>)
     goals_level_loading();
+    split_apart_level_loading();
+    bar_order_level_loading();
     wholes_level_loading(map);
     editor_level_loading(world);
+    pause_time_from_level_start(world);   // after the editor let a held level go (its pause is cleared there)
     sound_volumes_level_loading(map);
     fpu_game_word_now();   // a level loads with the game's x87 control word (fpu_word.cpp)
+    kind_colour_level_loading(map);   // its block's colours of decals, put on after the release (editor_vid_colour.cpp)
+    car_guard_level_loading(map);
     const int result = g_level_load(world, edx, map);
+    wait_cursor_level_loaded();   // the start's hourglass ends with its first level
+    car_guard_level_loaded(world);   // first: a car with a broken end put right before anything else meets it
+    start_time::level_loaded(g_level, editor_mode_on());   // its first frame drawn gives the start's line (the name copied
+                                                            // before the load: `map` may be the engine's own buffer)
     mods_scripts_level_loaded();
     draw_random_level_loaded();
     test_map_check(world);
@@ -240,6 +288,7 @@ int __fastcall LevelLoad_measured(void* world, void* edx, const char* name) {
     train_stance_level_loaded(world, editor_level_held());   // the neutral trains' own NEUTRAL TRAINS, to factions.cpp
     mirrored_level_loaded(world, editor_level_held());
     target_mark_level_loaded(world, editor_level_held());   // WIN CONDITIONS' targets: their marks out of the way in play
+    trigger_mark_level_loaded(world, editor_level_held());  // triggers: the marks out, what appears later out of the world
     shadow_bake_level_loaded(world, editor_level_held());
     water_level_loaded(world, editor_level_held());
     return result;
@@ -249,6 +298,7 @@ void __fastcall EndScene_limited(uint8_t* g, void* edx, int present) {
     prof::Lap lap;
     if (!g_mp_nodraw) g_end_scene(g, edx, present);   // the network mode's frame without drawing: nothing to present
     lap.to(prof::PRESENT);
+    if (!g_mp_nodraw) start_time::frame_drawn();
     if (g_mp_skipdraw) {   // the network mode: a step between two pictures (mp.cpp run_steps) - no wait, no frame
         layer_lists_frame_end();
         return;

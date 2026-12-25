@@ -23,8 +23,9 @@
 //   make or lock are in surface_log.cpp.
 // - The launcher gets "Report a problem" at the left of OK and Cancel: it writes a zip to the desktop
 //   (OpenLocoland-report-<date>.zip: LocoFix.log, the previous run's LocoFix-previous.log, a crash's
-//   LocoFix-crash.log, error.log and the dated error logs newer than it (this run's, a crashed run's), Setup's install.log, edition.txt,
-//   edition-report.tsv, the mods' mods.txt and summary.txt - the summary as it is now; every text with the user's folder
+//   LocoFix-crash.log, a second game's LocoFix-2.log ..., error.log and the dated error logs newer than it (this run's, a
+//   crashed run's), Setup's install.log, edition.txt,
+//   edition-report.tsv, maps-moved.txt (maps_move.cpp), the mods' mods.txt and summary.txt - the summary as it is now; every text with the user's folder
 //   masked; no game file, no save, no map), asks whether to open GitHub's page for a new issue and then opens
 //   the zip's folder with the zip selected (an Explorer window opened first hid the question); the page's text is filled
 //   with the version, the edition, Windows' build and the display adapters - no name, no path. Nothing is sent by itself:
@@ -772,8 +773,9 @@ std::vector<std::pair<std::string, std::string>> report_files(const std::vector<
                    : std::string("previous run: no level loaded (which Direct3D drew is not known)\r\n");
     files.emplace_back("summary.txt", patch::mask_user(summary));
     std::vector<std::string> names = {"LocoFix.log", "LocoFix-previous.log", "LocoFix-crash.log", "error.log"};
+    for (int n = 2; n <= patch::MAX_COPIES; ++n) names.push_back("LocoFix-" + std::to_string(n) + ".log");   // a second game's (locofix.cpp)
     for (const std::string& dated : dated_error_logs()) names.push_back(dated);
-    for (const char* n : {"install.log", "edition.txt", "edition-report.tsv", "mods.txt"}) names.push_back(n);   // mods.txt: mods.cpp
+    for (const char* n : {"install.log", "edition.txt", "edition-report.tsv", "mods.txt", "maps-moved.txt"}) names.push_back(n);   // mods.txt: mods.cpp
     // the network matches: the last three matches' logs (mp.cpp keeps mp-1.txt and mp-2.txt), the refusals of files
     // with both sides' lists (mp_files.cpp), never the players' chat or an address
     for (const char* n : {"mp.txt", "mp-1.txt", "mp-2.txt", "mp-refusals.txt"}) names.push_back(n);

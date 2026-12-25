@@ -22,7 +22,7 @@
 //                                                   // money each army's at the start (0-20000, by 50); 1 when it starts
 //   extern LanJoin(string address, string password) 186;   // 1 when it starts; 0: LanText(0) says why
 //   extern LanCancel() 187;                         // the hosting or the joining stopped
-//   extern LanMaps() 93;                            // the maps of maps\pvp.lst
+//   extern LanMaps() 93;                            // the maps of maps\custom_maps\pvp.lst
 //   extern LanMap(int n) 219;                       // 1..n: its title
 //   extern LanStart() 94;                           // after LAN_MATCHED: into the match (the game starts again)
 //   extern LanFocus(int field) 91;                  // typing goes into field 1 (the password), 2 (HOST GAME's port)
@@ -100,7 +100,7 @@ std::string language_code();                         // language.cpp
 // mp_files.cpp: the files the match compares, by name
 uint32_t mp_group_hash(const mp_files::Group& g);
 void mp_group_states(mp_files::Group& g);
-mp_files::Group mp_script_group(const std::string& map);
+mp_files::Group mp_script_group(const std::string& map, bool* cut = nullptr);
 mp_files::Group mp_map_group(const std::string& map);
 mp_files::Group mp_objects_group();
 mp_files::Group mp_mods_group();
@@ -167,7 +167,8 @@ enum Text {
     TEXT_HOST_LINE = 23,  // 23-27: HOST GAME's page (LAN and internet) - the five lines, and when they have nothing else, the
                           // note of the match maps not offered (a name with a space ...: not_offered_note); only there
     // The game servers of a match through the internet (wormhole.h server_list), 100 + 10 * place (from 0) + what:
-    // 0 the name ("" no such place), 3 the relay's ping ("38 MS", "..." while it is measured, "---" when the relay
+    // 0 the name ("" no such place), 1 the meeting server's address (its mailbox: what the page remembers the chosen
+    // server by - the name is shown in capitals and the place moves when the list is edited), 3 the relay's ping ("38 MS", "..." while it is measured, "---" when the relay
     // did not answer). Asking for a ping is what measures it (ping_text): the menu asks for the chosen server's only.
     TEXT_SERVER = 100,
     TEXT_SERVER_END = 100 + 10 * 16,
@@ -277,22 +278,45 @@ std::vector<std::string> words(const std::string& line, size_t max) {   // by sp
     return w;
 }
 
-// The maps of a match (docs/dev/lockstep-design.md section 2, "The maps"): the lines of maps\pvp.lst first - "<map> =
+// The maps of a match (docs/dev/lockstep-design.md section 2, "The maps"): the lines of maps\custom_maps\pvp.lst
+// (mp_maps::PVP_LIST; maps\pvp.lst up to v0.2.15-beta.4) first - "<map> =
 // <title>" a line (the title: the map's folder in capitals when there is none), only maps that are there -, then every
 // installed map whose own script says it is a match map (mp_maps::marked: the editor's Mission settings > MULTIPLAYER >
 // MATCH MAP), as the custom maps page finds and titles them (custom_maps_found: never the editor's scratch folders,
 // the template, the campaign's missions or a players' campaign's, never a map that only pvp.lst names), sorted by
 // their titles. A map twice (in pvp.lst and switched) once, pvp.lst's. A path that cannot go on the wire or into the
 // menu's lines (mp_maps::path_problem: a space, not ASCII, over 64 characters) is not offered; such a switched map is
-// named in `not_offered` (folder: why), and the page says it. At most mp_maps::MAX_MAPS. Read from the disk each time:
-// a map saved, switched on or off, added or removed counts from the next read.
+// named in `not_offered` (folder: why), and the page says it. A line of pvp.lst refused (its path over 64 characters,
+// not ASCII, with ".." or a space - the same limits -, no such file, or not a map file: a folder) is named in
+// `skipped` with its reason, said the same way. At most mp_maps::MAX_MAPS. Read from the disk each time: a map saved, switched on or off, added or removed
+// counts from the next read.
+struct Skipped {
+    std::string path, why;   // the line's path as it may be shown (printable, cut); "long", "ascii", "path", "space", "gone",
+                             // "notmap"
+    bool operator==(const Skipped& o) const { return path == o.path && why == o.why; }
+};
 struct MapsRead {
     std::vector<std::string> not_offered;   // "<folder>" of a switched map whose name cannot be offered
+    std::vector<Skipped> skipped;           // the lines of pvp.lst not offered
 };
+std::string shown_path(const std::string& path) {   // a path of pvp.lst as the log and the page may show it
+    std::string shown;
+    for (char c : path) {
+        if (shown.size() >= 40) return shown + "...";
+        shown += c >= 0x20 && c <= 0x7e ? c : '?';
+    }
+    return shown;
+}
+// A line's path names a map file: a file (not a folder - "maps\" was offered as a map titled "MAPS\") ending in .map.
+bool map_file(const std::string& path) {
+    const DWORD attributes = GetFileAttributesA(path.c_str());
+    return attributes != INVALID_FILE_ATTRIBUTES && !(attributes & FILE_ATTRIBUTE_DIRECTORY) && path.size() > 4 &&
+           _stricmp(path.c_str() + path.size() - 4, ".map") == 0;
+}
 std::vector<Map> read_maps(MapsRead* extra = nullptr) {
     std::vector<Map> list;
     const std::string game = patch::game_folder();
-    if (FILE* f = std::fopen((game + "maps\\pvp.lst").c_str(), "rb")) {
+    if (FILE* f = std::fopen((game + mp_maps::PVP_LIST).c_str(), "rb")) {
         char buf[512];
         while (std::fgets(buf, sizeof buf, f) && list.size() < mp_maps::MAX_MAPS) {
             const std::string line = trim(buf);
@@ -301,9 +325,17 @@ std::vector<Map> read_maps(MapsRead* extra = nullptr) {
             Map m;
             m.path = trim(line.substr(0, eq));
             m.title = eq == std::string::npos ? "" : trim(line.substr(eq + 1));
-            if (m.path.size() > 64 || !printable(m.path) || m.path.find("..") != std::string::npos || m.path.find(' ') != std::string::npos)
+            const char* why = m.path.size() > 64                       ? "long"
+                              : !printable(m.path)                     ? "ascii"
+                              : m.path.find("..") != std::string::npos ? "path"
+                              : m.path.find(' ') != std::string::npos  ? "space"
+                              : GetFileAttributesA((game + m.path).c_str()) == INVALID_FILE_ATTRIBUTES ? "gone"
+                              : !map_file(game + m.path)                                               ? "notmap"
+                                                                                                        : "";
+            if (*why) {
+                if (extra) extra->skipped.push_back({shown_path(m.path), why});
                 continue;
-            if (GetFileAttributesA((game + m.path).c_str()) == INVALID_FILE_ATTRIBUTES) continue;
+            }
             if (m.title.empty()) {
                 const size_t a = m.path.find('\\'), b = m.path.rfind('\\');
                 m.title = a != std::string::npos && b > a ? m.path.substr(a + 1, b - a - 1) : m.path;
@@ -345,6 +377,7 @@ std::vector<Map> read_maps(MapsRead* extra = nullptr) {
 std::mutex g_shown_mu;
 std::vector<Map> g_shown;
 std::vector<std::string> g_not_offered;
+std::vector<Skipped> g_skipped;
 std::vector<Map> shown_maps(bool fresh) {
     std::lock_guard<std::mutex> l(g_shown_mu);
     if (fresh || g_shown.empty()) {
@@ -356,16 +389,35 @@ std::vector<Map> shown_maps(bool fresh) {
             patch::log("lan: switched as match maps but not offered - a name with a space, not ASCII or too long: %s", names.c_str());
         }
         g_not_offered = extra.not_offered;
+        if (extra.skipped != g_skipped && !extra.skipped.empty()) {
+            std::string names;
+            for (const Skipped& s : extra.skipped) names += (names.empty() ? "" : ", ") + s.path + " (" + s.why + ")";
+            patch::log("lan: lines of maps\\custom_maps\\pvp.lst not offered - long: over 64 characters, ascii: not ASCII, path: \"..\", "
+                       "space: a space, gone: no such file, notmap: not a map file: %s", names.c_str());
+        }
+        g_skipped = extra.skipped;
     }
     return g_shown;
 }
-// A note for the page's lines while nothing else is said there: the first switched map HOST GAME cannot offer.
+// A note for the page's lines while nothing else is said there: the first switched map HOST GAME cannot offer, else
+// the first line of pvp.lst it does not offer, with the reason.
 std::string not_offered_note() {
     std::lock_guard<std::mutex> l(g_shown_mu);
-    if (g_not_offered.empty()) return "";
-    return ui_printf(ui_format("LanMapNotOffered", "The match map %s is not offered: its name has a space or a letter with a "
-                                                   "mark, or is too long. Rename it in the editor."),
-                     g_not_offered[0].c_str());
+    if (!g_not_offered.empty())
+        return ui_printf(ui_format("LanMapNotOffered", "The match map %s is not offered: its name has a space or a letter with "
+                                                       "a mark, or is too long. Rename it in the editor."),
+                         g_not_offered[0].c_str());
+    if (g_skipped.empty()) return "";
+    const std::string& why = g_skipped[0].why;
+    const std::string reason =
+        why == "long"    ? ui_text("LanPvpLong", "its path is over 64 characters")
+        : why == "ascii" ? ui_text("LanPvpAscii", "its path has a letter with a mark")
+        : why == "path"  ? ui_text("LanPvpPath", "its path has \"..\"")
+        : why == "space" ? ui_text("LanPvpSpace", "its path has a space")
+        : why == "gone"  ? ui_text("LanPvpGone", "there is no such file")
+                         : ui_text("LanPvpNotMap", "it is not a map file");
+    return ui_printf(ui_format("LanPvpNotOffered", "The map %s of maps\\custom_maps\\pvp.lst is not offered: %s."), g_skipped[0].path.c_str(),
+                     reason.c_str());
 }
 
 
@@ -580,6 +632,7 @@ void timeouts(SOCKET s) {
 struct MyFiles {
     std::string edition, language;
     std::vector<mp_files::Group> groups;   // scripts, map, objects, mods (the mods one by one only when listed: lists_of)
+    bool scripts_cut = false;              // the level includes more scripts than are compared (mp_files.cpp MAX_SCRIPTS)
 };
 constexpr const char* DECIDING[] = {"scripts", "map", "objects", "mods"};   // the summary's order
 constexpr size_t LIST_ROOM_LAN = 60000, LIST_ROOM_NET = 6000;   // the lists' text: records of the menu, a meeting's message
@@ -589,8 +642,14 @@ MyFiles my_files(const std::string& map) {
     MyFiles f;
     f.edition = mp_edition_code();
     f.language = mp_files::lower(language_code());
-    f.groups = {mp_script_group(map), mp_map_group(map), mp_objects_group(), mp_mods_group()};
+    f.groups = {mp_script_group(map, &f.scripts_cut), mp_map_group(map), mp_objects_group(), mp_mods_group()};
     return f;
+}
+// The page's note when the map's level includes more scripts than are compared (599): before, nothing said it. The
+// page shows it only until the handshake's next words, so the match says it again in its chat (mp.cpp, g_scripts_cut).
+const char* scripts_cut_note() {
+    return ui_text("LanScriptsCut", "This map's level includes more than 400 scripts: those past them are not compared with the other "
+                                    "game's, so a difference there is not seen.");
 }
 const mp_files::Group* group_of(const MyFiles& f, const std::string& id) {
     for (const mp_files::Group& g : f.groups)
@@ -893,6 +952,7 @@ void run_host(std::shared_ptr<Game> gp) {
     wipe(password);
     keys->map = maps[mi];
     keys->files = my_files(maps[mi].path);
+    if (keys->files.scripts_cut) g.note(scripts_cut_note());
     DWORD refused_said = GetTickCount() - 10000;
     while (!g.closing) {
         {
@@ -1096,6 +1156,7 @@ void run_join(std::shared_ptr<Game> gp) {
     // the files (protocol 6): our summary, the host's back; where they differ - another copy of the map too - our
     // lists, then the host's, and the words
     const MyFiles files = my_files(maps[mi].path);
+    if (files.scripts_cut) g.note(scripts_cut_note());
     Summary their_files;
     if (!send_record(s, ch, summary_line(files)) || !read_record(s, ch, line, lan_auth::Deadline(READ_MS))) {
         failed("LanLost", "The host closed the connection.");
@@ -1189,6 +1250,7 @@ void run_host_net(std::shared_ptr<Game> gp) {
     if (mi < 0 || mi >= static_cast<int>(maps.size())) { g.set(LAN_FAILED, ui_text("LanNoMap", "No such map.")); return; }
     const Map& map = maps[mi];
     const MyFiles files = my_files(map.path);
+    if (files.scripts_cut) g.note(scripts_cut_note());
     wormhole::Server servers;
     {
         std::lock_guard<std::mutex> l(g.mu);
@@ -1388,6 +1450,7 @@ void run_join_net(std::shared_ptr<Game> gp) {
     }
     // the files: the host's summary (phase 1) against ours; where they differ, our summary and lists, its lists back
     const MyFiles files = my_files(maps[mi].path);
+    if (files.scripts_cut) g.note(scripts_cut_note());
     std::string their_line;
     Summary their_files;
     if (!m->receive(their_line, READ_MS, 1) || !read_summary(their_line, their_files)) { failed(ui_text("LanNotGame", not_game)); return; }
@@ -1567,6 +1630,24 @@ bool join_net(const std::string& typed, int server = 0) {
     return true;
 }
 
+// JOIN GAME's address is remembered between runs where the page keeps its other fields (the menu's script: the players'
+// key, MultiRemember in menu.lgc.patch): the last one joined, read into its field as the game starts. Never the password.
+constexpr char PLAYERS_KEY[] = "SOFTWARE\\Gromada\\Locoland\\Players";   // the scripts' settings (player_registry.cpp)
+constexpr char ADDRESS_VALUE[] = "multi_address";
+void remember_address(const std::string& address) {
+    HKEY key;
+    if (RegCreateKeyExA(HKEY_CURRENT_USER, PLAYERS_KEY, 0, nullptr, 0, KEY_SET_VALUE, nullptr, &key, nullptr) != ERROR_SUCCESS) return;
+    RegSetValueExA(key, ADDRESS_VALUE, 0, REG_SZ, reinterpret_cast<const BYTE*>(address.c_str()), static_cast<DWORD>(address.size() + 1));
+    RegCloseKey(key);
+}
+void recall_address() {
+    char saved[MAX_ADDRESS + 1] = {};
+    DWORD size = sizeof saved;
+    if (RegGetValueA(HKEY_CURRENT_USER, PLAYERS_KEY, ADDRESS_VALUE, RRF_RT_REG_SZ, nullptr, saved, &size) != ERROR_SUCCESS) return;
+    const std::string address = saved;
+    if (!address.empty() && address.size() <= MAX_ADDRESS && printable(address)) g_field[3] = address;
+}
+
 bool join(const std::string& address_in, const std::string& password) {
     if (busy()) return false;
     g_result.clear();
@@ -1576,6 +1657,7 @@ bool join(const std::string& address_in, const std::string& password) {
     const std::string port = colon == std::string::npos ? std::to_string(lan_auth::PORT) : address.substr(colon + 1);
     if (!valid_host(h) || !valid_port(port))
         return refuse(ui_text("LanBadAddress", "The address: an IP or a name, and :port when it is not 7790."));
+    remember_address(address);
     const std::string why = check_password(password);
     if (!why.empty()) return refuse(why);
     cancel();
@@ -1731,6 +1813,7 @@ std::string server_text(int what) {
     if (place >= list.size()) return "";
     switch ((what - TEXT_SERVER) % 10) {
     case 0: return ui_upper(list[place].name);
+    case 1: return list[place].mailbox;
     case 3: return ping_text(list[place].relay);
     default: return "";
     }
@@ -1878,6 +1961,21 @@ void test_thread(std::string spec) {
         at = c + 1;
     }
     Sleep(4000);   // the menu up: restart needs the window
+    // (603) and the mods' merged files written: the match's file lists (my_files) are made as it hosts or joins, and
+    // before the game has opened the merged objects.res its mods group is empty (mp_mods_group) - the other side's
+    // merged files all "only there", the match refused by chance. A player cannot get there before (the menu is a level,
+    // and the game opens objects.res before its first level); this thread can. Ready when the game has opened
+    // objects.res, its own or the merged one (mods.cpp writes the merged files as it opens it) - at most 120 s.
+    const DWORD from = GetTickCount();
+    if (!mods_objects_opened()) {
+        patch::log("lan test: waits for the mods");
+        while (!mods_objects_opened() && GetTickCount() - from < 120000) Sleep(100);
+    }
+    if (mods_objects_opened())
+        patch::log("lan test: the mods' files ready (waited %lu ms; %s)", static_cast<unsigned long>(GetTickCount() - from),
+                   mods_opened_merged() ? "the merged objects.res opened" : "the game's own objects.res opened, no mods");
+    else
+        patch::log("lan test: the mods' files not ready after 120 s - goes on");
     patch::log("lan test: %s", f[0].c_str());
     bool ok = false;
     char pick[8] = {};   // LOCOFIX_WORMHOLE_SERVER=<n> (tests): the list's n-th game server, the first without it
@@ -2042,7 +2140,7 @@ bool lan_extern(uint8_t* world, int function) {
 // mp.cpp: the switches that bring the game back to the MULTIPLAYER page after a match, with how it ended.
 // The editor, after a save (editor.cpp) and when MATCH MAP is switched on (editor_mission.cpp): where the map stands
 // with HOST GAME - in its list, or not offered for its name - in the pack's words; "" when it is no switched map of
-// its own (switched off, the game's folders: POLIGON is in pvp.lst, the scratch is never offered).
+// its own (switched off, the game's folders, the scratch is never offered).
 bool editor_unsaved_map(const std::string& map);   // editor.cpp
 namespace {
 std::string folder_of_map(const std::string& map) {   // "maps\<folder>\<folder>.map" (any case of "maps\") -> <folder>
@@ -2091,6 +2189,7 @@ void install_lan() {
     // the fields never move in memory as they grow (none is longer than MAX_ADDRESS): a field emptied is wiped
     // where it is, with no earlier copy of the password or the code left behind by a reallocation
     for (std::string& f : g_field) f.reserve(MAX_ADDRESS + 1);
+    recall_address();
     // (without the pictures' end nothing would switch the clearing off again: then it is not installed)
     if (game_run_hook(RUN_LAN_SECRETS, reinterpret_cast<void*>(&run_picture), &g_run_next, "the menu's secrets")) {
         g_heap_free = *reinterpret_cast<decltype(g_heap_free)*>(IAT_HEAP_FREE);

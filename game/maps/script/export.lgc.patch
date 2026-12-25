@@ -1,7 +1,14 @@
 --- maps/script/export.lgc
 +++ maps/script/export.lgc
-@@ -390,1 +390,3 @@
+@@ -342,1 +342,2 @@
++#define VID_ROLE        130 // OpenLocoland: 45 or 85, the ammunition or the repair car that a type is or works as (a mod's carRole), else 0; GetVid only
+ 
+@@ -390,1 +391,7 @@
 -GETSPRITE_ARMY(int army) { return GETSPRITE_ARMY0*(army+1); }
 +// OpenLocoland: the number a mod's type ("mod:name") has in this game, 0 when no mod in use has it
 +extern GetModVid(string name) 228;
++// OpenLocoland: the level of the highest water over the unit's place (light, dark, swamp tiles, a 750 region), 0 none
++extern GetUnitWaterZ(int unit) 171;
++// OpenLocoland: 1 when the unit is a mine (86, or a mod's type that takes the mine's script events), else 0
++extern IsMine(int unit) 67;
 +GETSPRITE_ARMY(int army) { return GETSPRITE_ARMY0<<army; }

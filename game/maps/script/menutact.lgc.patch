@@ -154,6 +154,19 @@
      Genocide(508);
 +    OptFieldsKill();
  
+@@ -288,3 +407,3 @@
+   mtext[1]=PrintText(X-144+MENU_OPTIONS_SHIFT_X,Y+MENU_OPTIONS_SHIFT_Y+14-53+40+2300,2300,GetString("strings","MenuOptionsMusic"),2);
+-  mtext[2]=PrintText(X-144+MENU_OPTIONS_SHIFT_X,Y+MENU_OPTIONS_SHIFT_Y-53+95+2300,2300,GetString("strings","MenuOptionsSwapMouseButtons"),2);
++  mtext[2]=PrintText(X-144+MENU_OPTIONS_SHIFT_X,Y+MENU_OPTIONS_SHIFT_Y-53+115+2300,2300,GetString("strings","MenuOptionsSwapMouseButtons"),2);
+ 
+@@ -295,5 +414,5 @@
+   if(mouse_swap)
+-    Action(MenuCreate(508,0,X+MENU_OPTIONS_SHIFT_X+72+99,Y+MENU_OPTIONS_SHIFT_Y+49,2220),ANI_MENUSTANDUP);
++    Action(MenuCreate(508,0,X+MENU_OPTIONS_SHIFT_X+72+99,Y+MENU_OPTIONS_SHIFT_Y+69,2220),ANI_MENUSTANDUP);
+   else
+-    Action(MenuCreate(508,0,X+MENU_OPTIONS_SHIFT_X+72+99,Y+MENU_OPTIONS_SHIFT_Y+49,2220),ANI_MENUSTANDDOWN);
++    Action(MenuCreate(508,0,X+MENU_OPTIONS_SHIFT_X+72+99,Y+MENU_OPTIONS_SHIFT_Y+69,2220),ANI_MENUSTANDDOWN);
+   
 @@ -301,2 +420,3 @@
    MenuCreate(496,1,X+MENU_OPTIONS_SHIFT_X+72+99,Y+MENU_OPTIONS_SHIFT_Y+9,2220);
 +  OptFieldsCreate(X,Y,2220,2300);
@@ -259,6 +272,16 @@
       }
 +     OptFieldsClick(mvid);
       if(mvid==495)
+@@ -589,3 +760,3 @@
+           SetMouseClick(INPUT_SECOND,VK_LBUTTON);
+-          Action(MenuCreate(508,0,X+72+99+MENU_OPTIONS_SHIFT_X,Y+MENU_OPTIONS_SHIFT_Y+49,2220),ANI_MENUSTANDUP);
++          Action(MenuCreate(508,0,X+72+99+MENU_OPTIONS_SHIFT_X,Y+MENU_OPTIONS_SHIFT_Y+69,2220),ANI_MENUSTANDUP);
+         }
+@@ -596,3 +767,3 @@
+           SetMouseClick(INPUT_SECOND,VK_RBUTTON);
+-          Action(MenuCreate(508,0,X+72+99+MENU_OPTIONS_SHIFT_X,Y+49+MENU_OPTIONS_SHIFT_Y,2220),ANI_MENUSTANDDOWN);
++          Action(MenuCreate(508,0,X+72+99+MENU_OPTIONS_SHIFT_X,Y+69+MENU_OPTIONS_SHIFT_Y,2220),ANI_MENUSTANDDOWN);
+         }
 @@ -616,2 +787,3 @@
     if(menu_start_text){Destroy(menu_start_text);menu_start_text=0;}
 +   KillEditorRow();

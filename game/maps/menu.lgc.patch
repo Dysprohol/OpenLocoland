@@ -5,7 +5,7 @@
 +#include "maps\script\unlock.lgc"   // option_unlock_all: the launcher's All missions option (LocoFix)
 +#include "maps\script\optfields.lgc"   // LocoFix's own fields on the settings page (the minimap's size)
  #define R_GAMMA 0
-@@ -50,2 +52,101 @@
+@@ -50,2 +52,102 @@
  #define MENU_EXIT     6
 +#define MENU_CUSTOM   7     // custom maps: from the OPENLOCOLAND page (or the strategic map's second page)
 +#define MENU_MODULE   8     // the OPENLOCOLAND page: the side column's first button
@@ -35,7 +35,7 @@
 +// is made (ListCustomMaps) and tells when maps\ changed while it is open (CustomMapsChanged): the
 +// page is made again. The list has any length: custom_rows_max of it are shown and it scrolls -
 +// the arrows beside it, the mouse wheel, the up and down keys and Page Up / Page Down.
-+#define CUSTOM_LIST   "maps\\custom.lst"
++#define CUSTOM_LIST   "maps\\custom_maps\\custom.lst"
 +#define CUSTOM_ROWS   7     // map rows shown at most (one less under the editor's row)
 +#define CUSTOM_EDITOR 7     // the entry number of the editor's row (= CUSTOM_ROWS)
 +#define CUSTOM_X     -160   // the lamp of a row, from the centre of the picture
@@ -48,6 +48,7 @@
 +#define CUSTOM_EDIT   945   // the "edit the map" icon right of a map's title (game/objects.override)
 +#define CUSTOM_EDIT_X 140   // its place, from the centre of the picture
 +#define CUSTOM_MSG_Y  106   // the line under the list: why a map could not be opened
++#define CUSTOM_MSG_CHARS 44 // its characters (LocoFix custom_maps.cpp MESSAGE_WIDTH): a longer reason comes in lines
 +#define CUSTOM_DELETE 961   // the "delete the map" icon left of the edit icon (game/objects.override: the player list's)
 +#define CUSTOM_DELETE_X 116 // its place, from the centre of the picture
 +#define CUSTOM_IMPORT_Y 131 // IMPORT MAP in the button bar's middle field (as the briefing's start)
@@ -107,7 +108,7 @@
 +CampaignMissionProblem(int n,int m) { return CampaignText(n,m,5); }   // why it cannot be played, "" when it can
 +CampaignMissionMap(int n,int m) { return CampaignText(n,m,6); }
  
-@@ -88,2 +189,37 @@
+@@ -88,2 +190,37 @@
  string load_list;
 +int custommenu_created=0,custom_count=0,custom_top=0,custom_shown=0;
 +string custom_folder[7];   // the maps shown: custom_top ... custom_top+custom_shown-1 of the list
@@ -115,7 +116,7 @@
 +string custom_selected;    // the folder of the map whose briefing is shown
 +string custom_msg;         // why the map last picked could not be opened, on the page's last line
 +int custom_msg_text=0;
-+int custom_msg_long=0;     // custom_msg is a map's script error: three lines, the list one row shorter
++int custom_msg_long=0;     // custom_msg is a map's script error or a reason of more than one line: three lines, the list one row shorter
 +int custom_rows=7;         // the map rows shown now: custom_rows_max, or one less under a script error
 +int custom_rows_max=7;     // CUSTOM_ROWS, one less with the editor's row (no side column)
 +int custom_y=-60;          // the first map row: CUSTOM_EDIT_Y, CUSTOM_Y under the editor's row
@@ -145,7 +146,7 @@
 +#define BRIEF_LINES 14
 +int brief_pages=0;
  #include "maps\script\maps_create.lgc"
-@@ -129,2 +265,32 @@
+@@ -129,2 +266,32 @@
  }
 +// The pages of THANKS_LIST, 0 without it.
 +ThanksCount()
@@ -178,7 +179,7 @@
 +   return s;
 +}
  SetMenuState(int num){
-@@ -147,12 +313,21 @@
+@@ -147,12 +314,21 @@
      }
 +    if(num==MENU_CAMPAIGNS)   // back: from a campaign to the list, from the list to the OPENLOCOLAND page
 +      menu_prev=MenuCreate(475,0,X-151,Y+131,30);
@@ -203,7 +204,7 @@
 +    else 
 +    if(num==MENU_HELP || num==MENU_EXIT)
         menu_brief_text=PrintFile(X-175,Y-70+100,100,GetFileFromList("maps\\menu"+itoa(num)+".lst"),2);
-@@ -191,4 +366,22 @@
+@@ -191,4 +367,22 @@
      }
 -    menu_pict=MenuCreate(482+num,0,X,Y,10);
 -    menu_brief_head=PrintText(X+BREIF_HEAD_X,Y+BREIF_HEAD_Y,BREIF_HEAD_Z,GetString("strings","MenuHeader"+itoa(num)),3);
@@ -228,7 +229,7 @@
 +    }
 +    menu_brief_head=PrintText(X+BREIF_HEAD_X,Y+BREIF_HEAD_Y,BREIF_HEAD_Z,s,3);
    }
-@@ -198,2 +391,7 @@
+@@ -198,2 +392,7 @@
  SetMenuBriefState(int num){
 +  string s;
 +  if(num>0){
@@ -236,7 +237,7 @@
 +    brief_title=GetString("strings","MapHeader"+itoa(num));
 +  }
    if (menu_pict!=-1) Destroy(menu_pict);
-@@ -208,5 +406,8 @@
+@@ -208,5 +407,8 @@
    menu_start_text=PrintTextAtCenter(X,Y+131+100,100,GetString("strings","MenuBriefGo"),2);
 -  if(curr_page>0) 
 +  if(curr_page>0 || num<0)   // a custom map goes back to the list from its first page
@@ -247,7 +248,7 @@
 +  if(curr_page<0) curr_page=0;
 +  if(brief_pages-1>curr_page)
      menu_next=MenuCreate(476,0,X+152,Y+131,30);
-@@ -214,4 +415,6 @@
+@@ -214,4 +416,6 @@
      menu_pict=MenuCreate(501,0,X,Y,10);
 -    menu_brief_text=PrintFile(X-175,Y-70+100,100,GetFileFromList("maps\\l"+sprintf("%02i",num)+"\\brief.lst"),2);
 -    menu_brief_head=PrintText(X+BREIF_HEAD_X,Y+BREIF_HEAD_Y,BREIF_HEAD_Z,GetString("strings","MapHeader"+itoa(num)),3);
@@ -256,11 +257,11 @@
 +    else menu_brief_text=PrintText(X-175,Y-70+100,100,BriefingPageText(brief_list,curr_page,BRIEF_LINES),2);
 +    menu_brief_head=PrintText(X+BREIF_HEAD_X,Y+BREIF_HEAD_Y,BREIF_HEAD_Z,brief_title,3);
    }
-@@ -228,2 +431,3 @@
+@@ -228,2 +432,3 @@
  DisableButtons(){
 +  int j;
    MenuAction(467,0,act_menudisable);
-@@ -235,10 +439,26 @@
+@@ -235,10 +440,26 @@
    MenuAction(467,6,act_menustanddown);
 +  for (j=0;j<OL_BUTTONS_N;j++)
 +    MenuAction(OL_BUTTONS,j,act_menudisable);
@@ -290,12 +291,12 @@
 +    else 
 +      MenuAction(OL_BUTTONS,j,act_menustanddown);
  //w  MenuAction(467,MENU_OPTIONS,act_menudisable);
-@@ -277,3 +497,3 @@
+@@ -277,3 +498,3 @@
      {
 -      if (k<j) Action(MenuCreate(468,j,X+xmaps[j],Y+ymaps[j],20),act_menudisable,0,0);
 +      if (k<j && !option_unlock_all) Action(MenuCreate(468,j,X+xmaps[j],Y+ymaps[j],20),act_menudisable,0,0);
        else 
-@@ -285,2 +505,1212 @@
+@@ -285,2 +506,1269 @@
    levelmenu_created=1;
 +}
 +KillCustomMenu()
@@ -404,7 +405,7 @@
 +  {
 +    CustomMenuRowCreate(j,custom_title[j]);
 +    Action(MenuCreate(CUSTOM_EDIT,0,X+CUSTOM_EDIT_X,Y+CustomMenuRowY(j),20),act_menustandup,0,0);
-+    if(custom_folder[j]!="sandbox") MenuCreate(CUSTOM_DELETE,0,X+CUSTOM_DELETE_X,Y+CustomMenuRowY(j),20);
++    if(custom_folder[j]!="SANDBOX" && custom_folder[j]!="sandbox") MenuCreate(CUSTOM_DELETE,0,X+CUSTOM_DELETE_X,Y+CustomMenuRowY(j),20);   // not the release maps (LocoFix custom_map_release_folder)
 +  }
 +  if(custom_top>0)
 +    MenuCreate(CUSTOM_UP,0,X+CUSTOM_ARROW_X,Y+CustomMenuRowY(0),20);
@@ -490,6 +491,7 @@
 +  if(j!=CUSTOM_EDITOR)
 +  {
 +    custom_msg=CustomMapProblem(custom_folder[j]);
++    custom_msg_long=strlen(custom_msg)>CUSTOM_MSG_CHARS;
 +    if(custom_msg!="")
 +    {
 +      CreateCustomMenu();   // with the reason under the list; a map that is gone leaves it
@@ -1072,6 +1074,8 @@
 +int multi_server=1;    // the game server chosen on MP_SERVER (1..n of LocoFix's list)
 +int multi_first=0;     // MP_SERVER: the first server shown (from 0)
 +int multi_servers=0;   // MP_SERVER: how many there are
++int multi_join=0;      // the page chosen last on MP_MODE: 0 HOST GAME, 1 JOIN GAME
++int multi_recalled=0;  // MultiRecall done in this run
 +int multi_text[]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};   // rows' texts (labels, values), the message's five lines
 +int multi_act[]={0,0,0,0,0,0,0,0};
 +string multi_shown;   // what the page shows: made again when it changes
@@ -1292,11 +1296,60 @@
 +    if(multi_row>-1) MultiDraw();
 +  }
 +}
++// The page's fields remembered between runs in the players' key, as the settings page keeps its own: the way (LOCAL
++// NETWORK or INTERNET, HOST GAME or JOIN GAME), the game server (its meeting server's address, LanText 101 + 10 * place:
++// the list of OpenLocoland.json may be edited or reordered), the map (its title), the speed and the money - when HOST
++// or JOIN is pressed. LocoFix keeps JOIN GAME's address (lan.cpp remember_address). Never the password or the code.
++MultiRemember()
++{
++  SetReg(CAMP_PLAYERS,"multi_net",itoa(multi_net));
++  SetReg(CAMP_PLAYERS,"multi_join",itoa(multi_join));
++  SetReg(CAMP_PLAYERS,"multi_server",LanText(101+10*(multi_server-1)));
++  SetReg(CAMP_PLAYERS,"multi_map",LanMap(multi_map));
++  SetReg(CAMP_PLAYERS,"multi_speed",itoa(multi_speed));
++  SetReg(CAMP_PLAYERS,"multi_money",itoa(multi_money));
++}
++// Once a run, as the page first opens: what MultiRemember kept, each value checked (the map found by its title, the
++// server by its address in the list of the time - LocoFix reads it whenever asked; not there: the first).
++MultiRecall()
++{
++  int n,k;
++  string s;
++  if(multi_recalled) return 0;
++  multi_recalled=1;
++  k=GetReg(CAMP_PLAYERS,"multi_net","0");
++  if(k==1) multi_net=1;
++  k=GetReg(CAMP_PLAYERS,"multi_join","0");
++  if(k==1) multi_join=1;
++  s=GetReg(CAMP_PLAYERS,"multi_server","");
++  if(s!="")
++  {
++    for(k=16;k>=1;k--)
++    {
++      if(LanText(101+10*(k-1))==s) multi_server=k;
++    }
++  }
++  k=GetReg(CAMP_PLAYERS,"multi_speed","10");
++  if(k>=5 && k<=20) multi_speed=k;
++  k=GetReg(CAMP_PLAYERS,"multi_money","1000");
++  if(k>=0 && k<=20000 && k%50==0) multi_money=k;
++  s=GetReg(CAMP_PLAYERS,"multi_map","");
++  n=LanMaps();
++  if(s!="")
++  {
++    for(k=n;k>=1;k--)
++    {
++      if(LanMap(k)==s) multi_map=k;
++    }
++  }
++  return 1;
++}
 +// The page from its button (or back from a match).
 +OpenMultiMenu()
 +{
 +  curr_page=0;
 +  brief_exists=0;
++  MultiRecall();
 +  multi_page=MP_MAIN;
 +  if(LanState()==LAN_HOSTING)
 +  {
@@ -1305,6 +1358,7 @@
 +    if(LanText(19)=="1") multi_net=1;
 +  }
 +  multi_row=-1;
++  if(multi_page==MP_MAIN) multi_row=2+multi_net;   // the way chosen last
 +  if(multi_map<1 || multi_map>LanMaps()) multi_map=1;
 +  SetMenuState(MENU_MULTI);
 +  CreateMultiMenu();
@@ -1316,6 +1370,8 @@
 +  multi_page=page;
 +  multi_row=-1;
 +  if(page==MP_HOST || page==MP_JOIN) multi_row=0;
++  if(page==MP_MAIN) multi_row=2+multi_net;   // the way chosen last
++  if(page==MP_MODE) multi_row=2+2*multi_net+multi_join;   // HOST GAME or JOIN GAME, the one chosen last
 +  // the maps of a match read anew as HOST GAME opens (LocoFix lan.cpp: pvp.lst and the maps switched as match maps)
 +  if((page==MP_HOST || page==MP_NET) && (multi_map<1 || multi_map>LanMaps())) multi_map=1;
 +  if(page==MP_SERVER)   // the server chosen last is the row chosen, and shown
@@ -1352,14 +1408,15 @@
 +  else if(a==MA_SERVER) { multi_server=multi_first+j-2+1; MultiPage(MP_MODE); }
 +  else if(a==MA_HOST_PAGE)
 +  {
++    multi_join=0;
 +    LanCancel();
 +    if(multi_net) MultiPage(MP_NET);
 +    else MultiPage(MP_HOST);
 +  }
-+  else if(a==MA_JOIN_PAGE) { LanCancel(); MultiPage(MP_JOIN); }
++  else if(a==MA_JOIN_PAGE) { multi_join=1; LanCancel(); MultiPage(MP_JOIN); }
 +  else if(a==MA_COPY) LanCopyCode();
 +  else if(a==MA_REPORT) { PlaySFX(24); LanReport(); }
-+  else if(a==MA_HOST_NET) { PlaySFX(24); LanHostNet(multi_map,multi_speed,multi_money,multi_server); }
++  else if(a==MA_HOST_NET) { PlaySFX(24); MultiRemember(); LanHostNet(multi_map,multi_speed,multi_money,multi_server); }
 +  else if(a==MA_MAP)
 +  {
 +    PlaySFX(24);
@@ -1387,10 +1444,11 @@
 +    if(multi_money>20000) multi_money=0;
 +    if(multi_money<0) multi_money=20000;
 +  }
-+  else if(a==MA_HOST) { PlaySFX(24); LanHost(LanField(1),LanField(2),multi_map,multi_speed,multi_money); }
++  else if(a==MA_HOST) { PlaySFX(24); MultiRemember(); LanHost(LanField(1),LanField(2),multi_map,multi_speed,multi_money); }
 +  else if(a==MA_JOIN)
 +  {
 +    PlaySFX(24);
++    MultiRemember();
 +    if(multi_net) LanJoinNet(LanField(4),multi_server);
 +    else LanJoin(LanField(3),LanField(1));
 +  }
@@ -1508,20 +1566,33 @@
 +  }
 +  return 0;
  }
-@@ -373,2 +1803,4 @@
+@@ -373,2 +1861,4 @@
       DelReg("SOFTWARE\\Gromada\\steam\\Players","pstatebar"+itoa(num));
 +     for(i=CampaignCount();i>0;i--)   // the players' campaigns' progress
 +        DelReg(CAMP_PLAYERS,"c"+itoa(num)+"_"+CampaignFolder(i));
       if(num==GetReg("SOFTWARE\\Gromada\\steam\\Players","pd","-1"))
-@@ -414,2 +1846,3 @@
+@@ -414,2 +1904,3 @@
      Genocide(508);
 +    OptFieldsKill();
  
-@@ -440,2 +1873,3 @@
+@@ -427,3 +1918,3 @@
+   mtext[1]=PrintText(X-144+MENU_OPTIONS_SHIFT_X,Y+MENU_OPTIONS_SHIFT_Y+14-53+40+300,300,GetString("strings","MenuOptionsMusic"),2);
+-  mtext[2]=PrintText(X-144+MENU_OPTIONS_SHIFT_X,Y+MENU_OPTIONS_SHIFT_Y-53+95+300,300,GetString("strings","MenuOptionsSwapMouseButtons"),2);
++  mtext[2]=PrintText(X-144+MENU_OPTIONS_SHIFT_X,Y+MENU_OPTIONS_SHIFT_Y-53+115+300,300,GetString("strings","MenuOptionsSwapMouseButtons"),2);
+ 
+@@ -434,5 +1925,5 @@
+   if(mouse_swap)
+-    Action(MenuCreate(508,0,X+MENU_OPTIONS_SHIFT_X+72+99,Y+MENU_OPTIONS_SHIFT_Y+49,20),ANI_MENUSTANDUP);
++    Action(MenuCreate(508,0,X+MENU_OPTIONS_SHIFT_X+72+99,Y+MENU_OPTIONS_SHIFT_Y+69,20),ANI_MENUSTANDUP);
+   else
+-    Action(MenuCreate(508,0,X+MENU_OPTIONS_SHIFT_X+72+99,Y+MENU_OPTIONS_SHIFT_Y+49,20),ANI_MENUSTANDDOWN);
++    Action(MenuCreate(508,0,X+MENU_OPTIONS_SHIFT_X+72+99,Y+MENU_OPTIONS_SHIFT_Y+69,20),ANI_MENUSTANDDOWN);
+   
+@@ -440,2 +1931,3 @@
    MenuCreate(496,1,X+MENU_OPTIONS_SHIFT_X+72+99,Y+MENU_OPTIONS_SHIFT_Y+9,20);
 +  OptFieldsCreate(X,Y,20,300);
    optionsmenu_created=1;
-@@ -592,2 +2026,12 @@
+@@ -592,2 +2084,12 @@
        }
 +      for (i=0;i<OL_BUTTONS_N;i++){
 +        GetRCX(OL_BTN_X);GetRCY(BTN_Y+BTN_DY*i);
@@ -1534,7 +1605,7 @@
 +        custom_y=CUSTOM_Y;
 +      }
        GetRCX(BAR_X);GetRCY(BAR_Y);
-@@ -598,4 +2042,31 @@
+@@ -598,4 +2100,31 @@
        maps_def();
 +      custom_msg=CustomMapScriptError();   // a custom map's script failed: LocoFix brought the game back here
 +      custom_msg_long=custom_msg!="";
@@ -1567,7 +1638,7 @@
 +        }
 +        else if(custom_msg=="" && !GetReg("SOFTWARE\\Gromada\\steam\\Players","return","0")){
             EnableButtons(0);
-@@ -603,2 +2074,8 @@
+@@ -603,2 +2132,8 @@
             CreateUserMenu();
 +        }
 +        else if(custom_msg!="" || GetReg("SOFTWARE\\Gromada\\steam\\Players","return","0")=="2")
@@ -1576,7 +1647,7 @@
 +           SetMenuState(MENU_CUSTOM);
 +           CreateCustomMenu();
          }
-@@ -647,9 +2124,22 @@
+@@ -647,9 +2182,22 @@
        if (start){
 +        MultiTick();   // HOST GAME / JOIN GAME: a match agreed starts, the MULTIPLAYER page follows the hosting
          mvid=MenuVid(); i=MenuDir();
@@ -1600,12 +1671,12 @@
 +           if(i==MENU_CUSTOM || i==MENU_MODULE || i==MENU_CAMPAIGNS) i=MENU_EXIT+1;
 +           if(i==MENU_MODS) i=MENU_EXIT+2;
             do{
-@@ -657,3 +2147,3 @@
+@@ -657,3 +2205,3 @@
                 {
 -                  if (--i<0) i=MENU_EXIT;
 +                  if (--i<0) i=k;
                 }
-@@ -661,18 +2151,90 @@
+@@ -661,18 +2209,90 @@
                 {
 -                  if (++i>MENU_EXIT) i=0;
 +                  if (++i>k) i=0;
@@ -1706,7 +1777,7 @@
 +               else SetMenuState(menu_state);
 +            }
          }
-@@ -687,2 +2249,16 @@
+@@ -687,2 +2307,16 @@
              }
 +           else if(brief_exists && brief_state==-2 && CampaignMissionProblem(camp_open,camp_mission)!="")
 +           {
@@ -1716,14 +1787,14 @@
 +           else if(brief_exists && brief_state==-1 && CustomMapProblem(custom_selected)!="")
 +           {
 +              custom_msg=CustomMapProblem(custom_selected);   // back to the list, with the reason
-+              custom_msg_long=0;
++              custom_msg_long=strlen(custom_msg)>CUSTOM_MSG_CHARS;
 +              brief_exists=0;
 +              curr_page=0;
 +              SetMenuState(MENU_CUSTOM);
 +              CreateCustomMenu();
 +           }
             else
-@@ -708,3 +2284,31 @@
+@@ -708,3 +2342,31 @@
          //при нажатии на текст брифинга, при нажатии ' ' или Enter в брифинге
 -        if( mvid==467 ){
 +        if( mvid==OL_BUTTONS ){
@@ -1756,7 +1827,7 @@
 +        }
 +        else if( mvid==467 ){
            PlaySFX(24);
-@@ -715,2 +2319,8 @@
+@@ -715,2 +2377,8 @@
            KillLevelMenu();
 +          KillCustomMenu();
 +          KillHubMenu();
@@ -1765,7 +1836,7 @@
 +          MultiForget();   // MULTIPLAYER is left for another page of the menu
 +          KillMultiMenu();
            KillOptionsMenu();
-@@ -738,2 +2348,107 @@
+@@ -738,2 +2406,107 @@
            }
 +        }
 +        else if (menu_state==MENU_CUSTOM && !brief_exists){
@@ -1873,7 +1944,17 @@
 +          if((GetKey()==VK_RETURN || GetKey()==VK_SPACE) && hub_row>-1) k=hub_row;
 +          if(k>-1) HubSelect(k);
          }
-@@ -950,2 +2665,3 @@
+@@ -950,2 +2723,3 @@
           mvid=MenuVid(); i=MenuDir();
 +         OptFieldsClick(mvid);
           if(mvid==495)
+@@ -1000,3 +2774,3 @@
+               SetMouseClick(INPUT_SECOND,VK_LBUTTON);
+-              Action(MenuCreate(508,0,X+MENU_OPTIONS_SHIFT_X+72+99,Y+MENU_OPTIONS_SHIFT_Y+49,20),ANI_MENUSTANDUP);
++              Action(MenuCreate(508,0,X+MENU_OPTIONS_SHIFT_X+72+99,Y+MENU_OPTIONS_SHIFT_Y+69,20),ANI_MENUSTANDUP);
+             }
+@@ -1006,3 +2780,3 @@
+               SetMouseClick(INPUT_SECOND,VK_RBUTTON);
+-              Action(MenuCreate(508,0,X+MENU_OPTIONS_SHIFT_X+72+99,Y+49+MENU_OPTIONS_SHIFT_Y,20),ANI_MENUSTANDDOWN);
++              Action(MenuCreate(508,0,X+MENU_OPTIONS_SHIFT_X+72+99,Y+69+MENU_OPTIONS_SHIFT_Y,20),ANI_MENUSTANDDOWN);
+             }

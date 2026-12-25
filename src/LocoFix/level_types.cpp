@@ -38,6 +38,9 @@
 #include <vector>
 
 void engine_acts_level_released();   // engine_acts.cpp
+void trigger_mark_level_releasing();   // trigger_mark.cpp
+void kind_colour_level_released();   // editor_vid_colour.cpp
+void kind_colour_mods_apply();       // editor_vid_colour.cpp: the mods' colours of their types (591)
 
 namespace {
 
@@ -230,15 +233,18 @@ void restore(uint8_t* w) {
 int g_loads = 0;   // Level_Loads begun
 
 void __fastcall release_level(uint8_t* world, void* edx) {
+    trigger_mark_level_releasing();   // the objects a trigger or ON LEVELS took out: back, so the release deletes them
     g_release(world, edx);
     engine_acts_level_released();   // the rail points kept under a car (engine_acts.cpp) go with the level
     if (!world) return;
     if (!g_taken) {
+        kind_colour_mods_apply();   // the types as the mods made them: their colours too, before they are taken
         take(world);
         if (g_loads > 1) patch::log("level types: taken only at the release of level %d - the first loaded none", g_loads);
     } else {
         restore(world);
     }
+    kind_colour_level_released();   // the next map's decals in its block's colours before they are baked (editor_vid_colour.cpp)
 }
 
 }  // namespace

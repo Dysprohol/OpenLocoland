@@ -1,0 +1,26 @@
+--- maps/script/trainstactfunctions.lgc
++++ maps/script/trainstactfunctions.lgc
+@@ -218,3 +218,7 @@
+          //как ссылка идет не на него
++#ifdef MOD_BASES   // a mod's locomotive as 5 / 10 (578)
++            if(GetVid(GetUnitVid(ai_trains[j]),VID_BASE)!=5 && GetUnitVid(ai_trains[j])!=102 && GetVid(GetUnitVid(ai_trains[j]),VID_BASE)!=10 &&
++#else
+             if(GetUnitVid(ai_trains[j])!=5 && GetUnitVid(ai_trains[j])!=102 && GetUnitVid(ai_trains[j])!=10 &&
++#endif
+               (TrainHasUnitVid(ai_trains[j],5) || (TrainHasUnitVid(ai_trains[j],10)))
+@@ -222,3 +226,7 @@
+                for(i=Action(ai_trains[j],ACT_FIRST_ENGINE);i;i=Action(i,ACT_NEXT_ENGINE))
++#ifdef MOD_BASES   // a mod's locomotive as 5 / 10 (578)
++                  if(GetVid(GetUnitVid(i),VID_BASE)==5 || GetVid(GetUnitVid(i),VID_BASE)==10)
++#else
+                   if(GetUnitVid(i)==5 ||GetUnitVid(i)==10)
++#endif
+                   {
+@@ -1037,3 +1045,7 @@
+    { 
++#ifdef MOD_BASES   // a mod's type as the game's it counts as (578)
++     if(GetVid(GetUnitVid(i),VID_BASE)==nvid) k++;
++#else
+      if(GetUnitVid(i)==nvid) k++;
++#endif
+    }

@@ -10,7 +10,7 @@ step's hash or a message of the match. This finds the options by itself, so that
 - the names the settings pages write (`SetReg(..., "<name>", ...)` of our scripts: the main menu's page, the Esc
   menu's OPTIONS page, optfields.lgc - and of the game's own scripts' patches);
 - the registry and ini names LocoFix reads or writes (a string on a line with RegQueryValueEx, RegGetValue,
-  RegSetValueEx, a REG_ constant, read_option, read_chosen, test_value or the launcher's options table).
+  RegSetValueEx, reg_number, a REG_ constant, read_option, read_chosen, test_value or the launcher's options table).
 
 Every place in src\LocoFix that names such an option must be in READERS with what it does with it; a new option, or
 an old one read in a new place, fails until someone says there (and checks) that it ends in the view, the sound,
@@ -29,10 +29,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 SRC = os.path.join(REPO, "src", "LocoFix")
 
-OPTION_LINE = re.compile(r"Reg(Set|Query)ValueEx|RegGetValue|\bREG_\w+\s*\[?\]?\s*=|read_option\(|read_chosen\(|test_value\(|"
+OPTION_LINE = re.compile(r"Reg(Set|Query)ValueEx|RegGetValue|reg_number\(|\bREG_\w+\s*\[?\]?\s*=|read_option\(|read_chosen\(|test_value\(|"
                          r"\{\"[A-Z]\w+\", \"maps\\\\")
 LITERAL = re.compile(r'"([A-Za-z_][A-Za-z0-9_]{2,40})"')
-NOT_NAMES = {"SOFTWARE", "Software", "RegCreateKeyExA", "RegGetValueA", "RegOpenKeyExA"}   # function names looked up
+NOT_NAMES = {"SOFTWARE", "Software", "RegCreateKeyExA", "RegGetValueA", "RegOpenKeyExA",   # function names looked up
+             # mods_key.cpp's imports hooked to note a setting read while the mods' pictures are made (none is read)
+             "RegGetValueW", "RegQueryValueExA", "RegQueryValueExW"}
 # The original game's own settings (its Esc menu's page, in the Steam scripts, not in this repository): the volumes and
 # the mouse buttons.
 ORIGINAL = {"sound": "the original's settings page", "music": "the original's settings page",
@@ -48,6 +50,8 @@ READERS = {
                                               "objects, outside the hash, their random draws the drawing's own",
                             "EditorInterfaceScale": "editor: the editor's interface"},
     "shadow_stencil.cpp": {"MergedShadows": "view: how overlapping shadows are drawn"},
+    "side_flash.cpp": {"Flashes": "view: how bright the screen's flashes are drawn - the effect's start, length and "
+                                  "the script's call stay the same"},
     "thread_pool.cpp": {"Cores": "editor: the worker pool's threads; its only users are the map editor's ground "
                                  "loops (editor_ground.cpp), never a match - and their parts give the same bytes "
                                  "for any count"},
@@ -73,6 +77,8 @@ READERS = {
     "editor_mission.cpp": {"music": "editor: the mission settings' music"},
     "profile.cpp": {"EditorProfile": "editor"},
     "draw_census.cpp": {"DrawCalls": "view: a count of the drawing's calls (tests)"},
+    "car_guard.cpp": {"CarRepair": "match-off: read only in test mode (LOCOFIX_TEST=1, the tests' switch of the load's "
+                                    "repair) - a player's game and a match never read it, the repair is always on"},
     "report.cpp": dict.fromkeys(["DrawLayer", "EditorInterfaceScale", "GraphicsApi", "InterfaceScale", "Language",
                                  "MinimapSize", "ScreenX", "ScreenY"], "report: written into a problem report's summary"),
     "restart.cpp": {"return": "store: the editor's way back from a played map, never in a match"},

@@ -1,0 +1,18 @@
+--- maps/script/ai_functions.lgc
++++ maps/script/ai_functions.lgc
+@@ -76,3 +76,7 @@
+   for(ii=Action(train,act_firstengine,0,0);ii;ii=Action(ii,act_nextengine,0,0))
++#ifdef MOD_BASES   // a mod's car with the repair car's role too (578)
++    if(GetVid(GetUnitVid(ii),VID_BASE)==85 && Action(ii,act_getpercenthp,0,0)<50)
++#else
+     if(GetUnitVid(ii)==85 && Action(ii,act_getpercenthp,0,0)<50) 
++#endif
+       count=ii;
+@@ -100,3 +104,7 @@
+    for(ii=Action(train,act_firstengine,0,0);ii;ii=Action(ii,act_nextengine,0,0))
++#ifdef MOD_BASES   // a mod's type as the game's it counts as: a locomotive 5 / 10, a role 85 / 45 (578)
++      if (GetVid(GetUnitVid(ii),VID_BASE)==type)
++#else
+       if (GetUnitVid(ii)==type) 
++#endif
+       {

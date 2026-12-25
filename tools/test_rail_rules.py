@@ -102,8 +102,8 @@ def report_text(report):
     for kind, point, end, z, value in report:
         if kind == "twice":
             out += f"twice {num(point[0])} {num(point[1])} {end} {z[0]} {z[1]} {value};"
-        else:
-            v = min(value) if kind == "heights" else value if kind == "links" else 0
+        else:   # near: 1 where laying its rail again joins it (F77)
+            v = min(value) if kind == "heights" else value if kind == "links" else (value or 0) if kind == "near" else 0
             out += f"{kind} {num(point[0])} {num(point[1])} {end[0]} {end[1]} {z} {v};"
     return out
 
@@ -530,12 +530,16 @@ def map_rail_cases():
         return [], ["maps: no game folder found - the maps' rails are not checked"]
     info = map_tool.object_info(os.path.join(folder, "objects.res"))
     maps = [os.path.join(folder, "maps", f"l{n:02d}", f"l{n:02d}.map") for n in range(1, 21)]
-    maps += [os.path.join(folder, "maps", d, d + ".map") for d in ("sandbox", "template")]
-    custom = os.path.join(folder, "maps", "custom.lst")
+    maps += [os.path.join(folder, "maps", "template", "template.map")]
+    custom = os.path.join(folder, "maps", "custom_maps", "custom.lst")   # maps\custom.lst up to v0.2.15-beta.4
+    if not os.path.isfile(custom):
+        custom = os.path.join(folder, "maps", "custom.lst")
     if os.path.isfile(custom):
         for line in open(custom, encoding="latin-1"):
             name = line.split()[0] if line.split() else ""
-            path = os.path.join(folder, "maps", name, name + ".map")
+            path = os.path.join(folder, "maps", "custom_maps", name, name + ".map")   # where a player's map lies
+            if not os.path.isfile(path):
+                path = os.path.join(folder, "maps", name, name + ".map")   # not moved there (docs/dev/maps-folders.md)
             if name and os.path.normcase(path) not in map(os.path.normcase, maps) and os.path.isfile(path):
                 maps.append(path)
     cases, report = [], [f"maps of {folder}:"]
@@ -624,6 +628,31 @@ def model_of(case):
     return model_cells(case[1], case[2], case[3])
 
 
+MIDDLE_KINDS = ("middle", "onesided", "near")
+
+
+def middle_cases():
+    """network_report's ends joining a rail's middle on fixed tracks of rail objects (x, y, z, direction, nvid) in
+    their order: (name, how many "middle" notices, "onesided" and "near" faults it must give, case). The report of
+    2026-12-22 (a branch's end on a curve's centre, linked by the branch's look-out only) in both orders of the map's
+    rails: a one-sided join with the branch after the curve, a near miss with it before (the editor's save writes the
+    rails in the reverse order); a branch whose end shares the line's point (the reporter's map at 71,1300) a notice
+    in both orders; a joint laid 1 px off (one point for the engine), a plain end-to-end join and a loose end none."""
+    line = [(235.5, 400.0, 66.0, 6, 610), (306.5, 400.0, 66.0, 6, 610), (377.5, 400.0, 66.0, 62, 610),
+            (448.5, 350.0, 66.0, 13, 610)]
+    branch = [(484.0, 400.0, 66.0, 6, 610), (413.0, 400.0, 66.0, 6, 610)]
+    shared = [(71.0, 1350.0, 66.0, 0, 610), (71.0, 1300.0, 66.0, 0, 610), (71.0, 1250.0, 66.0, 0, 610),
+              (71.0, 1325.0, 66.0, 48, 610), (71.0, 1325.0, 66.0, 13, 610)]
+    out = [("the report: the branch after the curve", (0, 1, 0), line + branch),
+           ("the report: the branch before the curve", (0, 0, 1), branch[::-1] + line[::-1]),
+           ("a branch sharing the line's point", (1, 0, 0), shared),
+           ("a branch sharing the line's point, reversed", (1, 0, 0), shared[::-1]),
+           ("a joint laid 1 px off", (0, 0, 0), [(235.5, 200.0, 66.0, 6, 610), (306.5, 200.0, 66.0, 6, 610), (378.5, 200.0, 66.0, 6, 610)]),
+           ("a plain end-to-end join", (0, 0, 0), line),
+           ("a loose end", (0, 0, 0), [(235.5, 600.0, 66.0, 6, 610)])]
+    return [(name, want, ("W", objects, False)) for name, want, objects in out]
+
+
 def main(argv):
     count = int(argv[0]) if argv else 3000
     build_test_host()
@@ -633,6 +662,8 @@ def main(argv):
     cases += extra
     map_cases, map_report = map_rail_cases()
     cases += map_cases
+    middles = middle_cases()
+    cases += [case for _, _, case in middles]
     result = subprocess.run([TEST_EXE], input="\n".join(line_of(c) for c in cases) + "\n",
                             capture_output=True, text=True)
     answers = result.stdout.splitlines()
@@ -656,6 +687,19 @@ def main(argv):
             wrong += 1
             print(f"SCENARIO {name}: {got} (want {want})")
     print(f"{len(checks) - wrong} of {len(checks)} track scenarios as they should be (mirrored and among denser track)")
+    answer_of = dict(zip((line_of(c) for c in cases), answers))
+    for name, want, case in middles:
+        got = (tuple(model_of(case).split("|")[0].count(k + " ") for k in MIDDLE_KINDS),
+               tuple(answer_of[line_of(case)].split("|")[0].count(k + " ") for k in MIDDLE_KINDS))
+        if got != (want, want):
+            wrong += 1
+            print(f"MIDDLE {name}: {got[0]} {MIDDLE_KINDS} in Python, {got[1]} in C++ (want {want})")
+        # the reported join's near miss (the branch before the curve) is one its rail laid again would join
+        relay = (model_of(case).count(" 1;") if want == (0, 0, 1) else 0, answer_of[line_of(case)].count(" 1;") if want == (0, 0, 1) else 0)
+        if want == (0, 0, 1) and relay != (1, 1):
+            wrong += 1
+            print(f"MIDDLE {name}: the near miss not marked as joined by laying its rail again ({relay})")
+    print(f"{len(middles)} rail-middle cases checked")
     ends = continuing()
     for e in ends:
         print(f"CONTINUING {e} steps, not 3")

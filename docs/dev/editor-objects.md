@@ -11,7 +11,7 @@ with the engine's own pieces (scripts and object updates are off, so nothing els
 | its panel | the right button on an object (Select tool) | the object's panel (below): army, turn, delete, a semaphore's colour and line, the gun in each socket, FROZEN: NO / YES and FRAME: - + for an object whose picture moves (engine.md "Frozen animations") |
 | move | drag a selected object; or Shift+arrows, a pixel a press (Ctrl+Shift: 8) - "A nudge" below | `Object_MoveTo` (what `ACT_CHANGE_COOR` 63 calls); the height follows the ground (`World_GetGroundZForVid`), keeping the object's own height above it |
 | height | PgUp / PgDn by 4 (Shift: 16) or Shift+wheel, Home back on the ground; HEIGHT: LOWER / RAISE / ON THE GROUND in its panel; a selection of several all together ("Several objects at once" below) | the object and its guns `Object_MoveTo` by the change of its height above the ground (z less `World_GetGroundZForVid` under it), -512 to 400 (the missions' maps have objects down to 448 below the ground - l17's VID 199, the Blue druse VID 280 to 254 on l16, most maps' deepest 50-160; it was -32 until issue #21; an object wholly under the surface is not drawn, as in the game, and is still picked where it stands. Measured again per kind on 2026-12-01, z less the GRID cell under the object's point over the 20 maps: plants to 78 below (the dandelion tree 224 on l05, the reeds 217 70, the icicle 872 180 on l16), rocks to 169 (the Blue druse 280, the volcanic rocks 292 126 - 179 of their 630 deeper than 32 -, the ice rock 283 93, the meadow stone 227 75, the ore heap 177 94), buildings to 81 (the high-rise 898 on l20; the factory, the fort and the repair point to 20), the decals (class 8) among them, the water sheets deepest - the dark water 199 448, the light 204 137; so -512 stays, for the panel's LOWER, PgDn and the Place tool's and the scattering's HEIGHT alike); shown in the status line ("height above the ground: N") and after "selected"; saved as its SPR z ("The relief and the heights of objects" below) |
-| turn | R / E, Ctrl+wheel, Edit > Turn right / left or the panel's TURN | by what is turned (`turn` in `editor_edit.cpp`, help page 15): `Object_SetDirection` by one of the VID's `nDir` directions, R right and E left - the guns in its sockets go to their new places, a semaphore's lamp halo (VID 154) is turned with it so the light spot it links (155) moves with it, a decal's directions are its looks, an object of one direction (the citadel, a crate, a region) says so; turned round, R and E alike - a train (`Train_Reverse`), a wreck on the track, a post beside a track (across the track, below), in the Push line tool the selected line; turned by its track - a factory, a repair point (drag it along the track; the panel's TURN row says BY ITS TRACK); a selection that holds rails (a single rail too) or of several objects that are not one train alone is turned as one block by a quarter turn (below, "Turning a selection" under "Mirroring"; before, a rail said "lay it again with the Track tool" and a selection of several turned only its first object), and the Track tool turns nothing. Before placing, R / E turn the preview: a step of the VID's directions (the direction placed is one of its frames: a direction left from an object of more directions is rounded to them), round for a car or a post, and an object the track turns says so. A step is one look - frame k of nDir at the direction k * 256 / nDir, the one the engine turns that frame back into (`to_step`, `turn_step`), for the preview and for a selected object alike (a wreck on the track still goes exactly round) - and the preview, the Decals tool's too, draws the look placed. Before (GitHub issue #20, the pipeline VID 627) a step was 256 / nDir added and rounded to its multiples: for an nDir that does not divide 256 (627 and the embankments 37, the barrels 888 13) the Decals tool's preview showed one look and a click placed the one before it (627 from direction 0: the 4th, 5th, 11th, 12th ... press of R; 888 nearly every press), and a press sometimes kept the look. Checked in the rig: 14 presses of R with 627 and 888, each look placed beside the last, the saved map's directions those of the looks shown; a selected 627 turned a look per press (before, the 4th press kept the look); the fence 626 (8 directions), placed and selected, turned as before |
+| turn | R / E, Ctrl+wheel, Edit > Turn right / left or the panel's TURN | by what is turned (`turn` in `editor_edit.cpp`, help page 15): `Object_SetDirection` by one of the VID's `nDir` directions, R right and E left - the guns in its sockets go to their new places, a semaphore's lamp halo (VID 154) is turned with it so the light spot it links (155) moves with it, and every part of its VID (its link, up to four deep: a turret, the desert drier's fan 866, a mod's turning part) faces its new direction (`turn_parts`, changes.md 590: `Object_SetDirection` turns a part only when it does not turn by itself, rotateSpeed 0, so a turret was moved round but kept facing the old way - while the placing preview and every load, which makes the part anew at its parent's direction, `Object_CreateLinked`, show it turned), a decal's directions are its looks, an object of one direction (the citadel, a crate, a region) says so; turned round, R and E alike - a train (`Train_Reverse`), a wreck on the track, a post beside a track (across the track, below), in the Push line tool the selected line; turned by its track - a factory, a repair point (drag it along the track; the panel's TURN row says BY ITS TRACK); a selection that holds rails (a single rail too) or of several objects that are not one train alone is turned as one block by a quarter turn (below, "Turning a selection" under "Mirroring"; before, a rail said "lay it again with the Track tool" and a selection of several turned only its first object), and the Track tool turns nothing. Before placing, R / E turn the preview: a step of the VID's directions (the direction placed is one of its frames: a direction left from an object of more directions is rounded to them), round for a car or a post, and an object the track turns says so. A step is one look - frame k of nDir at the direction k * 256 / nDir, the one the engine turns that frame back into (`to_step`, `turn_step`), for the preview and for a selected object alike (a wreck on the track still goes exactly round) - and the preview, the Decals tool's too, draws the look placed. Before (GitHub issue #20, the pipeline VID 627) a step was 256 / nDir added and rounded to its multiples: for an nDir that does not divide 256 (627 and the embankments 37, the barrels 888 13) the Decals tool's preview showed one look and a click placed the one before it (627 from direction 0: the 4th, 5th, 11th, 12th ... press of R; 888 nearly every press), and a press sometimes kept the look. Checked in the rig: 14 presses of R with 627 and 888, each look placed beside the last, the saved map's directions those of the looks shown; a selected 627 turned a look per press (before, the 4th press kept the look); the fence 626 (8 directions), placed and selected, turned as before |
 | army | K (0 -> 1 -> 2 -> 3: ours, enemy, neutral, pirates; with a box of several selected, all of them in one step of the history - `set_army`); A until 2026-12-10 | `ACT_SET_ARMY` 97; the armies' colours as in play (below); the activity is left as it is (editor-ground.md "A train's activity, life and ammunition") |
 | activity | A: the selected car, Ctrl+A: its whole train, as the game's own keys (`activity_key`) | the behave bits at Unit +0x8c as `Unit_ToggleBehave` 0x44cb60 and `Train_ToggleFire` 0x407d70 set them (editor-ground.md "A train's activity, life and ammunition") |
 | semaphore red / green | T | red is the command `10,0,0,0` (MAP_RULES.md 7), shown with that animation - also the red posts of a loaded map, whose first command never runs on a held level (the command stays as it is); a post's own line changes with it ("On the track"). The bar's red semaphore (9) is red under the cursor too before it is placed: the preview draws the post, its lamp's halo (154) and the light spot (155) in their `ANI_STAND_OPEN` look, as `Object_SetAnimation` gives it to the linked parts of a placed red post (`draw_linked_in`'s animation; until 2026-12-09 every post's preview was green - the maintainer's report and a player's on Discord) |
@@ -176,8 +176,14 @@ third line names them; each is a key as well, and all start off (as before):
   right, 192 on one rising (`bridge_direction`); on a vertical link (no mission has one) and the truss span 191
   (none lies on a link's line) keep the turn chosen. Shift places where the cursor is.
   A mod's own type goes onto the line its VID's `altitude` higher (paulevs's suggestion on the project's Discord,
-  2026-12-10: a mod's bridge or ramp says in its row how high it stands over the rails; `altitude_on_track`), and HEIGHT
-  adds to that as before. Only where the engine reads nothing of the altitude for the type: not an Avia or a Balloon
+  2026-12-10: a mod's bridge or ramp says in its row how high it stands over the rails; `own_altitude`), and HEIGHT
+  adds to that as before. Since changes.md 523 (the maintainer's word, 2026-12-22, after a modder asked why the editor
+  ignores `altitude`; a mod of fireflies told its players to raise them by hand) the same types stand their altitude
+  above the GROUND too wherever they are placed off the track: a click, Shift, the preview (`plan_place`), each one
+  scattered and the Decals brush (`decal_step`, its preview and height tag); HEIGHT and RANDOM HEIGHT on top, FIXED
+  LEVEL's level instead (`placed_z`). The status line's first line says it (`StatusOwnAltitude`: "... - its altitude
+  40, HEIGHT on top", not with FIXED LEVEL), the log "edit: VID 1300 at z 110: 40 above the ground (its
+  altitude)". A drag, a paste, a map loaded and saved keep each object's z as it is. Only where the engine reads nothing of the altitude for the type: not an Avia or a Balloon
   (their flight height), a Cannon (shells, smoke: their rise), a CivRobot (the step it climbs), a Rail (its points'
   height), a type that moves (`canMove`: `Object_Move` keeps it the altitude over the ground, `Object_FindObstacle`
   takes it for the step it climbs) or one that bobs (`P_Wave`, `GroundVid_Draw`). The game's own types keep their
@@ -196,6 +202,20 @@ third line names them; each is a key as well, and all start off (as before):
   way along the rails -, as they stand on the rails; the VIDs with the engine's flag 0x200 (keeps the object on the
   ground: units 70, 72, 74, 77, 79, 517 and others, the swamp 414) and the regions (their own level) get no height,
   the 5 wrecks and the track's objects neither turn nor height - the track decides them.
+  **HEIGHT: ABOVE GROUND / FIXED LEVEL** (`Ctrl+L`, the HEIGHT row's two buttons before its - n +; changes.md 428,
+  paulevs's request on Discord: pieces of a cliff side by side on a slope, their tops on one line; `g_place_fixed`,
+  `g_place_level`, `placed_z`): FIXED LEVEL makes the number a level of the map (-512 to 800), and every object placed -
+  plan_place's z for a click, the first of a drag and the preview, `decal_step` for each one scattered and the Decals
+  brush, the pipeline's pieces - stands at it whatever the ground (or ONTO TRACK's line) under it, its lift over that
+  ground kept within HEIGHT's -512 to 400; RANDOM HEIGHT's number is added to the level. `Home` (`height_change`) takes
+  the ground's level where the object would go (`ground_level_here`: the cursor's point, the grid's with GRID; with the
+  cursor on the bar or the rows the preview's last spot). The first switch to FIXED LEVEL takes the level the preview
+  stands at then (the ground there plus HEIGHT), later ones the level left; the two numbers last the game's run, as
+  GRID's and HEIGHT's do. The status line's third line says FIXED LEVEL n (`StatusHelpsLevel`), the first how far the
+  preview is above or below the ground there (`StatusLevelAbove` / `StatusLevelBelow`), the height tag follows the
+  number; the log has each one placed ("edit: VID 624 at 900,1140, FIXED LEVEL 77: z 77, 12 above the ground there")
+  and a stroke's z. Nothing of the saved map changes: an object's z (`O_Z`) is its height on the map in either way, the
+  ground's below it read only when it is placed.
   The **money crate** (VID 169, one of the track's objects) has its own ONTO TRACK row (N while it is the one
   to place; `g_crate_on_track`): ON puts it on the rail point nearest the cursor as before, now one step of HEIGHT
   (4) higher - the missions' 45 crates stand 5, 7 or 9 over their point, the editor's at 5 looked sunk into the
@@ -228,15 +248,18 @@ third line names them; each is a key as well, and all start off (as before):
   first where the preview shows it, then 1 + the radius of them a step in the circle (Ctrl+wheel, + and
   -, the row's SIZE), none nearer than the spacing (< >, SPACING) to one of the same VID, each in a look at
   random; Shift takes that VID away in the circle; one step of the history.
-- **RANDOM HEIGHT: OFF / ON - n +** (GitHub issue #23 point 5, "a random height offset within small user defined
-  bounds, when placing bushes with scatter"; `g_random_lift_on`, `g_random_lift_range`, `random_lift_for`): for an object
-  that scatters (PLACE: SCATTER, the decals of the ground's cover and the plain objects of the Place tool) and can be
-  lifted, each one scattered stands at HEIGHT plus a whole number drawn from -n to +n (1-64, 8 at first; the row's - and +
-  turn it on). It works as TURN: RANDOM does: the first one of a stroke, where the preview stands, takes the number drawn
+- **RANDOM HEIGHT: OFF / ON  UP: - n +  DOWN: - n +** (GitHub issue #23 point 5, "a random height offset within small
+  user defined bounds, when placing bushes with scatter"; `g_random_lift_on`, `g_random_lift_up`, `g_random_lift_down`,
+  `random_lift_for`): for an object that scatters (PLACE: SCATTER, the decals of the ground's cover and the plain objects
+  of the Place tool) and can be lifted, each one scattered stands at HEIGHT plus a whole number drawn from -DOWN to +UP
+  (each 0-64, 8 at first; any of the row's - and + turns it on). Until changes.md 429 one number n gave -n to +n (1-64);
+  UP = DOWN = n is that, and 0 on one side keeps the objects on the other only (Kuro's request). Neither number is kept
+  between runs, as before. It works as TURN: RANDOM does: the first one of a stroke, where the preview stands, takes the number drawn
   in advance - the preview shows it - and the next is drawn after it; each of the others of the stroke its own. Off, or
   for what is placed one by one, nothing changes. `LocoFix.log` lists the heights a stroke gave ("edit: random height
-  +-n over h: above the ground ..."). Checked in the rig: 27 flowers scattered at +-16 stood from 13 below to 14 above
-  the ground, one undo took them away.
+  +UP / -DOWN over h: above the ground ..."). Checked in the rig: 27 flowers scattered at +-16 stood from 13 below to 14
+  above the ground, one undo took them away; 11 stone pillars at UP 0 / DOWN 8 from 8 below to 1 below, 11 at UP 12 /
+  DOWN 0 from 2 to 11 above.
 - **RANDOM MIRROR: OFF / ON** (paulevs's suggestion on the project's Discord, 2026-12-03, "random mirroring for
   scatter tool"; `g_random_mirror`): under SIZE and SPACING while the Place tool scatters a plain object whose frames
   can be turned over (`mirrored::can`; not the decals): each one a drag scatters is turned over left to right or not,
@@ -280,6 +303,29 @@ selected one as before. The Delete tool, its sweep, the right button's panel and
 Checked in the rig on the template map: a mining plant with a bush hidden behind its body and one whose leaves show
 beside its left tower - a click on the leaves took the bush, a click on the plant's body over the hidden bush took the
 plant, a click again there the hidden bush, once more the plant.
+
+**What a click would take, lit** (2026-12-22, change 491, GitHub issue #13 "highlight on mouse-over";
+`editor_edit.cpp` "what a click would take, lit", `set_hover`, `hover_select`, `HoverScene`; help page 65). The
+object a click takes is drawn lighter under the cursor before the click: for the Select tool picks_at's first (the
+pick draw_overlay makes for the cursor anyway - no pick of its own), and on the spot of the click before, with the
+selected one there, the next one of picks_at's list, the one click_again takes; for the Delete tool what its click
+deletes (the group, or a car alone, or with Shift a section of track - the same list its red circles mark); while a
+TARGET is picked (a train's PICK..., an arrival's), the unit or building the click would accept (a fort's first gun,
+of another army, one that can be hurt - nothing is lit where the click would only say no). The Region tool's right
+click opens a region's panel and takes nothing, so it lights nothing. With it
+the parts drawn with it: a host's guns and pieces (`group_of`), and what is linked to an object the way a car's turret
+is (`O_LINK` with its VID's link, as the drag's picture follows it). The light is the engine's own way of lighting the
+unit under the cursor - an object's colour shift in its ObjectExtra (+0x18, Object_SetGamma), with which SpriteVid_Draw
+paints the picture's original palette instead of the army's - but the shift is the object's VID's `armyGamma` of its
+army made lighter (c' = c * 208/256 + 72 on top of it), not the game's fixed yellow, so an army's colour and a kind's
+own (KIND'S COLOUR, changes.md 251) stay, brighter; a picture with no army colour (the civil robots) goes paler. It is
+put in for the scene's drawing only (DrawScene_editor, beside the drag's picture) and taken out right after it: an
+object without an ObjectExtra gets one of ours for that drawing (Object_SetGamma would make one for good), one with it
+gets its own shift back. Nothing is saved, nothing is in the history, a running level has none (the held level only),
+nor a map's picture, nor a drag under way. What each kind shows: rails, bridge pieces and decorations are lit like
+any object (their pictures); a glow picked by its middle (`pick_glow`) is lit on its own colours; a region's handle
+and frame, a water and the effects' marks are drawn by the editor, not the scene, and are not lit (a water is
+outlined when clicked, as before).
 
 **Several objects at once** (`editor_edit.cpp` "a selection of several", "several selected: Ctrl+click, a box ...",
 `set_several`, `several_objects`, `finish_box`, `toggle_selected`, `delete_several`, `lift_several`, `draw_several`; the maintainer's
@@ -328,8 +374,11 @@ stay, without stopping the others, and the line counts both: "moved 10 objects b
 ...". Before (paulevs on Discord, 2026-12-04), only the object clicked last moved. Ctrl+C copies them all - the guns and pieces with their
 hosts, the rails with their beds, a train with the rails under it ("A train and the rails under it" below) -, Ctrl+V pastes them with the first one at the cursor and the
 others where they stood from it, Ctrl+D beside the group (its whole width + 8 px), also into another editor (the
-clipboard's format holds a list since its first version, unchanged); the copy is selected as several. A click on
-one object, a level change, an undo or a selection of one ends it. Checked in the rig on the template map: a plant
+clipboard's format holds a list since its first version, unchanged); the copy is selected as several. Ctrl+X cuts them: that copy, then their deletion as
+Del's, one step (651, `cut_selection`: nothing when the copy leaves cars out or the rails' deletion would take what it
+does not hold); the undo of a Del or a cut selects them again. A click on
+one object, a level change or a selection of one ends it; an undo or a redo keeps it, without what the step took
+away (650, `keep_selection`). Checked in the rig on the template map: a plant
 and a bush by Ctrl+click, dragged together (+40,+20, one undo), a box over the plant and two bushes, Shift+arrows,
 Ctrl+C and Ctrl+V of the three, Ctrl+D beside them, Del of the pasted ones, Ctrl+click taking one out, each undone.
 Not checked: a paste of several into another game's editor (the clipboard's format did not change).
@@ -620,11 +669,31 @@ above the ground as it was (a region at its level, what stands by the track at i
   lattice point nearest to the middle of the rails' ends, so the turned rails lie on the same lattice as the rest of
   the map's (without rails: the middle of the objects); every place from it is turned in the lattice's steps
   (`mirror::turn_offset`), exactly for a whole number of steps.
+- **The things of the track** (issue 552; `sort_track_things`, `stands_on_track`, `track_things_snap`): the factory,
+  repair point, semaphore, money crate, mines and the mine marker, Charybdis, fort, mining plant, citadel, crusher and
+  Scylla - the kinds `snap` places. One stands on a track when `snap`, the placing test itself, would put it where it
+  stands (within 3 px); its track is the rail whose way passes nearest to the point `snap` went to. With that rail in
+  the block it goes with the block and is then snapped onto the turned or mirrored rails as placing snaps it - the place
+  and look that track gives (a crusher's form, a Scylla's jaws, a factory at its spur's end), a crusher keeping its end,
+  its guns in their sockets and its pieces at their places, not turned over (the crates and mines follow their rail
+  points as before). Without it, it stays where it is with its pieces, guns and line, and the status line says how many
+  stayed (`MsgTrackThingsStay`; only such things selected: nothing turns, `MsgTurnTrackStays` / `MsgMirrorTrackStays`).
+  A selected piece (a crusher's drum) stands for its whole. A thing of the track standing free (a fort away from the
+  track, a crate on the ground) turns as any object. The mirror follows the same rule; the drag of several
+  (`drop_several`) and the copy turned on the clipboard do not change (a paste snaps as placing does). Before, a
+  crusher selected with a wall and turned went round the block's middle like a building - off its rail, in the form of
+  another way of track, its drums on what stood there - and one turned with its rails took the place of the turned
+  rails but the diagonal form across a straight track (its direction a quarter of 256 on, where its four forms cover
+  half a turn).
 - **The looks.** Rails, beds, the swamp's supports, the pipeline and the footbridge by their shapes; a bridge piece to
   the look whose step is the turned step (across and down change places, so do the two diagonals); an object of one
   look, or of looks that are kinds of it (a tree), keeps its look and only moves; everything else a quarter of its
   looks on - 64 added to the direction where its looks are a multiple of 4 (the look nDir / 4 further on, exactly), 128
-  where they cover half a turn (the fence 626). That is where a turn differs from a mirror, which looks for the picture
+  where they cover half a turn, and 64 within its own half where they are two kinds of half a turn each
+  (`halves_of_kinds`: every look's mirror image is in its own half). The fence 626 is such: looks 0-3 a wall (down,
+  rising, across, falling), 4-7 a picket fence the same four ways; until changes.md 453 it got 128, so every wall came
+  out a picket fence along the same line and every picket fence a wall (a player's report, 2026-12-20); since 485 the
+  palette's kinds (below) give 626 that rule first, and `halves_of_kinds` stays for a type with no kinds given. That is where a turn differs from a mirror, which looks for the picture
   that is each look's mirror image: the angle that is honestly a quarter turn of a diagonal way on this lattice is 50
   or 78 and not 64 (`mirror::turned_direction`), but a step of the looks is the one rule under which four turns, and an
   E after an R, give back the very direction (a unit facing along a diagonal track ends within a look or two of the
@@ -633,6 +702,45 @@ above the ground as it was (a region at its level, what stands by the track at i
   keeps the trains' right on their right; a mirror has to put it across), a region's sides change places (each in the
   other's steps), a watched area's middle turns with the block, a polar rat keeps its route (it can be turned over,
   not turned by a quarter; two turns give it the route turned over both ways).
+- **The kinds of one VID** (changes.md 485, `editor_kinds.h`). Twelve VIDs' looks are different things, not one
+  thing turned: the fence 626 (a white wall's four ways, looks 0-3, and a white picket fence's, 4-7), the platform
+  stairs 818 (a plain ramp on the even looks, stairs on the odd ones, eight ways each), the tall building 816 (the
+  building, 0-7, and a small golden spire, 8-11), the tall building 808 (a glass dome, 0-3, and a round building, 4-8),
+  the mine annex 168 (the annex, 0-7, and a tower with a crane arm, 8-15; 16 and 17 are empty), the oil tank 885
+  (standing, 0-3, and lying, 4-7), the oil pipes 632 (an arch, 0-2, and a zigzag, 3-5), and the five the maintainer
+  marked on the question sheet (2026-12-22): the blue bush 121 (round, 0-3, and square, 4-7), the road posts 871 (short,
+  0-1; an obelisk, 2-3; golden, 4-7; white, 8-11), the signs 887 (a gear, 0-2; a red cross, 3-5; tools, 6-8; a dollar,
+  9-11), the lava stream 801 (a mound, 0, and a pool, 1) and the small mushroom 921 (five colours, a look each). The
+  missions use both kinds of the first seven. A kind of one look keeps it (R / E say it has one direction, TURN:
+  RANDOM gives it). 121 and 871 are decals too: the Decals tool's strip (DECORATIONS) shows them as their kinds, at the
+  place of the VID's row of `GroupDecals` (issue 513, `panel_strip`) - the row stays one, the whole VID by its old name,
+  so the list of decals `[` / `]` step through from another tool (`g_decals`) has every decal once; a mod's type of
+  either with another number of looks is its one entry again. A kind picked there or in the land's group is the
+  Decals tool's brush, and R / E, TURN: RANDOM and a scatter keep it; "decal:" and the status line name the kind.
+  A look in none of a VID's kinds is unused: the mine annex 168's looks 16 and 17 are empty pictures (no pixel in
+  any frame - of the palette's 335 VIDs the only empty looks of an object that is drawn at all; the tornado 421 and
+  the invisible railway killer 99 have no picture in any look and are left as they are). Nothing reaches such a look:
+  R / E from it go to the next look of a kind that way, TURN: RANDOM and a scatter draw only kinds' looks, a pick
+  that would keep a turn on it (a turn left from another VID) takes the first kind's first look, no icon is drawn
+  from it; an object a map already has in it (none of the 20 missions has one) loads and saves as it is, a block's
+  turn and a mirror leave its look; it draws nothing and a right click finds no panel on it, so selecting it (a box) says "Mine annex - an empty look (16), nothing
+  drawn" (`unused_look`, `NameUnusedLook`). `game/editor/palette.tsv` gives each kind a row of its own with its looks in turning order and the
+  VID's number of looks (`0-3 of 8 half`, `1,3,5,7,9,11,13,15 of 16`; the build writes `0,1,2,3/8h` into the game's
+  copy and the kind's icon from its first look - `patch_data.palette_looks`, which also checks the count against
+  `objects.res` and that no look is in two kinds). The palette, its search and the strip above the bar show each kind
+  as an object of its own with its own icon and name; picking one puts the turn placed on its first look (one of its
+  own stays). The kind of an object is the one that holds its direction's look - nothing is added to a map: the
+  object is the VID with its direction as ever, so old maps and the missions load and save the same objects. R / E
+  (placing, a selected object, the panel's TURN) step through the kind's looks only (`kind_turn_step`); TURN: RANDOM
+  and a scatter draw one of the kind's looks (`kind_random`); a block's quarter turn is a quarter of the kind's looks
+  (half of them where they cover half a turn; a kind whose looks do not split so - the round building's five, the
+  pipes' three - keeps its look, as an object of looks that are kinds does); a mirror takes the whole VID's look where
+  it is of the same kind (the rising wall's mirror image is the falling wall) and otherwise the look of the kind facing
+  the mirrored way. The status line, the strip's tip and the object's panel name the kind (`kind_name`). A mod's type
+  of such a VID with another number of looks is one object again (its first row stands for it, the others are not
+  shown); a mod's own type has no kinds - a mod would give them with the same `looks` column in its palette.tsv, which
+  is not read yet. Left as they were, by the maintainer's answer: the resource crate 176 (small / big), the tall building 3
+  819 (four colours), the big mushroom 920, the flag 774, 252 and the stones 227, 283, 284 (sizes).
 - **What the status line says.** "turned by a quarter turn to the right: 12 objects, 40 rails, 3 train cars with the 6
   rails under them - R / E again for the next quarter", with the mirror's notes (rails a 7th link kept out, cars of a
   train standing only partly on the block taken away, lines that lost their way). The test log has the block's own
@@ -680,6 +788,36 @@ editor (the format's version 2 is read by the same code as this game's own copy)
 mirrored ramps and supports (their joints are the network's answer only), an arrival's, a plan's and an attack order's
 points after a mirror (the one point that followed was the sandbox's own), a polar rat, a decal turned over baked into
 the ground in play.
+
+**The weapons' ranges** (2026-12-22, change 490, GitHub issue #26 point 1: "a visual range of the guns, like in
+the game's own editor"; `editor_edit.cpp` "the weapons' ranges", `g_ranges`, `weapon_ranges`, `draw_ranges`; help
+page 59). The Select tool's row ends with RANGES: OFF (the default, kept while the editor runs, never saved) /
+SELECTED / ALL. On, every armed unit or building - of the selection (a train's or a fort's armed members, as
+`armed_of` finds them; a selected car itself; a selection of several, a box or Ctrl+clicks, whole - since 658), or
+of the whole map - gets two rings round its point (x, y - z, as it is drawn) in the army's colour (`RANGE_RGB`,
+AREA's colours). The solid line is `battleRange` (weapons.tsv 0x18, how far it fires), with a faint fill inside;
+the thinner dashed one is `detectRange` (0x14, where Object_FindTarget looks for a target), both taken from the level's weapons' table,
+so a mod's weapon (its `weapons.tsv` row merged in) shows its own numbers. The weapon is the object's own, else
+its linked turret's (`armed`'s rule: a combat car carries none). The rings are circles in map pixels; Object_FindTarget's
+distance is an octagonal one (factions.cpp's note), so on the diagonals the real reach differs a little from the ring.
+A car and its turret at the same point with the same numbers draw once; an object whose rings do not reach the
+view is skipped. OFF reads nothing. The money crate is left out (its "weapon", 60 px, is how a train picks it up:
+`in_fights`). Since change 658 the rings are circles, not rows of dots (one FillRect a dot made 5,600 - 9,900
+calls into the device a frame with ALL over a big base, 3.6 - 6.6 ms): the rings of one army and one kind are one
+union - `editor_ranges.cpp` (`ranges::arcs`: each ring less the arcs inside another ring of its group, the
+crossings worked out; `ranges::bands`: the fire's union as 3 px bands, so its fill is as faint over twenty guns as
+over one) -, made again only when a key of the shown rings changes (their places, armies, numbers, kinds: a
+move, a placing, a deletion, an undo, another army, a mod's weapon, another selection, another map) and drawn as
+triangles in one list (`FillBatch`: a call every 1024 quads), only the pieces in the view; the lines are as thick
+in the window's pixels at every zoom (`zoom_now`) and lie on a darker edge, so they read on grass, snow, lava and
+a night map's ground. ALL: the fire 2 px, the sight 1.5 px dashed, the fill alpha 0x30; SELECTED: 3 px, 2 px,
+0x40, brighter; ALL with something selected draws the selection's rings over the rest in SELECTED's look. The
+ranges cost about 0.2 - 0.4 ms of CPU a frame with ALL on mission 20's base or SHEN-KA-DOO (one or two calls). The tips are short (a 1024 x 768 status line holds about 125 characters; the
+weapons' two names are on help page 59). Checked in the test rig on the laptop (1024x768 English, 1920x1080 Polish):
+the mod mortar-test's mortar (detectRange 700, battleRange 600) placed for the red army and the yellow one, one
+selected - SELECTED drew its rings alone, ALL both in their armies' colours, OFF none -, and the row on mission 3's
+copy. Not checked then: a fort's guns, a combat car's turret, a frame's cost with ALL on a big map (658 measured
+it, changes.md).
 
 **The history's limits** (`editor_edit.cpp`, "object state and the undo history"). Undoing and
 redoing far crashed the editor: a train car's state kept the pointers to the rail points its two ends
@@ -1039,6 +1177,62 @@ which no rule of the picture alone tells from a fault - the same count over the 
 fresh Water tool lake counts 0 (its shore lies in its tile squares), SeaShoreTest 5,071 (its slivers, all of them), a
 lake erased by a build before 2026-12-10 10,018 (its ring).
 
+**A branch off a rail's middle** (2026-12-22, a player's report of "another false connection": the Track tool's green
+"ok, the end joins the track there" for a run ending on the centre of a curve). A rail end where no other rail ends
+(none within 2 px either: a joint a rail laid 1 px off makes is one point for the engine) that the network still
+passes on is linked into another rail's point - the end at a straight's centre shares that rail's point
+(`rail_middle_at`, the branches the Track tool starts there), an end at a curve's centre links its look-out into the
+curve's inner point (from its own side only: a fault, see the next paragraph). The engine takes it as a switch there:
+on the player's map (855 rails, 26 such ends, none in the 20 missions) a locomotive and a locomotive with 2 cars drove
+every way the links allow through each in the test rig - on along the rail both ways, into the branch and out - and a
+way they do not allow was taken round by a reversal beyond, never through. So where the point is shared it is no
+fault, and it is said for what it is: `rail::Joint::Middle` (`network_report`,
+`map_tool.py network_report` "middle"), drawn as a small green diamond in the Track tool, counted in its third status
+line ("branches off a rail's middle: 26 (small green)"), listed by Check the track after the faults as a notice ("a
+notice, no fault: a rail end joins another rail in its middle ...", the start "26 places to look at, 26 of them only
+notices"), printed by `check-track` after its problems ("notice: ...", "0 track problems, 26 notices", its exit code
+from the problems only); the run's dot stays green and the status line says "ok, the end joins a rail in its middle,
+not at an end - the game makes a switch there (green)" (`RunEnd::middle`). Nothing of a map changes: no rail is moved
+or relinked on load. The editor's test mode writes the Track tool's status line to LocoFix.log when it changes ("edit
+test: track status: ...").
+
+**Joined from one side only** (F77, found the same day). The link of an end at a curve's centre is made by the
+end's look-out alone: the curve's look-outs never find the end's point. Loading links each rail as it is laid, in
+the file's order, so the join exists only while the branch comes after the curve in the file - and the editor's save
+writes the rails in the reverse of the order they were laid, so every save flips it: linked, then a near miss where
+trains stop, then linked again. The reporter's map as sent had it linked at 2698,400; reversed it is a near miss
+there, and nothing else changes (its other 25 such ends share a point with the line, the 20 missions have none).
+`rail::links_both_ways` tells the two apart: a shared point (within 1 px), or each look-out finding the other's
+point. A lone end linked otherwise is `rail::Joint::OneSided` ("onesided").
+
+**The save keeps the rails' order** (553, the cure of F77). `Level_Save` writes each layer list from its end; the
+editor's `write_map_files` now turns the rails round among their own slots of the lists before it and back after it
+(`edit_reverse_rails_for_save`, beside `water::reverse_tiles_for_save`, which does the same for the water tiles), so
+the file holds the rails in the list's order and a load lays them as the session had them: a rail laid, or put back by
+an undo, goes to the end of the list, mirror and turn lay again in the list's order - the network the editor shows
+(`TrackJoints.net`, laid in the list's order) is the one the next load builds, and a join one rail's look-out makes is
+the same after any number of saves. Every rail kind is in one list (checked in the test rig: 18 rails of 610 600 613
+611 601 614 interleaved in a file came out of a save exactly reversed, and back with a second). Every other object
+keeps its place in the file. The game's own load is untouched: the 20 missions (never saved) and a network match (both
+sides load one file) are as they were.
+What a one-sided join is now: a notice, a small orange diamond counted after the places to look at ("joined by the
+order of laying: 1 (small orange)"), listed by Check the track after the faults and by `check-track` as a notice ("...
+only because of the order the rails were laid in - deleting and putting back the other rail, or a save by an editor
+older than this one, loses it; a join at a rail's end holds always"; its exit code from the problems alone); the run's
+dot stays orange ("ok, the end joins a rail's middle only because of the order it is laid in - deleting and putting
+back that rail loses it"). A map an older editor saved an odd number of times holds the near miss its mapper sees: the
+first save keeps it, and Check the track lists it as a near miss; the branch's end rail deleted and laid again joins
+and stays joined. A map saved by this editor and then by an older one is turned round once more - the join then a
+near miss, which this editor shows and lists. Such a near miss is told from the others (`network_report`: a Near with
+value 1 - the end's own look-out finds another rail's point at its height, so its rail laid again links), and Check the
+track and `check-track` say what to do: "a rail end stops at another rail's middle and does not join it - delete that
+end's rail and lay it again: it then joins (a save by an older editor turned the rails' order round)". On the
+player's map turned round it is the one near miss (2698,400); the 20 missions have no near miss either way, and the
+8 near misses of a map of gaps of 2 px and more are not marked. Checked in the test rig (`keep.ps1`): the report's join saved 3 times -
+the same rail order each time, point 359,400 with its 3 links in every load, a locomotive through it after the third;
+the near-miss order saved once (still a near miss), its end rail laid again, saved twice (the same order, linked, a
+locomotive through it).
+
 **What the joints cost a frame** (The Factory, 369 rails, 1889 objects; 1920 x 1080 in a window,
 `LOCOFIX_PROFILE=1`, `-Visible`, one run of each build against 9f602d3; the shared settings had the frame
 limit at 75). Select: 57.5-61.6 fps before, 58.6-65.2 after - the marks are not drawn there (`ed-marks`
@@ -1064,6 +1258,29 @@ also lays the map's rails on the copy of the network: the log's "track joints" t
 0.14-1.35 -> 0.25-3.81 ms (l14, 732 rails, the most) - once a change, not a frame. `test_rail_rules.py` still finds the C++ and `map_tool.py` the same
 (and on the synthetic 960 and 4080 rails); `map_tool.py` keeps the plain loop (5.9 s for 4080 rails - a check of a
 saved map, not a frame).
+**What the line's preview costs a frame** (the to-do's 458: "47 -> 6 fps while laying track on a big map", a run of
+15 rails on an ice bed). The rails and their beds are software sprites (layers 2-4) with a height for every pixel
+(imageFlags 0xd): the editor's overlay cannot draw them twice (fix 61, `soft::twice`), so `Graphics_DrawVid` locked
+the back and the depth buffer around each of them - two locks a rail and two a bed, every frame while a line is
+under way, each a sync with the GPU. Measured on a map of 3190 rails with their beds (6381 objects; 58 rows of 55),
+the cursor moving across the rows and then resting: 33-52 locks a frame in `ed-tool`; 1920 x 1080, LocoFixDraw, the
+maintainer's laptop (Intel Iris Xe) with nothing else running, 39-47 fps without a line and 9.5-14 with one
+(`ed-tool` 24-33 ms). The rows' count is not the cause: a map of 825 rails costs the run's checks (`next_step`, the
+snap, the other ways) the same 3-5 ms a frame as the one of 3190. Now `draw_track` lists the preview's pictures - the
+bridge's pieces or the beds or the supports, then the rails - and `draw_vids_locked` draws them in that order, each
+run of software sprites under one `SoftwareLock` (a Direct3D picture between them drawn with nothing locked, as
+before): 3 locks a frame, 25-27.5 fps with the line (`ed-tool` 8-13.6 ms). Under dgVoodoo on the same laptop a lock
+costs less and the gain is small: 22.5-26 -> 23-28.5 fps with the line (`ed-tool` 10-16.7 -> 8.7-15.6 ms); what is left
+there is the run's checks while the cursor moves and the sprites' own pixels. The same pixels - only where the locks
+are changed: the screenshots of the same steps before and after (a line laid on a snow map with ice beds, the preview
+with the cursor at four places, 12 pictures, on the laptop; two more in the test rig's box) are the same byte for
+byte, and the saved maps hold the same 1668 objects
+with the same values in the same order (only the objects' memory addresses, `map_tool.py`'s `id`, differ). Also
+`on_bridge_deck` - whether a rail lies on a rail bridge's deck, asked for every bed of the preview - walked every
+object of the level for each rail; it now takes the bridges' pieces once (`rail_bridge_pieces`) for the frame, and
+`level_under_track` once for all the map's rails (it asked rails x objects). The test rig's own box draws on a fast
+card (RTX 4070 Ti SUPER, LocoFixDraw), where a lock costs little: there the locks went 21-28 -> 3 a frame and the
+preview with the cursor still 4.2 -> 2.2-2.5 ms.
 
 **The ground under rising rails** (the Track tool's G, the row's GROUND UNDER RISING RAILS: AS IT IS /
 SOFT / HARD; `g_raise_ground` in `lay_step`; issue #5). AS IT IS, the default, is the rule above: a rail

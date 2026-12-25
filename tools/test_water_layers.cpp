@@ -4,6 +4,7 @@
 // past the frame, and a 4096 x 3072 map full with 50 layers: the time of a rebuild and of a million point queries.
 // Built and run by tools\test_water_layers.py.
 #include "../src/LocoFix/water_layers.h"
+#include "../src/LocoFix/fog_strength.h"
 
 #include <chrono>
 #include <cstdio>
@@ -450,6 +451,76 @@ int main() {
                "plan_convert: light water made lava - tiles, a fountain and bubbles for its circles, the region's pairs lava's");
         expect(!water::plan_convert(mk, k, id, 0).ok, "... to its own kind: refused");
         checked(mk2, k2, "convert");
+        // TEAR OFF (changes.md 546): a water's own squares only, by the rectangle and by the tiles the cursor went over
+        {
+            std::vector<Object> two = {cell(LIGHT, 0, 0, 40), cell(LIGHT, 1, 0, 40), cell(LIGHT, 2, 0, 40), cell(LIGHT, 0, 1, 50)};
+            const water::Model mt = built(two, 4096, 4096);
+            const water::Layer* low = mt.top_at(64, 64 - 40);
+            const water::Layer* high = mt.top_at(64, 192 - 50);
+            const int lid = low ? low->id : 0, hid = high ? high->id : 0;
+            const water::Box both{0, -100, 400, 400};
+            const water::Plan any = water::plan_remove_cells(mt, two, 0, both);
+            const water::Plan only = water::plan_remove_cells(mt, two, 0, both, lid);
+            expect(any.ok && any.waters == 2 && only.ok && only.waters == 1 && only.tiles == 3,
+                   "plan_remove_cells with `only`: the rectangle takes that water's tiles alone, the other water's stay");
+            const water::Plan tp = water::plan_remove_tiles(mt, two, lid, {low->tiles[1].handle});
+            const std::vector<Object> t2 = replay(two, tp);
+            const water::Model mt2 = built(t2, 4096, 4096);
+            expect(tp.ok && tp.tiles == 1 && mt2.get(lid) && mt2.get(lid)->tiles.size() == 2 && mt2.get(lid)->touched && mt2.get(hid) &&
+                       mt2.get(hid)->tiles.size() == 1,
+                   "plan_remove_tiles: the middle tile torn off, the water stays one of 2 (marked), the other water as it was");
+            checked(mt2, t2, "tear off");
+            expect(!water::plan_remove_tiles(mt, two, lid, {high->tiles[0].handle}).ok, "... another water's tile: nothing torn");
+        }
+        // TO TILES (changes.md 546): a 750 at level 84 over 256 x 128 px - 2 tiles of light water at its level from its
+        // corner, marked under its id; the 750 a 752 of its rectangle with its fog, marked its own, with the light water's pairs
+        {
+            std::vector<Object> r = {region(750, 1100, 225, 84, 256, 128, 2, 0, 60, 90)};
+            const water::Model mr = built(r, 2048, 2048);
+            const int rid = mr.all()[0].id;
+            const water::ToTiles tt = water::region_tiles(mr, rid, 2048, 2048);
+            const water::Plan rp2 = water::plan_region_to_tiles(mr, r, rid, 2048, 2048);
+            const std::vector<Object> r2 = replay(r, rp2);
+            const water::Model mr2 = built(r2, 2048, 2048);
+            const water::Layer* w = mr2.get(rid);
+            bool at = w && w->tiles.size() == 2;
+            if (at) at = std::fabs(w->tiles[0].x - 1036) < 0.01 && std::fabs(w->tiles[1].x - 1164) < 0.01 && std::fabs(w->tiles[0].y - 225) < 0.01;
+            expect(rp2.ok && tt.laid == 2 && tt.other_water == 0 && tt.off_frame == 0 && w && !w->from_region && w->level == 84 &&
+                       w->nvid() == LIGHT && w->touched && at,
+                   "plan_region_to_tiles: 2 light-water tiles at 84 from the 750's corner, marked under its id");
+            const std::vector<const water::Region*> own = mr2.own_regions(rid);
+            expect(own.size() == 1 && own[0]->nvid == 752 && own[0]->w == 256 && own[0]->h == 128 && own[0]->fog_low == 60 && own[0]->fog_high == 90 &&
+                       (own[0]->flags & 2u) && own[0]->splash == 1 && own[0]->mark == rid,
+                   "... the 750 a 752 of its rectangle with its fog and flags, its own, with the light water's pairs");
+            expect(water::fog_of(mr2, rid).high == 90, "... the water's fog is the same");
+            int regions750 = 0;
+            for (const Object& x : r2) regions750 += x.nvid == 750;
+            expect(regions750 == 0 && mr2.all().size() == 1, "... no 750 left, one water");
+            checked(mr2, r2, "to tiles");
+            expect(!water::plan_region_to_tiles(mr2, r2, rid, 2048, 2048).ok, "... a water of tiles: refused");
+            // its picture's width begun: 300 px draws 3 tiles; one square another water's (skipped, counted); one past the frame
+            std::vector<Object> s = {region(750, 214, 300, 40, 300, 128, 0, 1), tile(DARK, 256, 300, 30)};   // tiles from x 64: 128, 256, 384
+            const water::Model ms = built(s, 300, 2048);
+            const int sid = ms.top_at(100, 300 - 40) ? ms.top_at(100, 300 - 40)->id : 0;
+            const water::ToTiles ts = water::region_tiles(ms, sid, 300, 2048);
+            expect(ts.laid == 1 && ts.other_water == 1 && ts.off_frame == 1, "region_tiles: 3 squares - 1 laid, 1 another water's, 1 off the frame");
+            // a 750 a creature stands in: its 752 stays their walking area, unmarked and without pairs; the water a region of its own
+            std::vector<Object> c = {region(750, 1100, 225, 84, 256, 128, 0, 0)};
+            Object fish = tile(418, 1100, 225, 80);
+            fish.walker = true;
+            c.push_back(fish);
+            const water::Model mc = built(c, 2048, 2048);
+            const int cid = mc.all()[0].id;
+            const water::Plan cp2 = water::plan_region_to_tiles(mc, c, cid, 2048, 2048);
+            const std::vector<Object> c2 = replay(c, cp2);
+            const water::Model mc2 = built(c2, 2048, 2048);
+            int kept = 0, own_new = 0;
+            for (const Object& x : c2)
+                if (x.nvid == 752) (x.mark ? own_new : kept) += 1;
+            expect(cp2.ok && cp2.held.size() == 1 && kept == 1 && own_new == 1 && mc2.get(cid) && mc2.get(cid)->tiles.size() == 2,
+                   "... a 750 a fish stands in: kept as its walking area (a 752 unmarked), the water's own region made over its tiles");
+            checked(mc2, c2, "to tiles, held");
+        }
         // FOG: UNDER WATER on the lake - on its own region; then none
         const water::Plan fp = water::plan_set_fog(m, o, id, {5, 35, 0xff006478u, false});
         const std::vector<Object> f2 = replay(o, fp);
@@ -459,6 +530,49 @@ int main() {
                "plan_set_fog: the fog on its own region, the water marked");
         const water::Plan np = water::plan_set_fog(mf, f2, id, water::Fog());
         expect(np.ok && water::fog_of(built(replay(f2, np), 4096, 4096), id).none(), "... none: the fog gone");
+        {   // changes.md 572: every value 0 .. 100 its own code and back, 100 no bits (every map before; a fog set back to
+            // 100 saves as before), the other bits of the flags kept, every other code (101..255: 101..200 the unreleased
+            // builds' 101..200 %) read as 100, the drawn percent never falling as the value rises and at each ten DRAWN
+            bool fine = fog_strength::code_of_value(100) == 0 && fog_strength::with(0x0bu, fog_strength::code_of_value(100)) == 0x0bu &&
+                        fog_strength::value(0) == 100 && fog_strength::drawn_percent(0) == 100.0;
+            double last = -1;
+            bool seen[256] = {};
+            for (int v = fog_strength::MIN; v <= fog_strength::MAX; ++v) {
+                const int c = fog_strength::code_of_value(v);
+                const uint32_t f = fog_strength::with(0xffff000bu, c);
+                fine = fine && c >= 0 && c <= 0xff && !seen[c] && fog_strength::value_of_code(c) == v && fog_strength::value(f) == v &&
+                       (f & ~fog_strength::MASK) == 0xffff000bu && fog_strength::drawn_of_value(v) >= last;
+                seen[c] = true;
+                last = fog_strength::drawn_of_value(v);
+                if (v % 10 == 0) fine = fine && fog_strength::drawn_of_value(v) == fog_strength::DRAWN[v / 10];
+            }
+            for (int c = 0; c <= 0xff; ++c) fine = fine && (seen[c] || fog_strength::value_of_code(c) == 100);
+            fine = fine && fog_strength::code_of_value(-5) == fog_strength::code_of_value(0) &&
+                   fog_strength::code_of_value(250) == 0 && fog_strength::code_of_value(101) == 0;
+            for (int c = 101; c <= 200; ++c) fine = fine && fog_strength::value_of_code(c) == 100 && fog_strength::drawn_percent(fog_strength::with(0u, c)) == 100.0;
+            expect(fine && fog_strength::DRAWN[0] == 0 && fog_strength::DRAWN[10] == 100 && fog_strength::MASK == water::FOG_STRENGTH_BITS,
+                   "fog strength: every value 0 .. 100 to its code and back, 100 no bits, 101..255 read as 100, the drawing never falling, the tens DRAWN");
+        }
+        {   // changes.md 572: a strength (the panel's 37) kept by the fog, cleared with it
+            water::Fog strong{5, 35, 0xff006478u, false};
+            strong.strength = fog_strength::code_of_value(37);
+            const std::vector<Object> s2 = replay(o, water::plan_set_fog(m, o, id, strong));
+            const water::Model ms = built(s2, 4096, 4096);
+            const water::Plan sn = water::plan_set_fog(ms, s2, id, water::Fog());
+            bool left = false;
+            for (const Object& x : replay(s2, sn)) left |= (x.nvid >= 750 && x.nvid <= 752 && (x.flags & water::FOG_STRENGTH_BITS));
+            expect(water::fog_of(ms, id).strength == fog_strength::code_of_value(37) && sn.ok && !left, "... its strength kept with the fog, and cleared when it goes");
+            // two regions of its own with pairs, each a fog at 37 %: one fog kept, the other's taken - its strength too
+            const uint32_t at37 = fog_strength::with(0u, fog_strength::code_of_value(37));
+            const std::vector<Object> two = {cell(LIGHT, 0, 0, 20), cell(LIGHT, 1, 0, 20), region(751, 64, 64, 20, 128, 128, at37, 1, 0, 30),
+                                             region(751, 192, 64, 20, 128, 128, at37, 1, 0, 30)};
+            const water::Model mt = built(two, 4096, 4096);
+            const water::Plan tp = water::plan_set_fog(mt, two, mt.all()[0].id, strong);
+            int fogs = 0, stale = 0;
+            for (const Object& x : replay(two, tp))
+                if (x.nvid == 751) fogs += x.fog_high > x.fog_low, stale += x.fog_high <= x.fog_low && (x.flags & water::FOG_STRENGTH_BITS);
+            expect(tp.ok && fogs == 1 && stale == 0, "... a second fog of its own taken away: no strength left on that region");
+        }
         // a water without its own region: a 751 made for the fog
         const std::vector<Object> bare = {cell(SWAMP, 0, 0, 20)};
         const water::Model mb = built(bare, 4096, 4096);

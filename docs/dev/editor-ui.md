@@ -5,9 +5,15 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
 **Map exchange** (`src/LocoFix/editor_exchange.cpp`, `editor.cpp`; MAP_RULES.md 11). File > Export
 map (and the Menu panel's EXPORT MAP) packs the current map of the custom maps page into an ordinary
 `.zip` - `<folder>/<file>` for the map, its own ground image when it has one, the script, the texts
-and the briefing pages; not the high scores, not a stale `.vid` - written by our own deflate (LZ77
-over 32 KB, fixed Huffman codes; a painted 1536 x 1024 ground of 6 MB packs into 1.8 MB, a map on a
-campaign terrain into a few KB, since its ground stays the player's own `maps\lNN\lNN.vid`). The save
+and the briefing pages; not the high scores, not a stale `.vid`, not the map's own picture `<folder>.png` (and its
+`.png.part`) that SAVE A MAP PICTURE writes there (648: nothing reads it, and at 4096 x 3072 it is 18 MB that a PNG
+does not pack - the closing box names it with its size, `ExportPictureLeft`) - written by our own deflate
+(`zip_write.cpp`, 649: hash chains over the whole 32 KB window, lazy matching, blocks of at most 16384 symbols each
+written with its own Huffman codes, the fixed ones or stored, whichever is smallest - an ordinary zip, deflate or stored;
+within about 1 % of zlib's level 6 and in about the old packer's time: a 4096 x 3072 painted ground of 50 MB into
+about 14.7 MB in 2 s, where the old greedy LZ77 with the fixed codes made 18.9 MB; a map on a campaign terrain into a
+few KB, since its ground stays the player's own `maps\lNN\lNN.vid`; the log's "packed into" line gives the bytes
+and the milliseconds). The save
 dialog starts on the Desktop; unsaved edits are offered to be saved first, and a campaign map or the
 template is not exported. File > Import map (IMPORT MAP) reads a `.zip` - ours or one made again by
 Windows or any tool: stored and deflate entries, fixed and dynamic Huffman blocks, CRC checked; a
@@ -127,13 +133,13 @@ the picture with the button bar (VID 486 for Help, 484 for Menu) where the menu 
 pictures (22 px right of the device's middle, 18 up), the title in the menu titles' font (VID 3),
 the text in the menu font (VID 2), the page arrows (VIDs 475/476) and the start button (VID 477)
 with "back to the map". **Help** (the ? button or F1) shows the editor's help pages the way the
-game shows its own (`maps\menu4.lst` -> `menu41.txt` ...): `maps\edithelp.lst` lists
-`maps\edithelp1.txt` ... `edithelp45.txt` - in the order a new user needs them: what the editor
+game shows its own (`maps\menu4.lst` -> `menu41.txt` ...): `maps\editor_help\edithelp.lst` lists
+`maps\editor_help\edithelp1.txt` ... `edithelp45.txt` (their own folder since changes.md 501; loose in `maps\` before) - in the order a new user needs them: what the editor
 is (the bar, the status line, the two buttons), the bar's tools, selecting and placing (the mouse,
 undo), the keys, laying track, trains, the object's panel, all objects and decals, the mission,
 saving and playing, the ground (height, paint, water, regions, map size), the ground tools' rows,
 then the train arrivals and the orders (13, 14) turning (15) and the citadel, Charybdis, fly nests, mines (and a mine's chance, 2026-12-02, in all six packs), the polar rat, the robots on parade and the pipeline (16), a factory's plan (17), the crusher, Scylla and the decorations' sets (18), the gravel bed (19), the neutrals and the pirates (20), the map files (21: a map is its folder, the
-page finds it, Rename or delete, the names), placing - the track as a help, overlaps, flags (22), the rails' lattice and the ramps with the ground under rising rails (23), the placing helps (30: the grid, onto the track, the height, the turn, scattering), the windows' round buttons and their search (31), sheets of water (32), the track's joints (33), the map's own script (34), rising water (35) and the Paint tool's textures, the meadow, one's own and the depth repair on load (36), the Bridges tool and ONTO BRIDGES (37), the Delete tool's filter, the nudge with Shift+arrows and RANDOM HEIGHT (38, 2026-12-01), more about objects - a frozen animation, the depth, copying to another editor, a new map's ground height (39; GitHub issue #21: English and Polish, the other packs show the English page), coupling cars at both ends and placing a car near a train (40, 2026-12-02), the money crate on and off the track and RANDOM HEIGHT and TURN: RANDOM for every object (41, 2026-12-02; both in all six packs), a car to bring and the golden gear car (45, 2026-12-02, all six packs; in TRACK AND TRAINS, which has its titles in one line already, so MISSION, SAVING keeps six), the ground's depth and Ground height's REPAIR (50, GROUND, 2026-12-10; English and Polish, the other packs show the English page) - in the format of those pages (CP1250, CRLF, the first line the page's title, at most
+page finds it, Rename or delete, the names), placing - the track as a help, overlaps, flags (22), the rails' lattice and the ramps with the ground under rising rails (23), the placing helps (30: the grid, onto the track, the height, the turn, scattering), the windows' round buttons and their search (31), sheets of water (32), the track's joints (33), the map's own script (34), rising water (35) and the Paint tool's textures, the meadow, one's own and the depth repair on load (36), the Bridges tool and ONTO BRIDGES (37), the Delete tool's filter, the nudge with Shift+arrows and RANDOM HEIGHT (38, 2026-12-01), more about objects - a frozen animation, the depth, copying to another editor, a new map's ground height (39; GitHub issue #21: English and Polish, the other packs show the English page), coupling cars at both ends and placing a car near a train (40, 2026-12-02), the money crate on and off the track and RANDOM HEIGHT and TURN: RANDOM for every object (41, 2026-12-02; both in all six packs), a car to bring and the golden gear car (45, 2026-12-02, all six packs; in TRACK AND TRAINS, which has its titles in one line already, so MISSION, SAVING keeps six), the ground's depth and Ground height's REPAIR (50, GROUND, 2026-12-10; English and Polish, the other packs show the English page), HEIGHT: ABOVE GROUND / FIXED LEVEL (56, 2026-12-20, all six packs; in BASICS next to selecting and placing, as OBJECTS has the twelve titles its column holds) - in the format of those pages (CP1250, CRLF, the first line the page's title, at most
 44 characters a line - the ESC pairs not counted, so a line with lit words is longer in the file - and 14
 lines, ESC 7 / ESC 2 switch to the lit font VID 7 and back to VID 2; the pages were checked against the editor
 and made clearer on 2026-11-30: copy and paste moved to page 3, the ground under rising rails to 23, page 31 became
@@ -144,7 +150,7 @@ English in `game/maps/` (the fallback of every pack) and the others in `lang/<co
 opened through the game's own `CreateFileA` import, so the chosen pack's copies are read. Help opens on
 its **contents**, built from the pages' first lines and the categories of `edithelp.lst`: a line of the
 list is the page's file, the `[Editor]` key of its category and the category's English name,
-tab-separated (`maps\edithelp5.txt<TAB>HelpCatTrack<TAB>TRACK AND TRAINS`); the categories come in
+tab-separated (`maps\editor_help\edithelp5.txt<TAB>HelpCatTrack<TAB>TRACK AND TRAINS`); the categories come in
 the order of their first pages, a page keeps its number (its line), and a line with the file alone is
 in the category of the page before - so a new page is one line of the list, with a category of its
 own (a new `HelpCat...` key in the six packs) or an existing one. Six now, six pages each but TRACK AND TRAINS and OBJECTS, so every
@@ -177,7 +183,7 @@ field and the magnifier are the palette's (`draw_search`, below; the hint TYPE A
 page is found when every word typed is in its title or its text - any case, and a letter with or without its
 accent (each code page's bytes folded by `FoldStringW` to their base letter, the Polish l with stroke too; the
 typed text in the system's code page, as an ANSI window's `WM_CHAR` brings it, the pages in the pack's), in the
-pack's own page or, failing that, in the English one (the game folder's `maps\edithelp*.txt`, read past the pack's
+pack's own page or, failing that, in the English one (the game folder's `maps\editor_help\edithelp*.txt`, read past the pack's
 redirection, kept only where it differs), so an English word finds a page in every pack. The lines are joined for
 the search, so two words broken over two lines are found together. The best first: a word in the title counts 200,
 the words together as typed in the title 1000 and in the text 60 a time (three at most), each time a word comes in
@@ -414,7 +420,8 @@ level). The Water tool says that a lake takes its level from the water there or 
 a stroke, nothing (Shift is its eraser); the Region tool making regions with nothing selected says to pick a sheet or a
 region (`MsgRegionLevelNot`). Paint, the gravel bed and Ground height have no height of their own: Shift+wheel sizes
 their brush as before (and a key lifts the selection as before); the Push line tool's keys stay its own. The steps
-(`height_rule::step`): an object 4 a notch or a key, 16 with Shift and a key; a sheet 1, 4 with Shift and a key. Until
+(`height_rule::step`): an object 4 a notch or a key, 16 with Shift and a key; a sheet 1, 4 with Shift and a key; Ctrl with
+PgUp / PgDn 1 for everything (changes.md 455; Ctrl+Home is nothing, Ctrl+wheel stays the tool's own). Until
 then Shift+wheel turned the object to place, sized the Water and Decals brushes, and lifted only the selection; PgUp /
 PgDn had four branches of their own. Tested without the game: `tools/test_height_rule.py` (what each tool changes, the
 steps).
@@ -551,7 +558,10 @@ map): its logical screen is the map's, stretched to the window, and the editor's
 times the size chosen until the wheel was turned, then the size chosen, at the window's edges (until 2026-12-02). Under a zoom - and on a small map at every zoom - the interface's screen is the window's (`ui_view`), its scale is
 chosen for the window (`interface_editor_scale`), and its mouse is the message's own window point
 (`g_win_mouse`, `ui_mouse`, `ui_of`) divided by the scale; everything on the map keeps the logical mouse
-(`g_mouse`): picking, drags, the tools, the regions' handles, the edge scrolling. The two places that put
+(`g_mouse`): picking, drags, the tools, the regions' handles, the edge scrolling - which there acts only at the
+window's own edge (issue 512, `edit_border_scroll_off`, asked by mouse_pan.cpp's hook of World_UpdateScroll while
+the editor holds a level): the black beside a small map lies past the logical screen's edge, and the cursor
+resting there, or on the plates, the status lines and the bar's ends standing in it, ran the map to its far side. The two places that put
 the interface by a map point convert it (`map_to_ui`): an object's panel beside the object and the mines'
 labels' test against the bar; the mines' labels and the socket numbers of an object's panel are drawn with
 the map then. The camera's margin past the map (camera.cpp, 300 px times the interface's size) is in map
@@ -726,6 +736,128 @@ before. Not measured in full screen (the automatic tests do not switch the mode)
 needed for its plates, which are software pictures. The track's joints of issue #7 (the Track tool's marks,
 the preview's dot, snap, Check the track's ring) are Direct3D triangles in the regions' batch and their
 answers are kept while the rails are the same: see editor-objects.md "What the joints cost a frame".
+
+**The overlay's pixels kept from frame to frame** (changes.md 482; issue #9 again: the reporter's 2560 x 1440 full
+screen). After the texts' queue the Menu and Help panels still cost 6-7 and 9-10 ms a frame at 1024 x 768 in the test
+rig's box and 14-16 ms at 1920 x 1080 on an Intel Iris Xe laptop (both drawing layers): not locks any more but fix 61's
+own work for the panel's big software pictures - the device (466) and the picture (484 / 486) drawn twice into the
+passes (`draw2`), the passes read for what was drawn (`collect`), the box and the blocks' mask written, the passes
+filled again (`clear`), then the Blts of the 16-bit cut and the pixels (`cut`, `back`, `key`). Help costs as much as
+the Menu; any panel or plate of big software pictures would. The cache, `overlay_cache.cpp` (`soft_overlay::Cache`,
+one per `soft_overlay::Overlay`, owned by it as its passes are), takes out the part that is the same from one frame to
+the next:
+- What is kept: for each run of software pictures put on the picture at once (a "batch": what one `soft::flush` puts),
+  the list of its calls and what the run made of them - the box of the pixels drawn with their values (the box's
+  surface, its key), the mask of the 2 x 2 blocks, the depth every drawn pixel left in the depth buffer, and how far
+  the run moved the drawing's random numbers. Nothing of the picture under it: `cut`, `back` and `key` read and write
+  the back buffer as it is this frame and are done every frame, hit or not. A batch is kept the second time the same
+  calls come (a ring of the last 256 call lists' hashes, no memory taken a frame): one that changes every frame - a lamp
+  pulsing under the mouse, the status line under a moving cursor - is drawn as before and never takes the overlay's
+  surfaces for nothing. With more than 256 different batches a frame the ring turns over before a batch comes again:
+  none is kept and each is drawn as before (no surface is taken for it, nothing thrashes but the ring's numbers).
+- The key: the calls themselves, compared in full one by one as they come (not a hash alone): the VID's address, the
+  frame, x, y, z, the VID's flags as drawn (the bar's hidden tiles are shown for their call), the army and the colour
+  shift `army_colours.cpp` gives the picture, the camera (the stand-in is made at x + camera and drawn at its place -
+  camera), the drawing's clip rectangle; per batch the light (Graphics' gamma) and the world's loading flag; and at
+  the batch's end a hash of every byte SpriteVid_Draw reads for its pixels besides the call: per VID its palettes
+  (all four armies' when it has them), `armyGamma`, where its frames' offsets and data are and how big, its size and
+  image flags; per frame drawn that frame's bytes (from its offset to the next frame's start). Any difference is a
+  miss. No timer, no "assumed unchanged" - a picture rewritten in place at the same address is seen by its bytes.
+  What is made or changed at run time and how it reaches the key: the palettes painted by the light (the time of day),
+  a kind's colour (461, the GAMMA rows) and the bar's side colour - the palettes' hash; the interface's bigger copies
+  and the shadow fonts are made when the game is assembled, and the mods' icons when it starts (other VIDs, another
+  address); a mirrored picture (mirrored.cpp) swaps a VID's frames only for a marked world object, never for
+  Graphics_DrawVid's stand-in; the minimap's picture and points are put by minimap.cpp's own way, not `soft::draw`.
+- What a batch may hold: only the kinds fix 61 draws twice (`soft::twice`), and only VIDs whose drawing does nothing
+  but the picture: not those placed at random (VID flag 0x100), on the ground (0x200), raising the ground (8), in the
+  map's hash (0x40, units), hidden by army (0x20000), bobbing with the game's time (0x10000), linked (a link object
+  is made), with a birth's children or sound. Such a call ends the batch's chance: it is drawn and the batch is not
+  kept.
+- The depth buffer. The software pictures test `depth <= theirs` and write theirs (SpriteVid_Draw, flags without 8 or
+  6), so what a run draws depends on the scene's depth under it. A run is now drawn against a depth of our own filled
+  with 0 (a third screen-sized memory, refilled in the box only, as the passes), so every pixel of every picture
+  shows unless one of the run's own covers it: its pixels are then the run's alone. They are the engine's pixels when
+  no scene depth under them is above the run's lowest depth - checked over the drawn pixels at every put, miss or
+  hit. The interface is drawn at 1900 + its step, but a run behind the scene's depth was seen: in 17 of the rig's
+  runs with the cache on (LocoFix.log: "a batch of N pictures behind the scene's depth", told once a game); the one
+  looked at, in sandbox: the editor's bar at 1024 x 768 - 45 pictures, the bar's base VID 450 x34, VID 8 x10 and the slot frame
+  VID 456, z 1900-1904, box 0,677-1024,768. At 210 of its pixels the scene's depth was 16248 against the run's
+  lowest 16224: something drawn before it at z 1903, three steps above the base, first at 160,720, left of the
+  base (by its place most likely one of the bar's side tiles; not confirmed pixel by pixel). How often a game
+  meets it is not counted. Such a run is drawn again against the real depth, as before, and not kept: every
+  picture of it goes through Graphics_DrawVid four times that frame (fix 61's two passes against our depth, then
+  two against the scene's), against the engine's one. What else the pictures that cannot be kept do in the extra
+  draws (a link object's stand-in made and freed again) is not settled; fix 61 already drew them twice. The depths the run wrote are written into the real depth
+  buffer over its pixels, as the engine's drawing leaves them.
+- A hit: every call of the batch matched one kept batch's, in order and in number. The calls are not drawn; for each,
+  what drawing it does besides the pixels is done: the render states Graphics_DrawVid sets for layers 2-4 (cached by
+  the engine), the VID's `lastCreateTime`, the test mode's census of VIDs drawn; the drawing's random numbers moved
+  as the run moved them (draw_random.cpp: the same number of steps). Then the kept box and mask go up through the
+  same Blts. A miss after some calls matched draws those calls first, with their kept state, then goes on as before.
+- Memory: the depth of our own is a screen of 16-bit values (4 MB at 1920 x 1080, 7.4 MB at 2560 x 1440) next to the
+  two passes; a kept batch holds its calls (60 bytes each), its box and its mask (system-memory surfaces, as the
+  boxes fix 60 keeps) and its depths (2 bytes a pixel of its box).
+- When it is let go: a kept batch not met while its overlay was drawn (one `soft::Window`, the overlay's part of a
+  frame) is freed at that part's end - a panel's batches the frame after it closes; all of them when the
+  overlay's size changes (the window, the game's resolution, a zoom's second size), a surface of theirs is lost
+  (a lost box is a miss and the batch is made again; Alt+Tab in full screen would do it, but see "Where it runs"), the editor is left or the level
+  released. The language does not change while the game runs. The interface's size, the palettes and the time of
+  day's light come through the key (another VID, another palette's hash, another light).
+- Writes that are not a picture's. Inside a SoftwareLock on the overlay `backBufferBits` is its first pass, and code
+  that writes pixels into it directly - the minimap's points (minimap.cpp `put_points`, the engine's
+  Graphics_PutPoint) - wrote into the pass; fix 61 put them with the batch. A hit draws nothing, so such pixels would
+  be left out. Now the minimap puts what the overlay drew so far first (`edit_soft_unlock`, as the engine's unlock
+  would) and its points go their own way after it, in the same order. Any other such write is seen: a picture drawn
+  twice writes the same offsets and values into both passes, a direct write only into the first - a batch whose
+  first pass has a page or a pixel the second has not is never kept, and a batch about to be put from the cache whose
+  passes were written at all is drawn as before. (Not seen: a white pixel, 0xFFFF, written that way into a page the
+  batch drew in and on a pixel it did not draw - none is known; the test's check below would show it.)
+- The test's check: `LOCOFIX_TEST_OVERLAY_CACHE=check` keeps and puts as usual, and on every hit also draws the
+  batch as before and compares the box, every pixel, the depths and the random numbers' steps with the kept ones
+  (`CHECK FAILED` in LocoFix.log with the first difference; the count of hits compared every 500 and at the end).
+  It compares the cache with itself - a hit against the same batch drawn the cache's way - and not with the picture
+  as it was before the cache: it did not see the fault below, which only screenshots with the cache off and on
+  showed. The proof of a change here is those screenshots, the check only a help.
+- The engine's back after a flush. `soft::flush` gave the engine its own back (`backBufferBits` 0) before the cache's
+  part of it, which may still draw the batch's waiting pictures (a miss, a batch behind the scene's depth, the
+  check) - and `draw_twice` leaves `backBufferBits` on our pass. Right after the minimap's frame (its batch of one
+  picture) the minimap's points then found the back "locked", took the engine's way and went into our pass, to be
+  put later with another batch, under the frame's rail points in the wrong order: the signals' and the selected
+  track's dots under grey rail points (seen on the laptop and in the box, whenever that batch missed - every frame in
+  the check, after the time of day changed, under load). The flush now gives the engine its back after its work,
+  and `draw_twice` sets the pass's pitch itself (a flush had set the back buffer's).
+- The proof against the picture before the cache: the same 39 screenshots with the cache off twice and on once, the
+  clock held and moving, on the laptop (Intel Iris Xe) under LocoFixDraw and dgVoodoo and in the test rig's box (RTX
+  4070 Ti SUPER); where the two runs without it differ from each other is the runs' own noise. What differs with the
+  cache from both of them, away from that noise, is all of something with its own clock: the Menu's lamps and the
+  text cursor (GetTickCount, which the test's held clock does not hold), the hint under the cursor (the mouse's wave
+  moves in real time), the lamps' glow on the map (a moving clock) and 4 pixels of the map's corner line that differ
+  between runs without the cache too. The minimap the same in every shot.
+- An editor round on l07 (zoom in and out by the wheel, Mission settings, delete and undo, the level run and back): with
+  the cache the view after the zoom stood a pixel or less elsewhere, the overlay's lines and marks a pixel off. The
+  cache is not the cause: the zoom's glide (zoom.cpp, show_zoom) puts the camera at every frame from the cursor in whole
+  pixels, so where it ends depends on how many frames the 220 ms glide had and when - the cache changes the frames'
+  timing. With the glide off (the test key's ZoomGlide=0) the runs with and without the cache are the same but for the
+  things with their own clock (the turning crate, the hint under the moving cursor).
+- One mechanism: every software picture of the editor's overlay goes through `soft::draw` (the panels, the bar's
+  plates and keys, the status lines, the rows' and the plates' texts, the hint, the mines' labels), so all of them
+  use it; the messages of layer 10 (fix 59, in play) draw real objects of the world and do not.
+- Where it runs: only in a game started in editor mode (`--editor`: `install_editor_edit` hooks Graphics_DrawScene
+  there alone), and there only while the editor holds the level (`soft::Window(held)`): not over a level run from the
+  editor (its SAVED notice is drawn as before), never in play from the menu, a mission or a match. Not in full screen
+  either (Graphics.flags 0x80, read in `soft::Window`): the test rig's runs are hidden, so their Alt+Tab never loses
+  the screen, and losing and restoring the surfaces with batches kept has not been seen in a run yet; full screen draws
+  as before until it has.
+- The random numbers moved on a hit are the drawing's own generator (draw_random.cpp's `g_state`, seeded at each level
+  load), never the simulation's `holdrand`: nothing is kept unless Graphics_DrawVid runs on the drawing's state
+  (`draw_random_own`: not under the test's engine way, LOCOFIX_TEST_DRAW_RANDOM=0 or command 40070, nor without its
+  hook).
+- The switch: `LOCOFIX_TEST_OVERLAY_CACHE=0` in test mode, read once at the start, draws as before (kept, to compare
+  the two ways); the profiler's `in puts` gets `cache` (the hits' own work) and the `puts` line the hits and misses.
+- In full screen it is switched on only by the same test switch, `LOCOFIX_TEST_OVERLAY_CACHE=full` (or `full-check`),
+  in test mode; there is no player's setting for it. Off by default in full screen: one close hang was seen once in
+  18 runs and not explained (the game did not end after WM_CLOSE, at 85 % of a core; 16 runs after it, with the
+  probe of test_game.ps1 `-HangProbe` ready, closed in 0.7-4.8 s).
 **A picture of the whole map** (`map_picture.cpp`, `editor_edit.cpp` `DrawScene_editor`; the Menu's SAVE A MAP
 PICTURE, command 40081 - not 4006x, which test.cpp's measuring commands take). The map, `grid_width() * 8` x
 `grid_height() * 8` px, is cut into tiles of the view's size less 32 px on every side (the scene's last rows at the

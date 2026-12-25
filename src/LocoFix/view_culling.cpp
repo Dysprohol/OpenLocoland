@@ -31,6 +31,7 @@
 
 int zoom_draw_filter(const uint8_t* object);   // zoom_view.cpp: -1 no opinion, 0 leave out, 1 draw
 bool edit_drag_hides(const uint8_t* object);   // editor_edit.cpp: a part of a drag that goes when it is let go
+bool mod_look_hidden(const void* object);      // mod_looks.cpp: a mod's picture left out now (nightLight 1 by day)
 
 namespace {
 
@@ -106,9 +107,10 @@ int __cdecl object_visible(const uint8_t* object) {
 // An invisible object (flag 0x8000: ACT_SET_INVISIBLE, Object_HideChain, a mine of another army than the player's -
 // VID flag 0x20000 in Object_SetArmy) casts no shadow: World_DrawLayer leaves its picture out, the shadows' loop drew its
 // volume anyway, and with no picture over it what stood inside was lit x 1.56 and the ground under it darkened
-// (BUGS.md F42).
+// (BUGS.md F42). A mod's picture left out by day (nightLight 1) the same.
 int __cdecl shadow_visible(const uint8_t* object) {
     if (*reinterpret_cast<const uint32_t*>(object + 0x28) & 0x8000) return 0;
+    if (mod_look_hidden(object)) return 0;
     if (edit_drag_hides(object) || zoom_draw_filter(object) == 0) return 0;
     return in_box(object, SHADOWS);
 }

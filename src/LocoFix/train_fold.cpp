@@ -57,11 +57,35 @@
 // turned round in Engine_UpdateRear the same way, with its engineFlags bit 0 as Train_Reverse
 // toggles it. A car alone that nobody touches stays as the original lays it.
 //
+// A car longer than two links (BUGS.md F88: a mod's car of 81 or 94 px; the game's cars are 48, its stone on rails
+// 63) can be put on the rails with its rear point not a neighbour of front.dot: Engine_PutOnRails and a map put
+// each end on the point nearest to it. Branch three then finds no link ("ENGINE n: 0 rail 1"), takes the point
+// next to front.dot the straightest way back as the new rear.dot, but keeps rear.link - an index into the OLD
+// point's links. Outside the new point's list (the old point a junction, link 2, the new one of two links)
+// Train_MoveCars lays the next car's front from that link before Engine_UpdatePosition notices it ("link>nolink"):
+// the next car's front link leads to no point and Engine_UpdatePosition reads it (C0000005 at 0x408c45). Inside
+// the list it is a link of the new point picked by chance: the rear end goes off along another branch, or back
+// onto the car. The fix: after such a call, the rear link is the new point's link toward the old point when they
+// are neighbours, else the one that goes on the straightest (RailDot_LinkTowards with the direction from
+// front.dot), else, the new point a dead end, past it on the line of the link to it; when the front lies on the
+// link to the new point (front.dot a dead end), the way back along it (branch one's formula). A link outside the
+// list is put right for every car; a link inside it only for a car longer than 63 px - the game's own trains
+// meet "rail 1" in its missions (l13 every run) and are laid exactly as the original lays them. One "long car:"
+// line in LocoFix.log per car it relinks (at most 64 a game).
+//
+// A car longer than 63 px (BUGS.md F90) has its rear end laid by long_car.h instead of Engine_UpdateRear: from the front
+// back along the rails point by point, the way it came by at a junction (see lay_long and long_car.h's top). The engine
+// keeps the rear end one point from the front's, past that link's end for a car over two links: off the rails in a curve,
+// and turned round, the first car's front past its link, which RailPos_FindRoute cuts - the train jumped back the way it
+// had come. The F88 relink and the folds above then do not meet such a car (they stay for the game's cars); if the rule
+// cannot lay it (no front link, a car over 64 links), the engine's rule and the corrections above run as before.
+//
 // TRAIN_FOLD_CHECK (a test build: cl -DTRAIN_FOLD_CHECK, TRAIN_FOLD_OFF leaves the fix out): after
 // Train_MoveCars and Engine_AttachToTrain every car whose ends are under 40 px apart, or whose rear end
 // is nearer the car in front than its front end, is logged ("train fold check: FOLDED ..."), with
 // every coupling, contact and car of another train lying on a car.
 #include "patch.h"
+#include "long_car.h"
 
 #include <cmath>
 #include <cstdio>
@@ -233,8 +257,132 @@ void log_turned(uint8_t* car, const char* when) {
                at<float>(car, O_Y), at<int>(d, DOT_X), at<int>(d, DOT_Y), when);
 }
 
+// F88: the rear point that is no neighbour of front.dot (see the top). Before the original: whether branch three
+// will find no link from front.dot to rear.dot ("rail 1"); `old_rear` is that rear point.
+constexpr uintptr_t RAIL_DOT_FIND_LINK = 0x433f20;   // RailDot method (other): the link to it, -1 none
+constexpr float GAME_LONGEST = 63.f;                 // the game's longest rail object (the stone on rails, VID 351)
+constexpr int RELINK_LINES = 64;
+using FindLink_t = int(__fastcall*)(uint8_t* dot, void* edx, uint8_t* other);
+std::set<uint8_t*> g_relinked;   // cars logged, so that each one is logged once
+
+int find_link(uint8_t* dot, uint8_t* other) { return reinterpret_cast<FindLink_t>(RAIL_DOT_FIND_LINK)(dot, nullptr, other); }
+
+bool rear_not_neighbour(uint8_t* car, uint8_t* previous, uint8_t*& old_rear) {
+    uint8_t* vid = at<uint8_t*>(car, O_VID);
+    uint8_t* a = at<uint8_t*>(car, E_FRONT + POS_DOT);
+    uint8_t* r = at<uint8_t*>(car, E_REAR + POS_DOT);
+    if (!vid || !at<uint8_t*>(vid, V_WEAPON) || !a || !r || r == a || !previous || at<uint8_t*>(previous, POS_DOT) != a) return false;
+    if (at<float>(at<uint8_t*>(vid, V_WEAPON), W_LENGTH) < static_cast<float>(at<int>(car, E_FRONT + POS_DISTANCE))) return false;
+    if (find_link(a, r) >= 0) return false;
+    old_rear = r;
+    return true;
+}
+
+// After the original laid the rear from a point that was no neighbour: its rear.link put right (see the top).
+void relink_rear(uint8_t* car, uint8_t* old_rear) {
+    uint8_t* a = at<uint8_t*>(car, E_FRONT + POS_DOT);
+    uint8_t* p = at<uint8_t*>(car, E_REAR + POS_DOT);
+    if (!p || p == a) return;   // laid on a link of front.dot, the link set with it
+    const int count = at<int>(p, DOT_LINK_COUNT);
+    const int was = at<int>(car, E_REAR + POS_LINK);
+    const bool outside = was < 0 || was >= count;
+    const int was_distance = at<int>(car, E_REAR + POS_DISTANCE);
+    const float length = at<float>(at<uint8_t*>(at<uint8_t*>(car, O_VID), V_WEAPON), W_LENGTH);
+    if (!outside && length <= GAME_LONGEST) return;
+    const int ka = find_link(a, p);   // the link the original took back from front.dot
+    if (ka < 0) return;
+    uint8_t* to_p = link_at(a, ka);
+    int k = -1;
+    const char* how = "";
+    if (ka == at<int>(car, E_FRONT + POS_LINK)) {
+        // the front on that link (front.dot a dead end): the rear on it too, from the new point back toward front.dot
+        // and past it - branch one's formula, what the original gives when the link is long enough, its distance too
+        k = at<int>(to_p, LINK_BACK);
+        at<int>(car, E_REAR + POS_DISTANCE) = static_cast<int>(length) - at<int>(car, E_FRONT + POS_DISTANCE) + at<int>(to_p, LINK_LENGTH);
+        how = "back along the front's link";
+    } else {
+        k = find_link(p, old_rear);
+        how = "toward the point it was put at";
+        if (k < 0 || at<uint8_t*>(link_at(p, k), LINK_DOT) == a) {
+            k = reinterpret_cast<LinkTowards_t>(RAIL_DOT_LINK_TOWARDS)(p, nullptr, at<uint8_t>(to_p, LINK_DIRECTION));
+            how = "the straightest way on";
+        }
+        if (k < 0 || k >= count || at<uint8_t*>(link_at(p, k), LINK_DOT) == a) {
+            // a dead end: the rear past it on the line of the link from front.dot
+            at<uint8_t*>(car, E_REAR + POS_DOT) = a;
+            at<int>(car, E_REAR + POS_DISTANCE) += at<int>(to_p, LINK_LENGTH);
+            k = ka;
+            how = "past the dead end";
+        }
+    }
+    if (k == was && at<uint8_t*>(car, E_REAR + POS_DOT) == p && at<int>(car, E_REAR + POS_DISTANCE) == was_distance) return;   // as the original laid it
+    at<int>(car, E_REAR + POS_LINK) = k;
+    if (g_relinked.size() < RELINK_LINES && g_relinked.insert(car).second)
+        patch::log("long car: car %d (%.0f px) at %.0f,%.0f - its rear point %d,%d no neighbour of the front's %d,%d (\"rail 1\"): "
+                   "the engine kept link %d of %d at %d,%d%s; the rear laid %s, link %d",
+                   nvid_of(car), length, at<float>(car, O_X), at<float>(car, O_Y), at<int>(old_rear, DOT_X), at<int>(old_rear, DOT_Y),
+                   at<int>(a, DOT_X), at<int>(a, DOT_Y), was, count, at<int>(p, DOT_X), at<int>(p, DOT_Y), outside ? " (outside its list)" : "",
+                   how, k);
+}
+
+// F90: a car longer than 63 px has its rear end laid along the rails by long_car.h (see its top), in place of
+// Engine_UpdateRear: from the front back point by point, at a junction the way the car came by (its old rear point),
+// rear.distance under its link's length but past a dead end. The engine's rule keeps the rear end one point from the
+// front's and puts the rest past that link's end, so the rear end of a car over two links went off the rails in a curve,
+// and turned round (Train_Reverse) that rear became the first car's front, which RailPos_FindRoute cut to one link: the
+// train jumped. Cars of 63 px and less (every car of the game) are laid by the engine as before.
+struct GameNet {
+    int count(uint8_t* d) const { return at<int>(d, DOT_LINK_COUNT); }
+    uint8_t* to(uint8_t* d, int k) const { return at<uint8_t*>(link_at(d, k), LINK_DOT); }
+    int length(uint8_t* d, int k) const { return at<int>(link_at(d, k), LINK_LENGTH); }
+    int back(uint8_t* d, int k) const { return at<int>(link_at(d, k), LINK_BACK); }
+    int direction(uint8_t* d, int k) const { return at<uint8_t>(link_at(d, k), LINK_DIRECTION); }
+    int towards(uint8_t* d, int direction) const {
+        return reinterpret_cast<LinkTowards_t>(RAIL_DOT_LINK_TOWARDS)(d, nullptr, direction);
+    }
+};
+using LongPos = long_car::Pos<uint8_t*>;
+std::set<uint8_t*> g_laid_long;   // cars logged, so that each one is logged once
+
+LongPos rail_pos(uint8_t* car, size_t pos) {
+    return {at<uint8_t*>(car, pos + POS_DOT), at<int>(car, pos + POS_DISTANCE), at<int>(car, pos + POS_LINK)};
+}
+
+// The length of a car over 63 px as the engine converts it (crt_ftol truncates), else 0.
+int long_length(uint8_t* car) {
+    uint8_t* vid = at<uint8_t*>(car, O_VID);
+    if (!vid || !at<uint8_t*>(vid, V_WEAPON)) return 0;
+    const float length = at<float>(at<uint8_t*>(vid, V_WEAPON), W_LENGTH);
+    return length > GAME_LONGEST ? static_cast<int>(length) : 0;
+}
+
+bool lay_long(uint8_t* car) {
+#ifdef LONG_CAR_OFF
+    (void)car;
+    return false;
+#else
+    const int whole = long_length(car);
+    if (!whole) return false;
+    LongPos rear;
+    if (!long_car::lay_rear(GameNet{}, rail_pos(car, E_FRONT), whole, rail_pos(car, E_REAR), rear)) return false;
+    at<uint8_t*>(car, E_REAR + POS_DOT) = rear.dot;
+    at<int>(car, E_REAR + POS_DISTANCE) = rear.distance;
+    at<int>(car, E_REAR + POS_FRACTION) = 0;
+    at<int>(car, E_REAR + POS_LINK) = rear.link;
+    uint8_t* a = at<uint8_t*>(car, E_FRONT + POS_DOT);
+    if (rear.dot != a && find_link(a, rear.dot) < 0 && g_laid_long.size() < RELINK_LINES && g_laid_long.insert(car).second)
+        patch::log("long car: car %d (%d px) at %.0f,%.0f - its rear end laid along the rails from %d,%d to %d,%d (BUGS.md F90; "
+                   "the engine keeps it one point from the front's)", nvid_of(car), whole, at<float>(car, O_X), at<float>(car, O_Y),
+                   at<int>(a, DOT_X), at<int>(a, DOT_Y), at<int>(rear.dot, DOT_X), at<int>(rear.dot, DOT_Y));
+    return true;
+#endif
+}
+
 using Reverse_t = void(__fastcall*)(uint8_t* car, void* edx);
 Reverse_t g_reverse = nullptr;
+#ifdef TRAIN_FOLD_CHECK
+void turn_reversed(uint8_t* first);
+#endif
 
 // Train_Reverse, then the new first car, when it is folded at a dead end, laid facing it (it faced the
 // track before, so turned round it faces the dead end). A car folded so with a car in front of it -
@@ -244,6 +392,9 @@ void __fastcall Reverse_fixed(uint8_t* car, void* edx) {
     uint8_t* first = car;
     while (at<uint8_t*>(first, E_PREV)) first = at<uint8_t*>(first, E_PREV);
     if (face_dead_end(first)) log_turned(first, "turned round with its train");
+#ifdef TRAIN_FOLD_CHECK
+    turn_reversed(first);
+#endif
 }
 
 void __fastcall UpdateRear_fixed(uint8_t* car, void* edx, uint8_t* previous) {
@@ -256,9 +407,13 @@ void __fastcall UpdateRear_fixed(uint8_t* car, void* edx, uint8_t* previous) {
         log_turned(car, "the first car of its train");
         return;
     }
+    if (lay_long(car)) return;   // F90
     int whole = 0;
     const bool front_at_end = front_at_dead_end(car, previous, whole);
+    uint8_t* old_rear = nullptr;
+    const bool not_neighbour = rear_not_neighbour(car, previous, old_rear);
     g_update_rear(car, edx, previous);
+    if (not_neighbour) relink_rear(car, old_rear);   // F88, before the folds are judged: their checks read the link
     if (front_at_end) {
         // the rear on the front's link past front.dot: rear.dot the link's far point, the way back
         // along it, 48 - front distance + link length from there (branch one's formula)
@@ -418,9 +573,131 @@ void check_train(uint8_t* first, const char* where) {
     }
 }
 
+// The turn check (F90): every car's step from its place after the train's last Train_MoveCars, a jump being a step over
+// the train's speed for one frame (16 ms under LOCOFIX_TEST_FREEZE) + 3 px, logged with the first car's front before and
+// after the move; every car's rear end off the rails (its RailPos past its link's length, measured against the same
+// length laid along the rails by long_car.h); per train (by its cars' first place) a summary every 1000 moves.
+constexpr size_t O_SPEED = 0x20;
+struct TurnStats {
+    float x0 = 0, y0 = 0;
+    int moves = 0, reversals = 0, jumps = 0;
+    float biggest = 0, off = 0;
+    int off_steps = 0, biggest_car = -1;
+};
+std::map<uint8_t*, Pt> g_last_place;
+std::map<uint8_t*, TurnStats> g_turns;   // by the train's car with the lowest address
+int g_moves = 0;
+
+uint8_t* train_key(uint8_t* c) {
+    uint8_t* key = c;
+    for (c = first_of(c); c; c = at<uint8_t*>(c, E_NEXT))
+        if (c < key) key = c;
+    return key;
+}
+
+float screen_distance(Pt a, Pt b) { return std::sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y)); }
+
+// How far the drawn rear end lies from the rails: its place by its RailPos (past its link on the link's line) against the
+// place of the same length laid along the rails; 0 when the RailPos is within its link.
+float rear_off_rails(uint8_t* car) {
+    uint8_t* r = at<uint8_t*>(car, E_REAR + POS_DOT);
+    const int k = at<int>(car, E_REAR + POS_LINK);
+    if (!r || k < 0 || k >= at<int>(r, DOT_LINK_COUNT) || at<int>(car, E_REAR + POS_DISTANCE) <= at<int>(link_at(r, k), LINK_LENGTH)) return 0;
+    uint8_t* vid = at<uint8_t*>(car, O_VID);
+    if (!vid || !at<uint8_t*>(vid, V_WEAPON)) return 0;
+    LongPos laid;
+    if (!long_car::lay_rear(GameNet{}, rail_pos(car, E_FRONT), static_cast<int>(at<float>(at<uint8_t*>(vid, V_WEAPON), W_LENGTH)),
+                            rail_pos(car, E_REAR), laid))
+        return 0;
+    Pt drawn, true_place;
+    if (!end_point(car, E_REAR, drawn)) return 0;
+    uint8_t* o = at<uint8_t*>(link_at(laid.dot, laid.link), LINK_DOT);
+    const float t = static_cast<float>(laid.distance) / at<int>(link_at(laid.dot, laid.link), LINK_LENGTH);
+    true_place.x = at<int>(laid.dot, DOT_X) + (at<int>(o, DOT_X) - at<int>(laid.dot, DOT_X)) * t;
+    true_place.y = at<int>(laid.dot, DOT_Y) + (at<int>(o, DOT_Y) - at<int>(laid.dot, DOT_Y)) * t;
+    return screen_distance(drawn, true_place);
+}
+
+std::string ends_text(uint8_t* c) {
+    char text[64];
+    std::snprintf(text, sizeof text, "car %d (%.0f px) at %.1f,%.1f", nvid_of(c),
+                  at<uint8_t*>(c, O_VID) && at<uint8_t*>(at<uint8_t*>(c, O_VID), V_WEAPON)
+                      ? at<float>(at<uint8_t*>(at<uint8_t*>(c, O_VID), V_WEAPON), W_LENGTH) : 0.f,
+                  at<float>(c, O_X), at<float>(c, O_Y));
+    return std::string(text) + ": front " + pos_text(c, E_FRONT) + "; rear " + pos_text(c, E_REAR);
+}
+
+void turn_check(uint8_t* first, const std::string& front_before) {
+    TurnStats& s = g_turns[train_key(first)];
+    if (!s.moves) {
+        s.x0 = at<float>(first, O_X);
+        s.y0 = at<float>(first, O_Y);
+    }
+    ++s.moves;
+    const float allowed = std::fabs(at<float>(first, O_SPEED)) * 16.f + 3.f;
+    bool jumped = false;
+    float step_max = 0;
+    for (uint8_t* c = first; c; c = at<uint8_t*>(c, E_NEXT)) {
+        const Pt now{at<float>(c, O_X), at<float>(c, O_Y)};
+        const auto it = g_last_place.find(c);
+        if (it != g_last_place.end()) {
+            const float step = screen_distance(it->second, now);
+            if (step > step_max) step_max = step;
+            if (step > s.biggest) {
+                s.biggest = step;
+                s.biggest_car = nvid_of(c);
+            }
+            if (step > allowed) jumped = true;
+        }
+        g_last_place[c] = now;
+        const float off = rear_off_rails(c);
+        if (off > 1.f) ++s.off_steps;
+        if (off > s.off + 1.f) {
+            s.off = off;
+            patch::log("turn check: OFF THE RAILS %.1f px (the train's most so far; train from %.0f,%.0f) %s", off, s.x0, s.y0,
+                       ends_text(c).c_str());
+        }
+    }
+    if (jumped) {
+        ++s.jumps;
+        patch::log("turn check: JUMP train from %.0f,%.0f: biggest step %.1f px, speed allows %.1f; first car's front before the move %s",
+                   s.x0, s.y0, step_max, allowed, front_before.c_str());
+        for (uint8_t* c = first; c; c = at<uint8_t*>(c, E_NEXT)) patch::log("turn check:   %s", ends_text(c).c_str());
+    }
+    if (++g_moves % 1000 == 0)
+        for (const auto& [key, t] : g_turns)
+            patch::log("turn check: SUMMARY train from %.0f,%.0f: moves %d, turns %d, jumps %d, biggest step %.1f px (car %d), "
+                       "rear ends off the rails in %d car-steps, at most %.1f px",
+                       t.x0, t.y0, t.moves, t.reversals, t.jumps, t.biggest, t.biggest_car, t.off_steps, t.off);
+}
+
+void turn_reversed(uint8_t* first) {
+    TurnStats& s = g_turns[train_key(first)];
+    ++s.reversals;
+    patch::log("turn check: REVERSED train from %.0f,%.0f (turn %d):", s.x0, s.y0, s.reversals);
+    for (uint8_t* c = first; c; c = at<uint8_t*>(c, E_NEXT)) {
+        uint8_t* d = at<uint8_t*>(c, E_FRONT + POS_DOT);
+        const int k = at<int>(c, E_FRONT + POS_LINK);
+        const bool over = d && k >= 0 && k < at<int>(d, DOT_LINK_COUNT) && at<int>(c, E_FRONT + POS_DISTANCE) > at<int>(link_at(d, k), LINK_LENGTH);
+        patch::log("turn check:   %s%s", ends_text(c).c_str(), over ? " - FRONT PAST ITS LINK" : "");
+    }
+}
+
 void __fastcall MoveCars_checked(uint8_t* car, void* edx, void* front, float speed, int direction) {
+    // `front` is the first car's front before this step's move (Train_Update's copy); the car's own is after it
+    uint8_t* f = static_cast<uint8_t*>(front);
+    std::string before = "none";
+    if (f && at<uint8_t*>(f, POS_DOT)) {
+        uint8_t* d = at<uint8_t*>(f, POS_DOT);
+        const int k = at<int>(f, POS_LINK);
+        char text[160];
+        std::snprintf(text, sizeof text, "%d,%d link %d (len %d) dist %d", at<int>(d, DOT_X), at<int>(d, DOT_Y), k,
+                      k >= 0 && k < at<int>(d, DOT_LINK_COUNT) ? at<int>(link_at(d, k), LINK_LENGTH) : -1, at<int>(f, POS_DISTANCE));
+        before = text;
+    }
     g_move_cars(car, edx, front, speed, direction);
     check_train(car, "Train_MoveCars");
+    if (!at<uint8_t*>(car, E_PREV)) turn_check(car, before);
 }
 
 int __fastcall Attach_checked(uint8_t* car, void* edx, uint8_t* other) {

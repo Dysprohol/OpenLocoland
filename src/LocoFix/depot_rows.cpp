@@ -23,6 +23,18 @@
 // icon says the depot cannot build the unit - the engine's own test reads bar object
 // 79 + entry, which for them is a label.
 //
+// A list longer than the two rows (mods' cars, 582): the panel shows it 20 at a time (type_list.h, the editor's
+// lists' way) - the page's first ten in the engine's row, each cell filled as Player_SetPanel fills it
+// (StateBar_DrawUnitIcon, the army, the key), the next ten in ours; above them at their right end the band of every
+// list of types (639): "<<< 21-32 OF 32 >>>", the mark in the objectives' font (it has every pack's capitals) between
+// the palette's arrows (VIDs 475 / 476), each where there is a page that way;
+// the wheel over the panel turns the page and is taken, the wheel elsewhere zooms as before. A click on a cell of a
+// later page goes to the engine with the factory's list seen from the page's first unit for that call (ListShift), so
+// the engine's own entry (cell + 1) names the cell's unit and the engine builds it as ever - in a match the command
+// names the type (ACT_BUILD_UNIT), never the cell or the page. A key (F1-F12, [ and ]) builds its unit on any page:
+// the engine's test of it reads the first row's icon, so on a later page (and for a unit past the tenth) the test is
+// Player_CanBuild's, as the icon's army is. A list that fits shows and acts as before, to the pixel.
+//
 // At the interface's scale s (interface_scale.cpp) the list is the engine's, made with the bigger
 // VIDs and spaced s times wider: while Player_SetPanel runs, World.vids[455], [497] and [8] name the
 // scale's bigger copies (the engine makes the icons, the strip and the labels from them, so they are
@@ -74,9 +86,12 @@ uint8_t* interface_vid(int nvid, int scale);
 void* zoom_view_layout_begin();                 // zoom_view.cpp: the window's layout under a zoom
 void zoom_view_layout_end(void* token);
 void factory_log_panel(int step);               // factory_log.cpp
+void bar_order_restore(void* player);           // bar_order.cpp: the unit bar's factories drawn first
+void bar_order_apply(void* player);
 
 #include "editor_text.h"
 #include "script_value.h"
+#include "type_list.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -84,6 +99,7 @@ void factory_log_panel(int step);               // factory_log.cpp
 #include <string>
 #include <vector>
 
+int vid_price(void* vid);   // factory_price.cpp: what a unit costs in a factory
 bool mp_on();   // mp.cpp: the network mode (the local army is then World.army, +0x21c)
 
 namespace {
@@ -102,7 +118,6 @@ constexpr uintptr_t OBJECT_SET_DIRECTION = 0x448660;
 constexpr uintptr_t OBJECT_SET_ARMY = 0x448550;
 constexpr uintptr_t OBJECT_MOVE_TO = 0x446640;
 constexpr uintptr_t PLAYER_CAN_BUILD = 0x432390;
-constexpr uintptr_t VID_GET_BUILD_TIME_SEC = 0x44e440;
 constexpr uintptr_t G_WORLD = 0x4a9d38;
 constexpr int WORLD_CAMERA_X = 0x44;   // World: top-left of the view on the map (cameraY at +0x48)
 
@@ -134,7 +149,6 @@ using ObjectListAdd_t = void(__fastcall*)(void* list, void* edx, void* object);
 using SetInt_t = void(__fastcall*)(void* object, void* edx, int value);
 using MoveTo_t = void(__fastcall*)(void* object, void* edx, float x, float y, float z);
 using CanBuild_t = int(__fastcall*)(void* player, void* edx, void* vid);
-using BuildTime_t = int(__fastcall*)(void* vid, void* edx);
 using Action_t = int(__fastcall*)(void* object, void* edx, int act, int var1, int var2, int var3);
 using UpdateStateBar_t = void(__fastcall*)(void* player, void* edx, void* mouse);
 using MouseTipText_t = char**(__fastcall*)(void* world, void* edx, char** out);
@@ -240,8 +254,9 @@ void set_unit_icon(uint8_t* icon, uint8_t* vid) {
                                                     static_cast<int>((unsigned(frame) << 8) / unsigned(dirs)));
 }
 
-// Units 11-20: a row above the engine's. Returns the bar index of its first icon, -1 when there is none.
-int add_second_row(void* player, const Shown& shown) {
+// Units 11-20 of the page that starts at `offset`: a row above the engine's. Returns the bar index of its first icon,
+// -1 when there is none.
+int add_second_row(void* player, const Shown& shown, int offset) {
     const int count = static_cast<int>(shown.units.size());
     if (count <= ROW) return -1;
     const int first = bar_count(player) + 1;   // after the strip
@@ -249,12 +264,12 @@ int add_second_row(void* player, const Shown& shown) {
     for (int c = 0; c < ROW; ++c) {
         uint8_t* icon = copy_up(player, bar_items(player)[FIRST_ICON + c], 1);
         if (!icon) return -1;
-        const int entry = ROW + c;
+        const int entry = offset + ROW + c;
         uint8_t* vid = entry < count ? vid_by_number(shown.units[entry]) : nullptr;
-        int army = 1;
+        int army = 1;   // not a role: the cell's look (3 lit, 2 greyed, 1 empty), as Player_SetPanel sets it
         if (vid && at<int>(vid, 4) != 0) {
             set_unit_icon(icon, vid);
-            army = entry < shown.listed && reinterpret_cast<CanBuild_t>(PLAYER_CAN_BUILD)(local_player(player), nullptr, vid) ? 3 : 2;
+            army = entry < shown.listed && reinterpret_cast<CanBuild_t>(PLAYER_CAN_BUILD)(local_player(player), nullptr, vid) ? 3 : 2;   // not a role: the cell's look, 3 lit or 2 greyed
         }
         reinterpret_cast<SetInt_t>(OBJECT_SET_ARMY)(icon, nullptr, army);
     }
@@ -263,11 +278,12 @@ int add_second_row(void* player, const Shown& shown) {
         uint8_t* text = copy_up(player, source, 1);
         if (!text) return -1;
         act(text, ACT_SET_BEHAVE, at<int>(source, 0x7c));
-        uint8_t* vid = ROW + c < count ? vid_by_number(shown.units[ROW + c]) : nullptr;
+        const int entry = offset + ROW + c;
+        uint8_t* vid = entry < count ? vid_by_number(shown.units[entry]) : nullptr;
         char price[16] = "";
         if (vid && at<int>(vid, 4) != 0)
             std::snprintf(price, sizeof price, "%d",
-                          reinterpret_cast<BuildTime_t>(VID_GET_BUILD_TIME_SEC)(vid, nullptr));
+                          vid_price(vid));
         set_text(text, price);
     }
     for (int c = 0; c < ROW; ++c) {
@@ -275,9 +291,31 @@ int add_second_row(void* player, const Shown& shown) {
         uint8_t* text = copy_up(player, source, 1);
         if (!text) return -1;
         act(text, ACT_SET_BEHAVE, at<int>(source, 0x7c));
-        set_text(text, ROW + c < shown.listed ? hotkey_label(shown.units[ROW + c]) : "");
+        const int entry = offset + ROW + c;
+        set_text(text, entry < shown.listed ? hotkey_label(shown.units[entry]) : "");
     }
     return first;
+}
+
+// The engine's own row (bar objects 80-89, its prices and keys) showing the page's units 1-10 from `offset` instead of
+// the list's first ten: each cell as Player_SetPanel fills it - StateBar_DrawUnitIcon (the icon's frame, the price) and
+// the army, 1 for a cell past the list's end - and the key of a unit of the list.
+void fill_first_row(void* player, const Shown& shown, int offset) {
+    const int count = static_cast<int>(shown.units.size());
+    for (int c = 0; c < ROW; ++c) {
+        uint8_t** items = bar_items(player);
+        const int entry = offset + c;
+        uint8_t* vid = entry < count ? vid_by_number(shown.units[entry]) : nullptr;
+        int army = 1;
+        if (vid && at<int>(vid, 4) != 0 && reinterpret_cast<DrawUnitIcon_t>(DRAW_UNIT_ICON)(player, nullptr, c, vid) == 0)
+            army = entry < shown.listed && reinterpret_cast<CanBuild_t>(PLAYER_CAN_BUILD)(local_player(player), nullptr, vid) ? 3 : 2;
+        else
+            set_text(items[FIRST_PRICE + c], "");
+        if (!vid)   // past the page's end: the empty slot (direction 0, which a click does not take), not page 1's unit
+            reinterpret_cast<SetInt_t>(OBJECT_SET_DIRECTION)(items[FIRST_ICON + c], nullptr, 0);
+        reinterpret_cast<SetInt_t>(OBJECT_SET_ARMY)(items[FIRST_ICON + c], nullptr, army);
+        set_text(items[FIRST_LABEL + c], entry < shown.listed ? hotkey_label(shown.units[entry]) : "");
+    }
 }
 
 // ---- the limits, the units that come later, the panel kept up to date ----
@@ -422,9 +460,69 @@ struct Menu {
     std::vector<Slot> slots;
     int bar = 0;               // the bar's objects with the panel
     uint8_t* first_icon = nullptr;
+    // a list longer than the panel's 20 cells (582): the page's first unit, the units shown and of the list, the
+    // icons of the page's cells (nullptr none: 0-9 the engine's row, 10-19 ours), the arrows (nullptr: no page that way)
+    int offset = 0;
+    int shown = 0, listed = 0;
+    uint8_t* cells[2 * ROW] = {};
+    uint8_t* arrows[2] = {};
+    float band_width = 0;   // the band's, arrow to arrow (the mark between them): over_list_area's box of it
 };
 
 Menu g_menu;
+
+// The page of the factory list shown (type_list.h): a view only, of the factory whose panel was made last - another
+// factory, or a level ended, starts at the first page.
+constexpr int PER_PAGE = 2 * ROW;
+uint8_t* g_paged_depot = nullptr;
+TypePages g_pages;
+
+// The palette's page arrows (editor_panel.cpp VID_PREVIOUS / VID_NEXT, 63 x 22, bigger copies at the interface's
+// scale) and the objectives' font, which has every pack's capitals (the price's font, VID 8, has figures only)
+constexpr int VID_PREVIOUS = 475, VID_NEXT = 476, VID_MARK_FONT = 14;
+constexpr size_t V_SIZE_X = 0x1c, V_SIZE_Y = 0x20;   // a VID's box (a font's: the box each letter advances by)
+constexpr float BAND_ABOVE = 2.0f;                   // the band's arrows this far above the upper row
+
+// An object of the bar made of `vid` at dx, dy (the view's) from `by`, with its depth; added to the bar's list.
+uint8_t* add_near(void* player, uint8_t* by, uint8_t* vid, float dx, float dy) {
+    if (!vid || !by) return nullptr;
+    auto create = reinterpret_cast<CreateObject_t>(at<void**>(world(), 0)[0x20 / 4]);
+    const float x = at<float>(by, 0x30) - at<float>(world(), WORLD_CAMERA_X);
+    const float y = at<float>(by, 0x34) - at<float>(world(), WORLD_CAMERA_X + 4);
+    uint8_t* object = create(world(), nullptr, vid, x + dx, y + dy, at<float>(by, 0x38), 0, nullptr);
+    if (object)
+        reinterpret_cast<ObjectListAdd_t>(OBJECTLIST_ADD)(static_cast<uint8_t*>(player) + 0x14, nullptr, object);
+    return object;
+}
+
+// The band of the pages (type_list.h list_band, 639): "<<< 21-32 OF 32 >>>" above the upper row, ending at the rows'
+// right end - on the map above the panel, where nothing of the interface is; each arrow only when there is a page
+// that way. (582 had the arrows beside the rows and the mark above the first cell.)
+void add_pages(void* player, Menu& m, int second) {
+    const int s = interface_scale();
+    uint8_t** items = bar_items(player);
+    uint8_t* right = items[FIRST_ICON + ROW - 1];
+    uint8_t* upper = second >= 0 ? items[second] : items[FIRST_ICON];
+    if (!right || !upper) return;
+    const float half = ROW_HEIGHT * s / 2.0f;
+    const std::string mark = type_list_mark(g_pages, m.shown, PER_PAGE);
+    // a text advances by its original font's box, s times as far at the interface's scale (docs/dev/editor-ui.md)
+    uint8_t* font = vid_by_number(VID_MARK_FONT);
+    const float box_w = font ? at<float>(font, V_SIZE_X) : 8.0f, box_h = font ? at<float>(font, V_SIZE_Y) : 13.0f;
+    const ListBand band = list_band(half, static_cast<float>(mark.size()) * box_w * s, static_cast<float>(s));
+    m.band_width = half - band.left;
+    // from the right cell's middle: the upper row's top, the band's middle above it, the mark's top
+    const float top = at<float>(upper, 0x34) - at<float>(right, 0x34) - half;
+    const float middle = top - (BAND_ABOVE + LIST_ARROW_H / 2.0f) * s;
+    if (g_pages.previous(m.shown, PER_PAGE))
+        m.arrows[0] = add_near(player, right, interface_vid(VID_PREVIOUS, s), band.previous, middle);
+    if (g_pages.next(m.shown, PER_PAGE))
+        m.arrows[1] = add_near(player, right, interface_vid(VID_NEXT, s), band.next, middle);
+    if (uint8_t* text = add_near(player, right, interface_vid(VID_MARK_FONT, s), band.mark, middle - box_h * s / 2.0f)) {
+        act(text, ACT_SET_BEHAVE, at<int>(items[FIRST_PRICE], 0x7c));
+        set_text(text, mark.c_str());
+    }
+}
 
 // A text of the bar at x, y (the view's) in `font`, with the depth and behaviour of the price.
 uint8_t* add_text(void* player, uint8_t* price, void* font, float x, float y) {
@@ -516,40 +614,56 @@ void make_menu(void* player) {
     const int count = at<int>(depot, 0x94);             // Unit.items (ShortList)
     const short* list = at<short*>(depot, 0x9c);
     Shown shown;
-    for (int i = 0; list && i < count && i < 2 * ROW; ++i) shown.units.push_back(list[i]);
+    for (int i = 0; list && i < count; ++i) shown.units.push_back(list[i]);
     shown.listed = static_cast<int>(shown.units.size());
     const std::vector<Later> later = later_units(depot);
-    for (const Later& l : later)
-        if (shown.units.size() < 2 * ROW) shown.units.push_back(l.nvid);
+    for (const Later& l : later) shown.units.push_back(l.nvid);
+    const int total = static_cast<int>(shown.units.size());
 
-    // the later units of the first row in the engine's empty slots, drawn by the engine's own code (the
-    // icon's frame, the price), greyed; no key
-    for (int e = shown.listed; e < ROW && e < static_cast<int>(shown.units.size()); ++e) {
-        uint8_t* vid = vid_by_number(shown.units[e]);
-        if (reinterpret_cast<DrawUnitIcon_t>(DRAW_UNIT_ICON)(player, nullptr, e, vid) == 0)
-            reinterpret_cast<SetInt_t>(OBJECT_SET_ARMY)(bar_items(player)[FIRST_ICON + e], nullptr, 2);
+    // a list longer than the 20 cells: the page (582); one that fits shows from its first unit, as before
+    if (depot != g_paged_depot) g_pages = TypePages();
+    g_paged_depot = depot;
+    g_pages.clamp(total, PER_PAGE);
+    const int offset = g_pages.first(PER_PAGE);
+
+    if (offset > 0) {
+        fill_first_row(player, shown, offset);
+    } else {
+        // the later units of the first row in the engine's empty slots, drawn by the engine's own code (the
+        // icon's frame, the price), greyed; no key
+        for (int e = shown.listed; e < ROW && e < total; ++e) {
+            uint8_t* vid = vid_by_number(shown.units[e]);
+            if (reinterpret_cast<DrawUnitIcon_t>(DRAW_UNIT_ICON)(player, nullptr, e, vid) == 0)
+                reinterpret_cast<SetInt_t>(OBJECT_SET_ARMY)(bar_items(player)[FIRST_ICON + e], nullptr, 2);
+        }
     }
-    const int second = add_second_row(player, shown);
-    if (static_cast<int>(shown.units.size()) > ROW && second < 0) return;
+    const int second = add_second_row(player, shown, offset);
+    if (total > ROW && second < 0) return;
 
     Menu m;
     m.player = player;
     m.depot = depot;
+    m.offset = offset;
+    m.shown = total;
+    m.listed = shown.listed;
     if (list) m.list.assign(list, list + count);
     for (const Later& l : later) m.later.push_back(l.nvid);
-    for (int e = 0; e < static_cast<int>(shown.units.size()); ++e) {
+    for (int cell = 0; cell < PER_PAGE && offset + cell < total; ++cell) {
         uint8_t** items = bar_items(player);
-        const bool first_row = e < ROW;
+        const int e = offset + cell;
+        const bool first_row = cell < ROW;
         Slot s;
         s.nvid = shown.units[e];
         s.later = e >= shown.listed;
         s.at = s.later ? later[e - shown.listed].at : 0;
-        s.icon = first_row ? items[FIRST_ICON + e] : items[second + e - ROW];
-        uint8_t* price = first_row ? items[FIRST_PRICE + e] : items[second + ROW + e - ROW];
-        uint8_t* label = first_row ? items[FIRST_LABEL + e] : items[second + 2 * ROW + e - ROW];
+        s.icon = first_row ? items[FIRST_ICON + cell] : items[second + cell - ROW];
+        uint8_t* price = first_row ? items[FIRST_PRICE + cell] : items[second + ROW + cell - ROW];
+        uint8_t* label = first_row ? items[FIRST_LABEL + cell] : items[second + 2 * ROW + cell - ROW];
         s.note = add_note(player, price, label, s.outline);
+        m.cells[cell] = s.icon;
         m.slots.push_back(s);
     }
+    if (total > PER_PAGE) add_pages(player, m, second);
     m.bar = bar_count(player);
     m.first_icon = bar_items(player)[FIRST_ICON];
     g_menu = m;
@@ -656,8 +770,37 @@ bool drop_stale_entry(void* player) {
     return true;
 }
 
+// The factory's list seen from the page's first unit while the engine takes a click on a cell of the page (582): its
+// count and items (Unit.items, +0x94 / +0x9c) moved on by `offset`, so that the cell's entry (cell + 1, the engine's
+// own numbers) names the unit the cell shows - the engine then builds it (ACT_BUILD_UNIT with the unit's number: in a
+// match the command names the type, mp.cpp) and makes the panel again (Player_SetPanel, which sees the whole list:
+// set_panel puts it back meanwhile). Only for that call; nothing of it is in the map, a save or a match.
+struct ListShift {
+    uint8_t* depot = nullptr;
+    int offset = 0;
+    void move(int by) {
+        at<int>(depot, 0x94) -= by;
+        at<short*>(depot, 0x9c) += by;
+    }
+};
+ListShift* g_shift = nullptr;
+
+// Player_SetPanel while a click's list is moved on: the whole list meanwhile
+struct WholeList {
+    ListShift* shift = g_shift;
+    WholeList() { if (shift) shift->move(-shift->offset); }
+    ~WholeList() { if (shift) shift->move(shift->offset); }
+    WholeList(const WholeList&) = delete;
+    WholeList& operator=(const WholeList&) = delete;
+};
+
 void set_panel_laid_out(void* player, void* edx, int panel) {
     if (g_menu.player == player) g_menu = Menu();   // the engine takes the bar back to its 80 objects
+    bar_order_restore(player);   // the slots' objects at their own places for any panel (bar_order.cpp)
+    struct Order {   // and after it, in the unit bar, the factories drawn first
+        void* p;
+        ~Order() { bar_order_apply(p); }
+    } order{player};
     const int wanted = panel & ~0x10;
     const bool list = wanted == PANEL_DEPOT_LIST || wanted == PANEL_DEPOT_QUEUE;
     match_bar_colours();   // a match's icons in the local army's colour, the picture made again for the panel
@@ -693,10 +836,80 @@ void set_panel_laid_out(void* player, void* edx, int panel) {
 // the factory list's strip, VID 497, on the screen's width): zoom_view.cpp sets the screen to the window's for it.
 void __fastcall set_panel(void* player, void* edx, int panel) {
     const DrawRandomScope presentation;   // the panel's objects take the drawing's random numbers (draw_random.h)
+    const WholeList whole;                // a click's list moved on to its page: the whole list meanwhile
     void* token = zoom_view_layout_begin();
     set_panel_laid_out(player, edx, panel);
     zoom_view_layout_end(token);
 }
+
+// The panel made again at the page turned to, as a click makes it (update_state_bar: without the bit 0x10 meanwhile).
+// The tests see the page and its clicks; a player's log stays quiet.
+bool list_test() {
+    static const bool test = [] {
+        char value[8] = {};
+        return GetEnvironmentVariableA("LOCOFIX_TEST", value, sizeof value) && value[0] == '1';
+    }();
+    return test;
+}
+
+void turn_page(void* player, int by) {
+    if (!g_pages.turn(by, g_menu.shown, PER_PAGE)) return;
+    if (list_test())
+        patch::log("factory menu: page %d of %d (%s)", g_pages.page + 1, TypePages::count(g_menu.shown, PER_PAGE),
+                   type_list_mark(g_pages, g_menu.shown, PER_PAGE).c_str());
+    uint32_t& panel = at<uint32_t>(player, 0x2c);
+    const uint32_t shown_for_panel = panel & 0x10;
+    panel &= ~0x10u;
+    reinterpret_cast<SetPanel_t>(SET_PANEL)(player, nullptr, PANEL_DEPOT_LIST);
+    panel |= shown_for_panel;
+}
+
+// The object under the pointer is one of the factory panel's (bar objects from 80: its cells, strips, texts, arrows).
+bool over_panel(void* player, uint8_t* hover) {
+    uint8_t** items = bar_items(player);
+    for (int i = FIRST_ICON; hover && i < bar_count(player); ++i)
+        if (items[i] == hover) return true;
+    return false;
+}
+
+// A box round some of the bar's objects as Menu_Update sees each (the VID's half sizes, its height above the ground).
+struct ObjectsBox {
+    float left = 1e9f, right = -1e9f, top = 1e9f, bottom = -1e9f;
+    void take(uint8_t* o) {
+        uint8_t* vid = o ? at<uint8_t*>(o, 0x1c) : nullptr;
+        if (!vid) return;
+        const float x = at<float>(o, 0x30), y = at<float>(o, 0x34) - at<float>(o, 0x38);
+        left = (std::min)(left, x - at<float>(vid, 0x334));
+        right = (std::max)(right, x + at<float>(vid, 0x334));
+        top = (std::min)(top, y - at<float>(vid, 0x24) - at<float>(vid, 0x338));
+        bottom = (std::max)(bottom, y + at<float>(vid, 0x338));
+    }
+    bool holds(float x, float y) const { return left < right && x >= left && x <= right && y > top && y < bottom; }
+};
+
+// The pointer (the mouse's map point) within the box round the page's cells - the seams between two cells and between
+// the rows too, where the menu's hover is none: the wheel there is the list's as well - or within the band's box, its
+// arrows and the mark between them (643: two boxes, not one round both - one would take the empty strip over the rows'
+// whole width left of the band, where the wheel zooms the map).
+bool over_list_area() {
+    const float mx = at<float>(world(), 0x230 + 0x08), my = at<float>(world(), 0x230 + 0x0c);   // Mouse worldX / worldY
+    ObjectsBox cells, band;
+    for (uint8_t* c : g_menu.cells) cells.take(c);
+    band.take(g_menu.arrows[0]);
+    band.take(g_menu.arrows[1]);
+    if (band.left < band.right) {   // from the arrow there is to the band's other end (each arrow only with a page that way)
+        if (g_menu.arrows[1]) band.left = band.right - g_menu.band_width;
+        else band.right = band.left + g_menu.band_width;
+    }
+    return cells.holds(mx, my) || band.holds(mx, my);
+}
+
+// The wheel over a longer list. The notches of a frame come in with its messages and the zoom reads them after the
+// frame (zoom.cpp), when the menu's hover no longer names the panel; so the last Player_HandleInput says whether the
+// pointer was over the panel of a longer list, the zoom gives such notches here (factory_list_wheel), and the next
+// Player_HandleInput turns the page by them - in the game's step, as a click turns it.
+bool g_input_over_list = false;
+int g_wheel_pages = 0;   // pages to turn at the next input: > 0 on, < 0 back
 
 void __fastcall handle_panel_action(void* player, void* edx, int object, int* index) {
     // the queue's panel of an entry that is gone (here, or its unit built - factory_queue_released): the list again,
@@ -707,28 +920,93 @@ void __fastcall handle_panel_action(void* player, void* edx, int object, int* in
         return;
     }
     g_factory_list_open = panel_of(player) == PANEL_DEPOT_LIST;   // the controls card's F1 (controls_card.cpp)
-    if (index && panel_of(player) == PANEL_DEPOT_LIST &&
-        bar_count(player) >= PANEL_OBJECTS + EXTRA_OBJECTS) {
+    ListShift shift;
+    const int wheel_pages = g_wheel_pages;
+    g_wheel_pages = 0;
+    g_input_over_list = false;
+    int turned = 0;   // the page turned by this input: -1 back, 1 on
+    bool hovered_panel = false;   // the menu's hover an object of the panel (deleted when the page turns)
+    if (index && panel_of(player) == PANEL_DEPOT_LIST && menu_valid(player)) {
         uint8_t** items = bar_items(player);
         uint8_t* hover = at<uint8_t*>(world(), 0x24c + 0x14);   // World.menu.hover
         const uint32_t click_flags = at<uint32_t>(world(), 0x24c + 0x10);
-        if (hover && (click_flags & 1)) {
-            for (int c = 0; c < ROW; ++c) {
-                if (items[EXTRA_FIRST_ICON + c] == hover) {
-                    *index = ROW + c + 1;   // the engine read it as queue slot 100 + c
-                    break;
-                }
+        const bool clicked = hover && (click_flags & 1);
+        const bool paged = g_menu.shown > PER_PAGE;
+        hovered_panel = over_panel(player, hover);
+        g_input_over_list = paged && (hovered_panel || over_list_area());
+        // a longer list: the wheel over the panel turns its page - towards the user on, away back - and the zoom takes
+        // nothing of it; an arrow clicked turns it by one
+        int& wheel = at<int>(world(), 0x230 + 0x04);   // Mouse+0x04, notches of this frame (when they came before)
+        if (paged && (wheel_pages != 0 || (wheel != 0 && g_input_over_list))) {
+            const int by = wheel_pages != 0 ? wheel_pages : -wheel;
+            if (g_input_over_list) wheel = 0;
+            turned = by < 0 ? -1 : 1;
+            turn_page(player, by);
+            *index = -1;   // the engine's call goes on with nothing to do (0 would be Esc's: the panel shut)
+        } else if (paged && clicked && (hover == g_menu.arrows[0] || hover == g_menu.arrows[1])) {
+            turned = hover == g_menu.arrows[0] ? -1 : 1;
+            turn_page(player, turned);
+            *index = -1;
+        }
+        int cell = -1;   // a click on a cell of the page: which
+        for (int c = 0; clicked && !turned && menu_valid(player) && c < PER_PAGE && cell < 0; ++c)
+            if (g_menu.cells[c] && g_menu.cells[c] == hover) cell = c;
+        if (turned || *index == 0 || !menu_valid(player)) {
+            // nothing more of the panel this frame
+        } else if (paged && clicked && cell < 0 && *index > 0 && *index < 100) {
+            // a click on a place of the row with no unit of this page (a later page shorter than 20): the engine counted
+            // it as the list's place by the cell's x, which is no unit shown here - nothing is built
+            *index = -1;
+        } else if (cell >= 0) {
+            // the unit the cell shows: refused when it is greyed (a later unit, a limit, the factory cannot build it),
+            // and when the factory's list changed since the panel was made (a unit added or gone this step: the panel
+            // is made again at the end of this frame, Player_UpdateStateBar) - the cell may show another unit than
+            // the list's place it stands for
+            if (army_of(g_menu.cells[cell]) != 3 || menu_stale()) return;   // not a role: the cell's look (3 lit, 2 greyed, 1 empty), as Player_SetPanel sets it
+            if (g_menu.offset > 0) {   // the engine's numbers on the page's own list
+                shift.depot = g_menu.depot;
+                shift.offset = g_menu.offset;
             }
+            *index = cell + 1;   // the second row's the engine read as queue slot 100 + c
+        } else if (*index > 0 && *index < 100 && (*index > ROW || g_menu.offset > 0)) {
+            // a key (F1-F12, [ and ]: the unit's place in the list + 1), where the engine reads the army of bar object
+            // 79 + entry, which shows the unit only in the first row of the first page: Player_CanBuild's answer
+            // instead, as the icon's army would be
+            const int place = *index - 1;   // in the factory's list as it is now (UnitList_Find's answer)
+            const short* list = at<short*>(g_menu.depot, 0x9c);
+            uint8_t* vid = list && place < at<int>(g_menu.depot, 0x94) ? vid_by_number(list[place]) : nullptr;
+            if (!vid || !reinterpret_cast<CanBuild_t>(PLAYER_CAN_BUILD)(local_player(player), nullptr, vid)) return;
+            if (FIRST_ICON - 1 + *index >= bar_count(player)) return;
+            uint8_t* read = items[FIRST_ICON - 1 + *index];
+            if (army_of(read) == 2) reinterpret_cast<SetInt_t>(OBJECT_SET_ARMY)(read, nullptr, 3);   // refresh_menu sets it back
         }
-        if (*index > ROW && *index <= 2 * ROW) {
-            uint8_t* icon = items[EXTRA_FIRST_ICON + *index - ROW - 1];
-            const uint32_t army = (at<uint32_t>(icon, 0x28) >> 10) & 3;
-            if (army != 3) return;   // empty slot or the depot cannot build it
-        }
+    }
+    if (shift.depot) {
+        shift.move(shift.offset);
+        g_shift = &shift;
     }
     factory_log_panel(1);   // a build asked for meanwhile is the panel's (factory_log.cpp)
     g_handle_panel_action(player, edx, object, index);
     factory_log_panel(-1);
+    if (shift.depot) {
+        g_shift = nullptr;
+        shift.move(-shift.offset);
+    }
+    // a page turned: the panel made again deleted the object under the pointer, and Frame_Destruct left the menu's
+    // hover empty - Player_HandleInput would take the arrow's click for a click on the map (and drop the factory);
+    // the hover is the new panel's object at that place (the arrow of that side, or the first cell when that way
+    // has no more pages) until Menu_Update finds it again next frame
+    uint8_t*& hover_now = at<uint8_t*>(world(), 0x24c + 0x14);
+    if (turned && list_test())
+        patch::log("factory menu: turned %+d - hover %s, the panel's before %d, panel valid %d, buttons 0x%x", turned,
+                   hover_now ? "an object" : "none", hovered_panel ? 1 : 0, menu_valid(player) ? 1 : 0,
+                   at<uint32_t>(world(), 0x230));
+    if (turned && !hover_now && menu_valid(player) && hovered_panel) {
+        uint8_t* same = g_menu.arrows[turned < 0 ? 0 : 1];
+        hover_now = same ? same : g_menu.cells[0];
+        if (list_test()) patch::log("factory menu: the page's %s stays under the pointer (not a click on the map)",
+                             same ? "arrow" : "first cell");
+    }
     if (queue_entry(player) >= 0) {   // picked now: of the flagman's queue
         if (Picked* p = picked_of(player, true)) p->factory = at<uint8_t*>(player, PLAYER_FLAGMAN);
     } else if (Picked* p = picked_of(player, false)) {
@@ -741,6 +1019,8 @@ using ReleaseLevel_t = void(__fastcall*)(void* player, void* edx);
 ReleaseLevel_t g_release_level = nullptr;
 void __fastcall release_level(void* player, void* edx) {
     drop_entry(player, "the level ends");
+    g_paged_depot = nullptr;   // the next level's factories from their first page
+    g_pages = TypePages();
     g_release_level(player, edx);
 }
 
@@ -759,6 +1039,7 @@ void __fastcall update_state_bar(void* player, void* edx, void* mouse) {
                    at<float>(at<uint8_t*>(player, 0x10), 0x30), at<float>(at<uint8_t*>(player, 0x10), 0x34));
     }
     g_update_state_bar(player, edx, mouse);
+    bar_order_apply(player);   // the unit bar's factories drawn first (bar_order.cpp)
     if (menu_valid(player)) refresh_menu(player);
     match_bar_icons(bar_items(player), bar_count(player));   // the icons' own pictures (army_colours.cpp), where the scripts do not paint them
 }
@@ -768,7 +1049,13 @@ void __fastcall update_state_bar(void* player, void* edx, void* mouse) {
 char** __fastcall mouse_tip_text(void* w, void* edx, char** out) {
     char** text = g_mouse_tip_text(w, edx, out);
     uint8_t* hover = at<uint8_t*>(world(), 0x24c + 0x14);   // World.menu.hover
-    if (!text || !*text || !hover || !menu_valid(g_menu.player)) return text;
+    if (!text || !hover || !menu_valid(g_menu.player)) return text;
+    if (hover == g_menu.arrows[0] || hover == g_menu.arrows[1]) {   // a page arrow of a longer list (582)
+        char* value = const_cast<char*>(ui_text("TipListPages", "More of the list: the arrows, or the wheel over the list"));
+        reinterpret_cast<StringAssign_t>(STRING_ASSIGN)(text, nullptr, &value);
+        return text;
+    }
+    if (!*text) return text;
     for (const Slot& s : g_menu.slots) {
         if (s.icon != hover || (!s.later && !s.limited)) continue;
         const char* name = **text ? *text : ui_unit_name(s.nvid);
@@ -786,13 +1073,22 @@ char** __fastcall mouse_tip_text(void* w, void* edx, char** out) {
 }  // namespace
 
 // A unit's price in a factory - what the factory's panel shows under its icon: its build time in
-// seconds, which the factory takes from the army's money (editor_mission.cpp: the runner's PlanPrice).
+// seconds or a mod's own price (factory_price.cpp), which the factory takes from the army's money (editor_mission.cpp:
+// the runner's PlanPrice).
 int unit_price(int nvid) {
     uint8_t* vid = vid_by_number(nvid);
-    return vid ? reinterpret_cast<BuildTime_t>(VID_GET_BUILD_TIME_SEC)(vid, nullptr) : 0;
+    return vid_price(vid);
 }
 
 bool factory_list_open() { return g_factory_list_open; }
+
+// zoom.cpp, after a frame: notches of a frame whose input had the pointer over the panel of a factory's longer list (582)
+// turn its page at the next input (towards the user on) instead of zooming; true when taken.
+bool factory_list_wheel(int notches) {
+    if (!g_input_over_list || notches == 0) return false;
+    g_wheel_pages -= notches;
+    return true;
+}
 
 // factory_log.cpp: the factory finished the unit of its queue's entry `index` (0-based) and took it out - a picked
 // entry after it moves up with its unit, the picked one itself is no longer picked

@@ -33,6 +33,7 @@
 // own pair. Every other pixel stays as the engine left it (the mask is below the threshold there). The cost is
 // the strips a second time, two render-target switches, a clear and two quads.
 #include "patch.h"
+#include "reg_number.h"
 #include <ddraw.h>
 #include <d3d.h>
 #include <cstdlib>
@@ -103,16 +104,7 @@ void say(const char* what, HRESULT hr) {
 // one shade; absent or "0" = the original's), a DWORD taken too; LOCOFIX_MERGED_SHADOWS overrides it.
 bool read_choice() {
     if (const char* e = std::getenv("LOCOFIX_MERGED_SHADOWS")) return std::atoi(e) != 0;
-    HKEY key;
-    if (RegOpenKeyExA(HKEY_CURRENT_USER, REG_KEY, 0, KEY_QUERY_VALUE, &key) != ERROR_SUCCESS) return false;
-    char text[16] = {};
-    DWORD size = sizeof text - 1, type = 0;
-    const LONG r = RegQueryValueExA(key, "MergedShadows", nullptr, &type, reinterpret_cast<BYTE*>(text), &size);
-    RegCloseKey(key);
-    int value = 0;
-    if (r == ERROR_SUCCESS && type == REG_SZ) value = std::atoi(text);
-    if (r == ERROR_SUCCESS && type == REG_DWORD && size == 4) std::memcpy(&value, text, 4);
-    return value == 1;
+    return reg_number(HKEY_CURRENT_USER, REG_KEY, "MergedShadows").or_default(0) == 1;   // as the page reads it
 }
 
 // Asked at a frame's first shadow; read at most 4 times a second, so a click on the settings page shows at

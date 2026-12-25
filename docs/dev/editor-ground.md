@@ -505,8 +505,8 @@ round-trips every map and image of the game folder.
 test maps with a labelled ground picture of their own made outside the editor, otherwise empty; memory
 is the process's peak private bytes). The engine has no fixed map size - HEAD's size is a float, the
 GRID, the object hash (`ObjectMap_Construct`) and the minimap follow it - and what bounds a map is
-memory: the exe is not large-address-aware (PE characteristics 0x010F), so the game has 2 GB of
-address space, and the ground's picture is loaded whole, two 256 x 256 16-bit textures a tile
+memory: the exe up to v0.2.15-beta.4 is not large-address-aware (PE characteristics 0x010F), so the game has 2 GB
+of address space - 4 GB on 64-bit Windows from the next test version (large-address.md), and the ground's picture is loaded whole, two 256 x 256 16-bit textures a tile
 (`GroundVid_LoadImage`). In play that is about 160 MB + 5.2 bytes a pixel: 4096 x 3072 228 MB,
 8192 x 6144 440 MB, 10240 x 10240 733 MB, 12288 x 12288 954 MB, 16384 x 16384 1553 MB (1917 MB of
 address space - it loads and scrolls, with nothing left for a mission), all at 60 fps, the grounds up
@@ -533,7 +533,8 @@ Save, at Run the level (the run's copy) and in File > Map size. On a fresh map t
 ground tools, track, a factory, Save, a reload, Run the level and back - works up to 5120 x 4096
 (21 MP, 1165 MB at the peak) and Save crashes from 5120 x 4608 (23.6 MP); at 10240 x 10240 the first
 click of a ground tool does. The crash is a C++ exception out of memory (`error.log`: `EXCEPTION!`
-at `KERNELBASE!RaiseException`; the crash log does not write those), raised when the process stands at
+at `KERNELBASE!RaiseException`; the crash log did not write those then - since 444 an unhandled one has the line
+`crash: out of memory (std::bad_alloc) - ...`), raised when the process stands at
 1040 - 1180 MB and asks for one more block as long as the picture, which the 2 GB no longer have in one
 piece. Because `save_map` writes the `.map`, then marks the edits saved, then writes the picture, the
 map is left pointing at its old picture: the painting is lost with the session. **File > New's own
@@ -572,13 +573,26 @@ guarded place (a test build's `LOCOFIX_FAIL`) the editor stayed open, said so, l
 and no temporary file, and the next attempt worked. A save that fails for another reason (a file in use
 or read-only) is said in a box too.
 
+Repeated rounds do not add up (measured 2026-12-22 in the rig on a player's 4096 x 3072 map with
+958 objects, 30 rounds each, a test build that logged the process's memory at every step). Save alone
+stayed at 558 MB private and 877 - 894 MB of the 2 GB address space; Run the level and back at 409 / 748
+MB; zooming out to the whole map and in again at 1074 - 1143 MB used out, with no trend; a mine placed,
+Save, Run, back and a zoom out each round, flat at 1100 - 1200 MB out. With three Paint strokes a round
+the process grew 4.6 MB a round, which is the history's own growth (4.5 MB a round, counted by the
+same build) - it stops at the history's cap (`HISTORY_BYTES`, 256 MB, or 500 steps). What holds the
+peak: the zoomed-out view (its pictures in memory, about 220 MB, and on the graphics card, about 226
+MB, made at the first zoom out and kept), the ground tools' copies of the picture (242 MB while the
+ground is edited, 72 MB after a load until the next stroke) and the history. At round 30 the zoomed-out
+view stood at 1264 MB used with 530 MB the largest free block; the history kept over Run the level
+shares its strokes' pictures (`shared_ptr`), so it is not held twice.
+
 **The save test build.** Compiled with the define `LOCOFIX_SAVE_TEST=1` (MSVC reads extra options from
 the `CL` environment variable, e.g. `CL=-DLOCOFIX_SAVE_TEST=1` and `build_locofix.build(out_dir=...)`;
 `build.py` and `release.py` never set it) LocoFix keeps the old whole-file reader and writer
 (`read_ground_whole`, `ground_vid_whole`) and logs `editor: THE SAVE TEST BUILD` at the start. It
 reads `LOCOFIX_VID_COMPARE=1` (every image written is built the old way too and compared byte for
 byte, every picture read is read the old way too - `vid check:` lines), `LOCOFIX_FAIL=<place>[:<n>],...`
-(the n-th pass of a place fails as an allocation does: prepare, read, stroke, save, write, map, commit -
+(the n-th pass of a place fails as an allocation does: prepare, read, stroke, begin (a stroke's copy of the picture), import (the ground import's own), save, write, map, commit -
 the map's rename after the picture's -, keep, resize, new) and `LOCOFIX_NO_BOUND=1` (the area bound
 lifted), and `c40090` reads and writes every `maps\*\*.vid` both ways. Checked with it: painted rounds
 (ground height, paint, water) at 1024 x 768, 2048 x 1536, 3072 x 2304 and 4096 x 3072, File > New's
@@ -746,11 +760,17 @@ darken) / 256 + brighten, given by the script as `SetVidData(nvid, VID_GAMMA + a
 mission script sets it when the level starts, as `setarmygamma.lgc` does for the units. The editor paints the
 held level at once with the same call the script ends in (`SetVidData` 18-21: the VID's `SetGamma`, vtable slot
 7, for armies 0-3), which also repaints the VIDs sharing its picture (the ring at Vid+0x408); the row names them
-(ALSO CHANGES). The ready colours are worked out from the kind's own picture: the average of its palette's
-colours weighted by how many pixels use them (up to 16 frames sampled; the palette is 32-bit BGRA or 16-bit,
-decoded with the engine's masks), then a gamma per channel that brings that average to DARK STONE 5A5C64, ASH
-8E8E8A, SAND C8A878, RUST 8C4A2C or MOSS 5E6E3E - a fixed gamma for all kinds made the bright ones grey and the
-dark ones black (compared in the rig). OWN... steps a channel by 16 levels; GAME'S takes the kind's
+(ALSO CHANGES). The ready colours are worked out from the kind's own picture: the average of its palette's colours
+weighted by how many pixels use them (every (frames / 16)-th frame sampled - all of up to 31, else 16 to 24; the
+palette is 32-bit BGRA or 16-bit, decoded with the engine's masks), then a gamma per channel that brings that average
+to DARK STONE 5A5C64, ASH 8E8E8A, SAND C8A878, RUST 8C4A2C or MOSS 5E6E3E - a fixed gamma for all kinds made the
+bright ones grey and the dark ones black (compared in the rig). OWN... steps a channel by 4 levels, with Shift by one
+(Shift is the finer step in every panel: the maintainer, 2026-12-22), and a click on its value types one (changes.md
+589; until then 16
+levels a click and nothing typed, so a level between two steps - +56 from +72 - could not be had: now two clicks). The value is what the engine does to the channel on a scale of 256, twice the level: +N adds N,
+-N darkens by N/256 (the script's byte: 255 - level above 0, -level below), -254 .. +254; until 589 a darker
+channel showed the share it keeps ("72 %"). An odd number typed is taken as the even one below it, toward 0, and
+the status line says so. The Track tool's COLOUR row has the same - / + but no typed value. GAME'S takes the kind's
 lines out of the script. A kind is saved in the editor's main block, after the armies' colours, as four
 `SetVidData` calls; a mod's kind by its name (`N/*mod:name*/`, the number given when the game opens the script)
 inside `if( N/*mod:name*/>=0 )`, so a missing mod costs nothing, and the editor writes such a line back as it
@@ -785,6 +805,26 @@ never read by the painting (`SpriteVid_ApplyGamma`, `SpriteVid32_ApplyGamma`, `C
 channels), so a game without the mark paints such a map as before, the light added; the armies' colours and an
 author's own `SetVidData` lines have no mark and are painted to the bit as before. A block written before the mark
 is read the same and written marked at the next save; in the editor it shows marked from the load on.
+The decals in play (changes.md 461). A decal (class 8) is painted into the ground's picture as it is made -
+`Class8`'s constructor calls `GroundVid_BakeObject` of VID 1024, which draws its frame with the palette of that moment
+(`SpriteVid_DrawIntoTile`) - while `Level_Load` reads the map's SPR records, and the script is loaded after them, so
+the block's lines came too late for the decals: from the main menu, a players' campaign, Play the map or a match they
+were in the ground in the game's colours, while the editor, which loads decals as objects (class 0, editor-objects.md),
+showed them coloured in its quick test too. Outside editor mode, as a level loads (`frame_limit.cpp`
+LevelLoad_measured), `kind_colour_level_loading` reads the lines of the map's script's main block (`<map>.lgc`, the name
+`Level_Load` gives `Script_Load`; a mod's kind by its name, none without the mod) and, after the release of the level
+before (`level_types.cpp`, once the types are back as objects.res made them), `kind_colour_level_released` gives the
+decal kinds among them each line's value for its army through the type's `SetGamma`, as `SetVidData` does - from the
+map's own files, the same on every machine, palettes only. Other kinds and an author's own lines outside the block
+are left to the script as before; the next release puts the decals' colours back like any change of a level's.
+Reading the lines (changes.md 487). The editor's `kind_colour_load` and the level-load reader take their calls from
+one reader written by hand, `colour_calls` (and `light_define` for `#define GAMMA1-4`): a script is anyone's text, so
+every number is checked against its type (a kind's up to 2^31 - 1, an army 0-3, a value 32 bits; 0x hex, 0 octal or
+decimal, as `stoul`'s base 0 took them before) and nothing recursive runs over a line. A call that names `VID_GAMMA`
+but cannot be read - a number too big, junk, fields missing, a kind this game does not have - is left out with one
+line in the log (`kind colour: <script> line <n> skipped (<why>): <the line>`); the line's good calls are kept. Left
+out of the block, it is not written at the next save. A GAMMA define the editor cannot read keeps daynight.lgc's
+value in the editor's light; its text is the map's setting, written back as read.
 
 **The time of day** (`editor_vid_colour.cpp` "the held level's light", `editor_edit.cpp` "the time of day"; the
 maintainer's wish of 2026-12-16: "the time should be clicked with buttons in a more visible place and stay as chosen
@@ -827,6 +867,46 @@ is held and put back for every write (`editor.cpp` `write_map_files`: `kind_ligh
 light again after it, whichever way the write ends), and a map nobody changed is written byte for byte as it was.
 Nothing of this runs in play: a level that runs sets its own light from its script. Seen in the test rig
 (changes.md 346).
+
+**The time of day's looks** (`light_looks.cpp`, changes.md 495; the maintainer, 2026-12-22: "it can be fixed, it makes
+sense", and "the objects already standing must follow when the time of day changes - a standing rule for things like the
+lamp"). In play a script swaps some kinds for others by the light: `daynight.lgc`'s `ChangeFonarState` puts the lit
+street lamp 158 (its own colours, its light 583 linked) for every lamp 157 when the light's strength reaches 10000, and
+157 back below it, and at the start every lamp 151 becomes 157 or 158 by the same test. The strength is the script's
+`GetGammaIntensive(GetGamma())`: the squares of the light's three channel bytes added, a darkening byte (below 0x80)
+counted plus, a brightening one minus - the template's evening 0x0000253F is 5338 (unlit), its night 0x00715131 21731
+(lit), `daynight.lgc`'s own 0x272727 4563 and 0x505050 19200. The held level runs no script, so until now the editor
+showed every lamp unlit at night. Now the editor draws such a kind as play shows it at the time of day shown - by drawing
+only. One table, "kind A looks like kind B when the strength `op` N", is read at each level the editor holds from the
+scripts themselves: every `if (GetGammaIntensive(GetGamma()) op N)` and its `else` (the test turned round), each
+`ReplaceUnit(a, b)` of its branch a row (`light looks:` in LocoFix.log lists them). Read: `maps\script\daynight.lgc` when
+the map's script includes the game's day and night (`header.lgc`, as every map the editor writes and every mission do; a
+map whose script is the author's own without it shows its lamps as they stand, and the log says so), the map's own
+script, and every mod's scripts as the game prepared them (`mods\.merged\scripts\<id>\`). Over the 20 missions, the
+shipped maps and the example mods only `daynight.lgc` swaps by the light: 158 -> 157 below 10000, 157 -> 158 and
+151 -> 158 at it or above, 151 -> 157 below; every other `ReplaceUnit` is a mission's event (l04's and l18's corkscrews
+142 -> 147, the crusher drums 143 -> 139, the template's and wholes.lgc's 142 -> 147), and `night-lamps` swaps by
+`SetDayNightGamma_mode` (the time's index), which is not this table's - the editor shows its lamps unlit at every time,
+as before. An argument is read as a number, or as a name the same file sets to one (`#define NAME 158`, `NAME = 158;`,
+`NAME = GetModVid("lamp_lit");` - a mod's own name, which the game's preparation makes `<id>:lamp_lit`); a ReplaceUnit in
+such a branch whose arguments are none of these is left out and named in the log ("... not read"), and the editor draws
+those objects as they stand.
+How it is drawn: `World_DrawLayer`'s call of an object's `Draw` (0x41fb34) is made by LocoFix, the object's VID pointer
+(+0x1c) set to the look's for that call alone and put back after it, so the map, a save, the history, Run the level's
+copy, copy and paste, the panel and the status line see the object's own kind - a lamp placed at night is VID 157 in the
+saved map, which is then byte for byte the same as the editor's before this (but the objects' ids, which are addresses of
+memory, as in any two runs). The test is made at every draw from the light shown at that moment (`kind_light_value`),
+nothing is kept per object, so whatever changes the time of day - the plate at the top right, Mission settings, a map
+loaded, undo and redo of the change - shows in the next frame. A look is taken only when the two kinds are drawn the same
+way (the same class and as many frames: 151, 157 and 158 are one picture, `vid\151.vid`); otherwise the object is drawn
+as it is. What the look links and the kind does not (158's light 583) is drawn at the object's place with layer 8, the
+lights' layer (Graphics_DrawScene's call of it, 0x40f57d), so it brightens the ground and what stands in front of it as
+the light object of a lamp in play does. The placing preview draws the kind placed in the same look. What stays the
+object's own: its box and so the selection frame and what a click hits (the lamps' pictures are one, so they are the same
+there), the minimap's dot (fixed colours by kind and army), the palette's icon (an interface picture in its own colours,
+the same at every time, as every kind's). Not in play nor while the level runs: there the script swaps the objects
+themselves. With rain on, play takes the rain's light (`RAIN_GAMMA1-4`); the editor shows the time's light without rain,
+and so its lamps.
 
 **On the track** (`editor_edit.cpp`, the section of the same name). The authors put these on the
 track (measured over the 20 missions): every factory (VID 102) at the dead end of a straight spur,
@@ -890,11 +970,12 @@ leaves it alone: a leftover the map maker deletes with one click is the mild fai
 erased by a building's move must not happen (the tools are permissive). A building's line is only the editor
 line equal to the line the editor's own rule makes for it where it stands (`lines_of` / `rule_line_index`:
 `building_line`, `same_line` within 2 px); one line is at most one building's (the rule line of two buildings
-is neither's). Any other line - drawn with the Push line tool, a post's own (L), a mission's of the authors'
-length, the building's own after the player turned it with R or laid track on past the factory's dead end, the
-neighbour's line a pasted copy stands on - is the map maker's: no move, turn or deletion of a building takes or
-erases it, and a building without its rule line makes a new one at its next move and takes nothing (so after
-such changes the old line and its lights stay as a leftover). A building's posts (`post_owners`) are found only
+is the first's by place, 647). Any other line - drawn with the Push line tool, a post's own (L), a mission's of
+the authors' length, the building's own after the player turned it with R or laid track on past the factory's
+dead end, the neighbour's line a pasted copy stands on - is the map maker's: no turn or deletion of a building
+takes or erases it, and a building without its rule line makes a new one at its next move (so after such changes
+the old line and its lights stayed as a leftover; since 647 a move takes the building's own line through it with
+its lights when the building leaves it, editor-mission.md). A building's posts (`post_owners`) are found only
 at that line's places (`line_posts`: red at its end, green at a begin that is joined on): at each place the
 nearest post within 90 px (192 of the missions' 196 posts are within 90 px of a line's end) of its colour,
 facing the same trains (direction within one step), beside that line's track (its rail point, `post_dot`, on
@@ -1099,6 +1180,71 @@ tool's list, DECORATIONS (`panel_choose_group` with `GroupDecals`, `g_strip_deca
 objects palette is opened. Names: the game's `[Units]` one where it has it, else ours (`Obj<nvid>` in
 English and Polish; the other packs show the list's English). The list down the left shows 12 groups at a
 time and scrolls ("The palette's window" below; until 2026-11-30 its rows came closer to fit, `group_dy`).
+
+**The palette's favourites** (`editor_panel.cpp` "the palette's favourites", `editor_edit.cpp` `favourite_key`;
+2026-12-22, change 492; GitHub issue #9 "a hotbar of user-selected objects, maybe 9"). Designed before it was built;
+what the design weighed is kept below each point.
+- *Keys.* The digits alone pick the bar's entries, and so do Ctrl and Shift with them (WM_KEYDOWN `'0'..'9'` ->
+  `choose_entry`, whatever is held; Ctrl+0 is the zoom's reset, checked first). Alt+digit comes as WM_SYSKEYDOWN,
+  which the editor handed on until then (only Alt alone was its: the pipettes' Alt+click), so Windows beeped and
+  nothing happened - no tool and no menu (its letters are not digits) used it. So **Alt+1 ... Alt+9 picks favourite
+  1 ... 9** from any tool and over an open panel (`edit_message` asks `favourite_key` before the panels), as a click
+  on it in the palette does (`palette_pick`: an open palette closes, the bar's entry becomes All objects or Vehicles
+  as the object is). Its WM_SYSCHAR is eaten (no beep). The digits of the row above the letters only: Alt with the
+  keypad's digits types a character by its code. Alt+0 stays free. While a number input of change 479 is open
+  (`editor_rows.cpp`), Alt+digit and Alt+Shift+digit do nothing: the input keeps its focus and its typed text, nothing
+  is picked or filled, and the player ends the input with Enter or Esc first - a typed number thrown away without a
+  word would be the worse surprise, and every text field waits so (2026-12-22; the first build left the input and
+  picked the favourite). The palette's search is no such input: Alt+digit picks there as a click would, and the pick clears the
+  search as every pick does. The same wait, for the same reason, wherever a text is typed or a step is half made
+  (`favourite_key`; the keys taken, nothing picked or filled; in the tests' log "edit: Alt+n waits - why"): the Help's
+  search on its contents page, a line or the search of Mission settings (a train's name, a trigger's message), a
+  stroke or drag held (a move, a select box, a brush: it ends as one step when the button is let go), a point or a
+  target being picked on the map (Esc or the click ends it) - a pick there would change the tool under it. The
+  questions ("Save the changes?") and the name, map size and file windows are dialogs of their own, which these keys
+  never reach. The Track tool's line and a push line under way end as at a tool's key: their rails are steps already.
+  The tests send WM_KEYDOWN with Alt held (`K18` first): taken the same way; their key sent without a character
+  following, the digit's WM_KEYUP / WM_SYSKEYUP ends the wait for one (the next character is typed as usual).
+- *Filling.* A right click on an object of the palette puts it in the first empty place, or takes it out when it is
+  a favourite (a greyed place too); all nine taken, the status line says how to replace one. Alt+Shift+digit puts in
+  that place the palette's object under the mouse while the palette is open, else the strip's under the mouse, else
+  the one placed now (the bar's entry's). An object stands in one place: put in another, its old place empties. The
+  order is the map maker's: nine fixed places, an empty one stays empty.
+- *Shown.* FAVOURITES (`GroupFavourites`, six packs) is the first group of both lists, All objects and Vehicles - one
+  list of nine for cars and objects; a palette opened the first time starts on the group after it, as before. Its
+  page shows the nine places in their cells, each with its digit at the top left: an object's icon, an empty
+  place's faint frame, a greyed square with ? for a key that finds no object; the name under the icons says the
+  place's state, an object that is a favourite has "Alt+n" after its VID, and its digit on its icon in every group.
+  Chosen, the strip above the bar shows the nine the same way (an empty or greyed place's tip says what it is and how
+  to fill it; a click on it says it in the status line); [ and ] step over the empty and greyed places, and do
+  nothing when no place holds an object (`edit_pick_object` refuses a VID <= 0 for every caller: the first build's
+  ] landed on an empty place and picked "VID -1", after which a click on the map opened the palette). The Vehicles
+  strip lists every car in its group, not the favourites. Picked for a train (the Vehicles palette from the Arrivals
+  or a factory's panel), a favourite that is no car is refused.
+- *Kept per game folder, between sessions.* Not the registry: `SOFTWARE\Gromada\Locoland` is one key for every
+  game folder. Not `editor\`: build.py's `OWNED_DIRS` - the build's own, written whole and cleaned by every update.
+  Not Locoland.cfg: the exe's file, which an update replaces while it is one we shipped and else merges by its
+  keys (`merge_player_settings`). The file is **`editor_favourites.txt` in the game folder's root**, written by
+  the editor at each change (`.part` first, then moved over the old one). A folder that cannot be written (read-only,
+  the disk full): the status line says the change holds only until the game closes and that the log says why; the
+  file keeps what it had. Checked in the tools (2026-12-22):
+  build.py's `clean_up` removes only what the last install's record lists in a pack or map it wrote, OBSOLETE,
+  DEV_FILES, `editor\` / `lang\`, help pages of `maps\` it did not write, the editor's scratch and the files an older
+  build copied from the Steam folder - a root file the game wrote is none of them, so an update (and Setup over an
+  install, its repair) leaves it; installer.py's `players_files` counts every file the record does not list as the
+  player's, so Uninstall keeps it with "keep" and removes it with the rest otherwise. The maps folder's design
+  (maps-folders.md, changes 501 / 504 / 505) gives the players' maps `maps\custom_maps\` and no folder for settings,
+  so the root it is, as Locoland.cfg and `OpenLocoland.json` are.
+- *The file.* Text, CRLF, one line a place, tab-separated, a first line naming the format:
+  `# OpenLocoland editor favourites 1`, a comment line, then `<place 1-9>	<key>	<army or ->`. The key: `vid:<nvid>`
+  for the game's objects; `mod:<mod>:<type>` for a mod's (`mods_id`: its number changes between merges, the mod's
+  name for its type stays); either with `:kind:<look>` after it for a kind of one VID (change 485: the kind's first
+  look). A kind whose looks no longer apply finds its VID's row. A key the editor does not know is kept as it is and
+  written back, its place shown greyed - so a newer key is not lost to an older game. The army is `-` (the palette's
+  ARMY choice decides, as for every pick); the field is there for later.
+- *A mod not loaded.* A `mod:` key whose mod is not in use (`mods_number` -1): its place is greyed with the mod's
+  folder and type in its tip and under the icons; Alt+digit there says so in the status line and picks nothing; the
+  line stays in the file.
 
 **The palette's window** (`editor_panel.cpp` `draw_palette`; the maintainer's request of 2026-11-30: nothing
 cut off in any language, the list scrolls, the search field, the list and the options clearly seen). The
@@ -1394,15 +1540,16 @@ in the game on POLIGON: a flagpole, each flag placed (770, 771 ours, 772, 773 ne
 on its own pole but 772), 771 onto a new station (its ridge, red), 773 onto the first pole replacing its
 flag; and again with Shift for the slot (below, "checked again").
 The explosive mine (86) snaps to the
-rail point nearest within 40 px - and only there: in play `F086_0` closes the rail point nearest to it
-(`SetSemaphore` takes the nearest one however far), so a mine away from the track would close some
-other track; Shift does not free it -, is placed **unarmed** (behave 0, as `F086_14` makes a mine born
+rail point nearest within 40 px - and only there: in play the original's `F086_0` closed the rail point nearest to it
+(`SetSemaphore` takes the nearest one however far), and `F086_DESTROY` still opens it, so a mine away from the
+track would act on some other track; Shift does not free it -, is placed **unarmed** (behave 0, as `F086_14` makes a mine born
 in play; the map's mines are made so when the level is held, "mines unarmed until the level runs" in
 `LocoFix.log`): a placed mine copied the behave of l12's (1, `BEH_AGGRESSIVE`, the palette's state
 too), and armed from the start `F086_0` never closed its point - the test command `D` showed its rail
 point with no semaphore in Run the level (no birth handler runs in editor mode), and its own army's
-trains would drive onto it; now the point and its neighbour have `sem 4` + army a moment after the
-level runs. It is placed in the army of the palette's row and is marked with its
+trains would drive onto it; then the point and its neighbour had `sem 4` + army a moment after the
+level ran. (Since changes.md 463 a mine closes no point - its own army's trains drive over it safely - so the
+unarmed placing only keeps the mine from going off before the level runs.) It is placed in the army of the palette's row and is marked with its
 army by the editor (`draw_mines`: a square in the army's colour and MINE: ENEMY; the engine hides a
 mine of another army than the player's, also on the held level, so the editor draws its sprite, and
 `pick` takes it although its VID has the flag 0x800 - "select", editor-objects.md); the authors' marker (89) is marked MINE
@@ -1775,7 +1922,8 @@ the activity are apart:
   selected cars, or with Ctrl their trains). Behave is saved with the object, so a map keeps it as the game does.
 - The car's panel: SETS: THE WHOLE TRAIN / THIS CAR (`g_state_one_car`, for the rows under it), ACTIVITY: ACTIVE /
   PASSIVE (the game's word, strings.ini 459; for the whole train it sets the locomotive's bit too), LIFE: - n % + in
-  steps of 10 % and AMMO: - n OF m + a shell at a time (a car whose gun has no limit, 999999, or no gun: no row). A
+  steps of 10 % (Shift: 1 %, changes.md 430; the percent the author set is shown, `unit_state::life`) and AMMO: - n OF m + a shell at a time (a car whose gun has no limit, 999999, or no gun: no row);
+  both numbers can be typed too (editor-mission.md "A number typed into a row", changes.md 479: `set_life`, `set_ammo`). A
   fort, a tower and the other armed buildings keep IT FIRES: the game has no activity switch for them.
 - The life and the shells are kept by a command at the bottom of the car's own stack, `{171, life % or -1, shells or
   -1, "Stat"}` (`ACT_UNIT_STATE`, `CommandList_PushBottom` 0x438790), which `Level_Save` saves with the object's other
@@ -1856,6 +2004,89 @@ cursor between the two), on the junction (laid through it into the loop), with i
 end of the factory spur (refused: a dead end) and in the spur's middle (laid); a car placed between the
 two tracks, nearer the upper one (on it, alone) and nearer the lower one (on it, coupled 38 px along the
 rails).
+
+**At a dead end** (2026-12-22, 484). A dead end's last rail point lies half a link inside the rail's drawn end:
+17.75 px on a level track, 12.5 px up the screen on an upright one (18.75 in the links' measure, where y counts
+1.5 times). Engine_PutOnRails stood a car put at the end with its end on that last point, so its outer end stayed
+17.5 px (level), 12 px (upright) or about 21 px (diagonal) short of the drawn end - and, aimed a little inside on
+the far side of the last link's middle, the same call stood it nearer (its inner end on the point before, its outer
+end 12.5 px past the last point; the stone VID 351 past the drawn end): "at a track's end they can only be put
+too far away", and sometimes not. Now, within a dead end's reach - the car's middle aimed nearer the end than
+where the engine's placing stands it - a placed car and a dragged single car (`end_place`, `put_at_end`) has its
+middle follow the cursor along the last
+link, out to where its outer end stands at the drawn end (`END_OVER`, half the last link past the last point) and
+no farther: nothing hangs past the rail. The car's half length is its `Weapon.length` / 2 (24 for every car, the
+stone 31.5). The two rail positions are written whole (the log line "VID ... at the dead end ..."). `Train_Update`
+moves a front toward its link's other point (the distance grows) and takes one past a point of one link as arrived
+(put back to the point, speed 0, a move's or patrol's order ended), so only a car's rear can stand past the last
+point. So the front is always the inner end, going in from the last point (from the point before along the next
+link when the inner end lies behind it). The rear counts from a point on the car's front side along a link toward
+its back (`train_fold.cpp`): from the point before toward the last point, its distance past the link's length -
+`Engine_UpdateRear` lays it so again each frame (its third branch, the second when the front is on the point
+before) and Engine_UpdatePosition runs the line on past the point. A car that looks out to the end gets the "stands
+backwards" bit, as `Train_Reverse` gives it, and the load sets the bit again from its direction. In the rig a front
+written past the point either never drove away (a patrol ended at once) or, a rear counted from the last point, was
+laid folded by the second branch and put back on the last point by the fold fix at the level's start. `RailPos_Save` / `RailPos_Load` keep the distance as
+it is (`<< 16`, `>> 16` signed), so the place saves and loads unchanged. A car coupled at the end, a
+car where another stands, and every place elsewhere on the track take the engine's placing as before; a drop
+past the drawn end is refused as before ("no track where the car was dropped"). `lay_problem` measures the ends
+out to `END_OVER` too, so a coupling or drag that leaves a car at most half a link past the last point is laid,
+not refused.
+
+A train of several (`settle_at_end`): the engine lays a train from its first car - each frame `Train_MoveCars`
+puts every following car's front on the rear of the car in front and `Engine_UpdateRear` lays its rear a car's
+length behind - so only the first car's front is the train's own, and that front cannot pass the last point. A train
+stands at a dead end with its LAST car there, that car's rear past the last point out to the drawn end (for a car
+with a car in front `train_fold.cpp` lays a rear past a buffer stop on the line of its link), the others in front of
+it at their spacing. A train the editor laid with its outer end at the last point - a drag, a car placed and
+coupled, C, R, a paste onto the track; every operation's `commit_cars`, and `move_train` itself so that the drag's
+picture shows it - is moved out to the drawn end: when its first car is the one at the end the chain is turned
+(`Train_Reverse` alone: every car keeps its look, as a train the game turns round, and the train's order goes to the
+new first car), then the first car's front goes back along the rails by the distance missing (`front_back`) - or on
+(`front_on`) when the outer end lies past the drawn end, as a car laid behind another placed a little out does on a
+diagonal (81 along a last link of 51, the drawn end at 76) - and every car is laid again from it as `Train_MoveCars`
+lays a standing train (each rear by `Engine_UpdateRear`). On a link that is not level the rears come a link unit or
+two off the distance moved (a paste at an upright end: 36 -> 57 for 55), so the move is repeated, at most twice, by
+what is still missing. The result is checked (`lay_problem`); with a problem the train is put back as the engine laid
+it. A train dropped with its outer car on a dead end's last link nearer the end than the engine lays a car whole (its
+two ends would both be counted from the last point - folded, and refused as "too short") is laid first with that
+car's outer end on the last point, then moved out the same way, so the drag's picture shows it at the end. A train
+standing at both ends of a stub it fills is left as it is, and one too long for the track there is refused as before
+("the track from there is too short for the train (a dead end)"). A block moved, turned or mirrored with its rails,
+and a paste with rails, keep each car's ends as they were (`put_car_ends` lets an end's distance run to the drawn end
+on a link to a dead end).
+
+A car Engine_PutOnRails stands folded - its two ends closer than `CAR_FOLDED`, which happened with R before
+placing at the west end of a level track: direction 128 asked, the car stood across its track (a map maker's
+picture, 2026-12-22) - no longer counts as on the spot (`keep_on_spot`): at a dead end it goes to the end place
+facing the way of the track nearer the direction asked, elsewhere it is put again and, still folded, not placed.
+
+Checked in the rig on a test map with eight dead ends (level, upright, two diagonals): placed with the cursor at
+the drawn end, 20 px beyond, 10-45 px inside, after R, for VID 5, 30 and 351 - the outer end 0-1.5 px short of the
+drawn end, none past it; a single car dragged to the end, short of it and 60 px past it (left where it was, as
+before); saved, loaded at the same places, and played: a locomotive at each end driven away on a patrol and back, a
+car coupled behind one at the end staying coupled; the missions l15 and l20 loaded and saved again with every
+object's data the same as the build before gives. Trains of two (a locomotive and a gun car, either at the end) at all
+eight ends, placed, dragged by either end car, pasted onto the track, turned with R, uncoupled and coupled with C:
+the outer end at the drawn end, the other car coupled at its spacing; an eight-car train built at a diagonal end
+kept there as each car was added, and dropped at a level end too short for it refused; undone and redone, the map
+saved the same as before the undo; saved and played, every train held its place at the level's start and drove its
+patrol away and back coupled - except at the bottom end of the upright track, inside a push line of the test map.
+With the test map's push lines taken out of its level script, single locomotives and trains of two (either car at
+the end) held and drove away and back at all eight ends; with only that one line back, only the bottom end's
+locomotive stood still (and the top end's drove down into the line and stayed there), on the build before as well.
+
+There every car - our end place, a train, the stone, a mod car 80 long, and the build before's own placing - was
+moved in 12 px within the first two seconds of play, its outer end on the last point, and a locomotive there then
+ended every order at once. That was the test map, not the game: it was made from the sandbox and kept its six push
+lines, which the editor writes into the level script as `SetPushLine` calls (`PUSH_LINES 0` in the script, the
+probe's first try at taking them out, does not touch those calls), and one of them runs from the middle of the
+upright track down to its bottom end. `Train_Update` turns a train whose front faces against a push line
+(`pushLink` of the point ahead is the link back) round with speed 0; turned, its front is on a pushing link
+(`pushFlag`), so the train is marked `pushed`, creeps at 0.035 (`Engine_Accelerate`) to the line's end - here the
+dead end's last point, where it is put back - and starts none of its orders while pushed. A locomotive placed at
+the top end drove down into the line and never came back up for the same reason. A train placed inside a push
+line facing against it is so at any track.
 
 Checked in the game in Polish and English: a player's train of a locomotive and two gun cars
 placed and coupled, uncoupled and coupled again, undone and redone; an enemy train (locomotive and
@@ -2196,7 +2427,12 @@ picture and the GRID under the brush to the bed (the level - 25, the shore slopi
 adds the kind's tiles where missing on the 128 grid at the map's level of that kind, and when the
 stroke ends scatters its generators (water circles 504 and noise 510, swamp bubbles 206 and circles
 337, lava eruptions 441) as far apart as the missions have them and grows one region turning
-explosions there into splashes on water or lava. Dragging one kind over another replaces it in a 128 px
+explosions there into splashes on water or lava. The brush's row EFFECTS (`g_water_effects`, change 659; kept while
+the editor runs, never saved) leaves the generators out: OFF lays the tiles, the bed and the splash region alone, ON
+(the default) as before; the stroke takes the row's value at its start (`GroundStroke::effects`) and the status line
+ends with " - no effects" while it is OFF. Generators already on the map are left alone either way (the eraser takes
+them with their water, by its rule below; one alone is a pickable mark, Del). RECTANGLE and THE WHOLE MAP lay no
+generators at all (the missions' sheets have none), so the row is shown with the brush only, beside BED. Dragging one kind over another replaces it in a 128 px
 square only once its brush has gone over all of the other kind's water there (that square's tiles and generators
 of the other kind go, a kind left without tiles loses its splash region); until then the other water stays as it
 is and the new kind lays no tile in that square (it is held; the stroke's generators stand over its own tiles
@@ -2507,6 +2743,116 @@ cursor waiting. ground_fuzz.py's `damage` step (`--relief`) puts the four kinds 
 `O<kind>` step (`ground_test_damage`) and checks the button in the game: nothing off after it, a second click finding
 nothing, one undo giving the damaged picture back.
 
+**Import and export of the ground** (changes.md 506; GitHub issue #16, paulevs: "User creates two maps of the terrain
+(albedo map and height map) - Map editor allows to import it and replace default terrain"). Designed first (the
+maintainer's answers taken in: the help page 64, the dialog remembering its last files and values while the editor
+runs, a 16-bit picture without a mark at 164 grey a level with its lowest and highest level said before OK), then built
+in `editor_ground_io.cpp` (the pictures, the dialogs), `editor_ground.cpp` (`ground_import`, `ground_export_colour`) and
+`editor_edit.cpp` (`edit_import_ground`: the GRID, the objects, the step).
+
+- *Where.* The Menu panel (the editor's File menu) has a row **GROUND PICTURES**, which asks IMPORT GROUND... or EXPORT
+  GROUND... (the panel's two columns hold nine rows each: a tenth would not fit, so one row with a small box rather than
+  two rows), and File > New's ground list has **FROM PICTURES**, which opens the import's dialog for a new map. The
+  dialog: the colour picture and the height picture (each a file field with BROWSE), the view (FROM ABOVE / AS SEEN,
+  below), **LEVEL 0 AT GREY** and **GREY A LEVEL** (below), and a note that says before OK what the import will do: both
+  pictures' sizes, kinds and bit depths, the levels the height picture gives (lowest, highest, how many cells are held to
+  0-400), the track's rule, the cost of its step of the history - or why it is refused. A picture chosen fills the view
+  from its mark and the two values from its mark or the defaults, so they are always in sight. The files and the values
+  are remembered while the editor runs (not in the map). Nothing is restricted after an import: it is an edit like a
+  Ground height stroke and a Paint stroke at once, and every tool works on its result as on any ground.
+- *The pictures.* Read with Windows' WIC, as the Paint tool's own textures are (`decode_picture`), so what comes for free
+  is what Windows decodes: PNG, BMP, JPEG, GIF, TIFF, ICO, JPEG XR (and DDS, HEIF, WebP where Windows has their codecs);
+  the export writes PNG. A picture is another person's file: its size and format are read from its header before any
+  pixel, and it is refused with the reason - never a crash, never a stretch - when it is not there, is over 128 MB on disk
+  (a 16-bit RGB TIFF of 4096 x 3072 is 75 MB), is not a picture Windows reads, holds floating-point values (WIC's
+  conversion of those to integers applies a gamma: the note asks for 16-bit grey instead), or its size does not fit
+  (below: a PNG claiming 60000 x 60000 px is refused on its header). Windows' PNG, JPEG and GIF readers give the rows of a
+  file cut short without an error (nothing where its data ends - measured), so those three are checked whole first: a
+  PNG's chunks walked to its IEND (their heads read through a window of 1 MB, so a file of tiny chunks costs a read a MB,
+  not one a chunk: 2,000,000 empty chunks in 31 ms, tested), a JPEG's end marker in its last 4 KB, a GIF's blocks walked to its trailer; BMP and TIFF
+  readers say so themselves. Pixels are read a band of 64 rows at a time (`CopyPixels` with a rectangle). Out of memory
+  is caught and said.
+- *The colour picture* goes through the editor's own conversion: 8 bits a channel (WIC's 32bppBGRA, whatever the file
+  holds: 16 bits a channel, a palette, CMYK) to the ground's R5G6B5 rounded as `decode_picture` rounds
+  (`(v x 31 + 127) / 255`), and the export widens R5G6B5 to 8 bits by repeating the top bits, as `map_tool.py` does
+  (`rgb565_image`) - so a picture exported and imported again is the same pixels (all 65536 values, tested). A PNG's
+  transparency is the Paint tool's: a transparent pixel keeps the colour under it, a half transparent one blends by its
+  alpha. What does not apply to it: the decals are objects (in play the engine bakes them over the ground at the load,
+  changes.md 461, whatever the picture is); a kind's colour paints sprites, not the ground; the time of day's light is
+  the engine's, laid over the whole picture in play and by the editor's TIME OF DAY - the picture holds the day's colours,
+  as the editor's painting does. The editor's baked shadows (the Select tool's INTO THE GROUND) are baked again over the
+  new picture at the step's end, as after any stroke - and the export takes them out of its pixels, so a map with baked
+  objects comes back without them twice.
+- *The view.* The ground's picture is in screen coordinates (a ground point x, y at level z is the pixel x, y - z) and lit
+  by the relief's slopes; a modder's albedo is seen from above and unlit. FROM ABOVE (the default for a picture without
+  the export's mark): the pixel x, y is the colour of the ground point x, y; the picture is drawn as "The relief" draws
+  (each pixel the first ground point that reaches it, front to back) and lit by the slope as the relief lights
+  (`ground_lit`, the sun's light), and its depth is 1026 + 8 the level of the point it shows. AS SEEN: the pixel is the
+  picture's own pixel, as the export writes it, and only its depth is made from the ground it shows. A pixel no ground
+  reaches (the picture's top rows over high ground) takes the picture's colour and the depth of the nearest one reached
+  in its column. The land (the ground's own colours, which the relief draws moved ground from) becomes the pixels as
+  shown and its GRID and light the new GRID - as a map just read has them -, the textures painted none, the Water tool's
+  bits cleared, and the picture's light the sun's (`g_light_lit`): a later Ground height stroke draws the imported
+  ground as it draws the editor's own.
+- *The height picture* gives the GRID: either the map's size in px (each cell, 8 x 8 px, the mean of its 64 pixels) or
+  the GRID's size (a pixel a cell); any other size is refused with both sizes named. Its grey is read in its own depth
+  (8-bit 0-255; a deeper one 0-65535; a colour or paletted picture as the grey WIC makes of it, which the note says), and
+  level = round((grey - LEVEL 0 AT GREY) / GREY A LEVEL), held to 0-400 (the Ground height tool's range; the cells held
+  are counted in the note, never silently). The defaults: the export's own mark when the PNG has it (a tEXt entry
+  `OpenLocoland ground`: `view=` on the colour picture, `zero=` and `step=` on the height picture), else 0 and 1 for an
+  8-bit picture (a grey a level) and 0 and 164 for a deeper one (its whole range to 0-399). The export writes a 16-bit grey
+  PNG of the map's size, each cell's level in its 8 x 8 px, grey = 64 a level from 0, with the mark: the cells come back
+  the same. The rows past the GRID's last row (the band, "The map's frame"), which the pictures do not hold, move with
+  it: each cell by as much as the last row's cell of its column moved - their shape is kept, an export imported again
+  changes none of them (at first they were set to the last row's levels, and a round trip on mission 1 changed its 2,809
+  cells of them), and new ground meets them without a step.
+- *A new map* (File > New, FROM PICTURES): the map's size is the colour picture's - a side 512-4096 in steps of 256 and
+  at most 4096 x 3072 as a whole (File > New's bound), else refused with the rule -, the map made as an empty map of grass
+  is, then the import done on it once it is held (`ground_import_after_load`), with no step of the history (there is
+  nothing before it).
+- *An open map*: the colour picture must be the size of the map's picture (the export's), the height picture as above. One
+  step of the history: every cell of the GRID changed (as a Ground height stroke records them), the picture's whole
+  rectangle with the land (as a Paint stroke records it), the land's GRID and light, the Water tool's bits and the light's
+  kind (`PaintPatch::whole`, given back by `ground_apply`), and the objects moved. The objects, rails and regions stay
+  where they are; what stands on the ground follows it as after a Ground height stroke (`stroke_objects_follow`, taken out
+  of `end_height_stroke` for both); the track's cells keep their level unless the Ground height tool's TRACK is COVERED -
+  the note says so -, and the picture is put down under the rails (`rails_out_of_ground`), as after a stroke; the
+  waters' model is built again. Its cost: about 17 bytes a pixel of the picture for the step, about 210 MB on the largest
+  4096 x 3072 (measured in the test rig: 193 MB, the import 0.9 s, the address space 916 to 1108 MB; a new map of that
+  size FROM PICTURES 1.9 s, 870 to 1113 MB; its export 0.4 s), which the history's 256 MB holds as one step (older steps go, as `trim_history` drops them). Blocks of the
+  step's size are allocated (and freed) before anything changes; without the memory the dialog asks whether to import
+  without a step of the history - it cannot be undone, the steps before it go. The objects, the GRID's changes and the
+  stroke's copy of the picture (about 6 bytes a pixel, 75 MB on the largest) are taken before the picture changes, in
+  one try: out of memory there the GRID goes back and it is said ("not enough memory to import the ground - nothing
+  changed"; tested with LOCOFIX_FAIL=begin, the allocation of that copy made to fail). A step the history could not keep
+  in the end (no memory for the patch) is said as "it cannot be undone", not with Ctrl+Z. LocoFix.log's line of the import
+  gives the address space before, at most during (marked at its stages: the step tried, the stroke begun, both lands held,
+  the patch made, the step kept) and after. Measured on the largest map (4096 x 3072, test laptop 1, 2026-12-22): a new map
+  FROM PICTURES 898 / 1127 / 1124 MB, an import with its step 917 / 1112 / 1112 MB, a second one right after it 1109 /
+  1304 / 1112 MB (the history then drops the first step for memory) - under the 2 GB a process without the large-address
+  flag has, as the highest of those stages (not a peak sampled throughout). A picture too big to paint
+  (`ground_too_big`) is refused as the ground tools refuse it.
+- *Export ground* writes `<name>_ground.png` (AS SEEN: the picture as it is, its baked shadows out; FROM ABOVE: each
+  ground point's own colour - the land with its light taken out; a point hidden behind ground in front takes that
+  ground's colour, the named loss of that view) and `<name>_height.png` (above) next to it, through a temporary file put in
+  place at the end. When either file is there already the dialog asks once, both named, whether to replace both - for a
+  name typed and one chosen by Browse alike (Browse's own question is off for it): the import's pictures follow the same
+  `_ground` / `_height` names, and an export under them would replace a modder's own pictures. The round trip - export AS SEEN, import AS SEEN - gives the same pixels and the same GRID; the depth is
+  made from the GRID, so on a mission's picture its own relief (depth the GRID does not hold, "REPAIR MAP") comes back as
+  the GRID's - the other named loss. FROM ABOVE and back is within a step of each channel where the light brightened it
+  (the light's rounding; a brightened channel at its top stays there).
+- *The saved map is an ordinary map*: the `.map` with its GRID and an image of its own (`<map>.vid`, written as every
+  painted map's), nothing new beside it, so an older version opens it.
+- *What map_tool.py shares*: its `ground.png` / `height.png` are the picture and its depth (the D16 texture, 1026 + 8 a
+  level) - the engine's layout, not a modder's height map, so the editor does not read its `height.png`; the colour
+  conversion and the depth's rule are the same, and `map_tool.py` gets nothing new.
+- *Proven without the game*: `tools\test_ground_io.py` builds `tools\test_ground_io.cpp` with the file's own code and
+  runs it on pictures it writes and on pictures of other tools (Pillow's 16-, 8- and 1-bit and paletted grey, a colour
+  picture as the height, floating-point TIFF, BMP, GIF, RGBA PNG, 16 bits a channel, CMYK JPEG, TIFF; a JPEG of Windows'
+  own GDI+): the export's PNGs read back exactly, the height rule, and every bad file refused with its reason. The game's
+  own proofs (an import on a map with track and objects, its undo, save and load, Run the level, the largest map's time
+  and memory, a picture of another tool end to end with its relief in a screenshot) are in changes.md 506.
+
 **Region**: drag its rectangle; it is picked at its dashed frame (inside it the
 objects under it are), its panel sets the size, the explosions (as they are, on water, on lava), the
 fog (none or the missions' mist, dust, haze, glow, set around its level), over the region or the
@@ -2539,7 +2885,17 @@ depth 58-182 under the region; l18's 70-120 on ground at 563-579; l13's 7-20 on 
 it, less than 25 above it, of the second - the missions' explosions 308 / 309 become the splashes 338
 (water) or 528 (lava) -, and with flag 8 anywhere on the map; a creature (`Creature_Construct`,
 `Creature_Move`: the underwater dragon 250, the fish 418, the golem 409) remembers the region it starts
-in (`World_FindRegionAt`) and keeps to it - l11's and l17's dragons stand in theirs. The missions' 118
+in (`World_FindRegionAt`) and keeps to it - l11's and l17's dragons stand in theirs. So does a civil
+robot (`CivRobot_Construct` is a creature's; `CivRobot_Move` 0x437410 has the same rule, and its stroll,
+`CivRobot_FindNearestObject` 0x437320, takes only a house standing in a region of the same VID - l03's two
+robots, army 2, in their 751 of 270 x 71 at 702,1294). The rule, read in both moves: the region is found
+at the walker's first move (creature flag 1), a step whose end lies outside it is refused unless that point
+is in another region of the same VID, which becomes the walker's (touching regions of one kind make one
+area), and a walker that starts outside every region keeps none and walks anywhere. These are the only
+callers of `World_FindRegionAt` (and `water_regions.cpp`'s hook of it, for a water's own region): nothing of a
+train, the AI or the scripts reads a region, so a region cannot bound a train (a player's suggestion of
+2026-12-14 asked for that; a train is kept to a part of the map by its orders - editor-mission.md "Every
+army the same orders; guarding an area"). The missions' 118
 regions: 751 with nothing set (creature areas and markers: l04 has 29, l17 17), splash regions over
 their lakes and lava, five fogs (l01 on a 750: dust 20-60, flags 2; l05 mist; l07; l13; l18 - the
 values read back from the loaded level: the file holds them in `Region_Action`'s order, which
@@ -2555,7 +2911,19 @@ seen -, a darkening fog nothing on dark ground, and the tint seen is the colour'
 green, DUST's orange blue; a preset sets the look its mission has - DUST, l01's, and HAZE, l07's, DARKENS (their
 flags 2 and 10), MIST, l05's, and GLOW, l13's, LIGHTENS (0 and 8) - since 2026-11-11, before the presets set
 no flag and DUST and HAZE came out a pale wash; one step of the history with the fog, and the row changes it
-afterwards - checked in Polish: DUST, then LIGHTENS by hand, GLOW, HAZE, each row as said, and an undo) and FOG MOTION (STEADY, RISES AT THE START - flag 1, which the row called PULSING -, PULSES with its
+afterwards - checked in Polish: DUST, then LIGHTENS by hand, GLOW, HAZE, each row as said, and an undo), FOG STRENGTH
+(changes.md 572, with a fog: 0 .. 100 % - the maintainer's range of 2026-12-23 -, - / + by 10, Shift + click by 1, the number
+typed (changes.md 589's rule; over 100 taken as 100), the region's flags' second byte 0xff00 - `fog_strength.h`: code 0 =
+100 % (a fog set back to 100 saves no bits), 1..100 = 0..99 %, any other 100 % (101..200 were 101..200 % in builds never
+released); the drawing's own percent for each ten is `DRAWN`, chosen so each step of 10
+changes the mean colour of three test fogs (the editor's view, the game's 16-bit mode, their rectangles summed) by
+about as much as the last - on the screen one thin fog still changes in a few stairs of its 16-bit colour, not at every
+step; a value between two tens on the straight line between them; code 0 is 100 %, so
+every map made before has it, a map not given one saves as before, and a game without it ignores the bits, which the
+exe never reads and `Region_Action` saves with the whole dword. `fog_buffer.cpp`'s hook of `Graphics_DrawFog` scales the
+colour it is given - the source of both looks' blend, mask x colour with INVSRCCOLOR, so what the fog adds or takes away
+- by the strength. The region drawn is the one `region_pulse.cpp`'s `Region_Draw` hook is in. A preset keeps the strength, NONE
+clears it; the water's panel's fog rows have the same row, `water::Fog::strength`) and FOG MOTION (STEADY, RISES AT THE START - flag 1, which the row called PULSING -, PULSES with its
 row PULSE: SLOW, NORMAL, FAST: "A fog that rises or pulses"); the palette's Effects group places 750, 751 and 752 as rectangles sized in the
 panel; the image VID is the region's own and not set anywhere. FOG and OVER are rows of their own: a
 fog chosen stays over the region until OVER: THE WHOLE MAP is set (which says so when the region has
@@ -2589,7 +2957,10 @@ ground, held or running, and the missions' lie over a lowered bed - l05's river 
 over a bed at 0-27 (the map has no water tiles), l01's dust region a 750 at 60 over a hollow down to
 10; lowered with the Ground height tool under it, its water shows at once in the held editor
 (`i2_lower`). Until 2026-12-17, when the 750 left the palette (a 750 on a map is a water, changed in the Select tool and
-the water's panel; the Water tool's RECTANGLE lays the flat sheets), the palette placed it above the ground (`lift_water_region`): over a light-water
+the water's panel - moved, its level, its fog, deleted, and copied: Ctrl+C / Ctrl+V / Ctrl+D and the panel's COPY make
+a new 750, the one way left to make one; its kind and its shape stay, one rectangle of light water -; the Water tool's
+RECTANGLE lays the flat sheets; since 510 a unit drowns in it as in tiles, editor-mission.md "The water's depth"; since 546
+its panel's TO TILES makes it a water of tiles, "A region's water made tiles"), the palette placed it above the ground (`lift_water_region`): over a light-water
 lake of the Water tool (a tile of VID 204 in its rectangle) at that water's level, one surface with it;
 elsewhere `WATER_SHEET` (2) levels above the highest ground under its rectangle, a flat sheet of water
 over the ground; the rectangle stays where it was put and the status line names the level and why
@@ -2727,8 +3098,9 @@ new sheet: 191 tiles under the ground.
 In the game the lava kills an infantry robot (VID 70) that walks into it, wherever its tiles come from
 (the missions' sheets, this tool's, the Water and lava tool's): one standing below the level of a lava tile that
 covers its place dies with the game's death and the explosion on lava (LocoFix `lava_robots.cpp`, changes.md 66);
-a sheet kept under the ground is harmless there, as it is hidden. The water stays as it was: only the scripts of
-missions 11, 16 and 17 harm units below their `WATER_Z`.
+a sheet kept under the ground is harmless there, as it is hidden. The water is not this rule's: units drown in it by
+`gametact.lgc`'s `WATER_Z` - missions 11, 16 and 17 define it, and so does every editor map with water (changes.md
+71, the depth over the unit since 441; what stands in water by design is spared, 452 and 488).
 The Water tool's right button or Shift over a sheet the Region tool laid since the level was read takes its tiles away
 in the 128 px squares the brush went over and leaves the ground under them as it is (`g_sheet_tiles`; the maintainer,
 2026-12-10): a sheet dug no bed, and the eraser raised the ground under it as a lake's (348 cells of a sheet of lava
@@ -2849,7 +3221,10 @@ the new box, one made when it has none), else a new water (`plan_create`, with i
 kind's: a 752 over light water and swamp, a 751 over dark water and lava -, marked) at LEVEL: NEW is `WATER_SHEET` over the
 highest ground whose place is in the rectangle (`new_level_over`, kept for the rectangle and the history's size), or the row's
 - + (PgUp / PgDn / Shift+wheel; Home or NEW: back to NEW). A square any water's tile lies in is left out (`taken_squares`,
-made once a read of the model). Shift+drag or the right button takes the kind's tiles meeting the rectangle away
+made once a read of the model); since change 661 the preview (`draw_water_rect`) draws such squares as red frames on the
+rectangle's grid (`RectLay::taken`), but for those of the water the drag began on (its own: nothing to tell), and the
+status line adds " - M already water" (StatusWaterRectTaken); the whole rectangle's frame stays white and what is laid
+is not changed. Shift+drag or the right button takes the kind's tiles meeting the rectangle away
 (`plan_remove_cells`: the generators on those squares with them; a water left with tiles marked, so it stays one however
 it is cut; one left with none goes whole with its own regions alone). THE WHOLE MAP: a new water over every free square of
 the map and of the rows its level shows past the frame, at LEVEL or (NEW) 5 under the lowest ground, with a splash region
@@ -2873,7 +3248,54 @@ A share was judged first and a small lake plainly seen in 6 squares counted as h
 cells under a tile where putting it down would show or hide the water, and left dry that band stood over its ground - the
 next load put it down as "an older version's levelling". SPLIT trims each part's own region to its part's box (a region
 over the whole map left alone); a tile whose seen water is two patches (two lakes sharing a square) is said in the PARTS
-row, which SPLIT cannot part.
+row, which SPLIT cannot part. Since changes.md 431 only when the patches stay apart through the tiles around it too (the
+tiles' own patches joined where two touching tiles' points along their common side, or at their corner, are both wet;
+tiles off the grid that overlap join all theirs): one lake whose shore goes out of a square and back in was said as two
+lakes before, also in the guides' picture of the water panel.
+
+**A region's water made tiles; ADD / TEAR OFF** (2026-12-22, changes.md 546; the maintainer: "for easier tearing off
+of water tiles"; `water_layers.h` `region_tiles`, `plan_region_to_tiles`, `plan_remove_tiles`, `detail::take_tiles`;
+`editor_edit.cpp` `water_to_tiles`, `to_tiles_drowning`, `water_tear_off`, `TearDrag`; help page 67). The water's panel
+has a row TILES. On a 750's water it is **TO TILES**: light-water tiles (204) at the 750's level over the squares its
+picture is drawn in - whole 128 px tiles from its rectangle's top-left corner, as many as its width and height begin
+(`Region_Draw`; up to a tile past the rectangle), so the look stays and the strip past the frame drowns now too (the
+known limit of 510 gone for that water). A square is left out when its tile's middle is not over the frame (the map and
+the rows its level shows past the bottom: the RECTANGLE's rule) or when another water's tile has its middle in it (one
+water a square); both are counted. The tiles are marked with the water's own id, so it stays the water it was (its id,
+its selection, its panel). The 750 goes and a 752 takes its place - the light water's own region (rain circles, as the
+750 had from `daynight.lgc`) of the same rectangle, level, flags and fog, marked the water's own, with its pairs (the
+light water's where it had none, as every water of tiles has); its other own regions are marked. A 750 a civilian or a
+creature stands in at the start (`regions_held`) stays their walking area: its 752 is left unmarked with the fog and no
+pairs, and the water gets a region of its own over its tiles (`keep_held`'s rule). Before it acts it asks
+(`ask_whole_map`, No the default; tests only with `-Ask`) with the real counts: the tiles, the squares left out, and the
+units whose drowning changes - below the water over them after and not now (the strip), or the other way (a square left
+out) - both answers the model's (`covers_map`: the 750's rectangle, the tiles' squares, the highest water over a point,
+GetUnitWaterZ's rule), and says that in play it counts once the map is saved. One step of the history (`OpWaterTiles`).
+A unit there is what `gametact.lgc` drowns: its loop walks `FirstUnit(U_UNIT)`, objects of sprite type U_Unit (cars,
+robots, guns, the armies' buildings) - a U_Object with hit points (l01's and l05's scenery houses 805/806/895-902, 170-173)
+is not in that list (record.txt of l01 and l05, checked in the test rig) - with hit points, not spared
+(`drowns_in_play`; F's red marks and the rising water's count read the same rule). What the map's scripts do to the
+water is said in lines of their own: the rising water (Mission settings, or mission 15's FLOOD) moves its kind's tiles
+and splash region by their VID (`ChangeZUnit`), never a 750, so a 750 made tiles rises and falls with a light-water
+flood where it stayed before (the line gives the flood's levels); a line of the map's own scripts (every `.lgc` of its
+folder, comments left out) whose code names the number 750 is named (`mission_script_names_750`, "file:line") - such a
+script finds no 750 of this water after it. TO TILES asks, it does not refuse: none of the missions' or the shipped maps'
+own scripts names 750 (only the shared `daynight.lgc` and `initdefault.lgc`, which set the rain's circles of a 750 and a
+752 alike), and l15's flood moves a 752, never a 750.
+On a water of tiles the row is **ADD / TEAR OFF**: the Water tool with RECTANGLE and the water's kind, working on that
+water alone (`g_tear`) - the left button adds the free squares the cursor goes over (every 8 px of its way: a square of
+its grid whose tile's middle is over the frame and in no water's square, `add_cell_at`) with `plan_add_cells` (its grid,
+level, kind and own region), the right button takes its tiles the cursor goes over (`plan_remove_tiles`, the generators on
+those squares with them, as the rectangle takes them), each drag one step when let go (`OpWaterAdd`, `OpWaterTear`);
+Shift+drag takes a rectangle of that water alone (`plan_remove_cells`'s `only`). Before the click the square under the
+cursor shows what a button does there: red on its tile, green on a free square, nothing on another water's square or
+past the map; a drag's squares stay red or green until it is let go. It ends with another tool (`choose_entry`), S, another
+kind, the water gone, or a level loaded or made (`edit_reset`, which puts the tool back to Select without `choose_entry`). Out of it the RECTANGLE and its Shift+drag are as before (every water of the kind in the
+rectangle). Joining two waters is not in it: a square of another water is not free, so two waters that come to touch stay
+two (a JOIN was proposed, not built). **The way back** (tiles to a 750) is not built - it waits for the maintainer's word;
+its rule would be: only light water at one level on one grid whose tiles fill a rectangle with no hole and no generator;
+the 750 over that rectangle (its width and height the tiles' whole squares) with the fog, flags and pairs of the water's
+own region, which goes; anything else refused with the reason.
 
 **The brush and the eraser on the model** (2026-12-17, delivery 3's first part; `editor_edit.cpp` `start_ground_stroke`,
 `marked_dab`, `end_ground_stroke`; PLAN-water-delivery3-brush.md). A stroke begun on a marked water (`water::brush_target`:
@@ -2890,8 +3312,15 @@ takes its marked regions alone. While the map has marked waters `liquid_over` an
 the eraser's squares of the unmarked come from the model's unmarked layers - the same set as `water_squares` gives on a map
 without marks. A stroke begun on an unmarked water or on none is the code of before - but for the rule of 2026-12-17 below
 (a square goes over when under 32 x 32 px of the other water still shows), which changes an old map's stroke only where
-such a rest held a square. BED (`g_water_bed`, off by default) decides whether `ground_lower` paints the kind's bed
-texture. Not yet: the sheet tiles' memory (`g_sheet_tiles`, F14), the old helpers moved onto the model, the preview's
+such a rest held a square. BED (`g_water_bed`, off by default until change 660, on since) decides whether `ground_lower` paints the kind's bed
+texture. Since change 663 the row's BED group ends with a 40 px tile of that texture for the kind chosen now: the index
+is `WATER_KINDS[g_water_kind].bed_texture`, the one the stroke hands `ground_lower`, and the picture its
+`ground_texture_sample` (the 128 px sample the painting lays), its middle 40 x 40 pixels at their own size
+(`draw_texture_tile`, kept per texture, drawn as 1 px rectangles in one FillBatch; the sample shrunk to 40 px by means
+came out a flat colour, the grain averaged away) - unlit, where the painting lights each pixel by the slope. Framed in
+brass with a dark line inside while ON, dimmed to about 0.4 while OFF; its tip (TipWaterBedTexture) names the kind and the texture, a click puts the
+same words in the message line. A texture with no sample (not available) shows no tile; every kind has one today
+(sand 3 under light and dark water, 10 swamp, 2 forest floor, 9 lava). Not yet: the sheet tiles' memory (`g_sheet_tiles`, F14), the old helpers moved onto the model, the preview's
 outlines of replaced cells in a marked stroke (none are drawn there).
 
 **The higher water wins** (2026-12-17). The engine draws a layer list from its last object to its first, so of two tiles

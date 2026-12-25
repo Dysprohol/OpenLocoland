@@ -31,7 +31,7 @@ struct Value {
 inline int32_t ParseText(const char* text, bool* converted = nullptr) {
     if (text[0] != '\0' && text[1] == 'x') {
         int value = 0;
-        const int count = std::sscanf(text, "%i", &value);
+        const int count = sscanf_s(text, "%i", &value);
         if (converted) *converted = count == 1;
         return value;
     }

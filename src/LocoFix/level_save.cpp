@@ -37,6 +37,7 @@
 // Level_Save takes the name as a String by value and frees it, like Level_Load, so the name
 // handed on is a String of the game's own heap (crt_new) and the caller's is freed here.
 #include "patch.h"
+#include "wait_cursor.h"
 
 void editor_feed_sound(bool on);   // editor.cpp: the music goes on while a message box is open
 std::string editor_obj_source(const std::string& level);   // editor.cpp: the map a run's copy stands for
@@ -90,6 +91,7 @@ int __fastcall CopyChunk_by_record(uint8_t* target, void*, uint8_t* source, uint
     if (reinterpret_cast<ResFind_t>(RES_FIND_FIRST)(source, nullptr, id) != 0) return 0;
     std::string buffer;
     do {
+        wait_cursor_alive();   // a big map's records copied for seconds: the window answers Windows (wait_cursor.h)
         const int size = *reinterpret_cast<int*>(source + RES_RECORD_SIZE);
         buffer.resize(size > 0 ? size : 0);
         io(source, 0)(source, nullptr, &buffer[0], static_cast<int>(buffer.size()));
@@ -170,7 +172,10 @@ void __fastcall LevelSave_safe(uint8_t* world, void* edx, char* name) {
         patch::log("level save: %s is gone - OBJ from %s, the map it is a copy of", level, stand_in.c_str());
         level_file = stand_in_name;
     }
-    g_level_save(world, edx, temp_name);   // frees temp_name
+    {
+        WaitCursor busy;   // a big map's save takes seconds (wait_cursor.h)
+        g_level_save(world, edx, temp_name);   // frees temp_name
+    }
     if (stand_in_name) {
         free_game_string(level_file);
         level_file = kept_level;

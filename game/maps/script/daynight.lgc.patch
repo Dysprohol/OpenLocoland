@@ -1,0 +1,20 @@
+--- daynight.lgc
++++ daynight.lgc
+@@ -42,10 +42,10 @@
+ //1-ДЕМЭ, 2-БЕВЕП, 3-МНВЭ, 4-СРПН
+-#define TIME1 300000  
+-#define TIME2 300000
+-#define TIME3 300000
+-#define TIME4 300000
+-
++#ifndef TIME1 #define TIME1 300000  
++#endif #ifndef TIME2 #define TIME2 300000
++#endif #ifndef TIME3 #define TIME3 300000
++#endif #ifndef TIME4 #define TIME4 300000
++#endif
+ //опепхнд ялемш цюллш лефдс вюярълх ясрнй 
+-#define TIME_CHANGE 30000 
+-
++#ifndef TIME_CHANGE #define TIME_CHANGE 30000 
++#endif
+ //ярюпрнбюъ вюярэ ясрнй

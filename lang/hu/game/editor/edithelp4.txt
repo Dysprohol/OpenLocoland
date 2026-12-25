@@ -6,7 +6,7 @@ SEREG / AKTIVITÁS       K / A, CTRL+A
 SZEMAFOR PIROS / ZÖLD   T
 SZAKASZ A SZEMAFORNÁL   L / SHIFT+L
 MAGASSÁG / A TALAJRA    PGUP / PGDN / HOME
-MAGASSÁG IS             SHIFT+GÖRGÕ
+MAGASSÁG IS / 1-ESÉVEL  SHIFT+GÖRGÕ / CTRL+PGUP/PGDN
 KÖV. DÍSZÍTÉS / TÉRKÖZ  [ ] / < >
 KAVICSÁGY BE / KI       B
 TÉRKÉP MENTÉSE          CTRL+S

@@ -27,10 +27,8 @@
 // vid\barpreview.bmp, patch_data.make_bar_preview: the bar's own pictures laid out as the game lays them
 // out, made bigger pixel by pixel as the bigger VIDs are), and on it, in the bottom right corner, the
 // minimap's frame at the size the game would use (minimap.cpp: the player's choice as far as it fits),
-// from vid\464preview1-3.bmp (patch_data.make_minimap_previews, the same frame as VIDs 464/950/951);
-// for a minimap bigger than the interface a line above it says that a strip shows under the map (the
-// pack's strings.ini [strings] MenuOptionsMinimapStrip, in the pack's own font). It follows a click on
-// either row at once and goes with the page. The version gives way meanwhile. (A mission on a small map
+// from vid\464preview1-3.bmp (patch_data.make_minimap_previews, the same frame as VIDs 464/950/951).
+// It follows a click on either row at once and goes with the page. The version gives way meanwhile. (A mission on a small map
 // - mission 1, whose logical screen is stretched - has the normal size, stretched; the preview shows a
 // big map's.) In the Esc menu the engine has the bar hidden and given up while the menu is open, so the
 // real bar cannot show the change behind it; it is built with the new size when the menu closes.
@@ -41,13 +39,17 @@
 #include "patch.h"
 #include "version_text.h"
 #include <ddraw.h>
+#include <algorithm>
 #include <vector>
 
 #pragma comment(lib, "gdi32.lib")
 
-std::string language_code();                  // language.cpp
 int minimap_size_for_screen(int screen_w);    // minimap.cpp
 int interface_scale_for_window();             // interface_scale.cpp
+std::string language_code();                  // language.cpp
+std::string maps_moved_notice();              // maps_move.cpp: the line(s, '\n') of a move of the players' maps not shown yet
+void maps_moved_notice_shown();
+int maps_move_count();                        // maps_move.cpp: this run's moves so far
 
 namespace {
 
@@ -80,15 +82,11 @@ int vid_count(int nvid) {
 bool main_menu_on_screen() { return vid_count(VID_MENU_BUTTONS) > 0 && vid_count(VID_BRIEFING) == 0; }
 bool settings_page_open() { return vid_count(VID_MINIMAP_ROW) > 0; }
 
-bool exists(const std::string& path) {
-    const DWORD a = GetFileAttributesA(path.c_str());
-    return a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY);
-}
-
-// The chosen pack's copy of a game file (lang\<code>\...), else the game folder's.
+// The pack's own copy of a file (its font has its code page's letters: the notice is in the pack's words), else the
+// game's.
 std::string pack_file(const char* rel) {
     const std::string pack = patch::game_folder() + "lang\\" + language_code() + "\\" + rel;
-    return exists(pack) ? pack : patch::game_folder() + rel;
+    return GetFileAttributesA(pack.c_str()) != INVALID_FILE_ATTRIBUTES ? pack : patch::game_folder() + rel;
 }
 
 // A picture as 0x00RRGGBB, `key` where it is transparent.
@@ -302,7 +300,18 @@ struct Overlay {
 Overlay g_version;
 Overlay g_preview[3];   // the minimap's frame at sizes 1-3
 Overlay g_bar[3];       // the bottom of the screen with the state bar, for the interface's sizes 1-3
-Overlay g_strip;        // "a strip shows under the map"
+// The notice of a move of the players' maps (maps_move.cpp, docs/dev/maps-folders.md "The notice"): its lines above
+// the version - what moved where, an older version finding the maps only once moved back, the log's path when the
+// first line has no room for it -, in the pack's words and font, only while the main menu itself is on screen (never in a mission, a match,
+// the editor, a briefing or the settings page) - NOTICE_MS of it, then it fades out over NOTICE_FADE_MS, and that
+// move's notice is not shown again. Nothing to click.
+constexpr int NOTICE_LINES = 3;
+Overlay g_notice[NOTICE_LINES];
+constexpr ULONGLONG NOTICE_MS = 12000, NOTICE_FADE_MS = 1000;
+constexpr int NOTICE_STEPS = 4;        // the fade: 3/4, 2/4, 1/4 as bright, then gone
+int g_notice_state = 0;                // 0 not looked at, 1 shown, 2 done (or none) - till a move of this run more
+int g_notice_moves = -1;               // maps_move_count() when it was last looked at
+ULONGLONG g_notice_shown_ms = 0, g_notice_last_tick = 0;
 Overlay g_wall;         // the wall beyond the menu picture's sides (vid\465wide.bmp)
 constexpr int WALL_STEPS = 16;
 Overlay g_dim_wall[WALL_STEPS - 1];   // the same, 1/16 ... 15/16 as bright, while a fade runs
@@ -367,10 +376,6 @@ void load_once() {
         for (int y = 0; y < p.h; ++y)
             for (int x = 0; x < p.w; ++x) p.pixels[static_cast<size_t>(y) * p.w + x] = bar.pixels[static_cast<size_t>(y) * bar.w + from + x];
     }
-    char text[256] = {};
-    GetPrivateProfileStringA("strings", "MenuOptionsMinimapStrip", "", text, sizeof text,
-                             pack_file("strings.ini").c_str());
-    g_strip.picture = text_picture(*text ? text : "A STRIP SHOWS UNDER THE MAP", pack_file("fonts\\font8x13.bmp"), 100);
 }
 
 }  // namespace
@@ -422,6 +427,68 @@ void draw_menu_wall(IDirectDrawSurface7* target, const RECT& window, const RECT&
     }
 }
 
+namespace {
+
+// The notice's line, right-aligned to `right`, its bottom at `bottom` (above the version), while it is due.
+void draw_notice(IDirectDrawSurface7* target, int left, int right, int bottom, int size) {
+    if (g_notice_state == 2 && g_notice_moves == maps_move_count()) return;
+    if (g_notice_state == 2) g_notice_state = 0;   // a map moved since (one put into maps\\ while the game runs)
+    const ULONGLONG tick = GetTickCount64();
+    if (g_notice_state == 0) {
+        g_notice_moves = maps_move_count();
+        const std::string text = maps_moved_notice();
+        if (text.empty()) {
+            g_notice_state = 2;
+            return;
+        }
+        size_t from = 0;
+        for (Overlay& line : g_notice) {   // a line each, up to '\n'
+            const size_t nl = from == std::string::npos ? from : text.find('\n', from);
+            line.picture = from == std::string::npos ? Picture()
+                                                     : text_picture(text.substr(from, nl == std::string::npos ? nl : nl - from),
+                                                                    pack_file("fonts\\font8x13.bmp"), 100);
+            line.dim = 256;
+            from = nl == std::string::npos ? nl : nl + 1;
+        }
+        g_notice_state = 1;
+        g_notice_shown_ms = 0;
+        g_notice_last_tick = tick;
+        std::string said = text;   // the lines on one line of the log
+        std::replace(said.begin(), said.end(), '\n', '|');
+        patch::log("menu corner: the notice \"%s\" shown", said.c_str());
+    }
+    // only the main menu's own time counts: a frame long after the last one (a mission, the editor between) adds none
+    const ULONGLONG step = tick - g_notice_last_tick;
+    g_notice_last_tick = tick;
+    if (step < 500) g_notice_shown_ms += step;
+    if (g_notice_shown_ms >= NOTICE_MS + NOTICE_FADE_MS) {
+        g_notice_state = 2;
+        for (Overlay& line : g_notice) line.release();
+        maps_moved_notice_shown();
+        patch::log("menu corner: the notice ended");
+        return;
+    }
+    const int k = g_notice_shown_ms <= NOTICE_MS ? NOTICE_STEPS
+                : NOTICE_STEPS - 1 - static_cast<int>((g_notice_shown_ms - NOTICE_MS) * (NOTICE_STEPS - 1) / NOTICE_FADE_MS);
+    const int dim = 256 * (k < 1 ? 1 : k) / NOTICE_STEPS;
+    if (dim != g_notice[0].dim) {
+        for (Overlay& line : g_notice) {
+            line.dim = dim;
+            line.release();   // filled again at that brightness
+        }
+    }
+    // from the last line up: the last right above the version
+    for (int i = NOTICE_LINES - 1; i >= 0; --i) {
+        Overlay& line = g_notice[i];
+        if (line.picture.pixels.empty()) continue;
+        const int w = line.picture.w * size, h = line.picture.h * size;
+        line.draw(target, max(left, right - w), bottom - h, size);
+        bottom -= h;
+    }
+}
+
+}  // namespace
+
 // screen_scaling.cpp, before the frame is presented: `target` holds the final picture of the
 // window `window`, the menu's 1024x768 picture (stretched or not) at `picture`.
 void draw_menu_version(IDirectDrawSurface7* target, const RECT& window, const RECT& picture) {
@@ -447,11 +514,7 @@ void draw_menu_version(IDirectDrawSurface7* target, const RECT& window, const RE
         const int k = minimap_size_for_screen(window_w);
         Overlay& frame = g_preview[(k >= 1 && k <= 3 ? k : 1) - 1];
         if (frame.picture.pixels.empty()) return;
-        const int top = window.bottom - frame.picture.h;
-        frame.draw(target, window.right - frame.picture.w, top, 1);
-        if (k > interface_scale_for_window() && !g_strip.picture.pixels.empty())   // bigger than the interface
-            g_strip.draw(target, window.right - margin - g_strip.picture.w * size,
-                         top - margin / 2 - g_strip.picture.h * size, size);
+        frame.draw(target, window.right - frame.picture.w, window.bottom - frame.picture.h, 1);
         return;
     }
     const int w = g_version.picture.w * size, h = g_version.picture.h * size;
@@ -459,8 +522,8 @@ void draw_menu_version(IDirectDrawSurface7* target, const RECT& window, const RE
     const bool bottom_bar = window.bottom - picture.bottom >= h + 2 * margin;
     // never left of the window: the text reads from its start (the release) on any width
     const int left = window.left + margin;
-    if (right_bar || bottom_bar)
-        g_version.draw(target, max(left, static_cast<int>(window.right) - margin - w), window.bottom - margin - h, size);
-    else
-        g_version.draw(target, max(left, static_cast<int>(picture.right) - margin - w), picture.bottom - margin - h, size);
+    const int right = right_bar || bottom_bar ? static_cast<int>(window.right) : static_cast<int>(picture.right);
+    const int bottom = right_bar || bottom_bar ? static_cast<int>(window.bottom) : static_cast<int>(picture.bottom);
+    g_version.draw(target, max(left, right - margin - w), bottom - margin - h, size);
+    draw_notice(target, left, right - margin, bottom - margin - h - margin / 2, size);
 }

@@ -4,7 +4,11 @@
 # Each object stands in one group of All objects (GroupDecals, the Decals tool's list, is not shown as one);
 # a VID the game turns another into (a day or night lamp, a dead form, an animation phase) is not listed -
 # docs/dev/editor-ground.md "The palette's groups and search".
-group	nvid	army	key	english
+# looks: a VID whose looks are two different things (the fence 626: a wall's four ways and a picket fence's) has a row
+# per kind, each with the looks that are it in turning order and the VID's number of looks ("0-3 of 8", "1,3,5 of 16";
+# "half": they cover half a turn); the editor turns and places each kind only through its own looks, the map keeps the
+# VID and the direction as ever (docs/dev/editor-objects.md "The kinds of one VID"). Empty: every look is the object.
+group	nvid	army	key	english	looks
 GroupMeadow	220	0	Obj220	Flower 1
 GroupMeadow	221	0	Obj221	Flower 2
 GroupMeadow	222	0	Obj222	Flower 3
@@ -14,7 +18,8 @@ GroupMeadow	228	0	Obj228	Brush tree
 GroupMeadow	225	0	Obj225	Water lily
 GroupMeadow	909	0	Obj909	Scarecrow
 GroupMeadow	936	0	Obj936	Round bush
-GroupMeadow	121	0	Obj121	Blue bush
+GroupMeadow	121	0	Obj121a	Blue bush, round	0-3 of 8
+GroupMeadow	121	0	Obj121b	Blue hedge, square	4-7 of 8
 GroupMeadow	218	0	Obj218	Yellow bush
 GroupMeadow	226	0	Obj226	Grass tuft
 GroupMeadow	223	0	Obj223	Grass patch
@@ -108,7 +113,8 @@ GroupVolcanic	290	0	Obj290	Volcano
 GroupVolcanic	441	0	Obj441	Lava eruptions
 GroupVolcanic	305	0	Obj305	Lava smoke
 GroupVolcanic	532	0	Obj532	Volcano eruption
-GroupVolcanic	801	0	Obj801	Lava stream
+GroupVolcanic	801	0	Obj801	Lava cone	0 of 2
+GroupVolcanic	801	0	Obj801b	Lava pool	1 of 2
 GroupVolcanic	365	0	Obj365	Lava glow
 GroupVolcanic	800	0	Obj800	Rocks
 GroupVolcanic	295	0	Obj295	Lava stone
@@ -125,7 +131,11 @@ GroupSwamp	311	0	Obj311	Lantern glow
 GroupSwamp	211	0	Obj211	Head
 GroupSwamp	215	0	Obj215	Green mushroom
 GroupSwamp	920	0	Obj920	Big mushroom
-GroupSwamp	921	0	Obj921	Small mushroom
+GroupSwamp	921	0	Obj921	Mushroom, purple	0 of 5
+GroupSwamp	921	0	Obj921b	Mushroom, pink	1 of 5
+GroupSwamp	921	0	Obj921c	Mushroom, yellow	2 of 5
+GroupSwamp	921	0	Obj921d	Mushroom, red	3 of 5
+GroupSwamp	921	0	Obj921e	Mushroom, green	4 of 5
 GroupSwamp	180	0	Obj180	Garlic house
 GroupSwamp	181	0	Obj181	Garlic chimney
 GroupSwamp	184	0	Obj184	Footbridge
@@ -169,8 +179,10 @@ GroupPirates	149	1
 GroupPirates	148	1		
 GroupPirates	144	1		
 GroupPirates	117	1	Obj117	Pirate missile turret
-GroupCity	816	0	Obj816	Tall building 1
-GroupCity	808	0	Obj808	Tall building 2
+GroupCity	816	0	Obj816	Round tower	0-7 of 12
+GroupCity	816	0	Obj816b	Golden spire	8-11 of 12
+GroupCity	808	0	Obj808	Glass dome	0-3 of 9
+GroupCity	808	0	Obj808b	Round hall	4-8 of 9
 GroupCity	819	0	Obj819	Tall building 3
 GroupCity	895	0	Obj895	Block 1
 GroupCity	896	0	Obj896	Block 2
@@ -205,7 +217,8 @@ GroupCity	853	0	Obj853	Desert curb
 GroupIndustry	165	1		
 GroupIndustry	110	1		
 GroupIndustry	115	1		
-GroupIndustry	168	0	Obj168	Mine annex
+GroupIndustry	168	0	Obj168	Mine annex	0-7 of 18
+GroupIndustry	168	0	Obj168b	Tower with stairs	8-15 of 18
 GroupIndustry	166	0	Obj166	Conveyor
 GroupIndustry	167	0	Obj167	Mine crane
 GroupIndustry	877	0	Obj877	Steam works
@@ -215,8 +228,10 @@ GroupIndustry	291	0	Obj291	Chimney smoke
 GroupIndustry	555	0	Obj555	Chimney glow
 GroupIndustry	520	0	Obj520	Sparks
 GroupIndustry	156	0	Obj156	Oil tank 1
-GroupIndustry	885	0	Obj885	Oil tank 2
-GroupIndustry	632	0	Obj632	Oil pipes
+GroupIndustry	885	0	Obj885	Oil tank, standing	0-3 of 8
+GroupIndustry	885	0	Obj885b	Oil tank, lying	4-7 of 8
+GroupIndustry	632	0	Obj632	Oil pipe, arch	0-2 of 6 half
+GroupIndustry	632	0	Obj632b	Oil pipe, zigzag	3-5 of 6 half
 GroupIndustry	630	0	Obj630	Oil pump
 GroupIndustry	631	0	Obj631	Oil derrick
 GroupIndustry	627	0	Obj627	Pipeline
@@ -228,17 +243,25 @@ GroupRailway	150	0
 GroupRailway	153	0		
 GroupRailway	151	0		
 GroupRailway	174	0	Obj174	Railway crane
-GroupRailway	887	0	Obj887	Signs
-GroupRailway	818	0	Obj818	Platform stairs
+GroupRailway	887	0	Obj887	Sign: gear	0-2 of 12
+GroupRailway	887	0	Obj887b	Sign: red cross	3-5 of 12
+GroupRailway	887	0	Obj887c	Sign: tools	6-8 of 12
+GroupRailway	887	0	Obj887d	Sign: dollar	9-11 of 12
+GroupRailway	818	0	Obj818b	Platform ramp	0,2,4,6,8,10,12,14 of 16
+GroupRailway	818	0	Obj818	Platform stairs	1,3,5,7,9,11,13,15 of 16
 GroupRailway	804	0	Obj804	Platform
 GroupRailway	776	0	Obj776	Arched bridge
 GroupRailway	777	0	Obj777	Brick arch bridge
 GroupRailway	191	0	Obj191	Bridge span
 GroupRailway	907	0	Obj907	Lattice bridge
-GroupRailway	626	0	Obj626	Fence
+GroupRailway	626	0	Obj626	White wall	0-3 of 8 half
+GroupRailway	626	0	Obj626b	White picket fence	4-7 of 8 half
 GroupRailway	831	0	Obj831	Switch sign
 GroupRailway	830	0	Obj830	Sign post
-GroupRailway	871	0	Obj871	Road posts
+GroupRailway	871	0	Obj871a	Road post, short	0-1 of 12
+GroupRailway	871	0	Obj871b	Road post, obelisk	2-3 of 12
+GroupRailway	871	0	Obj871c	Road post, golden	4-7 of 12
+GroupRailway	871	0	Obj871d	Road post, tower	8-11 of 12
 GroupRailway	869	0	Obj869	Small road posts
 GroupRailway	411	0	Obj411	Stone on rails
 GroupRailway	100	0	Obj100	Level exit

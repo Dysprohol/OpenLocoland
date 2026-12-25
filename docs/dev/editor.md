@@ -63,7 +63,7 @@ front of the game's:
 - Ctrl+S: the same save into the map's own file without the dialog - the file it was loaded from or
   last saved as -, and with the dialog when it has none: a campaign map, a map of the release or the
   editor's new map; a Yes to "Save the changes?" saves the same way. The maps of the release,
-  POLIGON (`maps\sandbox\`) and the template, are written again by every Setup update (the template's folder hidden as well - Setup and build.py mark it, `HIDDEN_MAPS`, so Explorer and File > Load do not list it, and File > Load chosen on it gives a new empty map as the menu does: its own ground is mission 1's picture and nobody needs to see it), so edits
+  SANDBOX (`maps\custom_maps\SANDBOX\`) and the template, are written again by every Setup update (the template's folder hidden as well - Setup and build.py mark it, `HIDDEN_MAPS`, so Explorer and File > Load do not list it, and File > Load chosen on it gives a new empty map as the menu does: its own ground is mission 1's picture and nobody needs to see it), so edits
   saved into them were lost (a user's track added to POLIGON went with the next update): the editor
   treats them as the campaign's maps (`release_map`, part of `game_folder_map`) - the save dialog
   opens in `maps\` with the first free `poligon<n>.map` (POLIGON) or `map<n>.map` and says why in
@@ -100,7 +100,11 @@ the stream's feed, its restart at the end, the fades -, called every 30 ms from 
 whose `WM_TIMER` every modal loop dispatches; `DialogScope`, `ui_message_box`, the menu loop and
 `level_save.cpp`'s boxes turn it on and off; before, a dialog left the DirectSound buffer with nothing
 new in it, looping its last fragment - with the music player on, Mission settings opened to a stutter;
-the count fed and the stream's state go to `LocoFix.log` when the loop ends). Paths inside the game
+the count fed and the stream's state go to `LocoFix.log` when the loop ends). When a dialog or a question
+closes, the mouse buttons are let go in the game's mouse state (`~DialogScope`: World +0x230's held bits 0x20 and
+0x40); the release of the click that opened it went to the dialog, so the game had the button down until the next
+click, which it took as no click - until 473 the first click on a map after NO in the main menu's "start the game
+again?" did nothing. Paths inside the game
 folder are passed as the game writes them (`maps\...`). Outside editor mode the accelerators do
 nothing, as before.
 
@@ -136,7 +140,27 @@ level's copy `RunNoMemory`), and when the undo history has steps - they hold the
 rectangles - it offers to clear them and try again (`SaveDropHistory`). A file that cannot be written or put in place
 (in use, read-only, a disk full) is said in a box too (`SaveNotWritten`); before, a picture that
 could not be written was only logged. Run the level writes its
-copy (`maps\_run\`) the same way; File > Map size writes the resized map and its new picture as
+copy (`maps\_run\`) the same way; the copy points at the picture of the level held, which stays while the copy
+runs, and takes it along only when it lies in another scratch folder than the current map's: the new map's
+`maps\_new\` after its first save - the level held is still the new map, but the editor's map is the saved one, so
+`maps\_new\` goes as the copy loads (`leave_map`), and the copy ran and came back on a black ground, from which a
+save (after its question) wrote the map without any ground (a player's report, "Broken terrain", changes.md 456;
+the folder made by hand for the map in that report played no part). A picture of a scratch folder that cannot be
+taken along (its `.saving` file not written: read-only, a disk full) stops the save with `SaveNotWritten`; before,
+the map was saved pointing into the scratch folder and lost its ground at its next load, when that folder had gone.
+A map the editor opens that has no ground record (such a save), or whose record names a picture that is not there,
+while its own `<name>.vid` of the map's size (HEAD) lies beside it, points at that picture again before the engine
+reads it (`recover_map_ground` from the `Level_Load` wrapper's `editor_ground_recover`; the record copied from
+`maps\l01\l01.map` as File > New takes it, the map file replaced through `<map>.saving`), said in the status line
+(`MsgGroundBack`). It is the one place where the editor writes a map maker's file merely because it was opened, so the
+file as it was is kept beside it first, once - `<map>.before-ground`, never written over when it is there already
+(the first broken state stays), named in the status line (`MsgGroundKept`) and the log; when it cannot be written the
+map is left as it is. A wrong repair is taken back by hand: the kept file renamed to `<name>.map`. A second open finds
+the ground there and does nothing. A player who only plays such a map (the custom maps page, a campaign) is not
+helped: the repair runs in the editor only, so the map plays on a black ground until someone opens it there; a picture of another size is left, and said (`MsgGroundNotBack`). Such a save leaves out the ground
+object as well (its SPR entry and SPRD record; checked on a map saved so by the code before this fix): it is put back
+first, in the middle of the map, as File > New makes it, under an id no other object has. Not while the level runs, nor a scratch folder's map. Before, such a
+map stayed black, REPAIR MAP said "no ground object", and only re-pointing it by hand helped. File > Map size writes the resized map and its new picture as
 `.saving` files and puts them in place the same way (`resize_map_file`). After Run the level the
 level held is the copy, so a save takes OBJ from the copy's file; when that file is gone (removed
 by hand, or by another game as v0.2.13-beta.1 let it - "Scratch folders of one game" below), the
@@ -161,8 +185,20 @@ opened rather than the level kept, because the level held still reads the old fo
 takes OBJ from the map file the level was loaded from, and the ground's tools from its `.vid` - a log
 of his showed that after a Save As and Run the level the original picture was the OLD folder's again.
 Deleting the old folder under a level that still refers to it would have broken the next save. So
-every reference is the new folder's before the old one goes; the price is the undo history, which a
-load clears, as Rename's does. Everything else stays a plain save, as before: a map of the game (it
+every reference is the new folder's before the old one goes. The load would clear the undo history
+(as Rename's does); since issue 509 the move keeps what the editor holds over it as Run the level does:
+before the load the view, the zoom, the selection and the tool are remembered (`edit_remember_selection`)
+and the history is taken over, not copied (`edit_keep_history(true)`: moved into the kept lists, so it is
+not in memory twice; out of memory, it is dropped and the log says so), and when the moved map is held
+(`editor_level_loaded`, `g_move_back`) all of it comes back (`edit_restore_history`, matching the objects
+in order and by place, then `edit_restore_selection`). The log says the address space used and the
+largest free block at both ends and the milliseconds from the load asked to the map held. A key or a
+click between the load asked and the level changed (the engine changes it at its next frame) is not
+taken - it would act on the level that goes away - and the log counts them: only what starts something (a press, a
+double click, the wheel, a typed character); every release goes through as before, so no key or button stays held for
+the engine on the new level (`editor_wndproc`; this covers Load and New too); during the load itself the
+engine reads no messages, so what is pressed then comes after it, on the moved map. Run the level
+remembers only the first selected object, and so does the move. Everything else stays a plain save, as before: a map of the game (it
 makes the player's copy and the source stays), the same name (also in other capitals - the folder
 keeps its spelling), and a name whose folder is there already (the dialog asked to overwrite that
 map; the old folder then stays too - left open, as deleting another map's folder there was not asked
@@ -346,7 +382,10 @@ order), a deleted one the history can bring back is made again and hidden (an ob
 of the layer lists, so `edit_keep_history` takes those from the history's own changes; until 2026-11-10 it
 walked only the lists, every change of such an object was dropped - "N changes lost" in the log - and an
 undo after the run left a hole where one water had been painted over another and did not bring a
-deleted object back), and the history's objects,
+deleted object back); a car's gun (an object with an uplink) is the gun of the car it goes with, matched or
+made again, never made on its own (changes.md 460: a turn round keeps its cars' guns, and a car taken away before
+the run came back with its own gun and its old one made again beside it, which undo and redo then put in and out
+of the map alone - a gun left where no car was), and the history's objects,
 the cars' couplings and rail positions and the later units' factories point at the new ones. The
 ground's picture is read again from the copy as soon as the level is held again (`edit_restore_history`),
 and what the copy cannot tell is kept over the run (`ground_keep`, `ground_take_kept`): the original

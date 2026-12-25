@@ -376,10 +376,11 @@ repair point lines (l05: the pair (82, 1545) and (129, 1544) by the entry, (485,
 player's factory line), turned along the track, red or green (below). They only show the way:
 no script refers to VID 152, and the semaphores of the rail network are something else - `SetSemaphore(x, y, value, army)`
 (231) sets `RailDot.semaphore` of the two nearest points, and 4 + army on both ends of a link
-closes it for that army (`RailDot_CanPass`, `Train_Update` stops in front of it). The scripts
-use it for mines: an armed mine (VID 86, once the repair car that laid it has moved away)
-closes its point for its own army, so its trains do not run over it, and its destruction
-opens it again (`F086_0`, `F086_DESTROY` in `ai_default_event.lgc`); mission 3 has calls for
+closes it for that army (`RailDot_CanPass`, `Train_Update` stops in front of it). The original's
+scripts used it for mines: an armed mine (VID 86, once the repair car that laid it has moved away)
+closed its point for its own army, so its trains did not run over it, and its destruction
+opens it again (`F086_0`, `F086_DESTROY` in `ai_default_event.lgc`); OpenLocoland's mines close
+nothing - every army's trains drive over their own mines (changes.md 463); mission 3 has calls for
 its entry, exit, factories and repair points written and commented out. The post has a green state
 (`ANI_STAND`, the default) and a red one (`ANI_STAND_OPEN`), with its light (VID 154 halo,
 VID 155 spot: green and red); no code ties it to the rails - the map's author sets it: a red
@@ -447,7 +448,7 @@ tip "Edytuj mape" / "Edit the map", `MenuVid945AllDir`), which starts the editor
 own. Its column is not part of the row: a click there is the icon's (`MenuVid()` 945, the row by
 its y), the rest of the row still shows the briefing.
 
-`CUSTOM_MAP` (the map's own file, `#define CUSTOM_MAP "maps\\sandbox\\sandbox.map"` before
+`CUSTOM_MAP` (the map's own file, `#define CUSTOM_MAP "maps\\SANDBOX\\SANDBOX.map"` before
 `header.lgc`) marks a map that is not a campaign mission, hooks in `menuend.lgc` (the root and
 the `lang/pl`, `lang/en` versions), `menutact.lgc` and `initdefault.lgc`: a win does not
 unlock the next mission (`l<player>`), does not write the mission score `s<player>l<LEVEL>`,
@@ -530,7 +531,8 @@ choose a row, Enter does it, Esc goes a page back. The functions are LocoFix's e
 The MODS page (`MENU_MODS`) lists the mods LocoFix found when the game started (the folders of
 `mods\` with a `mod.ini`: `src/LocoFix/mods.cpp`, `docs/dev/mods.md`) through three
 script functions of LocoFix: `ModCount()` (extern 224), `ModName(n)` (225, the n-th mod's name in
-the pack's code page) and `ModState(n)` (226: 1 in use, 0 not loaded, 2 not loaded because the
+the pack's code page, with "(with the map ...)" after it for a mod a map brings along, cut to 25 letters with "..."
+at its end - the name column, up to the state's, is 214 px: 26 letters of the menu font) and `ModState(n)` (226: 1 in use, 0 not loaded, 2 not loaded because the
 launcher's Mods box is off). Each row is the custom maps page's: a lit lamp for a mod in use, its
 name, and its state at `MODS_STATE_X` (`MenuModInUse`, `MenuModOff`, `MenuModNotLoaded`); seven rows
 at a time, scrolled by the arrows (VIDs 940/941), the wheel, up / down and Page Up / Page Down. The
@@ -733,6 +735,24 @@ strategic map's second page with its editor row (`ol_buttons` in `menu.lgc`).
 own, `<folder>.vid` (and the editor's `<folder>.lakes`, the ground under its lakes - editor-ground.md "The ground
 under the lakes" -, and `<folder>.band`, below; the game reads neither); nothing else makes it one.
 
+Where a map lies (`src/LocoFix/maps_place.h` / `maps_place.cpp`, maps-folders.md): the players' maps have a folder
+of their own, `maps\custom_maps\<name>\`, and a map's name is its address - its files, the lists, the match and the
+logs say `maps\<name>\...` wherever the folder lies, and the game finds it in `custom_maps\` when it is there, else at
+`maps\<name>\` (a map not moved there yet: both places are listed, and of one name in both the one in `custom_maps\`
+is the map). Every new map goes into `custom_maps\` - File > New's first save, Save under a name, Rename, Import, a
+zip's map; a map already at the old place is saved where it lies. Placed: the exe's `CreateFileA` and `MoveFileA`
+(every open of the engine, the scripts' `FOpen` / `FCreate`, `Level_Save`), LocoFix's own file calls (its import
+table: the `...A` functions and the wide ones, the C runtime's `fopen` with them), and the two script functions whose
+file DirectShow opens itself, `PlayMusicFile` and `PlayMovie` (`script_safety.cpp`). Never placed: the game's own
+folders by their names (the missions `l01` ... `l20`, `script`, `outro`, `template`, the scratch, `custom_maps`,
+`custom_story`, `editor_help`, `.zips`) and a folder whose old place is marked as the game's (`editor_new.txt`,
+`pvp_only.txt`, `campaign.ini`). The maps of the release - SANDBOX, PERMAFROST and CLIFFWOOD, their folders and
+files in capitals - lie in `custom_maps\` too since changes.md 665 (directly in `maps\` up to v0.2.15-beta.4) and are
+placed as any map: their paths stay `maps\<NAME>\...` (any case the same), a language pack keeps their texts at
+`lang\<code>\maps\<NAME>\` (the
+pack's copy is looked up by the name's path), and the lists `pvp.lst` and `custom.lst` lie there with them. An older version finds a map of
+`custom_maps\` once the folder is moved back into `maps\` (its bytes are the same). Since 2026-12 (GitHub issue #26).
+
 `<map>.band` (since 2026-12-16; `src/LocoFix/ground_rows.h`, editor-ground.md "The map's frame"): the editor's rows of
 ground past the GRID's last row, the strip the picture shows between the last row's ground and the frame. Little endian:
 the magic `OLBAND1\0` (8 bytes), the GRID's width in cells (u32), the rows (u32, 1 to 51), the hash of the map's GRID it
@@ -745,7 +765,7 @@ the level of the nearest one shown above it in its column, the last GRID row's w
 width or GRID, cut short, too long, of another magic or with a height out of 0-400 is not read (LocoFix.log says which).
 Map size writes the resized map's own. An older LocoFix and the game leave it alone; it goes with the map in the
 exchange's package and the mods' zips. The page lists every such folder, however it came
-(saved in the editor, imported, copied in by hand, renamed in Explorer), but the campaign's `lNN`,
+(saved in the editor, imported, copied in by hand, renamed in Explorer), but the campaign's `l01` ... `l20`,
 `script`, `outro`, the template and the editor's scratch (`_new*`, `_run` and `_run2` ..., a folder marked with
 `editor_new.txt`): the menu's script calls LocoFix's `ListCustomMaps()` (extern 204, free in
 `export.lgc`) in `ReadCustomList`, which writes `maps\custom.lst` anew when it changed - POLIGON
@@ -770,7 +790,10 @@ subfolders - a file or folder added, removed or renamed) makes the page again, s
 or deleted shows at once. Before a row's briefing, its edit icon or the briefing's start button,
 `CustomMapProblem(folder)` (206: the reason in the pack's words, in capitals, or "") checks the map:
 gone, its folder's name not ASCII, the `.map` unreadable, its ground image or its script missing; the
-reason shows on the line under the list (`CUSTOM_MSG_Y`) and the page is made again, so a ghost
+reason shows on the line under the list (`CUSTOM_MSG_Y`; a reason longer than the line's 44 letters - a map that
+waits for its mods, mods.md "Mods a map brings along" - in lines of 44, as the script's error, with the list a row
+shorter: `CUSTOM_MSG_CHARS`, `custom_maps.cpp` `MESSAGE_WIDTH`; until 474 it ran past the panel's right edge) and
+the page is made again, so a ghost
 leaves it - before, a row of a missing folder showed an empty briefing and its start left the game on a
 black screen (the user's `custom.lst` had kept `map1` after the folder became `point`). Any level
 whose `.map` is not there loads the main menu instead (`custom_maps_level_guard` in the `Level_Load`
@@ -797,10 +820,10 @@ The names (`map_name_problem`, the one rule for File > New, the save dialog, Ren
 64 characters (the paths stay far below MAX_PATH), printable ASCII (the script and the list keep the
 name as bytes, which another code page reads as other letters), none of Windows' `\ / : * ? " < > |`,
 no space at either end and no dot at the end, not a device name (CON, NUL, COM1 ...), not a folder of
-the game (`lNN`, `script`, `outro`, `sandbox`, `template`, `_new...`, `_run`, `_run2` ...). Capitals, spaces,
+the game (`l01` ... `l20` - `l00` and `l21` ... `l99` are names a map may have: `mission_folder`, changes.md 504 -, `script`, `outro`, `sandbox`, `template`, `_new...`, `_run`, `_run2` ...). Capitals, spaces,
 dots and signs are fine: a folder with a space was checked in the engine (its script, texts,
 briefing and the page). Before, a name was small letters, digits and `_`, at most 24 - none of it
-needed. Every map the editor saves is `maps\<name>\<name>.map`, whatever folder the save dialog was
+needed. Every map the editor saves is `maps\<name>\<name>.map` (its folder in `custom_maps\` for a new one, above), whatever folder the save dialog was
 in (before, only a name typed into `maps\` got its folder; one typed into another map's folder or a
 campaign folder was saved there, off the page or over the campaign's files). A map of the player's own
 saved under a new name moves into that folder and its old folder is deleted (editor.md "Saving"); a
@@ -885,7 +908,16 @@ the id, the position, the direction and the army, the height from the ground (th
 cell) and copies the state (`behave`, `items`, `data`) of another object of the same VID -
 in the map itself or in the map given with `--from` - because the engine reads that state
 when the level starts. A unit without such an object is refused; the commands of the source
-are not copied, they are the orders of its mission (a move to its own place). Pass `--objects
+are not copied, they are the orders of its mission (a move to its own place). A car (the class
+ENGINE: an engine or a wagon) is the exception for `data`: its data names the rail points its
+two ends stand on and the cars in front and behind (RailPos x, y, z, see engine.md), so another
+map's would name points and cars this map has not - RailPos_Load leaves such an end on no point,
+and the editor's next save of the map (RailPos_Save writes the point's x unchecked) ends the game
+(C0000005 reading 0xE0, RailDot.x; 588). `place` puts a car on this map's rails instead - on the
+rail whose way passes within 12 px of the point, turned the way nearer to `--direction`, its data
+made from the rails' own points and in a train of its own - and refuses a point off the rails or
+a map without rails. `map_tool.car_problems` lists a map's cars whose ends or train are not the
+map's (tools/test_place_car.py); `copy` refuses cars (its copies get new ids, so their trains' links would name other cars). Pass `--objects
 <game>/objects.res` as well: without it the class of the object is unknown, so the check
 cannot tell a unit (an engine, a building - they need the state) from a rail or a rock, and
 the tool only warns; a unit placed that way has no state and the level does not start.

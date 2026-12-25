@@ -336,6 +336,8 @@ void mirrored_level_loaded(void* w, bool held) {
     if (count) patch::log("mirrored: %d objects of the map are drawn turned over%s", count, held ? "" : " (their marks kept out of the engine's way while it plays)");
 }
 
+uintptr_t mirrored_draw_function() { return reinterpret_cast<uintptr_t>(&Draw_turned); }
+
 void install_mirrored() {
     struct Slot {
         size_t slot;

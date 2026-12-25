@@ -11,6 +11,8 @@
 #include "draw_layer.h"
 #include "patch.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <set>
 #include <string>
@@ -54,6 +56,82 @@ void rgba_to_bgra(std::vector<uint32_t>& p) {
     for (uint32_t& c : p) c = (c & 0xFF00FF00) | (c >> 16 & 0xFF) | (c & 0xFF) << 16;
 }
 
+// Test mode, LOCOFIX_TEST_LUMA=1: the brightness of every picture shown, a line each in logs\luma.txt, for the
+// flashes' measurement (tools\flash_luma.py; WCAG 2.3.1: a flash is a pair of opposing changes of 0.1 or more of the
+// relative luminance, the darker below 0.8, counted when it covers a quarter of a 10 degree field - 341 x 256 px of a
+// 1024 x 768 screen, a third of the picture each way). A line: the time in ms, the picture's mean relative luminance,
+// the largest share of one block whose pixels changed by 0.1 or more since the picture before (the darker below 0.8),
+// then the mean of each of the 5 x 5 blocks a third of the picture wide and high, a sixth apart. Every 4th pixel of
+// every 4th row is read.
+void luma_log(GpuImage* image, const RECT& rect) {
+    static const bool on = [] {
+        char value[8] = {};
+        return GetEnvironmentVariableA("LOCOFIX_TEST", value, sizeof value) && value[0] == '1' &&
+               GetEnvironmentVariableA("LOCOFIX_TEST_LUMA", value, sizeof value) && value[0] == '1';
+    }();
+    if (!on || !g_backend || !image) return;
+    const int w = rect.right - rect.left, h = rect.bottom - rect.top;
+    if (w < 24 || h < 24) return;
+    static float linear[256];
+    static bool made = false;
+    if (!made) {
+        for (int i = 0; i < 256; ++i) {
+            const double c = i / 255.0;
+            linear[i] = static_cast<float>(c <= 0.04045 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4));
+        }
+        made = true;
+    }
+    std::vector<uint32_t> rgba(static_cast<size_t>(w) * h);
+    g_backend->read(image, rect, rgba.data(), w * 4);
+    constexpr int STEP = 4;
+    const int sw = w / STEP, sh = h / STEP;
+    std::vector<float> l(static_cast<size_t>(sw) * sh);
+    for (int y = 0; y < sh; ++y)
+        for (int x = 0; x < sw; ++x) {
+            const uint32_t c = rgba[static_cast<size_t>(y * STEP) * w + x * STEP];   // R in the low byte
+            l[static_cast<size_t>(y) * sw + x] =
+                0.2126f * linear[c & 0xff] + 0.7152f * linear[c >> 8 & 0xff] + 0.0722f * linear[c >> 16 & 0xff];
+        }
+    static std::vector<float> before;
+    static FILE* f = nullptr;
+    if (!f) {
+        CreateDirectoryA("logs", nullptr);
+        fopen_s(&f, "logs\\luma.txt", "w");
+        if (!f) return;
+        std::fprintf(f, "# ms mean changed_share block_means[5x5] (picture %dx%d)\n", w, h);
+    }
+    const bool compare = before.size() == l.size();
+    double total = 0;
+    for (float v : l) total += v;
+    char line[512];
+    int n = 0;
+    double blocks[25];
+    double worst_changed = 0;
+    for (int by = 0; by < 5; ++by)
+        for (int bx = 0; bx < 5; ++bx) {
+            const int x0 = sw * bx / 6, x1 = sw * (bx + 2) / 6, y0 = sh * by / 6, y1 = sh * (by + 2) / 6;
+            double sum = 0;
+            int changed = 0, count = 0;
+            for (int y = y0; y < y1; ++y)
+                for (int x = x0; x < x1; ++x) {
+                    const size_t i = static_cast<size_t>(y) * sw + x;
+                    sum += l[i];
+                    ++count;
+                    if (compare && std::fabs(l[i] - before[i]) >= 0.1f && (std::min)(l[i], before[i]) < 0.8f) ++changed;
+                }
+            blocks[by * 5 + bx] = count ? sum / count : 0;
+            if (count) worst_changed = (std::max)(worst_changed, static_cast<double>(changed) / count);
+        }
+    LARGE_INTEGER now, freq;
+    QueryPerformanceCounter(&now);
+    QueryPerformanceFrequency(&freq);
+    n = std::snprintf(line, sizeof line, "%.1f %.4f %.3f", now.QuadPart * 1000.0 / freq.QuadPart, total / l.size(), worst_changed);
+    for (double b : blocks) n += std::snprintf(line + n, sizeof line - n, " %.3f", b);
+    std::fprintf(f, "%s\n", line);
+    std::fflush(f);
+    before.swap(l);
+}
+
 }  // namespace
 
 Backend* backend() { return g_backend; }
@@ -61,6 +139,7 @@ Backend* backend() { return g_backend; }
 void note_presented(GpuImage* image, const RECT& rect) {
     g_presented = image;
     g_presented_rect = rect;
+    luma_log(image, rect);
     // test mode's c40093: the window's picture of this present, if one was asked for
     std::vector<uint32_t> window;
     int w = 0, h = 0;

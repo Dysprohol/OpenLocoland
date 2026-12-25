@@ -7,12 +7,21 @@
 // well as on the line - a newer version as a question "New version v0.2.13 is out (you have v0.2.12).
 // Download and install it now?" (Yes / Later; Yes downloads and then starts Setup at once), anything
 // else as a plain message. The check at start asks the same question once per version found
-// (UpdateAsked: the tag asked about; later the line alone says it). With "Download updates
-// automatically" ticked the check at start downloads the newer version's Setup in the background
-// instead (the same checks as Download: size, SHA-256, the zone mark, the Downloads folder) and then
-// asks "Version v0.2.13 is downloaded. Install it now?" - Yes starts Setup with --target and the game
-// closes. Nothing is installed without a Yes, and the launcher never waits for the network (the check
-// and the download are threads of their own; OK starts the game at any time and stops a download).
+// (UpdateAsked: the tag asked about, written only once the question was shown and answered; later the
+// line says it, with its Download button). With "Download updates automatically" ticked the check at
+// start downloads the newer version's Setup in the background instead (the same checks as Download:
+// size, SHA-256, the zone mark, the Downloads folder) and then asks "Version v0.2.13 is downloaded.
+// Install it now?" - Yes starts Setup with --target and the game closes; the line's Download ends in
+// the same question. Nothing is installed without a Yes, and the launcher never waits for the network
+// (the check and the download are threads of their own; OK starts the game at any time and stops a
+// download).
+// The rule (update_flow.h, changes.md 567): a player is never left with only a passive line for a newer
+// version nobody asked about. A check whose answer comes after its 5 s asks as one in time; one that
+// comes as the launcher closes (Play) shows nothing and saves nothing as asked; and a day's check that
+// found a newer version not asked about is made again at the next start (no "already checked today").
+// With the check at start off, or the version asked about, the launcher opens on the line "New version
+// ... is available" with Download, which checks the release first and then downloads it. A download the
+// player asked for that fails says so in a box; the line keeps Download for another try.
 // With no check today the line names both versions: "You have v0.2.14-beta.2. Latest: v0.2.14-beta.2
 // (checked today)." Every step - asked, answered, downloaded, declined - is a line of LocoFix.log.
 //
@@ -66,6 +75,7 @@
 // name pattern is unchanged. LOCOFIX_UPDATE_PREFER=zip|exe (only with LOCOFIX_UPDATE_TEST) overrides
 // the choice in a test.
 #include "patch.h"
+#include "update_flow.h"
 #include "update_version.h"
 #include "version_text.h"
 #include "zip_read.h"
@@ -174,7 +184,14 @@ bool g_copied = false;                   // the Copy button says "Copied" (TIMER
 bool g_auto = false;                     // the check under way or last done began as the launcher opened
 bool g_auto_download = AUTO_DOWNLOAD_DEFAULT;   // UpdateAutoDownload
 bool g_download_auto = false;            // the download under way began by itself: its end asks to install
+bool g_download_asked = false;           // the download under way began with the line's Download: so does its end
 bool g_install_after = false;            // the download under way ends in Setup: the player said Yes
+bool g_kept = false;                     // g_release is only UpdateLastCheck's tag: Download checks first
+bool g_for_download = false;             // the check under way began with that Download (for g_wanted)
+std::string g_wanted;
+bool g_late = false;                     // a check gave no answer in its 5 s: one may still come
+bool g_closing = false;                  // the launcher is closing (Play, Cancel, Setup started): no more boxes
+int g_boxes = 0;                         // a box of ours is open: a question waits for it
 std::string g_last;                      // UpdateLastCheck
 std::string g_asked;                     // UpdateAsked
 HWND g_hints = nullptr;                  // the boxes' hints (a tooltip window)
@@ -483,7 +500,12 @@ struct Job {
 };
 
 void finish(HWND dialog, Result* result) {
-    if (!PostMessageW(dialog, WM_UPDATE_DONE, 0, reinterpret_cast<LPARAM>(result))) delete result;   // closed
+    if (PostMessageW(dialog, WM_UPDATE_DONE, 0, reinterpret_cast<LPARAM>(result))) return;
+    // the launcher has closed (Play, Cancel): nothing is shown or saved - the next start asks (update_flow.h)
+    patch::log("update: %s came after the launcher closed - %s, dropped: nothing shown, nothing saved",
+               result->download ? "the download's end" : "the check's answer",
+               result->ok ? result->release.tag.c_str() : "no answer");
+    delete result;
 }
 
 DWORD WINAPI check_thread(void* parameter) {
@@ -1039,7 +1061,7 @@ std::wstring found_tag() {
 }
 
 bool downloadable() {
-    return !g_release.setup_url.empty() || g_release.use_zip;
+    return g_kept || !g_release.setup_url.empty() || g_release.use_zip;
 }
 
 // The result line and the button beside it for the state, in the chosen language (also
@@ -1113,7 +1135,9 @@ void set_texts(HWND dialog) {
     SetWindowTextW(line, status.c_str());
     EnableWindow(GetDlgItem(dialog, ID_CHECK), g_state != State::checking && g_state != State::downloading);
     // the box is not changed under a check or a download it began
-    EnableWindow(GetDlgItem(dialog, ID_PRERELEASES), g_state != State::checking && g_state != State::downloading);
+    // a test build is offered test versions whatever the box says: it shows ticked and greyed (changes.md 573)
+    EnableWindow(GetDlgItem(dialog, ID_PRERELEASES),
+                 !update_flow::test_build(LOCOFIX_VERSION) && g_state != State::checking && g_state != State::downloading);
 }
 
 // The boxes' hints: one sentence each, what the box does and what it does not, in the chosen language
@@ -1163,9 +1187,11 @@ void start_check(HWND dialog, bool automatic = false) {
     patch::log("update check: %s", automatic ? "as the launcher opens (at start)" : "the button");
     g_state = State::checking;
     set_texts(dialog);
-    patch::log("update check: %s", g_prereleases ? "the list of releases, pre-releases included (the box ticked)"
+    const bool list = update_flow::list_of_releases(g_prereleases, LOCOFIX_VERSION);
+    patch::log("update check: %s", list ? g_prereleases ? "the list of releases, pre-releases included (the box ticked)"
+                                                        : "the list of releases, pre-releases included (this is a test version)"
                                                  : "the latest release");
-    if (!start_thread(check_thread, new Job{dialog, {}, {}, g_prereleases})) {
+    if (!start_thread(check_thread, new Job{dialog, {}, {}, list})) {
         g_state = State::unreachable;
         set_texts(dialog);
         return;
@@ -1179,6 +1205,7 @@ void checked(const Result& result) {
         return;
     }
     g_release = result.release;
+    g_kept = false;
     // newer only by update_version.h's rule: a tag that is no version is never offered
     const update_version::Version mine = update_version::parse(LOCOFIX_VERSION),
                                   latest = update_version::parse(g_release.tag);
@@ -1259,12 +1286,21 @@ void start_setup(HWND dialog) {
     if (started > 32) PostMessageW(dialog, WM_COMMAND, IDCANCEL, 0);
 }
 
+// A box of ours over the launcher; while it is open a question that comes waits (TIMER_ASK), so two boxes
+// never stand over each other.
+int box(HWND dialog, const std::wstring& text, UINT flags) {
+    ++g_boxes;
+    const int answer = MessageBoxW(dialog, text.c_str(), L"OpenLocoland", flags);
+    --g_boxes;
+    return answer;
+}
+
 // Run Setup: a question first.
 void run_setup(HWND dialog) {
     const std::wstring question = launcher_text(
         "update_run_question",
         L"Setup starts now and the game closes, so Setup can update it. Your maps, scores and progress stay. Go on?");
-    if (MessageBoxW(dialog, question.c_str(), L"OpenLocoland", MB_YESNO | MB_ICONQUESTION) != IDYES) {
+    if (box(dialog, question, MB_YESNO | MB_ICONQUESTION) != IDYES) {
         patch::log("update: Run Setup - the answer: no");
         return;
     }
@@ -1278,9 +1314,9 @@ std::wstring g_box_yes, g_box_later;
 
 LRESULT CALLBACK box_hook(int code, WPARAM w, LPARAM l) {
     if (code == HCBT_ACTIVATE) {
-        const HWND box = reinterpret_cast<HWND>(w);
-        SetDlgItemTextW(box, IDYES, g_box_yes.c_str());
-        SetDlgItemTextW(box, IDNO, g_box_later.c_str());
+        const HWND shown = reinterpret_cast<HWND>(w);
+        SetDlgItemTextW(shown, IDYES, g_box_yes.c_str());
+        SetDlgItemTextW(shown, IDNO, g_box_later.c_str());
         UnhookWindowsHookEx(g_box_hook);
         g_box_hook = nullptr;
         return 0;
@@ -1288,83 +1324,131 @@ LRESULT CALLBACK box_hook(int code, WPARAM w, LPARAM l) {
     return CallNextHookEx(g_box_hook, code, w, l);
 }
 
-bool ask_yes_later(HWND dialog, const std::wstring& text) {
+// The box's answer: IDYES, IDNO (Later) or 0 when it could not be shown.
+int ask_yes_later(HWND dialog, const std::wstring& text) {
     g_box_yes = launcher_text("update_yes", L"Yes");
     g_box_later = launcher_text("update_later", L"Later");
     g_box_hook = SetWindowsHookExW(WH_CBT, box_hook, nullptr, GetCurrentThreadId());
-    const int answer = MessageBoxW(dialog, text.c_str(), L"OpenLocoland", MB_YESNO | MB_ICONQUESTION);
+    const int answer = box(dialog, text, MB_YESNO | MB_ICONQUESTION);
     if (g_box_hook) {
         UnhookWindowsHookEx(g_box_hook);
         g_box_hook = nullptr;
     }
-    return answer == IDYES;
+    return answer;
 }
 
-// The version asked about is not asked about again by the check at start.
-void remember_asked() {
+// The version asked about is not asked about again by the check at start - only once the question was
+// really shown and answered (a box that could not be shown asks again at the next start).
+void remember_asked(int answer) {
+    if (!update_flow::counts_as_asked(answer)) {
+        patch::log("update: the question could not be shown (error %lu) - %s is not counted as asked", GetLastError(),
+                   g_release.tag.c_str());
+        return;
+    }
     g_asked = g_release.tag;
     save_setting(REG_ASKED, REG_SZ, g_asked.c_str(), static_cast<DWORD>(g_asked.size() + 1));
 }
 
-// After a check: the button's always answers in a box; the one at start asks about a newer version once
-// (or, with the box ticked, downloads it first), else only the line.
+// The download a player asked for (Yes, the line's Download): a failure is said in a box too, and the
+// line keeps Download for another try.
+void download_failed_box(HWND dialog) {
+    if (!g_download_auto && !g_closing) PostMessageW(dialog, WM_UPDATE_ASK, ASK_RESULT, 0);
+}
+
+// The line's Download (or the question's Yes): the download; its end asks to install (g_download_asked)
+// or starts Setup (g_install_after).
+void download_now(HWND dialog) {
+    start_download(dialog);
+    if (g_state == State::failed) download_failed_box(dialog);
+}
+
+// After a check (update_flow.h's after_check): the button's always answers in a box; the one at start
+// asks about a newer version once (or, with the box ticked, downloads it first), else only the line; the
+// line's Download of a version kept from an earlier check downloads what the check confirms. Nothing
+// while the launcher closes.
 void after_check(HWND dialog) {
-    if (!g_auto) {
-        PostMessageW(dialog, WM_UPDATE_ASK, g_state == State::newer && downloadable() ? ASK_DOWNLOAD : ASK_RESULT, 0);
+    update_flow::Check c;
+    c.automatic = g_auto;
+    c.for_download = g_for_download;
+    c.wanted = g_wanted;
+    c.closing = g_closing;
+    g_for_download = false;
+    const bool found_newer = g_state == State::newer;
+    switch (update_flow::after_check(c, found_newer, g_release.tag, downloadable(), g_asked, g_auto_download)) {
+    case update_flow::After::nothing:
+        if (g_closing)
+            patch::log("update: the answer came as the launcher closes - nothing shown, nothing saved as asked");
+        else if (found_newer && downloadable())
+            patch::log("update: %s was asked about before - the line with Download", g_release.tag.c_str());
         return;
-    }
-    if (g_state != State::newer || !downloadable()) return;
-    if (g_asked == g_release.tag) {
-        patch::log("update: %s was asked about before - only the line", g_release.tag.c_str());
+    case update_flow::After::result_box:
+        PostMessageW(dialog, WM_UPDATE_ASK, ASK_RESULT, 0);
         return;
-    }
-    if (g_auto_download) {
+    case update_flow::After::ask_download:
+        PostMessageW(dialog, WM_UPDATE_ASK, ASK_DOWNLOAD, 0);
+        return;
+    case update_flow::After::auto_download:
         patch::log("update: downloading %s by itself (\"Download updates automatically\" ticked)", g_release.tag.c_str());
         g_download_auto = true;
         start_download(dialog);
         set_texts(dialog);
         return;
+    case update_flow::After::download:
+        patch::log("update: %s confirmed - downloading (the line's Download)", g_release.tag.c_str());
+        g_download_asked = true;
+        download_now(dialog);
+        set_texts(dialog);
+        return;
     }
-    PostMessageW(dialog, WM_UPDATE_ASK, ASK_DOWNLOAD, 0);
 }
 
 void ask_now(HWND dialog, WPARAM what) {
+    g_waiting_ask = 0;
+    // Play, Cancel or Setup has closed the launcher: no box over a game that is starting, nothing saved
+    if (g_closing || !IsWindow(dialog)) {
+        patch::log("update: the launcher closes - the box is not shown");
+        return;
+    }
     // the dialog's window comes up only once its first messages are done: a quick answer (a saved
-    // test answer, a fast network) would put the question on an empty screen
-    if (!IsWindowVisible(dialog)) {
+    // test answer, a fast network) would put the question on an empty screen; and a box of ours that
+    // is open (the button's "no connection" while a late answer comes) is answered first
+    if (!IsWindowVisible(dialog) || g_boxes) {
         g_waiting_ask = what;
         SetTimer(dialog, TIMER_ASK, 100, nullptr);
         return;
     }
-    if (what == ASK_RESULT) {   // the button: what the line says, in a box
+    if (what == ASK_RESULT) {   // the button, a failed download: what the line says, in a box
         wchar_t line[512] = {};
         GetDlgItemTextW(dialog, ID_STATUS, line, 512);
-        patch::log("update check: the result shown in a box (the button)");
-        MessageBoxW(dialog, line, L"OpenLocoland", MB_OK | (g_state == State::unreachable ? MB_ICONWARNING : MB_ICONINFORMATION));
+        patch::log("update check: the result shown in a box");
+        box(dialog, line, MB_OK | (g_state == State::unreachable || g_state == State::failed ? MB_ICONWARNING : MB_ICONINFORMATION));
         return;
     }
     // the line has moved on meanwhile (a check, the box "Include pre-releases"): nothing to ask
     if (g_state != (what == ASK_DOWNLOAD ? State::newer : State::downloaded)) return;
-    remember_asked();
     const std::wstring note = launcher_text(
         "update_install_note", L"Setup starts and the game closes. Your maps, scores and progress stay.");
     if (what == ASK_DOWNLOAD) {
         patch::log("update: asked whether to download and install %s", g_release.tag.c_str());
         const std::wstring question = fill(launcher_text("update_ask", L"New version %1 is out (you have %2). Download and install it now?"),
                                            found_tag(), widen(shown_version()));
-        if (!ask_yes_later(dialog, question + L"\n\n" + note)) {
+        const int answer = ask_yes_later(dialog, question + L"\n\n" + note);
+        remember_asked(answer);
+        if (answer != IDYES) {
             patch::log("update: the answer - later (the line keeps Download)");
             return;
         }
         patch::log("update: the answer - yes: downloading, then Setup");
         g_install_after = true;
-        start_download(dialog);
+        download_now(dialog);
         set_texts(dialog);
         return;
     }
     patch::log("update: asked whether to install the downloaded %s", g_release.tag.c_str());
     const std::wstring question = fill(launcher_text("update_ask_install", L"Version %1 is downloaded. Install it now?"), found_tag());
-    if (!ask_yes_later(dialog, question + L"\n\n" + note)) {
+    const int answer = ask_yes_later(dialog, question + L"\n\n" + note);
+    remember_asked(answer);
+    if (answer != IDYES) {
         patch::log("update: the answer - later (the line keeps Run Setup)");
         return;
     }
@@ -1420,6 +1504,7 @@ void move_down(HWND dialog, int id, int dy) {
 // them); OK, Cancel and the bottom of the window move down to make room.
 void add_update_row(HWND dialog) {
     if (!GetDlgItem(dialog, ID_RESOLUTION)) return;
+    g_closing = g_late = g_for_download = g_kept = false;
     const RECT row = dialog_rect(dialog, 0, 0, 0, ROW_HEIGHT);
     move_down(dialog, IDOK, row.bottom);
     move_down(dialog, IDCANCEL, row.bottom);
@@ -1455,7 +1540,7 @@ void add_update_row(HWND dialog) {
     SendMessageW(link, WM_SETFONT, reinterpret_cast<WPARAM>(g_link_font), FALSE);
     HWND pre = add_control(dialog, L"BUTTON", L"Include pre-releases", WS_TABSTOP | BS_AUTOCHECKBOX,
                            dialog_rect(dialog, 7, ROW_Y + BOX_LINE + 2 * BOX_STEP, 173, 10), ID_PRERELEASES);
-    SendMessageW(pre, BM_SETCHECK, g_prereleases ? BST_CHECKED : BST_UNCHECKED, 0);
+    SendMessageW(pre, BM_SETCHECK, update_flow::list_of_releases(g_prereleases, LOCOFIX_VERSION) ? BST_CHECKED : BST_UNCHECKED, 0);
     add_control(dialog, L"STATIC", L"", SS_LEFT | SS_NOPREFIX, dialog_rect(dialog, 7, ROW_Y + STATUS_LINE + 1, 173, 26),
                 ID_STATUS);
     add_control(dialog, L"BUTTON", L"", WS_TABSTOP | BS_PUSHBUTTON,
@@ -1463,24 +1548,42 @@ void add_update_row(HWND dialog) {
     add_hints(dialog);
     set_texts(dialog);
     patch::log("update settings: check at start %s, download automatically %s, pre-releases %s; asked about %s",
-               g_at_start ? "on" : "off", g_auto_download ? "on" : "off", g_prereleases ? "on" : "off",
+               g_at_start ? "on" : "off", g_auto_download ? "on" : "off",
+               update_flow::test_build(LOCOFIX_VERSION) ? "on (a test version)" : g_prereleases ? "on" : "off",
                g_asked.empty() ? "nothing yet" : g_asked.c_str());
-    if (!g_at_start) {
-        patch::log("update check at start: off (the player's choice)");
+    // update_flow.h's at_open: once a day at most (the button always checks) - but a version newer than
+    // this one that the last check found and nobody was asked about is checked for again, and one that
+    // was asked about (or the check at start is off) is the line with its Download button
+    const std::string kept = update_flow::last_tag(g_last);
+    switch (update_flow::at_open(g_at_start, g_last, g_asked, today(), LOCOFIX_VERSION)) {
+    case update_flow::Open::check:
+        if (g_last.compare(0, 10, today()) == 0)
+            patch::log("update check at start: checked today, but %s is newer and was not asked about - checking again",
+                       kept.c_str());
+        start_check(dialog, true);
+        return;
+    case update_flow::Open::newer_line:
+        g_release = Release{};
+        g_release.tag = kept;
+        g_release.prerelease = !update_version::parse(kept).pre.empty();
+        g_kept = true;
+        g_state = State::newer;
+        set_texts(dialog);
+        patch::log("update check at start: %s - the last check found %s, newer: the line with Download (no question)",
+                   g_at_start ? "skipped, already checked today" : "off (the player's choice)", kept.c_str());
+        return;
+    case update_flow::Open::idle_line:
+        if (!g_at_start) patch::log("update check at start: off (the player's choice)");
+        else patch::log("update check at start: skipped - already checked today (%s)", g_last.c_str());
         return;
     }
-    // once a day at most: the date of the last answer is today's (the button always checks)
-    if (g_last.compare(0, 10, today()) == 0) {
-        patch::log("update check at start: skipped - already checked today (%s)", g_last.c_str());
-        return;
-    }
-    start_check(dialog, true);
 }
 
 INT_PTR CALLBACK launcher_proc(HWND dialog, UINT m, WPARAM w, LPARAM l) {
     switch (m) {
     case WM_COMMAND:
         if (LOWORD(w) == ID_CHECK && HIWORD(w) == BN_CLICKED) {
+            g_for_download = false;
             start_check(dialog);
             return TRUE;
         }
@@ -1493,9 +1596,21 @@ INT_PTR CALLBACK launcher_proc(HWND dialog, UINT m, WPARAM w, LPARAM l) {
             return TRUE;
         }
         if (LOWORD(w) == ID_GET && HIWORD(w) == BN_CLICKED) {
-            if (g_state == State::downloading) g_cancel = 1;
-            else if (g_state == State::downloaded) run_setup(dialog);
-            else start_download(dialog);
+            if (g_state == State::downloading) {
+                g_cancel = 1;
+            } else if (g_state == State::downloaded) {
+                run_setup(dialog);
+            } else if (g_kept) {   // a version an earlier check found: the release's Setup is asked for first
+                patch::log("update: Download of %s - checking for its Setup first", g_release.tag.c_str());
+                g_for_download = true;
+                g_wanted = g_release.tag;
+                start_check(dialog);
+                return TRUE;
+            } else {
+                patch::log("update: Download of %s (the line's button)", g_release.tag.c_str());
+                g_download_asked = true;
+                download_now(dialog);
+            }
             set_texts(dialog);
             return TRUE;
         }
@@ -1523,6 +1638,7 @@ INT_PTR CALLBACK launcher_proc(HWND dialog, UINT m, WPARAM w, LPARAM l) {
                 g_state == State::failed) {
                 g_state = State::idle;
                 g_release = Release{};
+                g_kept = false;
                 set_texts(dialog);
             }
             return TRUE;
@@ -1535,31 +1651,48 @@ INT_PTR CALLBACK launcher_proc(HWND dialog, UINT m, WPARAM w, LPARAM l) {
             const DWORD on = IsDlgButtonChecked(dialog, ID_AT_START) == BST_CHECKED;
             save_setting(REG_AT_START, REG_DWORD, &on, sizeof on);
         }
+        // OK (Play) or Cancel ends the launcher: a check's answer that comes now asks nothing and saves
+        // nothing as asked (the next start asks: update_flow.h)
+        if (LOWORD(w) == IDOK || LOWORD(w) == IDCANCEL) {
+            g_closing = true;
+            KillTimer(dialog, TIMER_ASK);
+            g_waiting_ask = 0;
+        }
         break;
     case WM_UPDATE_DONE: {
         Result* result = reinterpret_cast<Result*>(l);
-        bool asking = false, install = false, ask_install = false;
+        bool asking = false, install = false, ask_install = false, failed_box = false;
         if (!result->download) {
             KillTimer(dialog, TIMER_CHECK);
-            // an answer after the 5 s still counts, unless it is no answer; only one in time asks
-            asking = g_state == State::checking;
-            if (asking || (g_state == State::unreachable && result->ok)) checked(*result);
+            // an answer after the 5 s counts as one in time (it asks as that one would have), unless it is
+            // no answer; after_check asks nothing when the launcher is closing
+            if (g_state == State::checking) {
+                checked(*result);
+                asking = true;
+            } else if (g_state == State::unreachable && result->ok) {
+                checked(*result);
+                asking = g_late;
+                patch::log("update check: the answer came after the %lu ms", TIMEOUT_MS);
+            }
+            g_late = false;
         }
         else if (result->ok) {
             g_state = State::downloaded;
             g_file = result->path;
             g_shown = result->shown;
             g_folder = result->folder;
-            install = g_install_after;
-            ask_install = !install && g_download_auto;
+            install = g_install_after && !g_closing;
+            ask_install = !g_install_after && (g_download_auto || g_download_asked);
             patch::log("update: %s downloaded%s", g_release.tag.c_str(),
-                       install ? " - Setup starts (the player said Yes)" : ask_install ? " by itself - asking to install" : "");
+                       install ? " - Setup starts (the player said Yes)" : ask_install ? " - asking to install" : "");
         }
         else {
             g_state = g_cancel ? State::newer : State::failed;
+            failed_box = !g_cancel && !g_download_auto;
             patch::log("update: the download of %s %s", g_release.tag.c_str(), g_cancel ? "was cancelled" : "failed");
         }
-        if (result->download) g_install_after = g_download_auto = false;
+        if (failed_box) download_failed_box(dialog);
+        if (result->download) g_install_after = g_download_auto = g_download_asked = false;
         delete result;
         set_texts(dialog);
         if (asking) after_check(dialog);
@@ -1595,6 +1728,9 @@ INT_PTR CALLBACK launcher_proc(HWND dialog, UINT m, WPARAM w, LPARAM l) {
         if (g_state == State::checking) {
             patch::log("update check: no answer in %lu ms", TIMEOUT_MS);
             g_state = State::unreachable;
+            g_late = true;
+            // a late answer to the line's Download asks its question rather than downloading unasked
+            g_for_download = false;
             set_texts(dialog);
             if (!g_auto) PostMessageW(dialog, WM_UPDATE_ASK, ASK_RESULT, 0);   // the button: a box too
         }
@@ -1628,6 +1764,7 @@ INT_PTR CALLBACK launcher_proc(HWND dialog, UINT m, WPARAM w, LPARAM l) {
         }
         break;
     case WM_DESTROY:
+        g_closing = true;
         g_cancel = 1;   // a download still going stops and removes its part
         if (g_state == State::downloading) patch::log("update: the launcher closed - the download stops");
         g_hints = nullptr;   // the dialog's own popup: gone with it

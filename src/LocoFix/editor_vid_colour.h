@@ -2,6 +2,7 @@
 // object of one VID - every army - a colour shift of the map's own, shown at once on the held level and saved in the
 // editor's block of the map's script (docs/dev/editor-ground.md "The colour of a kind").
 #pragma once
+#include "editor_rows.h"
 #include "editor_text.h"
 
 #include <cstdint>
@@ -24,6 +25,7 @@ struct KindColourChoice {
     bool current = false;
     std::function<void()> act;
     int swatch = -1;
+    NumberInput input;   // a channel's value: a click on it types one (editor_rows.h, changes.md 479 / 589)
 };
 struct KindColourRow {
     UiText label;
@@ -37,6 +39,22 @@ std::vector<KindColourRow> kind_colour_rows(int nvid);
 // the map's light) - the Track tool's RAIL pictures take it; false: the game's own colours.
 bool kind_colour_shift(int nvid, uint32_t& darken, uint32_t& brighten);
 
+// A colour line of a map's script, SetVidData(<kind>[/*folder:name*/], VID_GAMMA[+<army>], <value>): the kind's VID
+// here (a mod's by its name, -1 its mod not in use), the mod's name as written, the army 0-3, the value.
+struct ColourCall {
+    int nvid = -1;
+    std::string mod;
+    unsigned army = 0;   // not a role: VID_GAMMA's slot, the picture's palette of that colour
+    uint32_t value = 0;
+};
+// The colour calls of one line of a map's script (its code before "//") into `out`, the one reader of the editor's and
+// the game's: false - a call it cannot read (a number too big, junk, fields missing, a VID this game does not have),
+// left out; with line_no > 0 one line in the log names `map` and the line. The line's good calls are still given.
+bool colour_calls(const std::string& line, std::vector<ColourCall>& out, const std::string& map, int line_no);
+// "#define GAMMA<1-4> <value>": 1 read (index 0-3, value), 0 no such define, -1 a define whose value cannot be read
+// (logged as above).
+int light_define(const std::string& line, int& index, uint32_t& value, const std::string& map, int line_no);
+
 // editor_mission.cpp: the map's script `map` was read (`lines`, the editor's main block between main_open and
 // main_close, -1 none): the colours the block gives, the author's own colour lines outside it, the map's GAMMA1-4.
 void kind_colour_load(const std::vector<std::string>& lines, int main_open, int main_close, const std::string& map);
@@ -47,6 +65,11 @@ std::vector<std::string> kind_colour_block(const std::string& indent);
 void kind_colour_held();
 // editor_edit.cpp draw_overlay, each frame of the held level: its light follows the time of day.
 void kind_colour_frame();
+// In play (not editor mode): a level `map` is about to load (frame_limit.cpp) - the colour lines of its script's block
+// read; the level before it released (level_types.cpp) - the decal kinds (class 8) among them given those colours,
+// so they are baked into the ground in them.
+void kind_colour_level_loading(const char* map);
+void kind_colour_level_released();
 // The editor's history: the colours as they are now, and set back.
 std::shared_ptr<const void> kind_colour_state();
 void kind_colour_restore(const std::shared_ptr<const void>& state);

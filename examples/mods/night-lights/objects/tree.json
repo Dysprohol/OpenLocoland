@@ -1,0 +1,24 @@
+{
+  "format": 1,
+  "$schema": "../../../../docs/schema/object.schema.json",
+  "note": "A tree (the game's VID 125) with a pink-red pool under it by day and by night. The tree keeps its own picture and flags, so it darkens with the night as every tree does. It carries two lights at its foot: one for the day and the evening, as any light, which carries the second, with nightLight - by night it gives the dark ground the colour back.",
+  "base": "game:125",
+  "linkOffsetX": 0, "linkOffsetY": 0, "linkOffsetZ": 0,
+  "linkNvid": {
+    "id": "tree_light",
+    "base": "game:555",
+    "imageFile": "vid/tree_light.vid",
+    "animations": { "STAND": { "frames": 1 } },
+    "sizeX": 128, "sizeY": 128,
+    "linkNvid": {
+      "id": "tree_light_night",
+      "base": "game:555",
+      "imageFile": "vid/tree_light.vid",
+      "animations": { "STAND": { "frames": 1 } },
+      "sizeX": 128, "sizeY": 128,
+      "nightLight": 1
+    }
+  },
+  "palette": {"group": "GroupForest", "army": 0},
+  "names": {"en": "Tree with a light", "pl": "Drzewo ze światłem"}
+}

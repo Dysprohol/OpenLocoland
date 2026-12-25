@@ -5,6 +5,7 @@
 // window. Messages go to logs\LocoFix.log in the game folder.
 #include "patch.h"
 #include "thread_pool.h"
+#include "wait_cursor.h"
 #include <algorithm>
 #include <cstdarg>
 #include <cstdio>
@@ -12,21 +13,26 @@
 
 void install_crash_log();
 void install_language();
+void install_maps_place();
 void install_editor_text();
 void install_window();
 void install_test_mode();
+void install_maps_move();
 void install_mp();
 void install_resolutions();
 void install_mode_list();
 void install_camera();
 void install_push_line_guard();
 void install_view_culling();
+void install_light_looks();
 void install_profile();
 void install_birth_animation();
 void install_frozen();
 void install_linked_phase();
 void install_mirrored();
 void install_adopt_command();
+void install_split_stop();
+void install_split_apart();
 void install_repair_fire();
 void install_repair_choice();
 void install_level_types();
@@ -40,7 +46,9 @@ void install_factions();
 void install_own_army();      // own_army.cpp: the engine's tests of army 0 ask the player's army
 void install_train_sides();   // unit_commander.cpp: the engine's rules of a train with several armies' cars ask the roles
 void install_player_orders();
+void install_build_mode_input();
 void install_red_lights();
+void install_view_walls();
 void install_fast_ftol();
 void install_layer10_lock();
 void install_depth_blits();
@@ -52,9 +60,11 @@ void install_status_bar();
 void install_minimap();
 void install_army_colours();
 void install_rain();
+void install_snow();
 void install_draw_random();
 void install_fpu_word();
 void install_logic_side();
+void install_point_attack();
 void install_mouse_pan();
 void install_screen_scaling();
 void install_zoom();
@@ -64,29 +74,37 @@ void install_region_pulse();
 void install_region_fog();
 void install_frame_limit();
 void install_test_map();
+void install_template_restore();
 void frame_limit_exit();
 void script_safety_report();   // script_safety.cpp: the guards' time
 void install_script_random();
 void install_horn_chance();
 void install_factory_progress();
+void install_factory_price();
 void install_vid_record();
 void install_sprite_runs();
+void install_cannon_goal();
 void install_script_log();
 void install_script_value();
 void install_world_script();
 void install_script_refs();
+void install_flame_end();
 void install_live_objects();   // live_objects.cpp: the objects a script may name
 void install_script_check();
 void install_script_buffer();
+void install_picture_buffer();
 void install_mods_guard();
 void install_player_registry();
 void install_level_save();
+void install_car_guard();   // car_guard.cpp
 void install_editor();
 void install_delivery_mark();
 void install_target_mark();   // target_mark.cpp
 void install_unit_info();     // unit_info.cpp
 void install_water_regions();   // water_regions.cpp
 void restart_wait();
+void high_test_start();       // the high-memory test build only (high_test.cpp; empty otherwise)
+void high_test_log_start();
 void install_options();
 void install_mods();
 void install_restart();
@@ -119,13 +137,43 @@ namespace {
 // the rest. LocoFix.log starts afresh every run; the previous run's is kept as LocoFix-previous.log (a
 // problem report made from the launcher - report.cpp - is usually about the run before), and when that run
 // crashed (crash_log.cpp's line for an exception nothing handled) also as LocoFix-crash.log, kept until
-// the next crash, and the launcher offers a report once.
+// the next crash, and the launcher offers a report once. A second game of the same folder touches none of these
+// (below).
 constexpr size_t KEPT_ORPHAN_LOGS = 3;
 bool g_crashed = false;   // the previous run ended with an exception nothing handled
+
+// A second game started from the same folder while the first runs (a player's crash log of 2026-12-21: two starts
+// moved the running game's LocoFix.log aside, and both games then wrote into one new LocoFix.log) takes a log of its
+// own, LocoFix-2.log (-3 ... up to patch::MAX_COPIES), started afresh, and leaves every log of the first alone. Which
+// copy a game is: the first free of the named mutexes of its game folder, held until the process ends.
+using patch::MAX_COPIES;
+char g_log_name[32] = "LocoFix.log";
+
+int take_copy_number() {
+    char path[MAX_PATH];
+    const DWORD length = GetModuleFileNameA(nullptr, path, MAX_PATH);
+    CharLowerBuffA(path, length);
+    uint32_t hash = 2166136261u;   // FNV-1a of the exe's path in lower case: one set of mutexes a game folder
+    for (DWORD i = 0; i < length; ++i) hash = (hash ^ static_cast<uint8_t>(path[i])) * 16777619u;
+    for (int n = 1; n <= MAX_COPIES; ++n) {
+        char name[64];
+        std::snprintf(name, sizeof name, "Local\\OpenLocoland-LocoFix-%08X-%d", static_cast<unsigned>(hash), n);
+        HANDLE mutex = CreateMutexA(nullptr, FALSE, name);
+        if (mutex && GetLastError() != ERROR_ALREADY_EXISTS) return n;   // kept: the process's end gives it back
+        if (mutex) CloseHandle(mutex);
+    }
+    return MAX_COPIES;   // all taken: the last copy's log is shared
+}
 
 void clean_up_logs() {
     const std::string folder = patch::log_folder();
     CreateDirectoryA(folder.c_str(), nullptr);
+    const int copy = take_copy_number();
+    if (copy > 1) {
+        std::snprintf(g_log_name, sizeof g_log_name, "LocoFix-%d.log", copy);
+        DeleteFileA((folder + g_log_name).c_str());
+        return;
+    }
     std::vector<std::string> orphans;
     WIN32_FIND_DATAA found;
     HANDLE h = FindFirstFileA((folder + "error????-??-?? ??h??m??.log").c_str(), &found);
@@ -165,6 +213,10 @@ std::string log_folder() {
     return game_folder() + "logs\\";
 }
 
+const char* log_name() {
+    return g_log_name;
+}
+
 // A line of LocoFix.log, the user's own folder written <user> (report.cpp).
 void log(const char* format, ...) {
     if (pool::on_worker()) {   // a worker never writes the log (thread_pool.h: the rule)
@@ -188,7 +240,7 @@ void log(const char* format, ...) {
         text.resize(static_cast<size_t>(n));
     }
     text = mask_user(text);
-    FILE* f = std::fopen((log_folder() + "LocoFix.log").c_str(), "a");
+    FILE* f = std::fopen((log_folder() + g_log_name).c_str(), "a");
     if (!f) return;
     std::fwrite(text.data(), 1, text.size(), f);
     std::fputc('\n', f);
@@ -204,6 +256,7 @@ bool crashed_last_run() {
 
 BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID) {
     if (reason == DLL_PROCESS_ATTACH) {
+        high_test_start();   // the high-memory test build: below 2 GB taken before anything else allocates
         restart_wait();   // a restarted game waits for the old one first (restart.cpp)
         // The game reads Locoland.cfg (StartDialogIsFull: the launcher's full screen box) and its data from the
         // working folder. Setup's Play button starts the game through Explorer (explorer.exe <game>\Locoland.exe),
@@ -217,6 +270,9 @@ BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID) {
         const bool moved = !folder.empty() && _stricmp(here.c_str(), folder.c_str()) != 0 && SetCurrentDirectoryA(folder.c_str());
         clean_up_logs();
         patch::log("LocoFix %s", LOCOFIX_VERSION);
+        if (std::strcmp(g_log_name, "LocoFix.log") != 0)
+            patch::log("log: another game of this folder is running - this one writes %s and leaves the logs of that one alone", g_log_name);
+        high_test_log_start();
         if (moved) patch::log("working folder: %s was not the game's folder - set to the game's folder", cwd);
         install_crash_log();   // first: an exception anywhere after this is in LocoFix.log (crash_log.cpp)
         install_test_registry();   // test mode: every setting read or written is the test key's, any exe (test_registry.cpp)
@@ -236,8 +292,17 @@ BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID) {
         }
         install_crash_marker();   // an exception nothing handles is said in LocoFix.log before the game ends (crash_log.cpp)
         install_thread_pool();   // the worker pool: the game thread's id, the cores, the test switches (thread_pool.cpp)
+        install_wait_cursor();   // the hourglass through the start and the long steps, the window answering Windows (wait_cursor.cpp)
         install_dpi_awareness();   // first fix: everything after it reads the screen in real pixels (dpi_aware.cpp)
         install_language();
+        // The exe's CreateFileA, innermost first (each hook calls the one installed before it): language.cpp's - it takes
+        // the import ONLY while it is Windows' own, else "skipped CreateFileA ... unexpected import" and the language
+        // pack's files (fonts, Strings.ini, the music) are not found - then this look at the input, then maps_place.cpp's
+        // (with 667 its pages: a page it serves does not pass through this one - one open without a look), options, mods, script safety.
+        // Keep this order in a merge: nothing between install_language and this line may take CreateFileA.
+        install_wait_cursor_files();   // the exe's file opens look at the input through a step (wait_cursor.cpp)
+        install_maps_place();   // after language, before options / mods / script safety: they see a map's name, the pack and Windows its folder (maps_place.cpp)
+        install_maps_move();    // after maps_place and the test key (test_registry), before mods or any list reads maps\ (maps_move.cpp)
         install_editor_text();   // after install_language: its lookups go to the chosen pack
         install_window();
         install_resolutions();
@@ -245,7 +310,9 @@ BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID) {
         install_camera();
         install_push_line_guard();   // a push line with no way between its ends is left out, not hung on (push_line_guard.cpp)
         install_view_culling();
+        install_light_looks();   // the held editor draws the kinds a script swaps by the light as play shows them (light_looks.cpp)
         install_logic_side();   // before the profiler and the test record: they call on what it calls (logic_side.cpp)
+        install_point_attack();   // a shot at a point aims at the ground shown there (point_attack.cpp)
         install_profile();
         install_birth_animation();
         install_frozen();   // objects held on a frame of their animation (frozen.cpp)
@@ -257,13 +324,17 @@ BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID) {
         install_side_flash();    // a side's capture flash tints the whole screen (side_flash.cpp)
         install_lava_robots();
         install_train_fold();
+        install_split_stop();   // a train split while moving: the part behind stops without its order (split_stop.cpp)
+        install_split_apart();   // the two parts of a split, held together in a curve: a step apart is no collision (split_apart.cpp)
         install_shadow_leak();
         install_unit_limit();
         install_factions();
         install_own_army();        // before install_mp, which needs every one of its tests
         install_train_sides();     // the same
         install_player_orders();   // a player's own order to an arrival's train the runner leads (player_orders.cpp), before mp's wrapper
+        install_build_mode_input();   // the cheat build mode's clicks are its own, not the game's too (mods.cpp), before mp's wrapper
         install_red_lights();
+        install_view_walls();     // view walls of a map's script (view_walls.cpp)
         install_fast_ftol();
         install_layer10_lock();
         install_depth_blits();
@@ -276,13 +347,17 @@ BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID) {
         install_army_colours();
         install_level_types();   // a level's changes to the object types end with the level (level_types.cpp)
         install_rain();
+        install_snow();   // the falling snow over the whole view, kept on the map (snow.cpp)
         install_fpu_word();   // the game's logic on the x87 control word Direct3D 7 gave it (fpu_word.cpp)
         install_draw_random();   // the drawing's and the sound's own random numbers, not the simulation's (draw_random.cpp)
         install_script_random();
         install_horn_chance();   // the horn (SFX 153) seldom (horn_chance.cpp)
+        install_flame_end();   // a flame that passes its target ends there (flame_end.cpp)
         install_factory_progress();
+        install_factory_price();   // a mod's own price of a unit, apart from its build time (factory_price.cpp)
         install_vid_record();   // an object type's record of nDir below 1 or a weapon below 0 read safely (vid_record.cpp)
         install_sprite_runs();   // a sprite's run of 0 pixels draws nothing (sprite_runs.cpp)
+        install_cannon_goal();   // a missile whose target changes sides flies on to its last place (cannon_goal.cpp)
         install_script_log();
         install_script_value();
         install_world_script();
@@ -290,6 +365,7 @@ BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID) {
         install_live_objects();   // the world's objects now: what a script gives as one is looked up (live_objects.cpp)
         install_script_check();   // the editor's check of a map's script before it runs (script_check.cpp)
         install_script_buffer();   // after crash_log and script_check: a script's code of 1 MB, a larger one stopped (script_buffer.cpp)
+        install_picture_buffer();   // a picture's pixels have 3 bytes after them: a 24-bit one's last pixel is read whole (picture_buffer.cpp)
         install_mods_guard();      // a mod's script that runs away is stopped (mods_scripts_guard.cpp)
         install_player_registry();
         install_mouse_pan();
@@ -310,7 +386,9 @@ BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID) {
         install_unit_info();       // the units' bars for every army, the marks for the viewing army (unit_info.cpp)
         install_water_regions();   // a water's region holds no walker (water_regions.cpp)
         install_level_save();
+        install_car_guard();   // the cars a map gives: faults in LocoFix.log, a car on no rail point put on the rails, the save's belt (car_guard.cpp, 597)
         install_test_map();
+        install_template_restore();   // the editor's template put back when its files are gone (template_restore.cpp)
         install_frame_limit();
         install_options();   // after language and frame_limit: takes their CreateFileA and DialogBoxParamA
         install_mods();   // after options: takes its CreateFileA and DialogBoxParamA, the mods' objects.res and launcher row (mods.cpp)

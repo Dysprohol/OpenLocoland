@@ -23,13 +23,16 @@ draw such texts -
                            headers also font-MainMenuTitles (3): the menu's and the
                            missions' (MenuHeader*, MapHeader*), the pages after a mission
                            (MenuEndWin, MenuEndLoose, MenuEndSecond, MenuEndThird) and the
-                           editor's panels' (the titles, the palette's Group*)
+                           editor's panels' (the titles, the palette's Group*); ListShown
+                           also in capitals, with figures for its %d, in font-Objectives
+                           (14): a factory's longer list in play says its page so
     maps\*.txt             font8x13 (2) and font8x13light (7), objectives.txt font8x13
                            and the messages' font-Objectives (14)
 
 - and that our own menu pages (the thanks pages) fit the menu's page: at most 14 lines of at most
-44 characters (thanks.LINES, thanks.WIDTH), and the texts of the CUSTOM CAMPAIGNS page its columns
-(CAMPAIGN_WIDTHS: game/maps/menu.lgc.patch, CreateCampMenu).
+44 characters (thanks.LINES, thanks.WIDTH), the texts of the CUSTOM CAMPAIGNS page its columns
+(CAMPAIGN_WIDTHS: game/maps/menu.lgc.patch, CreateCampMenu), and the settings page's rows of ours their names
+and values (OPTION_ROWS: game/maps/script/optfields.lgc).
 
 A pack without a capture (captured/<code>/ or the installer's, see languages.CAPTURED) is checked against its code
 page only, and the command to download its Steam depot is printed; `--fonts <code>` checks
@@ -40,6 +43,7 @@ import argparse
 import configparser
 import glob
 import os
+import re
 import sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -55,6 +59,10 @@ STRINGS_FONTS = (2, 6, 7)
 MAP_TEXT_FONTS = (2, 7)
 OBJECTIVES_FONTS = (2, 14)
 TITLE_FONT = 3
+# keys a factory's panel in play draws in capitals (type_list.h capitals()) in font-Objectives, which has no small
+# letters: the mark of a longer list's page (582); its bigger copies at the interface's scale have the same letters
+OBJECTIVES_FONT = 14
+OBJECTIVES_CAPITALS = ("ListShown",)
 END_TITLES = {"MenuEndWin", "MenuEndLoose", "MenuEndSecond", "MenuEndThird"}   # the pages after a mission
 EDITOR_TITLES ={"HelpHeader", "PanelMenuHeader", "PaletteHeader", "VehiclesHeader", "SavedNotice"}   # editor_panel.cpp (and HelpCat..., MissionPage...)
 ESC = 0x1b
@@ -115,10 +123,21 @@ def ini_texts(path, data=None, label=None):
         header = (section == "strings" and (key.startswith(("MenuHeader", "MapHeader")) or key in END_TITLES)) or \
             (section == "Editor" and (key in EDITOR_TITLES or key.startswith(("Group", "HelpCat", "MissionPage"))))
         fonts = STRINGS_FONTS + ((TITLE_FONT,) if header else ())
+        if section == "Messages":   # a message is drawn in font-Objectives' colours (its <Font=16/17/18> prefix)
+            fonts += OBJECTIVES_FONTS[1:]
         # \n and \t of the editor's texts are escapes, not letters
         out.append((f"{label}:{n} [{section}] {key}",
                     value.replace(b"\\n", b" ").replace(b"\\t", b" "), fonts))
+        if section == "Editor" and key in OBJECTIVES_CAPITALS:
+            out.append((f"{label}:{n} [{section}] {key} (in capitals, font-Objectives)",
+                        capitals(value.replace(b"%d", b"0123456789")), (OBJECTIVES_FONT,)))
     return out
+
+
+def capitals(value):
+    """The text in capitals as type_list.h capitals() makes it: a-z, and 0xE0-0xFE but 0xF7 (the small
+    letters of code pages 1250 and 1251 alike) 0x20 lower."""
+    return bytes(b - 0x20 if (0x61 <= b <= 0x7A) or (0xE0 <= b <= 0xFE and b != 0xF7) else b for b in value)
 
 
 def map_texts(path, data=None, label=None):
@@ -166,11 +185,29 @@ CAMPAIGN_WIDTHS = {"MenuCampaignsNone": 44, "MenuCampaignNotMadeWhy": 44, "MenuC
                    "MenuCampaignWon": 8, "MenuCampaignMissing": 12}
 
 
+# The main menu's notice of a move of the players' maps (menu_version.cpp, docs/dev/maps-folders.md "The notice"): one
+# line of font8x13 right-aligned above the version, at most 76 characters (608 px of the 1024 px picture, clear of
+# the menu's buttons down its left side) with each %d taken as 4 digits.
+NOTICE_WIDTHS = {"MapsMoved": 76, "MapsMovedCampaigns": 76, "MapsMovedOlder": 76, "MapsMovedList": 76}   # lines 2, 3
+
+
 def campaign_problems(code):
-    """The campaigns page's texts of the pack that are longer than their place (CAMPAIGN_WIDTHS)."""
+    """The campaigns page's texts of the pack that are longer than their place (CAMPAIGN_WIDTHS), and the main
+    menu's notice of a maps move (NOTICE_WIDTHS: [Editor])."""
     path = os.path.join(REPO, "lang", code, "game", "strings.override.ini")
     values = ini_values(path) if os.path.isfile(path) else {}
     problems = []
+    for key, width in NOTICE_WIDTHS.items():
+        value = values.get(("Editor", key))
+        if value is None:
+            if code == "en":
+                problems.append(f"{safe_relpath(path, REPO)}: [Editor] {key} is missing")
+            continue
+        if value.count(b"%d") != {"MapsMovedCampaigns": 2, "MapsMovedOlder": 0, "MapsMovedList": 0}.get(key, 1) or b"%" in value.replace(b"%d", b""):
+            problems.append(f"{safe_relpath(path, REPO)}: [Editor] {key}: its numbers are not the English text's (%d)")
+        if len(visible(value.replace(b"%d", b"9999"))) > width:
+            problems.append(f"{safe_relpath(path, REPO)}: [Editor] {key}: {len(visible(value.replace(b'%d', b'9999')))} "
+                            f"characters with 4-digit numbers, the main menu's notice holds {width}")
     for key, width in CAMPAIGN_WIDTHS.items():
         value = values.get(("strings", key))
         if value is None:
@@ -181,6 +218,75 @@ def campaign_problems(code):
             problems.append(f"{safe_relpath(path, REPO)}: [strings] {key}: {len(visible(value))} characters, "
                             f"its place on the campaigns page holds {width}")
     return problems
+
+
+# The settings page's rows of ours (game/maps/script/optfields.lgc): a row's name ends before its left arrow (20
+# characters, 8 px each), its value stands centred between the two arrows, 146 px apart and 17 wide (15: one more
+# touched an arrow - "AS THE INTERFACE", 518).
+OPTION_ROWS = ("Minimap", "Interface", "EditorInterface", "Shadows", "Cores", "Flashes")
+OPTION_NAME_WIDTH, OPTION_VALUE_WIDTH = 20, 15
+
+
+def option_problems(code):
+    """The settings page's names and values of our rows that are longer than their place."""
+    path = os.path.join(REPO, "lang", code, "game", "strings.override.ini")
+    values = ini_values(path) if os.path.isfile(path) else {}
+    problems = []
+    for (section, key), value in values.items():
+        m = re.fullmatch(r"MenuOptions(" + "|".join(OPTION_ROWS) + r")(\d?)", key)
+        if section != "strings" or not m:
+            continue
+        width = OPTION_VALUE_WIDTH if m.group(2) else OPTION_NAME_WIDTH
+        if len(visible(value)) > width:
+            problems.append(f"{safe_relpath(path, REPO)}: [strings] {key}: {len(visible(value))} characters, "
+                            f"its place on the settings page holds {width}")
+    return problems
+
+
+# The band of a list of types in an editor window's strip (639, editor_panel.cpp window_band, type_list.h list_band):
+# the arrow back, the mark (ListShown in capitals), the arrow on - 63 px each, 4 apart - ending at BAND_RIGHT 186 px
+# right of the window's middle; the strip's header (VehiclesHeader, PaletteHeader) from STRIP_X -168, 4 px clear of
+# the band, else left out (the title names the group). The editor's font advances 8 px a letter.
+BAND_ROOM = 186 + 168
+BAND_ARROWS = 2 * 63 + 2 * 4
+BAND_HEADERS = ("VehiclesHeader", "PaletteHeader")
+BAND_NUMBERS = ((b"13", b"24", b"40"), (b"100", b"112", b"412"))   # a page of a group; of a search's hundreds
+
+
+def band_width(shown, numbers):
+    mark = shown
+    for n in numbers:
+        mark = mark.replace(b"%d", n, 1)
+    return BAND_ARROWS + 8 * len(visible(capitals(mark)))
+
+
+def band_problems(code):
+    """The pages' band in the editor windows' strip: (problems, notes). A problem: the band alone does not fit the
+    strip, or the Vehicles palette's header and the band of a group's page (two figures) do not fit side by side.
+    A note: where else a header gives way to the band."""
+    def values_of(c):
+        path = os.path.join(REPO, "lang", c, "game", "strings.override.ini")
+        return ini_values(path) if os.path.isfile(path) else {}
+    own, en = values_of(code), values_of("en")
+    get = lambda key: own.get(("Editor", key), en.get(("Editor", key), b""))
+    shown, where = get("ListShown") or b"%d-%d of %d", f"lang/{code}/game/strings.override.ini"
+    problems, notes = [], []
+    widest = band_width(shown, BAND_NUMBERS[1])
+    if widest > BAND_ROOM:
+        problems.append(f"{where}: [Editor] ListShown: the pages' band is {widest} px with three figures, "
+                        f"the window's strip holds {BAND_ROOM}")
+    for key in BAND_HEADERS:
+        header = 8 * len(visible(get(key)))
+        for numbers, figures in zip(BAND_NUMBERS, ("two", "three")):
+            need = header + 4 + band_width(shown, numbers)
+            if need <= BAND_ROOM:
+                continue
+            text = f"{where}: [Editor] {key} and the pages' band with {figures} figures: {need} px, the strip holds {BAND_ROOM}"
+            if key == "VehiclesHeader" and figures == "two":
+                problems.append(text)
+            else:
+                notes.append(text + " - the header gives way")
+    return problems, notes
 
 
 def page_problems(code):
@@ -199,6 +305,22 @@ def page_problems(code):
     return problems
 
 
+def letters_texts(code, captured):
+    """The values of the capture's strings.ini (the pack's own language) that the pack's word map
+    (languages.letters_map, lang/<code>/letters.tsv) writes with their letters - as the pack has them, so
+    their letters are checked against the fonts too. None without the map or the capture."""
+    original = os.path.join(captured, code, "strings.ini")
+    if not languages.letters_map(code) or not os.path.isfile(original):
+        return []
+    data = open(original, "rb").read()
+    lettered = languages.apply_letters(code, data)
+    old, new = ini_texts(original, data, "captured strings.ini"), ini_texts(original, lettered, "captured strings.ini")
+    # only the letters the map writes: the capture's own other bytes are the edition's (its "..." 0x85 has no
+    # picture in any font - the game shows nothing there, as it always has)
+    return [(w + " (letters.tsv)", bytes(b for a, b in zip(before, v) if a != b), f)
+            for (_, before, _), (w, v, f) in zip(old, new) if before != v]
+
+
 def texts(code):
     """The texts the pack ships (languages.pack_files): strings.override.ini and the maps' texts.
     The script patches are left out: their lines hold the game's frame bytes (shiftb.txt) and
@@ -213,6 +335,7 @@ def texts(code):
             files.append(os.path.join(folder, rel))
     if code == "en":   # the root texts are English and every pack's fallback
         files += glob.glob(os.path.join(REPO, "game", "maps", "*.txt"))
+        files += glob.glob(os.path.join(REPO, "game", "maps", "editor_help", "*.txt"))   # the help pages (501)
         files += glob.glob(os.path.join(REPO, "game", "maps.new", "*", "*.txt"))
         files += glob.glob(os.path.join(REPO, "game", "maps.new", "custom_story", "*", "*", "*.txt"))   # a campaign's maps
     for path in files:
@@ -352,7 +475,7 @@ def glyph_problems(items, cp, fonts, cyrillic):
 
 def check_fonts(code, captured, font_code=None, depot_note=True):
     cp = codepage(code)
-    items = texts(code)
+    items = texts(code) + letters_texts(code, captured)
     fonts, cyrillic, sheets, own = load_fonts(code, captured, font_code)
     problems, missing = glyph_problems(items, cp, fonts, cyrillic)
     for (vid, byte, char, what), places in sorted(missing.items()):
@@ -360,6 +483,9 @@ def check_fonts(code, captured, font_code=None, depot_note=True):
                         f"{len(places)} line(s), e.g. {places[0]}")
     problems += page_problems(code)
     problems += campaign_problems(code)
+    problems += option_problems(code)
+    band, band_notes = band_problems(code)
+    problems += band
     if len(fonts) != len(FONT_FILES):
         status = "code page only - not captured"
     else:
@@ -373,6 +499,8 @@ def check_fonts(code, captured, font_code=None, depot_note=True):
             print(f"  the fonts come with the depot: download_depot {languages.STEAM_APP_ID} {depot}, then build.py")
     for p in problems:
         print("  " + p)
+    for n in band_notes:
+        print("  note: " + n)
     return not problems
 
 

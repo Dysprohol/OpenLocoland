@@ -70,6 +70,38 @@ inline std::string lower(std::string s) {
     return s;
 }
 
+// Whether a file of mods\.merged's top folder (its name, any case) is one a match compares. Not: the build mode's pages
+// (shiftb_mods*.txt, and since 576 the placing boxes shiftb_place*.txt), written as a single game's Shift+B opens them;
+// and a file still being written (<file>.<process>.new, mods_key::temporary) - a game killed or ended between writing it
+// and putting it in its place leaves it, and only that player has it (622).
+inline bool merged_compared(const std::string& file) {
+    const std::string name = lower(file);
+    const auto ends = [&](const char* tail) {
+        const size_t n = std::char_traits<char>::length(tail);
+        return name.size() > n && name.compare(name.size() - n, n, tail) == 0;
+    };
+    if (ends(".new")) return false;
+    const bool page = name.compare(0, 11, "shiftb_mods") == 0 || name.compare(0, 12, "shiftb_place") == 0;
+    return !(page && ends(".txt"));
+}
+
+// 633: where the renumbered copies of maps' scripts are written (mods.cpp script_copy: a map's own script with mods'
+// numbers by name put right for this game). Not in mods\.merged\scripts\, the folder of the mods' scripts joined for
+// the level, which a match compares whole (mp.cpp tree_hash, mp_mods_scripts_add): a copy of any map once opened was
+// then part of every later match. A folder of mods\.merged whose name starts with a dot: the "mods" group lists only
+// the top folder's files, the scripts' tree and the light looks read mods\.merged\scripts\ only, and no mod's folder
+// (so no joined script's folder) starts with a dot.
+constexpr char SCRIPT_COPIES[] = "mods\\.merged\\.renumbered\\";
+
+// Whether a file of mods\.merged\scripts\'s own top folder (its name, any case) is a renumbered copy left there by a
+// build before 633: any .lgc but the joined scripts' level.lgc and check.lgc (mods_scripts.cpp). The mods' own
+// folders below it are not looked into.
+inline bool old_script_copy(const std::string& file) {
+    const std::string name = lower(file);
+    if (name == "level.lgc" || name == "check.lgc") return false;
+    return name.size() > 4 && name.compare(name.size() - 4, 4, ".lgc") == 0;
+}
+
 inline std::string escape(const std::string& name) {
     static const char hex[] = "0123456789ABCDEF";
     std::string out;
@@ -407,10 +439,30 @@ inline Words words_for(const std::string& id, const std::vector<Item>& items, Wh
     return out;
 }
 
+// When the mod lists agree and the merged files differ (606), what this game knows of the numbering, by itself - the
+// other side sends nothing new: NOT_PLAIN, its own numbering is not the one a fresh copy of the same mods gives
+// (mods.cpp mods_numbering_plain); PLAIN_THEIRS_DIFFERS, its own is, and the other side's merged objects.res differs
+// (with the same mods, two plain numberings give the same objects.res, so likeliest the other's numbering is not
+// plain - but not surely: an icon atlas one side could not read, mods.cpp plan_icons, changes objects.res too, so the
+// words only point at the other page and say today's what to do beside it); PLAIN, its own is and objects.res agrees -
+// numbering is not the cause. NUMBERING_NOT_KNOWN: today's words.
+enum Numbering { NUMBERING_NOT_KNOWN, NOT_PLAIN, PLAIN_THEIRS_DIFFERS, PLAIN };
+
+// The case of `items` (the "mods" group's files that differ) for a game whose own numbering is `plain` or not.
+inline Numbering numbering_case(const std::vector<Item>& items, bool plain) {
+    if (!plain) return NOT_PLAIN;
+    for (const Item& i : items) {
+        std::string n = i.name;
+        for (char& c : n) c = static_cast<char>(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c);
+        if (n == "mods\\.merged\\objects.res") return PLAIN_THEIRS_DIFFERS;
+    }
+    return PLAIN;
+}
+
 // The mods in use, one by one ("modlist": a mod's folder and the hash of its files): which only here, only there,
-// in another version. Empty when the lists agree (the merged files then differ for another reason: said by the
-// group's own words).
-inline Words words_for_mods(const std::vector<Item>& items, const Text& t) {
+// in another version. Empty when the lists agree: the merged files then differ for another reason - the numbering
+// when `numbering` says so (606: what this game's player is to do, or that the other one is told), else said so.
+inline Words words_for_mods(const std::vector<Item>& items, const Text& t, Numbering numbering = NUMBERING_NOT_KNOWN) {
     Words out;
     std::vector<std::string> here, there, other;
     for (const Item& i : items) (i.kind == ONLY_MINE ? here : i.kind == ONLY_THEIRS ? there : other).push_back(i.name);
@@ -418,6 +470,19 @@ inline Words words_for_mods(const std::vector<Item>& items, const Text& t) {
     if (!here.empty()) s += fill(t("MpModsHere", "Mods only in your game: %1."), names(here, t));
     if (!there.empty()) s += (s.empty() ? "" : " ") + fill(t("MpModsThere", "Mods only in the other player's game: %1."), names(there, t));
     if (!other.empty()) s += (s.empty() ? "" : " ") + fill(t("MpModsOther", "Mods in another version: %1."), names(other, t));
+    if (s.empty() && numbering == NOT_PLAIN) {
+        // the one file a player is told to delete: numbers.tsv, which a fresh start writes again in the usual order (named
+        // as "numbers.tsv in mods\.merged": in the packs' texts a backslash and n is a new line)
+        out.what = t("MpModsNumbering", "Same mods, numbered here in an unusual order.");
+        out.todo = t("MpDoNumbering", "Close the game, delete numbers.tsv in mods\\.merged, then join again.");
+        out.cause = t("MpCauseNumbering", "Bare numbers in your maps' scripts then mean other objects; the editor offers a fix.");
+        return out;
+    }
+    if (s.empty() && numbering == PLAIN_THEIRS_DIFFERS) {   // a hint, not a promise: the other page may not say it
+        out.what = t("MpModsNumberedThere", "Same mods, merged differently. If the other player's page says to delete numbers.tsv, that is the cause.");
+        out.todo = t("MpDoMods", "Use the same mods on both computers (the mods folder, the launcher's Mods box).");
+        return out;
+    }
     if (s.empty()) s = t("MpModsMerged", "The two games merged their mods differently.");
     out.what = s;
     out.todo = t("MpDoMods", "Use the same mods on both computers (the mods folder, the launcher's Mods box).");

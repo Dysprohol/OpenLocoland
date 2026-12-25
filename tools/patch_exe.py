@@ -162,12 +162,38 @@ def grow_text_section(exe, code_end):
         struct.pack_into("<I", d, sec + 8, rawsize)
 
 
-def build(original, output):
+IMAGE_FILE_LARGE_ADDRESS_AWARE = 0x0020
+# Whether the game's exe is made large-address-aware (4 GB of address space on 64-bit Windows instead of 2 GB). The
+# one place that decides it for players (build.py, Setup); `build.py --large-address on|off` overrides it for a
+# build. On from the test version after v0.2.15-beta.4 (the maintainer's word of 2026-12-22, after the audit and the
+# tests of docs/dev/large-address.md); off up to v0.2.15-beta.4.
+LARGE_ADDRESS = True
+
+
+def characteristics_offset(d):
+    """The file offset of the PE file header's Characteristics."""
+    pe = struct.unpack_from("<I", d, 0x3C)[0]
+    assert d[pe:pe + 4] == b"PE\0\0"
+    return pe + 4 + 18
+
+
+def set_large_address(exe, on):
+    """The IMAGE_FILE_LARGE_ADDRESS_AWARE flag of the file header, set or cleared (the original has 0x010F: not
+    set). Nothing else of the file changes; the header's CheckSum is 0 in the original and Windows does not check
+    it for an exe. mp.cpp's hash of the exe leaves this one bit out, so games with and without it meet."""
+    o = characteristics_offset(exe.d)
+    flags = struct.unpack_from("<H", exe.d, o)[0]
+    flags = flags | IMAGE_FILE_LARGE_ADDRESS_AWARE if on else flags & ~IMAGE_FILE_LARGE_ADDRESS_AWARE
+    struct.pack_into("<H", exe.d, o, flags)
+
+
+def build(original, output, large_address=None):
     exe = Exe(open(original, "rb").read())
     end = patch_load_locofix(exe, NEW_CODE)
     grow_text_section(exe, end)
     patch_start_dialog(exe)
     patch_start_bitmap(exe)
+    set_large_address(exe, LARGE_ADDRESS if large_address is None else large_address)
     open(output, "wb").write(exe.d)
 
 

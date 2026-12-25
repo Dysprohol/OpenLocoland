@@ -20,11 +20,12 @@ The installer's own window texts are not part of a pack: they are in `TEXTS` of
 lang/<code>/
 ├── language.ini                 name, code page, base; the launcher's labels
 ├── fonts/<font>.png             -> fonts\<font>*.bmp  the pack's own letters (see "Fonts")
+├── letters.tsv                  the edition's words with their letters (see "The edition's words")
 └── game/
     ├── strings.override.ini     -> strings.ini        changes to the captured file
-    ├── briefings/<map>/*.txt    -> maps\<map>\        l01-l20, sandbox (POLIGON), template
+    ├── briefings/<map>/*.txt    -> maps\<map>\        l01-l20, SANDBOX, template
     ├── menus/menu*.txt          -> maps\              the menu's pages
-    ├── editor/edithelp*.txt     -> maps\              the editor's help pages (F1)
+    ├── editor/edithelp*.txt     -> maps\editor_help\  the editor's help pages (F1)
     └── scripts/
         ├── *.lgc.patch          -> maps\script\       the developer mode scripts
         └── shiftb.txt.patch     -> maps\              the developer mode's help
@@ -74,7 +75,7 @@ player has them - "A capture of the pack's own language" below), `de`, `en`, `hu
 with CRLF line ends. `language.ini` itself is UTF-8.
 
 **The editor's help** - `editor/edithelp<n>.txt`, one file per page in the order of
-`game/maps/edithelp.lst` (shared by every pack): the first line is the page's title, which the
+`game/maps/editor_help/edithelp.lst` (shared by every pack): the first line is the page's title, which the
 help's contents list as well; at most 14 lines of 44 characters (ESC 7 / ESC 2, the lit font and
 back, not counted). The contents group the pages by the categories of `edithelp.lst` (its second
 column, an `[Editor]` key `HelpCat...`); translate those keys in `strings.override.ini` with
@@ -94,6 +95,8 @@ MenuLoad=&Nahrat...\tAlt+F3
 (`[Editor]`, the map editor's texts) is added at its end. A bare `key` line only names a place
 to insert the next keys after, `-key` drops the later duplicates of a key, and `!key=value`
 corrects a value of an edition in the pack's own language (below). Syntax in `tools/patch_text.py`.
+The units' names (`[Units]`, keyed by the object's number) of every pack side by side are in
+`lang\unit-names.tsv` of an installed game, which each install and update writes: compare yours with the others there.
 
 In the editor's `Menu*` entries `&` marks the letter that opens the item with Alt (exactly one
 per entry, and no two items of one menu on the same letter), `\t` separates the keyboard
@@ -143,6 +146,28 @@ other letter beyond ASCII still has no picture. font5x5, font-unitnumbersonscree
 shiftb.bmp (the developer menu) are left as they are.
 
 
+## The edition's words
+
+Some editions write their own interface without the language's letters, though their fonts have
+them: the Polish `strings.ini` (USUNIETA, KOTLOWY), the German one in places
+(AUSWAHLEN, zuruck). The repository does not hold the editions' texts, so it does not correct
+them line by line: `lang/<code>/letters.tsv` (UTF-8) lists the edition's words as it writes them and
+with their letters, a tab between -
+
+```
+KOTLOWY	KOTŁOWY
+USUNIETA	USUNIĘTA
+```
+
+- and `build.py` writes them so into the pack's `strings.ini` when the pack is built on its own
+language's capture (`languages.apply_letters`). A line is a whole word, or a few words where one
+takes two forms in the edition (MAPA / MAPĄ); each case form is its own line; `#` starts a comment.
+The second column must be the first with letters and nothing else. `python tools\test_letters.py`
+checks that, and with the captures also lists the edition's words still without letters that the
+pack's own texts write with them. Our own texts (`strings.override.ini`, the pages) are written
+with their letters in place.
+
+
 ## A fan translation on another base
 
 A pack with `base=` another language is a fan translation: the launcher and Setup mark it
@@ -173,7 +198,7 @@ Czech edition sold on CD, `docs/dev/czech-edition.md`), `build.py` captures it i
 (`languages.EDITIONS` names such editions by the SHA-256 of their `strings.ini`; the folder is the
 game folder itself, or one named `Steamland` in or next to the Steam game's) and builds the pack
 on it instead of on `base=`. The edition's texts and fonts then stay: of the pack only its own
-files are taken (the editor's help pages, POLIGON's and the template's texts; a translation of a
+files are taken (the editor's help pages, SANDBOX's and the template's texts; a translation of a
 menu page or a mission text the capture has is left out), `strings.override.ini` fills only the
 keys the capture lacks or leaves empty, and a line `!key=value` corrects a value of the edition
 itself (on any other base the line is ignored). The font sheets paint only empty cells. The
@@ -227,21 +252,21 @@ writes the pack's texts into `<folder>` (and with `--zip` also `<folder>.zip`, t
 
 Every file is UTF-8, converted from the pack's code page, at the pack's own path. Beside each page
 is its English original (`brief.en.txt` beside `brief.txt`): the game's texts from `captured/en`,
-ours from the English at the root (`game/maps/edithelp*.txt`, `game/maps.new/<map>/*.txt`). In the
+ours from the English at the root (`game/maps/editor_help/edithelp*.txt`, `game/maps.new/<map>/*.txt`). In the
 key files the English of each key is on a `;EN> ...` line above it; the help pages' font switches
 (ESC 7 / ESC 2) are written `{F7}` / `{F2}`. A text the pack does not have yet - or has only as
 `lang/_template`'s placeholder - is written as the English, so a new language (a copy of
 `lang/_template`, see "Adding a language") gets the whole English as its starting point.
 
 The scope: `--ours` is what we add to the game - the editor's help pages, our keys of
-`strings.override.ini` (those `lang/en/game/strings.override.ini` defines), POLIGON's and the
+`strings.override.ini` (those `lang/en/game/strings.override.ini` defines), SANDBOX's and the
 template's texts, the launcher's labels and Setup's; `--game` the game's own texts - the missions'
 briefings, the menu pages and the other keys of `strings.ini`; `--all` both. Without one, a fan
 translation (`base=` another language, Czech) gets `--all` and a language Steam ships `--ours`:
 its game texts are Steam's.
 
 `TODO.txt` lists the pages still in English (or most of their lines), the pages without any letter
-outside ASCII (for every language but English: diacritics still to come), the keys of ours the
+outside ASCII (for every language but English: its letters still to come), the keys of ours the
 pack lacks (in the kit with the English text, to translate) and the values still the same as the
 English. `README.txt` gives the rules: the widths per kind of file (44 characters in the
 briefings, menu pages and help pages, 40 in `objectives.txt`, 54 in the tutorial's `script*.txt`,

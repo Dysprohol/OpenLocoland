@@ -51,8 +51,10 @@ inline Target target(const Situation& s, int dir) {
     }
 }
 
-// How far a notch of the wheel or a key moves it: objects 4 (Shift with a key 16), a liquid's level 1 (Shift with a key 4).
-inline int step(Target t, bool wheel, bool big) {
+// How far a notch of the wheel or a key moves it: objects 4 (Shift with a key 16), a liquid's level 1 (Shift with a key 4);
+// `fine` (Ctrl with a key; a map maker's wish of 2026-12-19) 1 for everything.
+inline int step(Target t, bool wheel, bool big, bool fine = false) {
+    if (fine) return 1;
     if (t == Target::SheetLevel) return wheel || !big ? 1 : 4;
     return wheel || !big ? 4 : 16;
 }

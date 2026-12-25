@@ -11,42 +11,68 @@
 +        // when that is a player's (armies.lgc)
 +        ArmyAddMoney(Action( Action(unit,ACT_GET_GOAL),ACT_GET_ARMY ),100);
          Action(unit,ANI_DEATH,0,0);
+@@ -228,3 +229,3 @@
+             if( Action(i,ACT_GET_AMMO) < GetVid(82,VID_AMMO) )
+-              if( Action(i,ACT_GET_SPEED)==0 || Action(i,ACT_GET_ARMY)==1)
++              if( Action(i,ACT_GET_SPEED)==0 || ArmyIsFullAI(Action(i,ACT_GET_ARMY)) )   // a moving car only for the computer's enemy (armies.lgc): a player's train is not stopped for its robots
+               {
+@@ -239,2 +240,2 @@
+-      if( Action(parent,ACT_GET_ARMY)==1 ) {
++      if( ArmyIsFullAI(Action(parent,ACT_GET_ARMY)) ) {   // only the computer's enemy stops its train for its robots (armies.lgc)
+         int ii;
 @@ -414,3 +415,3 @@
    Action(unit,ACT_SET_BEHAVE,0);
 -  if(!Action(unit,ACT_GET_ARMY))
 +  if(ArmyIsLocal(Action(unit,ACT_GET_ARMY)))   // as this machine's player sees the army (armies.lgc)
        Message("MineSet",GetX(unit),GetY(unit));
+@@ -434,2 +435,2 @@
+-    if( GetUnitVid(enemy)==85 )
++    if( GetVid(GetUnitVid(enemy),VID_ROLE)==85 )   // the repair car, or a mod's car that works as it
+     {//на мину наехал ремонтник
 @@ -445,2 +446,4 @@
              }
 +            else if( timer >= 7000 && Action(enemy,ACT_GET_COMMAND,0,0) )
 +                Action(enemy,ACT_STOP,1,0);   // a new order while the car takes the mine: it stays (stopped once, it drove on over the mine and took it in passing)
              if( timer < 7000 )
+@@ -448,2 +451,2 @@
+-                if( Action(enemy,ACT_GET_AMMO,0,0) < GetVid(85,VID_AMMO) )
++                if( Action(enemy,ACT_GET_AMMO,0,0) < GetVid(GetUnitVid(enemy),VID_AMMO) )
+                 {
 @@ -458,3 +461,3 @@
  //                Action(unit,ANI_DEATH,0,0);
 -                Message("MineRemoved"+itoa(Action(unit,ACT_GET_ARMY)),GetX(unit),GetY(unit));
 +                Message("MineRemoved"+itoa(ArmySide(Action(unit,ACT_GET_ARMY))),GetX(unit),GetY(unit));   // as this machine's player sees the army (armies.lgc)
                  MineRemove(unit);
-@@ -469,3 +472,3 @@
+@@ -467,5 +470,6 @@
+     }
+-    else if( (Action(unit,ACT_GET_BEHAVE)&BEH_AGGRESSIVE) && SizeTo(enemy,GetX(unit),GetY(unit)) < 30 )
++    else if( (Action(unit,ACT_GET_BEHAVE)&BEH_AGGRESSIVE) && SizeTo(enemy,GetX(unit),GetY(unit)) < 30
++             && Action(enemy,ACT_GET_ARMY)!=Action(unit,ACT_GET_ARMY) )   // never under a car of its own army (the original's went off under any)
      {
 -       Message("MineExplode"+itoa(Action(enemy,ACT_GET_ARMY)),GetX(unit),GetY(unit));
 +       Message("MineExplode"+itoa(ArmySide(Action(enemy,ACT_GET_ARMY))),GetX(unit),GetY(unit));   // as this machine's player sees the army (armies.lgc)
         Action(unit,ANI_DEATH2);//если на мину наехал не ремонтник, то она взрывается сразу
-@@ -473,2 +476,4 @@
+@@ -473,2 +477,4 @@
    }
 +  if( !enemy && Action(unit,ACT_GET_TIMER,0,0) )
 +    Action(unit,ACT_SET_TIMER,0,0);   // the repair car is gone before it took the mine: the next one starts anew (the timer ran on, and a car arriving within its 10 s was not stopped)
    if( !enemy || Action(unit,ACT_GET_ARMY)!=Action(enemy,ACT_GET_ARMY) )
-@@ -483,3 +488,3 @@
+@@ -476,3 +482,3 @@
+     { // ремонтник уже отъехал и можно атаковать
+-      SetSemaphore(GetX(unit),GetY(unit)-GetZ(unit),Action(unit,ACT_GET_ARMY)+4,0);
++      // no SetSemaphore(..., army+4): it closed the mine's rails to its own army's trains only, which now pass it safely
+       Action(unit,ACT_SET_BEHAVE,BEH_AGGRESSIVE);
+@@ -483,3 +489,3 @@
  { 
 -  Message("MineBlast"+itoa(Action(unit,ACT_GET_ARMY)),GetX(unit),GetY(unit));
 +  Message("MineBlast"+itoa(ArmySide(Action(unit,ACT_GET_ARMY))),GetX(unit),GetY(unit));   // as this machine's player sees the army (armies.lgc)
    MineBlast(unit); 
-@@ -503,3 +508,3 @@
+@@ -503,3 +509,3 @@
    if( time_game_total!=-1 )//для депо рожденных не при загрузке карты
 -     Message("MasterBirth"+itoa(Action(unit,ACT_GET_ARMY)),GetX(unit),GetY(unit));
 +     Message("MasterBirth"+itoa(ArmySide(Action(unit,ACT_GET_ARMY))),GetX(unit),GetY(unit));   // as this machine's player sees the army (armies.lgc)
  }
-@@ -605,5 +610,107 @@
+@@ -605,5 +611,107 @@
  // для захвата фортов и заводов
 +// OpenLocoland: the dead sockets of a fort or a mining plant change sides with it, its own only. The map keeps no
 +// link between a host and its towers, and the capture took every dead socket of the old army within
@@ -155,11 +181,11 @@
 -  int eng,army,tower,unit;
 +  int eng,army,tower,unit,live,i;
    if( !Random(6) )
-@@ -612,2 +719,3 @@
+@@ -612,2 +720,3 @@
       eng  = 0;
 +     live = 0;
       for( unit = FirstInBox(GetX(building)-TOWERS_FORT_DISTANCE,GetY(building)-TOWERS_FORT_DISTANCE,GetX(building)+TOWERS_FORT_DISTANCE,GetY(building)+TOWERS_FORT_DISTANCE);
-@@ -618,4 +726,7 @@
+@@ -618,4 +727,7 @@
           if( SizeTo(unit,GetX(building),GetY(building)) < TOWERS_FORT_DISTANCE &&
 -             (GetUnitVid(unit)==110 || GetUnitVid(unit)==115) )
 -           return;// если есть целые пушки то захват невозможен
@@ -169,7 +195,7 @@
 +           live=live+1;
 +         }
         if( SizeTo(unit,GetX(building),GetY(building)) < FORTS_CAPTURE_RANGE &&
-@@ -625,2 +736,8 @@
+@@ -625,2 +737,8 @@
       }
 +     if( !live && !eng )
 +       return;
@@ -178,7 +204,7 @@
 +       if( FortOwnsTower(building,fort_live[i]) )
 +         return;// the building's own tower stands (another fort's beside it does not count)
       if( eng )
-@@ -629,8 +746,3 @@
+@@ -629,8 +747,3 @@
         BuildingCapture(building);
 -       //NVID_FORTCANNONDEAD
 -       while( tower = FindNearestSprite(GETSPRITE_VID+112+GETSPRITE_ARMY(army),GetX(building),GetY(building),TOWERS_FORT_DISTANCE) )
@@ -188,7 +214,7 @@
 -         Action( tower,ACT_SET_ARMY,Action(eng,ACT_GET_ARMY) );
 +       FortSocketsTo(building,army,Action(eng,ACT_GET_ARMY));
       }
-@@ -887,5 +999,10 @@
+@@ -887,5 +1000,10 @@
  }
 -AddDengu()
 +AddDengu()   // a coin to the first player
@@ -201,37 +227,37 @@
 +{
 +   ArmyAddMoney(SaluteArmy(unit),1);
  }
-@@ -893,3 +1010,3 @@
+@@ -893,3 +1011,3 @@
  {
 -  AddDengu();
 +  AddDenguOf(unit);
  }
-@@ -897,3 +1014,3 @@
+@@ -897,3 +1015,3 @@
  {
 -  AddDengu();
 +  AddDenguOf(unit);
  }
-@@ -901,3 +1018,3 @@
+@@ -901,3 +1019,3 @@
  {
 -  AddDengu();
 +  AddDenguOf(unit);
  }
-@@ -905,3 +1022,3 @@
+@@ -905,3 +1023,3 @@
  {
 -  AddDengu();
 +  AddDenguOf(unit);
  }
-@@ -909,3 +1026,3 @@
+@@ -909,3 +1027,3 @@
  {
 -  AddDengu();
 +  AddDenguOf(unit);
  }
-@@ -913,3 +1030,3 @@
+@@ -913,3 +1031,3 @@
  {
 -  AddDengu();
 +  AddDenguOf(unit);
  }
-@@ -917,3 +1034,3 @@
+@@ -917,3 +1035,3 @@
  {
 -  AddDengu();
 +  AddDenguOf(unit);

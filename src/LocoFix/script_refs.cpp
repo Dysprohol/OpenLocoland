@@ -35,6 +35,7 @@
 // and in the campaign they were cleared every few seconds.
 //
 // The same hook tells the objects that walk to a deleted house first (robot_walk.cpp, BUGS.md F35).
+#include "car_guns.h"
 #include "patch.h"
 #include "perf.h"
 #include "script_value.h"
@@ -45,6 +46,7 @@
 void robot_walk_deleting(uint8_t* object);   // robot_walk.cpp
 
 void factions_object_deleted(void* object);   // factions.cpp
+void damage_vs_object_deleted(void* object);   // damage_vs.cpp
 
 void live_object_ends(const void* object);   // live_objects.cpp
 void live_object_dying(const void* object);  // live_objects.cpp
@@ -107,6 +109,7 @@ void __fastcall object_destruct(uint8_t* object, void* edx) {
     orders_holder_dies(object);   // the references its queued orders hold, left on their goals (script_orders.cpp)
     robot_walk_deleting(object);
     factions_object_deleted(object);   // its grudge goes with it (factions.cpp)
+    damage_vs_object_deleted(object);   // and what its damage left over (damage_vs.cpp)
 
     // what the line says, read while the object is whole
     const uint8_t* vid = at<uint8_t*>(object, OBJ_VID);
@@ -114,7 +117,9 @@ void __fastcall object_destruct(uint8_t* object, void* edx) {
     const int x = static_cast<int>(at<float>(object, OBJ_X));
     const int y = static_cast<int>(at<float>(object, OBJ_Y));
 
+    car_guns_dying(object);   // a car's own gun does not take the car's extra guns along (car_guns.cpp)
     g_destruct(object, edx);
+    car_guns_dead(object);
     // no longer an object a script may name (live_objects.cpp) - only now: the destructor runs the object's destroy
     // event (F<nvid>_DESTROY) with the object, whose script reads it (a mine's GetX, GetY, GetZ)
     live_object_ends(object);

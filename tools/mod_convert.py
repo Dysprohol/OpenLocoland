@@ -356,15 +356,24 @@ def to_json(folder, out):
         for k in ("name", "version", "author", "description"):
             if manifest.get(k):
                 m[k] = manifest[k]
+        if manifest.get("openlocoland", "").strip(SPACE):
+            m["openlocoland"] = manifest["openlocoland"].strip(SPACE)
+        # requires=plants >= 1.2: the oldest version taken stays with its mod ("plants >= 1.2", docs/dev/mods.md)
+        minimum = manifest.get("minimum", {})
         requires = [r.strip(SPACE) for r in manifest.get("requires", "").split(",") if r.strip(SPACE)]
         if requires:
-            m["depends"] = requires
+            m["depends"] = [f"{r} >= {minimum[r]}" if r in minimum else r for r in requires]
+        for k in ("optional", "incompatible"):
+            ids = [r.strip(SPACE) for r in manifest.get(k, "").split(",") if r.strip(SPACE)]
+            if ids:
+                m[k] = ids
         if manifest.get("enabled", "").strip(SPACE) == "0":
             m["enabled"] = False
         if len(top_types) > 1:
             m["order"] = top_types
         for k, v in manifest.items():
-            if k not in ("name", "version", "author", "description", "requires", "enabled", "file", "order", "notes"):
+            if k not in ("name", "version", "author", "description", "requires", "enabled", "file", "order", "notes",
+                         "minimum", "openlocoland", "optional", "incompatible"):
                 m["x-" + k] = v
         write("mod.json", m)
     else:
@@ -472,7 +481,12 @@ def to_tables(folder, out, res_path=None):
         open(os.path.join(out, "lang", code, "strings.ini"), "w", encoding="utf-8", newline="\n").write(text)
         written.append(f"lang\\{code}\\strings.ini")
     if manifest["file"] == "mod.json":
-        lines = ["[mod]"] + [f"{k}={manifest[k]}" for k in ("name", "version", "author", "description", "requires") if manifest.get(k)]
+        lines = ["[mod]"] + [f"{k}={manifest[k]}" for k in ("name", "version", "author", "description") if manifest.get(k)]
+        minimum = manifest.get("minimum", {})
+        requires = [r.strip(SPACE) for r in manifest.get("requires", "").split(",") if r.strip(SPACE)]
+        if requires:   # "plants >= 1.2" keeps its version (requires=plants >= 1.2)
+            lines.append("requires=" + ", ".join(f"{r} >= {minimum[r]}" if r in minimum else r for r in requires))
+        lines += [f"{k}={manifest[k]}" for k in ("optional", "incompatible", "openlocoland") if manifest.get(k)]
         if manifest.get("enabled") == "0":
             lines.append("enabled=0")
         open(os.path.join(out, "mod.ini"), "w", encoding="utf-8", newline="\n").write("\n".join(lines) + "\n")

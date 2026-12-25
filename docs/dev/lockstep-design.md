@@ -8,7 +8,7 @@ keep so that this stays true are in `docs/dev/determinism-rules.md`.
 - `src/LocoFix/mp.cpp` - the match: the deterministic mode, commands, turns, the network, the symmetric rules.
 - `src/LocoFix/determinism.cpp` - the machinery that makes the simulation deterministic and hashes it.
 - `src/LocoFix/lan.cpp`, `src/LocoFix/lan_auth.h` - the menu's HOST GAME / JOIN GAME and the password's proof.
-- `game/maps/menu.lgc.patch` - the MULTIPLAYER page; `game/maps/pvp.lst` and the maps switched as match maps - the
+- `game/maps/menu.lgc.patch` - the MULTIPLAYER page; `game/maps/custom_maps/pvp.lst` and the maps switched as match maps - the
   maps a match can be played on (`src/LocoFix/mp_maps.h`, section 2 "The maps").
 - `game/maps/script/pvp.lgc`, `pvp_on.lgc`, `pvp_tact.lgc` and the `PVP` parts of the scripts' patches - the match's
   rules in the scripts; `game/maps.new/permafrost` and `game/maps.new/cliffwood` - maps made for it (missions 17 and
@@ -30,8 +30,19 @@ Transit Relay).
 - the speed, 0.5-2.0 in steps of 0.1;
 - each army's money at the start, 0-20000 in steps of 50.
 
+**What the page remembers.** When HOST or JOIN is pressed the menu's script keeps the way (LOCAL NETWORK or INTERNET,
+HOST GAME or JOIN GAME), the game server, the map (by its title), the speed and the money in the players' key
+(`SetReg`, values `multi_net`, `multi_join`, `multi_server`, `multi_map`, `multi_speed`, `multi_money`; `MultiRemember`),
+and LocoFix keeps JOIN GAME's address (`multi_address`, `lan.cpp remember_address`, once the address is a valid one).
+The server is kept by its meeting server's address (`LanText(101 + 10 * place)`, the entry's `mailbox`: at most 200
+plain ASCII characters), not its place: `OpenLocoland.json`'s `wormholeServers` may be edited, reordered or replaced
+by an update. As the page first opens in a run they are read back, each checked against its range, the map looked up
+by its title and the server by its address in the lists of the time - LocoFix reads the servers' list whenever it is
+asked, not only on the servers' page - and one no longer there gives the first (`MultiRecall`); the way's rows chosen last are the rows chosen. Never the password, the port
+or a code.
+
 **The maps** (`lan.cpp read_maps`, the pure rules in `mp_maps.h`, tested by `tools/test_mp_maps.py`). The MAP row
-offers the lines of `maps\pvp.lst` first (`<map> = <title>` a line, only maps that are there; the built-in maps
+offers the lines of `maps\custom_maps\pvp.lst` (`maps\pvp.lst` up to v0.2.15-beta.4) first (`<map> = <title>` a line, only maps that are there; the built-in maps
 and any map without the switch), then every installed map whose own script says it is a match map - the line
 `#define PVP_MAP <n>`, n not 0, outside comments, in the first 64 KB of `maps\<folder>\<folder>.lgc` (the map
 editor's Mission settings > MULTIPLAYER > MATCH MAP writes it in its settings block, only when on). Those come as the
@@ -44,7 +55,10 @@ row showed (the page's own copy of the list). A switched map whose path cannot g
 lines - a space (the lines are split at spaces), a letter outside ASCII, over 64 characters - is not offered: the
 page's lines name it while nothing else is said there, LocoFix.log too, and the editor says it when MATCH MAP is
 switched on and after the map is saved (otherwise its save says "in HOST GAME's list"). Such paths are not
-carried: the smaller safe way.
+carried: the smaller safe way. A line of `pvp.lst` is refused by the same limits (and for ".." in its path, no such
+file, or a path that is no map file - a folder such as `maps\`, offered until 475 as a map titled "MAPS\"); the
+page's lines name it with its reason when no switched map is named there, and LocoFix.log lists them all
+(`Skipped`, `not_offered_note`).
 
 The joining side looks the host's map up in its own list, read afresh by the same rule (`mp_maps::find`): an entry
 whose path is the host's but for the case of its ASCII letters (MyMatch and mymatch are one folder to Windows; the
@@ -435,7 +449,7 @@ command of the local army for a later turn (`enqueue`). The executor calls the s
 | `C_FIRE` | `Train_ToggleFire` 0x407d70 | Ctrl+A |
 | `C_BEHAVE` | `Unit_ToggleBehave` 0x44cb60 | A |
 | `C_REPAIR` | `repair_choice_go` (the key R's `Train_GoToNearestRepair` 0x4088e0, LocoFix's own: the train's army's points first) | R |
-| `C_BARSLOT` | `Player_SetBarSlot` 0x430a10 | Shift+digit |
+| `C_BARSLOT` | `Player_SetBarSlot` 0x430a10 | Ctrl+1..9 |
 | `C_KILL`, `C_TRAIN_DEATH` | `Object_OldAction` with act 15 / the train's death, as the script's `Action(Flagman(0), act_death)` | D, Ctrl+D |
 | `C_PAUSE` | none: the pause's rules (section 14) | P, the Esc menu opened or closed |
 
@@ -942,6 +956,7 @@ aside. Checked 2026-12-17; the two tests below keep it so for options added late
 | Interface size, editor's interface size (both pages) | Players `InterfaceScale`, `EditorInterfaceScale` | `interface_scale.cpp` | view: the interface's pictures and the state bar's tiles are interface objects, outside the hash, their random draws the drawing's |
 | Minimap size | Players `MinimapSize` | `minimap.cpp` | view |
 | Overlapping shadows | Players `MergedShadows` | `shadow_stencil.cpp` | view |
+| Flashes (517) | Players `Flashes` | `side_flash.cpp`: how bright EFF_NUKE's quads are drawn; the script's call, the effect's start and length (`GetEffectState`) and the random draws that time a storm's lightning are the simulation's and stay | view |
 | Processor cores | Players `Cores` | `thread_pool.cpp`, whose only users are the map editor's ground loops | the editor; never a match |
 | State bar on or off | Players `pstatebar<n>` | `InitDefault`, the menus (`SetStateBar`) | view |
 | Difficulty | Players `d<n>` | `GetDifficulty` | nothing in a match: it answers 2 there (`basefunctions.lgc`), and `PvpInit` sets the same hit points for both armies |

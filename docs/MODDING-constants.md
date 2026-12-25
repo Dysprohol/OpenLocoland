@@ -266,9 +266,9 @@ of the fields lives in one place, `tools\mod_fields.py`, which the game's reader
 | `weaponIndex` | **`NWeapon`** | its row in weapons.tsv | yes |
 | `damageRadius` | **`DeathRange`** | how far its death's blast reaches | yes: `Object_Action` |
 | `damage` | **`DeathDamage`** | the damage its death does around it | header `VID_DAMAGE` |
-| `linkOffsetX`, `linkOffsetY`, `linkOffsetZ` | `LinkCoor` | where the thing linked on it sits | yes |
+| `linkOffsetX`, `linkOffsetY`, `linkOffsetZ` | `LinkCoor` | where the thing linked on it sits: X aside (to its right), Y ahead, Z up | yes |
 | `linkNvid` | **`LinkVid`** | the thing linked on it (a gun on a car) | header `VID_LINK` |
-| `altitude` | **`TopZ`** | flying height, the highest step it climbs, how high it bobs; nothing for a thing that stands still | yes |
+| `altitude` | **`TopZ`** | flying height, the highest step it climbs, how high it bobs; nothing in the game for a thing that stands still - the map editor places a mod's standing thing that high above the ground or the rails (MODDING.md "How high it stands") | yes |
 | `unknown_54`, bytes 0-7 | `ForMoveUpDownZ` (two) | skipped by Locoland's engine; zero in every game object | yes: skipped |
 | `unknown_54`, bytes 8-11 | `LifeTime` | skipped here: Locoland takes a life time from the weapon (`lifeTime`) | yes: skipped |
 | `unknown_54`, bytes 12-27 | `Reserved` | skipped; zero | yes: skipped |
@@ -277,6 +277,20 @@ of the fields lives in one place, `tools\mod_fields.py`, which the game's reader
 | `scaleX` ... `scaleZ` | `ScaleXYZ` | its drawing scale (1 for almost all) | yes |
 | `imageFile` | **`VidName`** | its picture | yes |
 | `syncWithParent` | - | OpenLocoland's own, not in the game's file (RESTool has no place for it): 1 on a part linked on another type - it starts on its parent's frame, so the two animate in step ([MODDING.md](MODDING.md) "A light in step with its own lamp") | yes: LocoFix (`linked_phase.cpp`) |
+| `price` | - | OpenLocoland's own, not in the game's file (RESTool has no place for it): what a factory takes for it, 0 or more; without it the price is the build time in seconds ([MODDING.md](MODDING.md) "Its price in a factory") | yes: LocoFix (`factory_price.cpp`) |
+| `carRole` | - | OpenLocoland's own, not in the game's file: `ammo` (1) - the car fills the guns of its train as the ammunition car 45 does; `repair` (2) - it mends the train, lays mines and takes them away as the repair car 85 does; one of the two, 0 none, only on a `B_Engine` ([MODDING.md](MODDING.md) "A car that carries ammunition or repairs the train") | yes: LocoFix (`car_roles.cpp`) |
+| `nextGun` | - | OpenLocoland's own, as the next seven: on a car, one more gun beside the one it links; on that gun, the next one, up to eight ([MODDING.md](MODDING.md) "More guns on one car") | yes: LocoFix (`car_guns.cpp`) |
+| `gunRight`, `gunAhead`, `gunUp` | - | where such a gun sits, px from the car's middle | yes: LocoFix (`car_guns.cpp`) |
+| `gunFacing` | - | the way it faces at rest, degrees from the car's front (90 its right side, -90 its left) | yes: LocoFix (`car_guns.cpp`) |
+| `gunArc` | - | how far it turns to either side of that, degrees (0 or 180: all round) | yes: LocoFix (`car_guns.cpp`) |
+| `shotsPerShell` | - | how many of its shots one shell of the car's store is, 1 to 64 (0: 1) | yes: LocoFix (`car_guns.cpp`) |
+| `ramHoldFire` | - | 1 on a car: the guns of its train leave the train it is ordered to ram alone until the two meet | yes: LocoFix (`car_guns.cpp`) |
+| `freeShots` | - | OpenLocoland's own: 1 on a gun of `nextGun` - its shots take no shells from the car's store | yes: LocoFix (`car_guns.cpp`) |
+| `nightLight` | - | OpenLocoland's own: 1 on a light (a colour box) - by night it gives back what the dark took, in its own colour; on a picture - drawn only by night ([MODDING.md](MODDING.md) "Lamps that light the night") | yes: LocoFix (`mod_looks.cpp`) |
+| `damagedPicture` | - | OpenLocoland's own: the type whose picture the thing is drawn with at half its life or less; the same kind, as many frames ([MODDING.md](MODDING.md) "A damaged look") | yes: LocoFix (`mod_looks.cpp`) |
+| `spreadFire` | - | 1 on a gun: on a train it takes a target no other gun of the train is shooting at, while there is one in its reach | yes: LocoFix (`car_guns.cpp`) |
+| `bars` | - | OpenLocoland's own: when a unit's bars are drawn - `always` (1) with the key I and under the cursor, `cursor` (2) only under the cursor, `never` (4); without it the game decides ([MODDING.md](MODDING.md) "When its bars are drawn") | yes: LocoFix (`unit_info.cpp`) |
+| `minTargetHeight` | - | OpenLocoland's own, px, on a thing that fires: a target that is no flier only when it stands that high above the ground under it, a train's car never; 0 or less: any ([MODDING.md](MODDING.md) "Guns that take only fliers and high things") | yes: LocoFix (`car_guns.cpp`) |
 
 ### animations.tsv
 
@@ -285,7 +299,7 @@ of the fields lives in one place, `tools\mod_fields.py`, which the game's reader
 | `nvid`, `anim` | **`NVid`**, - | the object type and which animation (above) | yes |
 | `frames` | **`NoFrame`** | frames per direction | yes |
 | `sfx` | **`SFX`** | the sound it plays | yes: `Object_PlaySfx` |
-| `childForward`, `childSide`, `childZ` | **`ChildX`**, **`ChildY`**, **`ChildZ`** | where what it throws starts: ahead, aside, up | yes |
+| `childForward`, `childSide`, `childZ` | **`ChildX`**, **`ChildY`**, **`ChildZ`** | where what it throws starts, as `linkOffsetX/Y/Z`: `childForward` aside (to its right) and `childSide` ahead - against their names, which follow an old reading -, `childZ` up. The game's guns throw from `childSide` 18 to 36 (the barrel's length) with `childForward` near 0 | yes |
 | `childNvid` | **`ChildVid`** | what it throws (a shell, smoke, a wreck) | header `VID_CHILD` |
 | `childCount` | **`NoChild`** | how many | header `VID_NO_CHILD` |
 
@@ -303,7 +317,7 @@ of the fields lives in one place, `tools\mod_fields.py`, which the game's reader
 | `battleRange` | **`BattleRange`** | how far it fires (0: it does not) | header `VID_BATTLERANGE` |
 | `aim` | **`WeaponAim`** | its aim | header `VID_WEAPONAIM` |
 | `reloadTime` | **`ReloadTime`** | milliseconds between shots | partly |
-| `buildTime` | **`BuildTime`** | milliseconds a factory takes, and its price | header `VID_BUILDTIME`; `Vid_GetBuildTimeSec` |
+| `buildTime` | **`BuildTime`** | milliseconds a factory takes, and its price in seconds unless the car has a `price` | header `VID_BUILDTIME`; `Vid_GetBuildTimeSec` |
 | `lifeTime` | (`MaxAmmo`) | how long a thing whose `weaponIndex` names this weapon lives, ms (999999: for ever) | yes: `ObjectExtra_Construct`; header `VID_LIFETIME`; a mod's tree in the test machine |
 | `ammo` | (`Icon`) | the most shells it carries (999999: no end) | yes: `Engine_UpdateAttack`, `Engine_NeedsService`; header `VID_AMMO` |
 | `army` | **`DefaultArmy`** | the army it is made for | not checked |

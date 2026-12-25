@@ -1,0 +1,5 @@
+; The maps a network match (HOST GAME on the MULTIPLAYER page) can be played on (LocoFix lan.cpp, docs/dev/lockstep-design.md):
+; "<map> = <title>" a line. Both players need the same map; the menu offers only maps that are there; the first is chosen at the start.
+; A map is named maps\<folder>\<file>.map wherever its folder lies (maps\ or maps\custom_maps\). This list was maps\pvp.lst up to v0.2.15-beta.4.
+maps\PERMAFROST\PERMAFROST.map = PERMAFROST
+maps\CLIFFWOOD\CLIFFWOOD.map = CLIFFWOOD

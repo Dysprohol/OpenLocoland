@@ -33,6 +33,17 @@
 // all four armies and another only two (SetPlayerSide: armies 0 and 1). An army no sharer was ever given
 // is painted as the engine does (all of them untinted), and so is a VID alone.
 //
+// ---- a change of the light and the mods' followers ----
+//
+// A mod's type with a picture of its own wears the army colours of a game VID (VID 5, mods.cpp plan_colours): each
+// colour given to that VID is painted on the follower too, and the follower keeps it in its own armyGamma. A mod's
+// script may then give the follower a colour of its own (SetVid(GetModVid(...), VID_GAMMA + 1, 0xf42d14)). The engine
+// paints a VID alone again for a change of the light by calling slot 7 - this hook - with army 0-3 and the VID's own
+// armyGamma; that repaint of VID 5 went on to the followers as if VID 5 had been given its colours again, so after the
+// first night the follower wore VID 5's (the game's red 0xe83917) for good. A repaint for the light now paints only
+// the VID itself and counts as no colour given; each follower is repainted from its own armyGamma by its own turn of
+// the same change. A colour a script gives VID 5 later still goes on to the followers.
+//
 // ---- a kind's colour under the map's light ----
 //
 // The palette of an army is the original with the army's shift and the map's light (Graphics+0xba0/0xba4, read
@@ -113,6 +124,7 @@ struct Given {
 std::unordered_map<const uint8_t*, Given> g_given;
 uint32_t g_clock = 0;
 std::unordered_set<uint64_t> g_logged;   // a sharer and an army the log named once
+int g_lighting = 0;   // inside the engine's repaint of a VID for a change of the light (army 4)
 
 int nvid_of(const uint8_t* vid) { return at<int>(const_cast<uint8_t*>(vid), 4); }
 
@@ -202,17 +214,30 @@ void __fastcall sprite_set_gamma(uint8_t* vid, void* edx, Gamma* gamma, unsigned
         }
         return;
     }
-    if (army < LIGHT) g_given[vid].when[army] = ++g_clock;
-    if (army < LIGHT)
-        paint_army(vid, edx, gamma, army);
-    else
+    if (army == LIGHT) {
+        // the engine paints the four palettes again through slot 7, i.e. through this hook with army 0-3, from the
+        // VID's own armyGamma: a repaint, not a colour given - see "a change of the light" below
+        ++g_lighting;
         g_set_gamma(vid, edx, gamma, army);
-    if (army < LIGHT)   // the mods' types with pictures of their own that wear this VID's colours (mods.cpp plan_colours)
-        for (int follower : mods_colour_followers(nvid_of(vid)))
-            if (uint8_t* f = vid_by_number(follower); f && f != vid) {
-                g_given[f].when[army] = ++g_clock;
-                paint_army(f, edx, gamma, army);
-            }
+        --g_lighting;
+        return;
+    }
+    if (army > LIGHT) {
+        g_set_gamma(vid, edx, gamma, army);
+        return;
+    }
+    if (g_lighting) {
+        paint_army(vid, edx, gamma, army);
+        return;
+    }
+    g_given[vid].when[army] = ++g_clock;
+    paint_army(vid, edx, gamma, army);
+    // the mods' types with pictures of their own that wear this VID's colours (mods.cpp plan_colours)
+    for (int follower : mods_colour_followers(nvid_of(vid)))
+        if (uint8_t* f = vid_by_number(follower); f && f != vid) {
+            g_given[f].when[army] = ++g_clock;
+            paint_army(f, edx, gamma, army);
+        }
 }
 
 uint8_t* vid_by_number(int nvid) {
@@ -522,6 +547,13 @@ int draw_vid_army(int army) {
 void draw_vid_shift(uint32_t darken, uint32_t brighten) {
     g_draw_shift.darken = darken;
     g_draw_shift.brighten = brighten;
+}
+
+// Both as they are now (overlay_cache.cpp: a picture's inputs).
+void draw_vid_state(int& army, uint32_t& darken, uint32_t& brighten) {
+    army = g_draw_army;
+    darken = g_draw_shift.darken;
+    brighten = g_draw_shift.brighten;
 }
 
 void install_army_colours() {

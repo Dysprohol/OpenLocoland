@@ -4,7 +4,7 @@
 // texts, brief.lst and, when it has a picture of its own, <folder>.vid. Nothing else makes it one:
 // the page lists every such folder, wherever it came from (saved in the editor, imported, copied
 // by hand, renamed in Explorer), and drops a folder that is gone. The menu's script cannot list a
-// folder, so LocoFix writes maps\custom.lst (two lines a map: its folder, its title) before the
+// folder, so LocoFix writes maps\custom_maps\custom.lst (two lines a map: its folder, its title) before the
 // page reads it - the script function ListCustomMaps() (extern 204) when the page is made, and
 // CustomMapsChanged() (205) tells the page when something in maps\ was added, removed or renamed
 // while it is open (a change notification), so it is made again. CustomMapProblem(folder) (206)
@@ -13,12 +13,13 @@
 // not compile is not loaded outside the editor (custom_maps_level_guard): the main menu comes
 // instead, and CustomMapScriptError() (209) gives the page why.
 //
-// The list is a cache: POLIGON first, then the maps by their titles, A to Z (the folder's name
+// The list is a cache: the try-out map SANDBOX (maps\SANDBOX) first, then the maps by their titles,
+// A to Z (the folder's name
 // where two titles are the same); a folder is written as it is spelled on disk and compared without case, so a
 // folder is never listed twice. A map has one name: its title is the folder's name in ASCII
 // capitals (the menu's font, the same list in every language), and the editor writes the same into
-// its script's "// title:" and BRIEF_HEADER on every save, rename and import - only POLIGON's is
-// read from its script. Two maps of the same title get " 2", " 3" ... on the page.
+// its script's "// title:" and BRIEF_HEADER on every save, rename and import - the maps of the release too (SANDBOX,
+// PERMAFROST, CLIFFWOOD: their folders are written in capitals). Two maps of the same title get " 2", " 3" ... on the page.
 //
 // A folder whose files or paths carry another name - renamed or copied by hand: maps\<new>\<old>.map,
 // or its script's CUSTOM_MAP naming maps\<old>\ - is brought in line as an import under a new name
@@ -34,6 +35,7 @@
 #include "custom_maps.h"
 #include "editor_exchange.h"
 #include "editor_text.h"
+#include "maps_place.h"
 #include "script_check.h"
 #include "script_value.h"
 
@@ -55,7 +57,7 @@ bool script_path_network(const std::string& path);                             /
 
 namespace {
 
-constexpr const char* LIST = "maps\\custom.lst";
+constexpr const char* LIST = "maps\\custom_maps\\custom.lst";   // in custom_maps\ since changes.md 665 (maps\ before)
 constexpr const char* SCRATCH_MARK = "editor_new.txt";   // editor.cpp's scratch folders
 constexpr const char* PVP_MARK = "pvp_only.txt";         // a map for network matches only (maps\pvp.lst): not listed
 constexpr size_t NAME_LENGTH = 64;    // maps\<name>\<name>.map and its texts stay far below MAX_PATH
@@ -188,10 +190,9 @@ void remove_files(const std::string& folder) {
 
 // ---- names and titles ----
 
-bool campaign_folder(const std::string& f) {
-    return f.size() == 3 && (f[0] == 'l' || f[0] == 'L') && std::isdigit(static_cast<unsigned char>(f[1])) &&
-           std::isdigit(static_cast<unsigned char>(f[2]));
-}
+// The campaign's missions, maps\l01 ... maps\l20 - mission_folder, the one rule (until 2026-12-22 any "l" with two
+// digits: a player's map named l21 or l00 was left off the page without a word, and the editor took it for a mission).
+bool campaign_folder(const std::string& f) { return mission_folder(f); }
 
 bool scratch_folder(const std::string& f) {
     return starts_with_ci(f, "_new") || run_folder(f) || exists("maps\\" + f + "\\" + SCRATCH_MARK);
@@ -261,16 +262,20 @@ std::string define_text(const std::string& script, const char* name) {
 }
 
 bool game_folder(const std::string& f) {
-    return campaign_folder(f) || same(f, "script") || same(f, "outro") || same(f, "sandbox") || same(f, "template") ||
+    return campaign_folder(f) || same(f, "script") || same(f, "outro") || same(f, "template") ||
            scratch_folder(f) || same(f, CAMPAIGNS_FOLDER) || campaign_folder_named(f) || pvp_folder(f);
 }
+
+// The try-out map's folder (docs/dev/tryout-map.md "The name"): first on the page. Its title is its folder's name, as
+// every map's.
+constexpr const char* TRYOUT_FOLDER = "SANDBOX";
 
 std::string name_title(const std::string& name) {
     const std::string t = clean_title(name);
     return t.empty() ? "MAP" : t;
 }
 
-// The map's title: a custom map's name in capitals; a folder of the game's (POLIGON) its script's
+// The map's title: a custom map's name in capitals; a folder of the game's its script's
 // "// title:" line, else its BRIEF_HEADER, else the folder's name.
 std::string title_of(const std::string& folder) {
     if (!game_folder(folder)) return name_title(folder);
@@ -379,7 +384,16 @@ struct Entry {
 
 std::vector<Entry> scan(bool fix = true) {
     std::vector<std::string> found;
+    // the players' maps' own folder first (maps_place: a name there is the map, one of that name at the old place
+    // is not listed again), then the maps not moved there yet
+    for (const std::string& folder : entries("maps\\custom_maps", true)) {
+        if (!maps_place_custom(folder)) continue;   // a game's name, or one the system's code page cannot spell
+        if (fix) bring_in_line(folder);   // a match map's too (Setup moves a changed copy of ours in as <NAME>_OLD, changes.md 665)
+        if (pvp_folder(folder)) continue;           // a match map without enemies (PERMAFROST, CLIFFWOOD, a player's)
+        if (custom_map_exists(folder)) found.push_back(folder);
+    }
     for (const std::string& folder : entries("maps", true)) {
+        if (maps_place::reserved(folder) || maps_place_custom(folder)) continue;   // custom_maps, .zips ...; listed above
         if (campaign_folder(folder) || same(folder, "script") || same(folder, "outro") || same(folder, "template") ||
             scratch_folder(folder) || same(folder, CAMPAIGNS_FOLDER) ||   // the players' campaigns: the campaigns page's
             campaign_folder_named(folder) ||                             // one at the old place too
@@ -388,7 +402,7 @@ std::vector<Entry> scan(bool fix = true) {
         if (fix) bring_in_line(folder);
         if (custom_map_exists(folder)) found.push_back(folder);
     }
-    // POLIGON first, then the others by their titles as the page shows them, A to Z (a suggestion of paulevs on the
+    // SANDBOX first (below), then the others by their titles as the page shows them, A to Z (a suggestion of paulevs on the
     // project's Discord, 2026-12-06: before, the maps kept the order of the list as it was and only new ones came
     // after it by folder name, so a page of many maps had no order a player could follow); the same title by folder
     std::vector<Entry> list;
@@ -400,9 +414,11 @@ std::vector<Entry> scan(bool fix = true) {
             list.push_back({folder, t, t});
         }
     }
-    std::stable_sort(list.begin(), list.end(), [](const Entry& a, const Entry& b) {
-        const bool pa = same(a.folder, "sandbox"), pb = same(b.folder, "sandbox");
-        if (pa != pb) return pa;
+    // the try-out map SANDBOX first
+    const auto rank = [](const Entry& e) { return same(e.folder, TRYOUT_FOLDER) ? 0 : 1; };
+    std::stable_sort(list.begin(), list.end(), [&rank](const Entry& a, const Entry& b) {
+        const int ra = rank(a), rb = rank(b);
+        if (ra != rb) return ra < rb;
         const int by_title = lstrcmpiA(a.title.c_str(), b.title.c_str());
         return by_title != 0 ? by_title < 0 : lstrcmpiA(a.folder.c_str(), b.folder.c_str()) < 0;
     });
@@ -433,7 +449,11 @@ bool changed() {
         g_retry_at = 0;
         any = true;
     }
-    if (any) patch::log("custom maps: maps\\ changed - the page is made again");
+    if (any) {
+        patch::log("custom maps: maps\\ changed - the page is made again");
+        if (maps_move_run(false)) g_retry_at = GetTickCount() + QUIET_MS;   // a map put into maps\ goes to custom_maps
+        maps_place_refresh();
+    }
     return any;
 }
 
@@ -512,14 +532,14 @@ std::string menu_lines(const std::string& text, size_t width, int count) {
 std::string map_name_problem(const std::string& name) {
     const char* chars = name_chars_problem(name);
     if (*chars) return chars;
-    if (campaign_folder(name) || same(name, "script") || same(name, "outro") || same(name, "sandbox") || same(name, "template") ||
+    if (campaign_folder(name) || same(name, "script") || same(name, "outro") || custom_map_release_folder(name) ||
         starts_with_ci(name, "_new") || run_folder(name))
-        return ui_text("NameGame", "This is the name of a folder of the game (the campaign's l01-l20, script, outro, sandbox, "
+        return ui_text("NameGame", "This is the name of a folder of the game (the campaign's l01-l20, script, outro, "
                                    "template) or of the editor's scratch (_new..., _run).");
     if (same(name, CAMPAIGNS_FOLDER))
         return ui_text("NameCampaigns", "custom_story is the folder of the players' campaigns.");
     if (pvp_folder(name))
-        return ui_text("NamePvp", "This is the folder of a map for network matches (maps\\pvp.lst).");
+        return ui_text("NamePvp", "This is the folder of a map for network matches (maps\\custom_maps\\pvp.lst).");
     if (campaign_folder_named(name))
         return ui_text("NameCampaign", "This is the folder of a campaign (its campaign.ini): its maps are in its subfolders.");
     return "";
@@ -534,6 +554,12 @@ bool custom_map_exists(const std::string& folder) {
     return !folder.empty() && exists("maps\\" + folder + "\\" + folder + ".map");
 }
 
+bool mission_folder(const std::string& folder) { return maps_place::mission(folder); }
+
+bool mission_path(const std::string& path) {
+    return path.size() >= 9 && starts_with_ci(path, "maps\\") && path[8] == '\\' && mission_folder(path.substr(5, 3));
+}
+
 std::string custom_map_title(const std::string& folder) {
     // a folder deeper in maps\ (a campaign's map played from the editor, custom_story\<campaign>\<map>): its name's
     // title, as the campaign's page gives it
@@ -543,12 +569,18 @@ std::string custom_map_title(const std::string& folder) {
 
 bool game_map_folder(const std::string& folder) { return game_folder(folder); }
 
+bool custom_map_release_folder(const std::string& folder) {
+    return maps_place::release_name(folder);   // the one list (maps_place.h): the template, SANDBOX
+}
+
 void custom_maps_list() {
     watch();
+    maps_place_refresh();   // a folder of custom_maps\ made, renamed or deleted since the last look
     const std::vector<Entry> list = scan();
     std::string data;
     for (const Entry& e : list) data += e.folder + "\r\n" + e.title + "\r\n";
     const bool same_list = read_file(LIST) == data && exists(LIST);
+    if (!same_list) CreateDirectoryA("maps\\custom_maps", nullptr);   // the list's folder (gone only by hand)
     if (!same_list && !write_file(LIST, data)) patch::log("custom maps: %s cannot be written", LIST);
     else patch::log("custom maps: %u maps on the page%s", static_cast<unsigned>(list.size()), same_list ? "" : " (the list written anew)");
 }
@@ -587,7 +619,10 @@ std::string map_folder_problem(const std::string& dir, const std::string& folder
 
 void custom_maps_keep_grounds(const std::string& folder) {
     const std::string prefix = "maps\\" + folder + "\\";
-    for (const std::string& other : entries("maps", true)) {
+    std::vector<std::string> others = entries("maps", true);   // both places (maps_place): the names' paths reach either
+    for (const std::string& f : entries("maps\\custom_maps", true))
+        if (maps_place_custom(f)) others.push_back(f);
+    for (const std::string& other : others) {
         if (same(other, folder) || !custom_map_exists(other)) continue;
         const std::string map = "maps\\" + other + "\\" + other + ".map";
         const std::string image = map_ground_image_of(read_file(map));
@@ -667,7 +702,8 @@ void delete_tree(const std::string& folder, const std::string& under, std::vecto
 
 bool custom_map_delete(const std::string& folder, std::string& left) {
     left.clear();
-    if (folder.empty() || game_map_folder(folder) || !exists("maps\\" + folder)) return true;   // nothing of it there
+    if (folder.empty() || game_map_folder(folder) || custom_map_release_folder(folder) || !exists("maps\\" + folder))
+        return true;   // nothing of it there, or a map of the release (kept)
     custom_maps_keep_grounds(folder);
     std::vector<std::string> files;
     delete_tree("maps\\" + folder, "", files);
@@ -685,12 +721,12 @@ bool custom_map_delete(const std::string& folder, std::string& left) {
 }
 
 bool custom_map_remove(const std::string& folder, std::string& error) {
-    if (folder.empty() || game_map_folder(folder) || !exists("maps\\" + folder)) {
+    if (folder.empty() || game_map_folder(folder) || custom_map_release_folder(folder) || !exists("maps\\" + folder)) {
         error = ui_text("MapGone", "This map is no longer in the maps folder.");
         return false;
     }
     custom_maps_keep_grounds(folder);
-    std::wstring path = ui_wide(patch::game_folder() + "maps\\" + folder);
+    std::wstring path = ui_wide(patch::game_folder() + maps_place_path("maps\\" + folder));   // a wide path: placed by hand
     path.push_back(L'\0');   // the list ends with two
     SHFILEOPSTRUCTW op = {};
     op.wFunc = FO_DELETE;
@@ -788,7 +824,7 @@ bool custom_maps_extern(uint8_t* world, int function) {
         reinterpret_cast<PushInt_t>(SCRIPT_PUSH_INT)(script, nullptr, menu_delete_map(folder));
         return true;
     }
-    if (function == EXTERN_LIST) {   // ListCustomMaps(): maps\custom.lst written anew
+    if (function == EXTERN_LIST) {   // ListCustomMaps(): maps\custom_maps\custom.lst written anew
         custom_maps_list();
         reinterpret_cast<PushInt_t>(SCRIPT_PUSH_INT)(script, nullptr, 0);
         return true;
@@ -802,6 +838,9 @@ bool custom_maps_extern(uint8_t* world, int function) {
         std::string text = custom_map_problem(folder, true);
         if (text.empty())
             if (const std::string wait = menu_map_waits(folder); !wait.empty()) text = menu_text(wait.c_str());   // a map imported with mods after the start
+        // in lines as wide as the picture, as the script error's (a longer reason ran past the panel's right edge); the
+        // page gives a reason longer than one line the script error's three lines (menu.lgc.patch, CUSTOM_MSG_CHARS)
+        text = menu_lines(text, MESSAGE_WIDTH, 3);
         char* p = &text[0];
         if (text.empty()) p = const_cast<char*>("");
         reinterpret_cast<PushString_t>(SCRIPT_PUSH_STRING)(script, nullptr, &p);

@@ -12,8 +12,8 @@
 //   compares as the map, the map's script and (the picture) the pictures.
 // - objects.res, as the game folder has it.
 // - The mods merged in use (mods\.merged\'s files the game reads: objects.res, numbers.tsv, the icon atlases - not
-//   the developer list's text pages shiftb_mods<n>.txt, which LocoFix writes in the player's language when the page
-//   is first opened: two games of the same mods differed by them), and the mods in use one by one (only named).
+//   the developer list's text pages shiftb_mods*.txt and, since 576, its placing boxes shiftb_place*.txt, which
+//   LocoFix writes in the player's language when one is first opened: two games of the same mods differed by them), and the mods in use one by one (only named).
 // - The language pack's copies of the scripts (lang\<code>\maps\script\): compared only through the script's logic;
 //   listed when the logic differs, to say whose pack is changed.
 //
@@ -24,6 +24,7 @@
 #include "editor_text.h"
 #include "mp_files.h"
 #include "mods.h"
+#include "mp_maps.h"
 #include "sha256.h"
 #include "version_text.h"
 
@@ -32,6 +33,7 @@
 #include <share.h>
 #include <deque>
 #include <mutex>
+#include <set>
 
 std::string language_code();   // language.cpp
 bool mods_opened_merged();     // mods.cpp
@@ -145,7 +147,9 @@ void mp_group_states(mp_files::Group& g) {
 }
 
 // The scripts the level of `map` (maps\<name>\<name>.map) compiles, but the map's own script (the "map" group's).
-mp_files::Group mp_script_group(const std::string& map) {
+// MAX_SCRIPTS at most: past them the rest are not compared - `cut` (when given) says so, and LocoFix.log once a map
+// (599: before, nothing said it).
+mp_files::Group mp_script_group(const std::string& map, bool* cut = nullptr) {
     mp_files::Group g;
     g.id = "scripts";
     if (map.size() < 5) return g;
@@ -183,6 +187,15 @@ mp_files::Group mp_script_group(const std::string& map) {
             }
     }
     g.total = g.files.size();
+    if (cut) *cut = !queue.empty();
+    if (!queue.empty()) {
+        static std::mutex said_mu;
+        static std::set<std::string> said;
+        std::lock_guard<std::mutex> l(said_mu);
+        if (said.insert(mp_files::lower(map)).second)
+            patch::log("match files: the level of %s includes more than %u scripts - those past them are not compared with the other "
+                       "game's, so a difference there is not seen", map.c_str(), static_cast<unsigned>(MAX_SCRIPTS));
+    }
     return g;
 }
 
@@ -206,7 +219,9 @@ mp_files::Group mp_objects_group() {
     return g;
 }
 
-// The merged mods' files the game reads (mods\.merged\, its top folder; the shiftb_mods<n>.txt pages left out), when
+// The merged mods' files the game reads (mods\.merged\, its top folder; the build mode's pages - shiftb_mods*.txt, and
+// since 576 the placing boxes shiftb_place*.txt - left out: written as a single game's Shift+B opens them, so one
+// player has them and the other not; a file being written, *.new, left out too - mp_files::merged_compared), when
 // the game opened the merged objects.res; empty when it plays without mods.
 mp_files::Group mp_mods_group() {
     mp_files::Group g;
@@ -217,8 +232,7 @@ mp_files::Group mp_mods_group() {
     if (find != INVALID_HANDLE_VALUE) {
         do {
             if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
-            const std::string name = mp_files::lower(fd.cFileName);
-            if (name.compare(0, 11, "shiftb_mods") == 0 && name.size() > 4 && name.compare(name.size() - 4, 4, ".txt") == 0) continue;
+            if (!mp_files::merged_compared(fd.cFileName)) continue;
             if (g.files.size() < mp_files::MAX_ENTRIES) g.files.push_back(entry_of(std::string("mods\\.merged\\") + fd.cFileName));
         } while (FindNextFileA(find, &fd));
         FindClose(find);
@@ -412,7 +426,14 @@ void mp_refusal_words(const std::vector<mp_files::Group>& mine, const std::vecto
             const mp_files::Group* tl = find(theirs, "modlist");
             const std::vector<mp_files::Item> mods = ml ? mp_files::compare(*ml, tl ? *tl : none) : std::vector<mp_files::Item>();
             detail += mp_detail("modlist", mods, mp_files::NOT_KNOWN);
-            if (!mods.empty() || !items.empty()) sentences = mp_files::words_for_mods(mods, text).all();
+            // 606: the lists agree and the merged files differ - this game's own numbering says which words (nothing new is
+            // sent: the other side's objects.res is in its list already)
+            const mp_files::Numbering numbering =
+                mods.empty() && !items.empty() ? mp_files::numbering_case(items, mods_numbering_plain()) : mp_files::NUMBERING_NOT_KNOWN;
+            if (numbering != mp_files::NUMBERING_NOT_KNOWN)
+                detail += std::string("  numbering: this game's is ") + (numbering == mp_files::NOT_PLAIN ? "not the plain one" : "the plain one") +
+                          (numbering == mp_files::PLAIN_THEIRS_DIFFERS ? ", the other's objects.res differs" : numbering == mp_files::PLAIN ? ", objects.res agrees" : "") + "\r\n";
+            if (!mods.empty() || !items.empty()) sentences = mp_files::words_for_mods(mods, text, numbering).all();
             continue;
         }
         if (!items.empty() || w != mp_files::NOT_KNOWN) sentences = mp_files::words_for(id, items, w, text).all();
@@ -470,8 +491,8 @@ std::string mp_files_report() {
         std::snprintf(t, sizeof t, "  %s  %lu bytes, files %08lx\r\n", e.name.c_str(), static_cast<unsigned long>(e.size), static_cast<unsigned long>(e.hash));
         out += t;
     }
-    out += "the maps of maps\\pvp.lst (the map, its script, its picture; their scripts' summed hash):\r\n";
-    for (const std::string& line : mp_files::split(read_file(patch::game_folder() + "maps\\pvp.lst", 65536), '\n')) {
+    out += "the maps of maps\\custom_maps\\pvp.lst (the map, its script, its picture; their scripts' summed hash):\r\n";
+    for (const std::string& line : mp_files::split(read_file(patch::game_folder() + mp_maps::PVP_LIST, 65536), '\n')) {
         std::string map = line.substr(0, line.find('='));
         while (!map.empty() && (map.back() == ' ' || map.back() == '\r')) map.pop_back();
         while (!map.empty() && map.front() == ' ') map.erase(map.begin());

@@ -9,6 +9,7 @@
 // Blt. Used for the messages of layer 10 (layer10_lock.cpp, fix 59) and the editor's own overlay
 // (editor_edit.cpp, fix 61).
 #pragma once
+#include "overlay_cache.h"
 #include <cstdint>
 #include <vector>
 #include <windows.h>
@@ -27,6 +28,7 @@ public:
     bool make(int w, int h);
     uint16_t* pass(int k) { return pass_[k].bits; }
     int width() const { return w_; }
+    int height() const { return h_; }
     // After the passes: the pixels either pass wrote (their values in pass 0). True when any.
     bool collect();
     // Those pixels put on `back` as dgVoodoo's unlock would put them (the device's scene ended around the Blts);
@@ -36,6 +38,26 @@ public:
     void write_into(uint16_t* bits, int pitch) const;
     // The rows written filled again for the next drawing.
     void clear();
+
+    // The editor's overlay's batches kept from frame to frame (overlay_cache.h): the cache is the overlay's, as its
+    // passes are, and let go with them when the size changes.
+    Cache& cache() { return cache_; }
+    // After collect: whether pass 0 holds a write the second pass has not - something other than a picture drawn twice
+    // wrote into the back buffer's bits while they were the pass (a batch with it is never kept: overlay_cache.h).
+    bool foreign() const { return foreign_; }
+    // Before collect: whether either pass was written since the last clear (a hit draws nothing: any write is foreign).
+    bool passes_written();
+    // After collect: the drawn pixels' box (right and bottom exclusive; empty when none).
+    RECT drawn() const { return {left_, top_, right_ + 1, bottom_ + 1}; }
+    // After a put that succeeded with a box and a mask of their own size: those surfaces handed over (the overlay
+    // makes others), with what puts them again; false: that put cannot be kept.
+    bool take_put(Put& out);
+    // A kept put on `back` again, through the same Blts as put's; false: not (all) on the picture.
+    bool put_kept(uint8_t* g, IDirectDrawSurface7* back, const Put& kept);
+    // The test's check (overlay_cache.h, Cache::checking): after collect, whether the pixels drawn are the kept put's -
+    // the same box, every pixel drawn with the same value and every other one the key.
+    bool same_as(const Put& kept);
+    char check_note_[160] = {};   // same_as's first difference, for the check's log
 
 private:
     struct Watched {   // screen-sized 16-bit memory, every value `fill` but where a pass wrote; writes watched
@@ -52,6 +74,7 @@ private:
     int w_ = 0, h_ = 0;
     std::vector<uint8_t> set_;   // w x h: drawn
     std::vector<uint8_t> rows_;  // h: written by a pass
+    bool foreign_ = false;       // collect: see foreign()
     bool fast_ = false;          // fix 108 (collect noted the colours in used_; the loops 8 or 16 at a time)
     uint8_t used_[0x10000 / 8] = {};
     bool whole_rows_ = true;     // collect() wrote set_ over whole rows (perf::off(104)): clear() empties them
@@ -65,6 +88,10 @@ private:
     std::vector<Box> masks_;   // fix 106: the blocks' masks, two rounds one above the other
     IDirectDrawSurface7* box_surface(IDirectDrawSurface7* back, int w, int h, std::vector<Box>& boxes, bool mask = false);
     bool blocks_by_keys(uint8_t* g, IDirectDrawSurface7* back, int bl, int bt, int br, int bb, Stage& stage);
+    bool cut_blocks(uint8_t* g, IDirectDrawSurface7* back, IDirectDrawSurface7* mask, const RECT& area, Stage& stage);
+    Put last_;                 // the last put's box and mask (take_put), when it had both
+    bool last_whole_ = false;  // ... and it succeeded
+    Cache cache_;
     unsigned uses_ = 0;
     IDirectDrawSurface7* cut_ = nullptr;       // a 16-bit texture: the picture's colour cut as a lock's copy cuts it
     IDirectDrawClipper* blocks_ = nullptr;

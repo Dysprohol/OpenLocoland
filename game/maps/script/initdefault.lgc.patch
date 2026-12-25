@@ -100,12 +100,15 @@
    SetReg("SOFTWARE\\Gromada\\steam\\Players","return","1");
 +#endif
    SetArmyGamma();
-@@ -68,2 +93,4 @@
+@@ -68,2 +93,7 @@
    time_game_total=GetTime();
++#ifdef MOD_BASES
++  ModLists();   // the mods' types into the game's lists of constants.lgc (armies.lgc - 578)
++#endif
 +  // the difficulty's hit points: the players' armies and the computer's, by the roles (armies.lgc ArmiesHpCoeff -
 +  // the original's armies 0, and 1 and 3)
    for( i=0; i<255 && DIFF_NVID_ARRAY[i]; i++ )
-@@ -71,19 +98,7 @@
+@@ -71,19 +101,7 @@
        if(GetDifficulty()==DIFF_EASY)
 -      {
 -            SetHpCoeff(DIFF_NVID_ARRAY[i],0,DIFF_EASY_ARMY0);

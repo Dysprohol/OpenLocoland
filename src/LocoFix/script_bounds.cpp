@@ -45,6 +45,7 @@
 #include "patch.h"
 #include "script_externs_table.h"
 #include "script_paths.h"
+#include "wait_cursor.h"
 
 #include <windows.h>
 
@@ -79,6 +80,7 @@ std::string g_error;   // its text lives until the compile's end (one compile at
 
 // A call of a declared function (the stub at 0x43a968): its symbol - name, number (+0xc), parameters (+0x14).
 void __cdecl extern_call(uint8_t* script, const uint8_t* symbol) {
+    wait_cursor_alive();   // a level's scripts compile for seconds with no file opened: the window answers Windows (wait_cursor.h)
     const int number = *reinterpret_cast<const int32_t*>(symbol + SYMBOL_VALUE);
     const int count = *reinterpret_cast<const int32_t*>(symbol + SYMBOL_COUNT);
     if (script_externs::known(number, count)) return;

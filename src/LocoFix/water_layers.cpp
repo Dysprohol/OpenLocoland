@@ -280,19 +280,26 @@ void order_for_drawing(bool test) {
     }
 }
 
-void reverse_tiles_for_save() {
+// allocates nothing and throws nothing: the turn back runs from a scope guard however the save is left (editor.cpp
+// write_map_files), so the session's list is never left turned round
+void reverse_tiles_for_save() noexcept {
     uint8_t* w = world();
+    const auto water_tile = [](uint8_t* o) {
+        uint8_t* v = o ? at<uint8_t*>(o, O_VID) : nullptr;
+        return v && !(at<uint32_t>(o, O_FLAGS) & REMOVED) && water::kind_index(at<int>(v, V_NVID)) >= 0;
+    };
     for (int layer = 0; w && layer < LAYERS; ++layer) {
         uint8_t* list = w + W_LAYERS + layer * LIST_SIZE;
         const int n = at<int>(list, LIST_COUNT);
         uint8_t** items = at<uint8_t**>(list, LIST_ITEMS);
-        std::vector<int> slot;
-        for (int i = 0; items && i < n; ++i) {
-            uint8_t* o = items[i];
-            uint8_t* v = o ? at<uint8_t*>(o, O_VID) : nullptr;
-            if (v && !(at<uint32_t>(o, O_FLAGS) & REMOVED) && water::kind_index(at<int>(v, V_NVID)) >= 0) slot.push_back(i);
+        if (!items) continue;
+        // the first tile with the last, the second with the one before it, ... (two indices meeting in the middle)
+        for (int a = 0, b = n - 1;; ++a, --b) {
+            while (a < b && !water_tile(items[a])) ++a;
+            while (a < b && !water_tile(items[b])) --b;
+            if (a >= b) break;
+            std::swap(items[a], items[b]);
         }
-        for (size_t a = 0, b = slot.size(); a + 1 < b; ++a, --b) std::swap(items[slot[a]], items[slot[b - 1]]);
     }
 }
 

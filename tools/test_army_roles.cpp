@@ -6,6 +6,7 @@
 //    armies, every FACTIONS_PEACEFUL mask, the single game and a match, every kind of shooter and target.
 // 2. A map's own table: ROLE_ARMY, ARMY_STANCE, ARMY_ALLIES and the computer's settings, as the script says them.
 // 3. The reader of a map's script.
+// 4. Whether a unit's bars are drawn (unit_bars.h): without a mod's field `bars` as before, with it as it says.
 #include "../src/LocoFix/army_roles.h"
 
 #include <cstdarg>
@@ -26,6 +27,7 @@ std::string game_folder() { return std::string(); }
 }  // namespace patch
 
 #include "../src/LocoFix/army_roles.cpp"
+#include "../src/LocoFix/unit_bars.h"
 
 static int g_checks = 0, g_failed = 0;
 
@@ -414,11 +416,80 @@ void hidden_objects() {
           "a table: an ally's hidden objects are seen, both ways");
     army_roles_set(ArmyMapRules());
 }
+// unit_info.cpp's decision before a mod's type could say when its bars are drawn (changes.md 403, 676), copied as it was:
+// the tests in their order, the cursor asked only for a civil robot, the side only for a hidden object.
+static int OLD_unit_info_drawn(int nvid, int c, bool hidden, bool under_cursor, bool sees_hidden, int& asked_cursor, int& asked_side) {
+    constexpr int NO_BAR[] = {169, 268, 416, 418, 421, 422, 511, 512, 513, 514, 545};
+    for (int n : NO_BAR)
+        if (nvid == n) return 0;
+    if (c == 25 && nvid != 409) return 0;
+    if (c == 20) {
+        ++asked_cursor;
+        return under_cursor ? 1 : 0;
+    }
+    if (!hidden) return 1;
+    ++asked_side;
+    return sees_hidden ? 1 : 0;
+}
+
+// The bars (unit_bars.h, 676): without the field every unit is answered as before, with the same questions asked; with it
+// always, cursor and never as they say, a creature's and a civil robot's too, and an enemy's hidden thing never shown.
+void bars_drawn() {
+    const int types[] = {169, 268, 409, 416, 418, 421, 422, 511, 512, 513, 514, 545, 0, 5, 26, 45, 85, 151, 258, 410, 1300, 2047};
+    int cases = 0, same = 0;
+    for (int nvid : types)
+        for (int c = 0; c <= 30; ++c)
+            for (int bits = 0; bits < 8; ++bits) {
+                const bool hidden = bits & 1, cursor = (bits & 2) != 0, side = (bits & 4) != 0;
+                int old_cursor = 0, old_side = 0, new_cursor = 0, new_side = 0;
+                const int before = OLD_unit_info_drawn(nvid, c, hidden, cursor, side, old_cursor, old_side);
+                const int now = unit_bars_drawn(nvid, c, hidden, 0, [&] { ++new_cursor; return cursor; }, [&] { ++new_side; return side; });
+                ++cases;
+                same += before == now && old_cursor == new_cursor && old_side == new_side;
+            }
+    check(same == cases, "no field: %d of %d units answered as before, with the same questions", same, cases);
+    // a fighting robot (class B_Unit 2), a creature (25) and a civil robot (20), each made a mod's type (1300 ...)
+    const int classes[] = {2, 25, 20, 21};
+    for (int c : classes)
+        for (int bits = 0; bits < 4; ++bits) {
+            const bool cursor = bits & 1, key = (bits & 2) != 0;   // asked only with the key I held or under the cursor
+            if (!cursor && !key) continue;
+            const auto under = [&] { return cursor; };
+            const auto side = [] { return true; };
+            check(unit_bars_drawn(1300, c, false, BARS_ALWAYS, under, side) == 1, "class %d always: drawn (cursor %d)", c, cursor);
+            check(unit_bars_drawn(1300, c, false, BARS_CURSOR, under, side) == (cursor ? 1 : 0), "class %d cursor: under the cursor only (cursor %d)",
+                  c, cursor);
+            check(unit_bars_drawn(1300, c, false, BARS_NEVER, under, side) == 0, "class %d never: not drawn (cursor %d)", c, cursor);
+        }
+    // a game's type with no bar of its own (the bird 416, the money crate 169) a mod gives always
+    check(unit_bars_drawn(416, 25, false, BARS_ALWAYS, [] { return false; }, [] { return true; }) == 1 &&
+              unit_bars_drawn(169, 1, false, BARS_ALWAYS, [] { return false; }, [] { return true; }) == 1,
+          "always on a game's type without a bar: drawn");
+    // the hidden rule stays above the field: an enemy's mine is never shown, the own side's and an ally's are
+    army_roles_set(ArmyMapRules());
+    const int values[] = {BARS_ALWAYS, BARS_CURSOR, BARS_NEVER, 0};
+    for (int bars : values)
+        for (int army = 0; army < 4; ++army) {
+            const int shown = unit_bars_drawn(1300, 2, true, bars, [] { return true; }, [army] { return army_sees_hidden(0, army); });
+            check(shown == (bars != BARS_NEVER && army == 0 ? 1 : 0), "a hidden thing of army %d, bars %d, seen by army 0: %d", army, bars, shown);
+        }
+    army_roles_set(read("#define ROLE_ARMY0 1\n#define ROLE_ARMY1 2\n#define ROLE_ARMY2 2\n#define ROLE_ARMY3 0\n#define ARMY_ALLIES \"02\"\n"));
+    check(unit_bars_drawn(1300, 2, true, BARS_ALWAYS, [] { return false; }, [] { return army_sees_hidden(0, 2); }) == 1 &&
+              unit_bars_drawn(1300, 2, true, BARS_ALWAYS, [] { return false; }, [] { return army_sees_hidden(0, 1); }) == 0,
+          "a table: always shows an ally's hidden thing, not an enemy's");
+    army_roles_set(ArmyMapRules());
+    // a value the merge refuses (3, 8) is never kept; were it, the game's rule answers
+    check(unit_bars_drawn(416, 25, false, 3, [] { return true; }, [] { return true; }) == 0 &&
+              unit_bars_drawn(1300, 2, false, 8, [] { return false; }, [] { return true; }) == 1,
+          "another value: the game's rule");
+}
+
 int main() {
     old_maps();
     reader();
     own_table();
     hidden_objects();
+    bars_drawn();
     std::printf("%d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }

@@ -4,7 +4,7 @@ r"""Blender renders (color_NNN.png, height_NNN.png from render_mortar_gun.py) ->
     python tools\map_tool.py pack <vid folder> examples\mods\mortar-test\vid\mortar_gun.vid
 
 What the game's own sprites hold (measured on them, docs/dev/mods.md "A picture of one's own"):
-- the camera is pitched about 40.5 degrees and 1 px of height on screen is 1 height unit, so a pixel's height in px
+- the camera is pitched 45 degrees and 1 px of height on screen is 1 height unit, so a pixel's height in px
   is Z * cos(theta) (Z = world height in Blender units = px);
 - the depth picture holds 1024 + 8 * height px for every drawn pixel (VidConverter_GetShadow: value + 0x400);
 - a shadow point is an outline pixel as (x, y + z, z), z = depth / 8 - 128, about every third pixel of the outline;
@@ -20,7 +20,7 @@ import numpy as np
 from PIL import Image
 
 SRC, DST, FRAMES = sys.argv[1], sys.argv[2], int(sys.argv[3])
-THETA = math.radians(40.5)
+THETA = math.radians(45)
 os.makedirs(DST, exist_ok=True)
 
 colors, heights, masks = [], [], []

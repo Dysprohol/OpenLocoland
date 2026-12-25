@@ -83,6 +83,10 @@
       },
       "description": "the files of its scripts folder in the order to join them (without it: by their names)"
     },
+    "everyMap": {
+      "type": "boolean",
+      "description": "true: its script runs on every map played while the mod is on, the game's missions too (since 0.2.15-beta.5; write \"openlocoland\": \"0.2.15-beta.5\")"
+    },
     "categories": {
       "description": "kept for later: not supported yet"
     }

@@ -22,7 +22,7 @@ Contents:
 1. [Installing, updating, uninstalling](#1-installing-updating-uninstalling)
 2. [The first start](#2-the-first-start)
 3. [What is new in the game](#3-what-is-new-in-the-game)
-4. [Custom maps and POLIGON](#4-custom-maps-and-poligon)
+4. [Custom maps and SANDBOX](#4-custom-maps-and-sandbox)
 5. [The map editor](#5-the-map-editor)
 6. [Tutorial: your first mission](#6-tutorial-your-first-mission)
 7. [Keys and tools of the editor](#7-keys-and-tools-of-the-editor)
@@ -65,6 +65,10 @@ registry, as the original kept it.
 **Updating.** Run a newer `Setup.exe` and press **Update**. It finds the installed game and copies only
 what changed. Your own maps (in `maps\` of the game folder), your own textures (in `mods\textures\`,
 see [your own textures](#5-the-map-editor)) and your profile stay as they are.
+*(test version)* Setup builds the update from your original Locoland. If Steam no longer knows where that copy
+is (Steam was moved or reinstalled), it uses the copy the game was built from last time. If it finds no copy
+at all, it says so before it changes anything, and the installed game still plays. After an install or an
+update, **Play** in Setup starts the game and closes Setup.
 
 The version you have is written small in the bottom right corner of the main menu, in the title of
 the launcher and of the game's window ("OpenLocoland v0.2.14"), and on its own line above **Check for
@@ -79,8 +83,10 @@ what it found in a small window. When there is a new version, it asks: "New vers
 - **Yes** downloads the new `Setup.exe` into your Downloads folder and starts it. The game closes so
   Setup can update it; your maps, scores and progress stay. Windows may ask whether to run a
   downloaded program, as after any browser download.
-- **Later** leaves it for now. The line under the button keeps **Download**, and after it **Run
-  Setup**, for whenever you want.
+- **Later** leaves it for now. The line under the button keeps **Download** for whenever you want:
+  it downloads the new Setup and then asks "Version ... is downloaded. Install it now?" (after
+  **Later** there the line keeps **Run Setup**). If a download fails, the launcher says so and
+  **Download** tries again. *(test version)*
 - The **GitHub** link opens the releases page in your browser instead (right-click it to copy the
   address).
 
@@ -89,16 +95,20 @@ Nothing is installed without your Yes.
 Under the button there are three boxes. Rest the mouse on one to read what it does.
 - **Check for updates at start** (ticked at first): the launcher checks by itself as it opens, at
   most once a day. When it finds a new version it asks you the same question, once for that version;
-  after that only the line under the button mentions it. With no connection it shows no window, the
-  line just says the check was skipped.
+  after that the line under the button mentions it, with its **Download** button, every time the
+  launcher opens. If you started the game before the question came, or GitHub answered slowly, it
+  asks at the next start *(test version)*. With no connection it shows no window, the line just says
+  the check was skipped. With this box unticked, a new version found earlier still shows on the line
+  with **Download**.
 - **Download updates automatically** (off at first): a new version found at start is downloaded in
   the background, with the same checks, and then the launcher asks "Version ... is downloaded.
   Install it now?". It still installs nothing by itself, and you can start the game while it
   downloads (that stops the download).
 - **Include pre-releases** (off at first): tick it to be offered test versions too: releases put
   out before a version so people can try it, marked "(test version)" after their number. Without it
-  you get only stable releases. A test version you installed is followed by its stable release as
-  usual.
+  you get only stable releases. When the version you have is itself a test version, you are offered
+  the newer test versions and the stable release anyway: the box then shows ticked and greyed, and
+  your own choice comes back once you are on a stable version. *(test version)*
 
 The boxes are kept as soon as you click them.
 
@@ -114,7 +124,8 @@ check is the only part of OpenLocoland that goes online. This is all it does:
   `https://api.github.com/repos/Dysprohol/OpenLocoland/releases/latest`. It asks when you press
   **Check for updates**. With **Check for updates at start** ticked, it also asks when the launcher
   opens, at most once a day. If it got no answer, it tries again the next time the launcher opens.
-- With **Include pre-releases** ticked, it asks for the list of releases instead, at
+- With **Include pre-releases** ticked, or when you have a test version, it asks for the list of
+  releases instead, at
   `https://api.github.com/repos/Dysprohol/OpenLocoland/releases?per_page=10`, and sends the same.
 - The request carries only the program's name and version, for example `OpenLocoland/v0.2.14`. No
   name, no ID, nothing about your computer or your games. GitHub sees your IP address, as any website
@@ -159,18 +170,30 @@ of the picture, in three parts - the picture, the game, the updates - and the bu
   is Automatic, DirectX 12 and DirectX 11, drawn through dgVoodoo2.)*
 - **FPS counter** and **Frame limit** - the row under Graphics. The counter is a small number at the top
   of the screen. The limit is how many frames a second the game draws: 60 at first, ∞ means no limit. In
-  the editor's quick test (QUICK TEST, NO SAVE, Ctrl+R) the counter also shows the mission's time.
+  the editor's quick test (QUICK TEST, NO SAVE, Ctrl+R) the counter also shows the mission's time, which
+  starts at 0:00 with every start of the level (also after RESTART MISSION or another quick test).
 - **Language** - the list in the middle part, with the languages you have (Polish, English, ...). A fan
   translation is marked "(unofficial)". The launcher's own labels change with it. If the language you
   chose is gone, the game starts in English, or in your Steam copy's language if it has no English.
 - **Cheat keys** and **All missions** - under the language, two extras, off at first: the developers'
-  keys, and every mission open from the start (your real progress is not touched).
+  keys, and every mission open from the start (your real progress is not touched). With the cheat keys,
+  Shift+B in a mission opens the build list: a letter makes one of the game's things at the pointer. Beside
+  it is the developer tool. Its second line turns the groups: a click on its left half goes back, on its
+  right half on. The groups are FUNCTIONS, VEHICLES, UNITS AND CREATURES, FLAGS AND CRATES, EFFECTS and
+  WRECKS, each with the game's things and the mods' ("(MOD)"). Click a thing (or press its digit), and every
+  left click on the map puts one there. A right click or Esc stops. FUNCTIONS does what the other cheat keys
+  do (money, repair, an explosion, win, ...), each with its key shown. The line `0 SIDE: AS LISTED` (key `0`
+  or a click) chooses whose the things you make are: as listed, ours, the enemy's, the neutrals' or the
+  pirates'. It keeps that until the level ends (`T`, the enemy's mine, stays the enemy's). A pirates' thing
+  on a map where the pirates are your friends is not shot at. None of it works in a network match.
 - **Mods** - the row under them. Mods are folders you put into the game's `mods` folder; they add new
   things to the game, like a gun of its own in the editor. The box switches them all on or off (on at
   first), and beside it are the names of the mods in use. If one could not be loaded, it says so there,
   and `logs\mods.txt` in the game folder tells you why. Untick the box and the game is as it was. *(test
-  version: the zips, the whole list and the scripts below)* A mod or a map you got as a zip can go into `mods` as it is: the game unpacks it itself when it starts (a map
-  goes to your own maps) and puts the zip away into `mods\.zips`. If a folder of that mod is there already,
+  version: the zips, the whole list and the scripts below)* A mod or a map you got as a zip can go into
+  `mods` as it is: the game unpacks it itself when it starts (a map
+  goes to your own maps) and puts the zip away into `mods\.zips`. A zip made by Windows PowerShell
+  (`Compress-Archive`) works too, for a map or a mod. If a folder of that mod is there already,
   a newer version replaces it (the old one is kept in `mods\.zips`); otherwise your folder stays, the zip
   waits, and the line says "zips not taken" - `logs\mods.txt` tells you what to do. The **...** at the
   line's end (or a click on the line) opens the whole list: every mod with its version, author and state
@@ -203,6 +226,8 @@ The missions play as they always did. Here is what changed:
 
 - **The state bar across the whole screen.** On a wide screen the bar at the bottom runs from edge to
   edge instead of stopping in the middle.
+- **Factories first on the bar.** The bar shows your factories on the left, before the trains - a
+  factory captured during play too. Each keeps the number it shows, and that number is still its key.
 - **A bigger interface.** Open the game's settings: Options in the main menu, or the Esc menu in a
   mission. **INTERFACE SIZE** makes things twice or three times as big: the bar at the bottom with its
   numbers and texts, the money, the minimap, the messages, the mouse tips and the cursor. The map
@@ -216,17 +241,28 @@ The missions play as they always did. Here is what changed:
   open, the bottom right corner shows the minimap's frame at that size, where it will stand in a
   mission. If your screen is too narrow for the size you chose, the minimap is as big as fits, and the
   corner shows that.
-  A minimap bigger than the interface lets the view go a little further down, past the map's bottom
-  edge, so a strip shows there and the minimap covers nothing of the map (at the interface's own size
-  there is no strip). A click on the minimap still takes you where you clicked. The bright frame that
+  The view never goes past the map's bottom edge, so a minimap bigger than the interface covers a
+  bigger piece of the map's bottom right corner (at the interface's own size it covers as much as in
+  the original, in proportion). A click on the minimap still takes you where you clicked. The bright frame that
   shows what you are looking at stays inside it and never gets too small to find, even on a huge map.
+- **Softer flashes.** **FLASHES**, on the same page, is for players sensitive to flashing light. The
+  storm's lightning, the nuclear blast, the volcano and a captured fort or factory flash the whole
+  screen. **FULL** is as in the original, and it is the setting at first. **SOFT** turns each flash into a
+  slow glow about a third as bright, which comes and goes over about two seconds. Strikes close together
+  make one glow, so the screen never brightens more than once a second (the web accessibility guidelines,
+  WCAG 2.3.1, allow three). **OFF** draws no flash. The thunder, the shaking of the ground, the small
+  lights of shots and explosions and everything the flash stands for stay. In a network match each player
+  chooses for themselves. It is a comfort setting, not a medical guarantee: if flashing light is a danger
+  to you, ask your doctor before playing. The change shows at once, in the Esc menu of a mission too.
 - **Shadows over each other.** **OVERLAPPING SHADOWS**, on the same page. In the original, where two
   shadows meet the ground gets darker than under one: a row of trees or a clump of bushes leaves a stack
   of dark patches on the ground. **ONE SHADE** makes them one even shadow, as dark as under a single
   object. It is **AS THE ORIGINAL** at first. The change shows at once, in the Esc menu of a mission too.
 - **A second row in the factory panel.** A factory can build up to 14 kinds of cars (keys F1 - F12,
   `[` and `]`), but its panel only showed ten. The 11th and the rest now show in a second row above
-  the first, and you can click them.
+  the first, and you can click them. With mods a list can be longer than the two rows' 20 cells: it then
+  shows 20 at a time and says which ("1-20 OF 32") above them, between two arrows; the arrows, or the
+  mouse wheel over the rows, turn to the next 20 and back.
 - **The factory panel stays up to date.** Before, a car that became affordable while the panel was
   open (or whose limit freed up) stayed grey, and its click and key did nothing until you selected the
   factory again. Now it lights up as soon as it can be built, and a car added to the list shows at
@@ -275,15 +311,35 @@ The missions play as they always did. Here is what changed:
   let you capture it as you come). Whose train it is goes by its locomotive: a train that tows the
   enemy's cars in front of its locomotive still goes to your point, not the enemy's. The enemy's trains do the same: each goes to its side's repair point
   nearest by the track when it needs one, no longer all to the same one. The missions play as before:
-  none of them has two repair points of one side.
+  none of them has two repair points of one side. The enemy also sends its trains to a repair point one at
+  a time now: sent together, they could stand nose to nose on the way for the rest of the game, or couple
+  into one train at the point. And two of its trains that couple by touching are split again, each back to
+  its own job, instead of driving on as one long train.
 - **Fixes** of some crashes and mistakes of the original: a crash when the repair point took over an
   enemy car, crashes in some mission scripts, a car kind the factory could never build,
   the mouse stuck at the bottom of the screen on a second monitor placed left of or above the main
   one, missing sounds, the fort's cannon rising out of its pit in every direction, and more.
+- **More fixes** *(test version)*. A mine no longer goes off under a train of its own army: its own army's
+  trains drive over it, yours and the computer's alike. A flamethrower's flame that misses no longer flies
+  on across the map. The big missile steers after a moving train at any frame rate; at a high one it used to
+  fly straight past. A shot at a point (Shift and the right button) lands on the ground the cursor shows,
+  on a hill too. When you split a moving train, the part behind stops and takes your next order at once
+  instead of driving on into the cars it was split from. The screenshot (Shift+F9) no longer crashes the
+  game in a 1680 x 1050 window. When you come back to the game's window, your first click lands where the
+  cursor is, not where it was when you left, and a button you held when you left is no longer held.
+- **Falling snow fills the whole view** *(test version)*. It stays put on the map while you scroll, and it
+  covers the whole screen at any window size and zoom. Before, it was thick at the top and thin at the
+  bottom, and after a zoom it filled only part of the view.
+- **More memory** *(test version)*. On 64-bit Windows the game can use 4 GB of memory instead of 2 GB, so a
+  big map in the editor runs out later. On a laptop with Intel Iris Xe graphics, zoomed far out, the game's
+  memory filled within seconds; then the picture stopped and the zoom no longer worked. That no longer
+  happens.
 - **The translations** are completed in Polish and English: the missing tips and unit names are there
   now. The explosive mine (**Mine**) and the mining plant (**Mining plant**) have names of their own.
+  *(test version)* OpenLocoland's own Polish texts (the editor, its help, our menu pages and the match) now
+  have the Polish letters.
 
-## 4. Custom maps and POLIGON
+## 4. Custom maps and SANDBOX
 
 Left of the menu's buttons stands a short column with four more, OpenLocoland's own, from the top:
 
@@ -317,12 +373,19 @@ On the **CUSTOM MAPS** page:
   (the line under the list says why and offers the new start again), and HOST GAME leaves it out of
   the match maps.
 
-**POLIGON** is a ready mission, made with the same tools as the editor. The enemy has built a bastion
-in the east. A fort with two guns guards its gates. Behind it stand its factory and repair point, and
-new trains come out of the factory. Break through and destroy them. The enemy's trains patrol its
-lines, and a loop of track east of the bottom line gives you room to manoeuvre.
+*(test version)* **SANDBOX** comes first on the page, then your own maps from A to Z. It is a big map to try
+trains, orders and the editor on. A ring of track runs round a valley, with three crossings of a river and a pass
+over a ridge with a flat way round it. By a lake there is a turning loop, and there are a yard, a range of targets
+and a neutral factory to capture. The enemy in the north-east sleeps until one of your trains passes its border
+posts or its watch tower falls. It lives in the folder `maps\custom_maps\SANDBOX\` (its files are `SANDBOX.map`,
+`SANDBOX.lgc` ...). The game's own maps lie in `maps\custom_maps\` beside yours since v0.2.15-beta.5 (directly in
+`maps\` before), their folders written in capitals: `SANDBOX`, `PERMAFROST` and `CLIFFWOOD`. Every update writes
+them again. If you changed one of them, the update keeps your copy beside it as a map of yours, e.g.
+`PERMAFROST_OLD` (then `PERMAFROST_OLD_2` ...).
 
-![POLIGON in play](img/poligon-en.jpg)
+*(test version)* The game no longer comes with POLIGON. The update removes it, with its texts in the language
+packs. If you changed it or added something to its folder, it is kept as your map `maps\custom_maps\sandbox_OLD\`.
+A map of yours that used POLIGON's ground gets a copy of that picture in its own folder.
 
 A custom map is not a campaign mission. Winning it does not unlock missions or add to your campaign
 score, rank or the hall of fame. It has its own high score table. "Restart the mission" in the Esc
@@ -352,12 +415,12 @@ places say "NOT MADE YET" for now.
 ## 5. The map editor
 
 This is the editor the authors made their maps with; the game itself never let players use it. What
-you place is what the game plays. You can open any map in it: a new one, POLIGON or a campaign
+you place is what the game plays. You can open any map in it: a new one, SANDBOX or a campaign
 mission.
 
 Save a campaign map under a name of its own before you change it. Every update of the game writes
-POLIGON and the template again, so the editor always saves them under a new name, proposing e.g.
-`poligon1`.
+SANDBOX and the template again, so the editor always saves them under a new name, proposing e.g.
+`map1`.
 
 **Starting it.** Click the hammer and wrench in the short column left of the menu's buttons
 (**Map editor**). The game
@@ -428,17 +491,18 @@ What you see:
 
   The **menu button** opens the editor's menu with every command: **NEW MAP**, **LOAD MAP**, **SAVE
   MAP**, **EXPORT MAP**, **IMPORT MAP**, **RENAME OR DELETE**, **MISSION SETTINGS**, **MAP SIZE**,
-  **PLAY THE SAVED MAP**, **UNDO**, **REDO**, **CHECK THE TRACK**, **MIRROR THE SELECTED**, **SAVE A MAP
+  **GROUND PICTURES** *(test version)*, **PLAY THE SAVED MAP**, **UNDO**, **REDO**, **CHECK THE TRACK**, **MIRROR THE SELECTED**, **SAVE A MAP
   PICTURE**, **QUICK TEST, NO SAVE**, **BACK TO THE MENU**, **EXIT THE GAME**. The status line says what the
   one under the mouse does. `Esc` opens the menu too, when no panel is open and nothing is under way.
 
   **SAVE A MAP PICTURE** *(test version, and MIRROR THE SELECTED in this menu)* saves the whole map as one PNG picture, one pixel of the picture for one pixel of
   the map: the ground, the water, the rails and the objects as the editor shows them now (its light and
   time of day), without the editor's marks, the selection, the bar or the cursor. It is the map's
-  preview: `maps\<map>\<map>.png` in the map's own folder, replaced each time (a map not saved yet goes
+  preview: `maps\custom_maps\<map>\<map>.png` in the map's own folder, replaced each time (a map not saved yet goes
   to the game folder's `Screens` as `<map>-<date> <time>.png`). A box then says where it was saved and
   its size in pixels, or why it was not saved; the status line says it too. The map is
-  drawn piece by piece for a moment; nothing on it changes, and it is not marked as changed.
+  drawn piece by piece for a moment; nothing on it changes, and it is not marked as changed. The picture is yours:
+  **EXPORT MAP** leaves it out of the package (it is as large as the packed map itself).
 
   ![The editor's menu](img/editor-menu-en.jpg)
 
@@ -460,6 +524,20 @@ What you see:
   socket at the bottom right holds the search's **magnifier** in All objects, Vehicles and the help.
   Train arrivals, a factory's panel and the menu have no search, so there it is grey and dim.
 
+  A few objects of the game are two different things under one number, and All objects shows each
+  as an object of its own, with its own picture and a name that says the thing first: the **White
+  wall** and the **White picket fence** (VID 626), the **Platform ramp** and the **Platform stairs**
+  (818), the **Round tower** and the **Golden spire** (816), the **Glass dome** and the **Round hall**
+  (808), the **Mine annex** and the **Tower with stairs** (168), **Oil tank, standing** and **lying**
+  (885), **Oil pipe, arch** and **zigzag** (632), **Blue bush, round** and **Blue hedge, square**
+  (121), **Road post, short**, **obelisk**, **golden** and **tower** (871), **Sign: gear**, **red
+  cross**, **tools** and **dollar** (887), the **Lava cone** and the **Lava pool** (801), and
+  **Mushroom, purple**, **pink**, **yellow**, **red** and **green** (921) - so the search finds all
+  of one thing by one word ("sign", "road post"). R and E, TURN: RANDOM, scattering, turning or mirroring a block
+  keep each one what it is: a wall is never turned into a picket fence. The blue bushes and the road
+  posts are decals as well, and the Decals tool's list shows their kinds the same way. A map stores them as before
+  (the VID and its direction), so older maps and the missions open and save the same.
+
 **A bigger editor.** **EDITOR INTERFACE**, in the game's settings under **INTERFACE SIZE**, makes the
 editor's bar, rows, status line, hints, ? and menu buttons and every panel twice or three times as
 big, apart from the game's own interface. The map stays as sharp as before. The sizes are offered as
@@ -467,7 +545,8 @@ for the game (twice from 1920 x 1080, three times from 2560 x 1440), and the cha
 time the editor is drawn. **QUICK TEST, NO SAVE** shows the game's bar at the game's size.
 
 **Moving around.** Push the mouse to the screen edge, use the arrow keys, or drag with the middle
-mouse button.
+mouse button. On a map smaller than the window the view moves only at the window's very edge, not while the
+mouse rests on the black beside the map or on the plates there.
 
 **Zoom.** Over the map, the mouse wheel shows more of it (down to the whole map, where it fits) or
 brings it closer (up to three times). The point under the cursor stays put, as in a mission. `Ctrl+0`
@@ -530,15 +609,16 @@ licence lets you put them into a map you share.
 
 | Action | How |
 |---|---|
-| select | click an object; a circle marks it. A car or unit is picked before other objects, and those before the rails; of them, the smallest under the cursor. The status line gives its place, x, y and the height z |
+| select | click an object; a circle marks it. A car or unit is picked before other objects, and those before the rails; of them, the smallest under the cursor. The status line gives its place, x, y and the height z. *(test version)* What a click would take is drawn lighter under the cursor before you click, with its guns or turret; on the spot of the selected one, the next one there (a click there takes it). The Delete tool lights what it would delete, a train's or an arrival's TARGET: PICK... the target it would take. Only shown: never saved, not in undo, none in Run the level |
 | move | drag it. Shift+arrows move it a pixel, Ctrl+Shift+arrows 8, for when the grid does not suit; a key held down is one undo. A car, a rail, a mine, a factory, a repair point and a semaphore keep to the track: drag those |
 | turn | R / E or Ctrl+wheel |
-| raise / lower | PgUp / PgDn by 4 (with Shift by 16), or Shift+wheel: from 512 below the ground to 400 above. Home puts it back on the ground. The status line shows its height above the ground |
+| raise / lower | PgUp / PgDn by 4 (with Shift by 16, with Ctrl by 1), or Shift+wheel: from 512 below the ground to 400 above. Home puts it back on the ground. The status line shows its height above the ground |
 | change its army | K (in v0.2.14: A): ours, enemy, neutral, pirates; the flags change colour. While placing, K sets the army of the next object; with several things selected, K changes them all |
 | switch its activity *(test version)* | A on a car: that car's activity, Ctrl+A: its whole train's, as in the game (see "A train's activity, life and ammunition" below) |
 | delete | Del (Shift+Del: a whole train). The Delete tool: click, or drag with the button held to delete everything the cursor passes over (one undo step); Shift+click deletes a whole section of track. The row above the bar is a filter: **TAKES** everything, or only the rails, the plants and decor, the buildings, the units and trains, the effects, or **THIS KIND** (Alt+click an object to choose it); **ARMY** keeps it to one side's units and buildings. The rest under the cursor stays |
-| undo / redo | Ctrl+Z / Ctrl+Y, for every change; the last 500 steps are kept |
+| undo / redo | Ctrl+Z / Ctrl+Y, for every change; the last 500 steps are kept. *(test version:)* What was selected stays selected (anything the undo takes away drops out), so you can Ctrl+click one off and move the rest; what Del or Ctrl+X took away comes back selected |
 | copy / paste / beside | Ctrl+C / Ctrl+V / Ctrl+D. Ctrl+V puts the copy where the cursor is. What you copy also goes to the Windows clipboard, so you can paste it in a second editor running next to this one, on another map: a fort with its guns, a frozen windmill, whatever you copied |
+| cut *(test version)* | Ctrl+X: copies the selection as Ctrl+C does and deletes it as Del does, in one step (a car: its whole train, as the copy holds it). Nothing is cut when the copy would leave something out or the deletion would take more than was copied (train cars or money crates on the selected rails): the status line says why. Ctrl+V pastes it as after Ctrl+C (objects in a second editor too); Ctrl+Z brings it back selected |
 | its panel | the right mouse button on it |
 
 **Placing.** An object goes where you put it, over other objects too. Near a rail, a factory, a
@@ -555,7 +635,7 @@ A **flag** flies on a flagpole of its own, facing the wind like all the missions
 over a flagpole or a station it goes onto it, replacing the flag there. R / E turn a pole's flag,
 Shift+R / E a station's.
 
-The **object's panel** (right button) has its army, turning, its height (lower, raise, on the ground)
+The **object's panel** (right button) has its army, turning, its height (lower, raise - 4 a click, 1 with Shift - on the ground)
 and delete. Something whose picture moves - a windmill, a wind pump, an oil pump, a fountain, a flag -
 also has **FROZEN**: set it to **YES** and it stands still, and **FRAME** `-` / `+` picks which picture of
 its movement it shows. It stays like that in the game too, a broken pump or a mill with no wind, and
@@ -567,9 +647,11 @@ closes it.
 **KIND'S COLOUR** *(test version)* in the panel gives every object of that kind, of every army, a colour on this map: the
 buildings stay the same buildings, only in another colour. **DARK STONE**, **ASH**, **SAND**, **RUST** and
 **MOSS** are worked out from that kind's own colours, so each looks right on it; **OWN...** opens
-**RED**, **GREEN** and **BLUE** with `-` / `+`, and **ALL**: **DARKER** / **LIGHTER**. **GAME'S** puts the game's
+**RED**, **GREEN** and **BLUE** with `-` / `+` (by 8 a click, with Shift held by 2; click the number to type one,
+from -254 to +254), and **ALL**: **DARKER** / **LIGHTER**. **GAME'S** puts the game's
 colour back. The colour shows at once, it is a step of Ctrl+Z, and it is saved in the map's script, so it is
-there in Run the level and in the game. The colour darkens in the evening and at night the way the game's own
+there in Run the level and in the game, however the map is started - the grass, bushes, flowers and stones
+of the Decals strip too. The colour darkens in the evening and at night the way the game's own
 colours do. A unit or a flag wears its army's colour, so its panel says so instead; a map with its own
 script (no editor block) shows the row but does not change it. The Track tool has the same choice for the
 rails it lays: **COLOUR** in its row (see the Track tool).
@@ -580,7 +662,9 @@ same setting as Mission settings > **WORLD** > **TIME OF DAY**, the time the mis
 either place and both show it, it is a step of Ctrl+Z, and it is saved with the map. The light is only how
 the map looks: the map's picture, its colours and its baked shadows are saved the same whatever time you
 work in. On a campaign's mission, or a map whose script is the author's own, the buttons only show that
-light - the map keeps its own time, and the hint says so.
+light - the map keeps its own time, and the hint says so. The street lamps look as they will in the game at that
+time: lit, with their light, at night, unlit by day, in the evening and in the morning. Each lamp stays the lamp you
+placed - the map saves it as it is, and the game lights it when night falls.
 
 How to recolour a building to dark stone: right-click one, click **DARK STONE** in **KIND'S COLOUR**,
 then **NIGHT** at the top right to see it at night, and save the map.
@@ -588,6 +672,13 @@ then **NIGHT** at the top right to see it at night, and save the map.
 In every panel (an object's, the Arrivals panel, a factory's) the status line at the top says what the
 row under the mouse does. What you can click is in brackets, [LIKE THIS]; the other texts tell you
 what a row is or what is set.
+
+*(test version)* A number between `[-]` and `[+]` - a train's AREA radius or LIFE, a time or the
+waves of an arrival, a factory's times and limits - can also be typed: click the number itself, type
+the new one (a time as seconds, `90`, or as `1:30`) and press Enter. Esc leaves the number as it was,
+and a click elsewhere takes what you typed. A number beyond what the row allows is set to its nearest
+limit, and the status line says so. While you type, the editor's keys do nothing, and `Ctrl+Z` undoes
+the number in one step, as it undoes a click on `[+]`.
 
 ![A fort's panel](img/editor-fort-panel-en.jpg)
 
@@ -609,7 +700,9 @@ Menu button → **NEW MAP**:
   `maps\bridge_1\bridge_1.map`. Up to 64 English letters, digits, spaces and the signs Windows allows
   in file names.
 - **Ground** - *an empty map* of one texture (grass, sand, snow, rock ...: flat and bare, ready to
-  paint on), *a meadow*, or the terrain of one of the campaign's maps.
+  paint on), *a meadow*, **FROM PICTURES** *(test version)* - a colour picture and a height picture of
+  your own, asked next (see [the ground from pictures](#the-ground-from-pictures) below) -, or the
+  terrain of one of the campaign's maps.
 - **Size** - for an empty map or a meadow: from 512 to 4096 px each way, in steps of 256 (`-` and
   `+`), and at most 4096 x 3072 as a whole, so a wider map must be lower. Or a preset: 1024 x 768
   (small, like mission 1), 2048 x 1536 (most missions), 3072 x 2304 (big). The line under the presets
@@ -622,10 +715,42 @@ Menu button → **NEW MAP**:
   you need.
 
 Press OK and the editor opens the new map. It already has a mission script and texts made from the
-template; you will fill them in at step 10.
+template; you will fill them in at step 10. If you delete the hidden folder `maps\template`, the game puts its
+files back by itself the next time it starts or you make a new map. Only `template.map` waits for the next update,
+and the editor works without it.
 
 **MAP SIZE** in the menu changes the size later. A smaller map loses the ground and the objects past
 its new edge; the track may go on 300 px further, out of sight.
+
+#### The ground from pictures
+
+*(test version)* Menu → **GROUND PICTURES** → **Import ground...** makes the ground of the open map
+from two pictures you made in another program (help page 64); **Export ground...** writes this map's
+ground as those two pictures, to change them elsewhere and bring them back.
+
+- **Colour picture** - the size of the map in pixels (an exported one is). PNG, BMP, JPEG, GIF, TIFF and
+  what else Windows opens. **The colour picture is**: *FROM ABOVE* - each pixel the colour of the ground
+  at that point, unlit (what a texture artist paints); the editor lights it by the slopes as it lights its
+  own ground - or *AS SEEN* - the picture as the game shows it, lit and with the hills drawn upward, as
+  *AS SEEN* exports it.
+- **Height picture** - grey, the size of the map (each 8 x 8 px square is one cell of the ground) or one
+  pixel a cell (a 2048 x 1536 map: 256 x 192). **Level 0 at grey** and **Grey a level** turn grey into the
+  ground's levels, 0 to 400 (the missions' plains lie at about 70). Left as the picture brings them: an
+  exported picture's own, else 0 and 1 for an 8-bit picture (black level 0, white 255) and 0 and 164 for a
+  16-bit one.
+- The box under them says, before you press OK, what will happen: the levels from lowest to highest, how
+  many cells would go past 0 or 400 (they stop there), whether the track keeps its cells (as the Ground
+  height tool's **TRACK: NOT COVERED**), and how much memory its undo takes. A picture of the wrong size,
+  a damaged file or a floating-point picture is refused with the reason; nothing is stretched.
+
+The import is one step: `Ctrl+Z` takes it back. The objects, the track and the regions stay where they
+are and stand on the new ground as after the Ground height tool; the waters keep their level. The map is
+saved as any map (nothing else is needed to open it). **NEW MAP** with the ground **FROM PICTURES** makes
+a new map of the colour picture's size (512 to 4096 px a side in steps of 256) and imports both pictures
+on it.
+
+**Export ground...** asks before it replaces anything: when the colour picture or the height picture is
+there already (pictures you imported under those names, for one), it names both and asks once.
 
 ### 2. Paint the ground
 
@@ -639,6 +764,10 @@ Pick **Paint the ground** in the strip. Its row above the bar has:
 - **SIZE** (8 - 200 px; Ctrl+wheel too), **STRENGTH** (how much one pass covers: lower it to blend
   textures) and **EDGE**, soft or hard.
 
+Every number in the rows above the bar (here SIZE and STRENGTH; elsewhere GRID, HEIGHT, SPACING, the Track tool's
+COLOUR...) can be typed: click it, type the digits, Enter (Esc leaves it as it was); **-** and **+** move it by the
+row's step, with Shift by 1.
+
 Paint by dragging with the left button. The right button (or Shift+drag) puts the original picture
 back, all of it in one pass: EDGE and STRENGTH are for painting only. Alt+click takes the texture under the cursor, also from a picture painted and saved before. A
 stroke begun on the map goes on under the bar until you let go.
@@ -648,17 +777,20 @@ is saved with the map.
 
 ### 3. Water, swamp, lava
 
-*(test version: this whole step - SHAPE, BED, ERASER, waters as things of the map. In v0.2.14 the tool
+*(test version: this whole step - SHAPE, BED, EFFECTS, ERASER, waters as things of the map. In v0.2.14 the tool
 has KIND and SIZE only, its eraser leaves dry ground, sheets of water are laid with the Region tool's
 MAKES and the Region of light water in All objects, and a lake is raised by moving its region.)*
 
 Pick **Water and lava** in the strip. Its row has **KIND** (light water, dark water, swamp, swamp 2,
 lava; `W` cycles them), **SHAPE** (BRUSH or RECTANGLE, `S` switches) and, for the brush, **SIZE** and **BED**
-(ON paints the kind's bed - sand under light and dark water, the swamp's mud, forest floor under swamp 2, the lava's
-orange under lava - under the brush, never below the map's bottom line; OFF, the default, leaves
-the ground's own colours under the water). With the brush, drag to lay it: the tool lowers the ground into a basin with a
+(ON, the default, paints the kind's bed - sand under light and dark water, the swamp's mud, forest floor under
+swamp 2, the lava's orange under lava - under the brush, never below the map's bottom line; OFF leaves
+the ground's own colours under the water; beside the buttons a tile of the texture the bed of the chosen kind is
+painted with, framed while ON and dimmed while OFF - its tip names it). With the brush, drag to lay it: the tool lowers the ground into a basin with a
 shore, lays the surface and adds its effects (circles on the water, bubbles, lava eruptions) and a
-region where explosions splash.
+region where explosions splash. The brush's row **EFFECTS** decides the effects: ON (the default) adds them,
+OFF lays the water without them. Effects already on the map stay either way - the eraser takes them with their
+water, or select their cyan marks and press `Del`. RECTANGLE and THE WHOLE MAP never add effects.
 The game draws water in 128 px squares, one kind to a square. Another kind's water in a square changes
 to the new kind once you have painted over it there, in one stroke or several, until less than about
 32 x 32 px of it still shows. Until then it stays as it was, and the status line says so: nothing changes
@@ -702,11 +834,19 @@ moves; one undo step).
   then turns red and the status line says so - `Home` brings it up.
 - `Del`, or a click of the Delete tool, deletes it; the hollow in the ground stays. A Delete drag that
   starts on a water takes every water it passes over; one that starts elsewhere leaves them.
-- Ctrl+C / Ctrl+V / Ctrl+D copy it, in this editor.
+- Ctrl+C / Ctrl+V / Ctrl+D copy it, in this editor. *(test version:)* Ctrl+X cuts it (copies it and takes it away).
 - The right button opens its panel: **LEVEL**, **KIND** (the same water made of another kind, its effects
   and splashes with it), **FOG** (NONE, UNDER WATER - the mist of mission 5 under the surface -, MIST, DUST,
   HAZE, GLOW, set around its level; **FOG LOOK** lightens or darkens), **SPLASH** (its splash region; one
-  that stands apart from it can be taken back), **COPY** and **DELETE**.
+  that stands apart from it can be taken back), **TILES**, **COPY** and **DELETE**.
+- **TILES** (help page 67). On a region's water - one rectangle of light water, as in missions 1 and 5 or
+  copied from them - **TO TILES** makes it light-water tiles at its level over the squares its picture shows,
+  after a question that counts them, the squares left out (another water's, past the map's edge) and the
+  units whose drowning changes; its fog stays. From then on it is a water like any other. On a water of tiles,
+  **ADD / TEAR OFF** puts the Water and lava tool on that water alone: the left button adds the free squares
+  the cursor goes over (at its level, on its grid), the right button takes its squares off; under the
+  cursor a green square shows what the left button adds, a red one what the right button takes. Each drag is
+  one undo step; Shift+drag still takes a rectangle of it. Another tool or `S` ends it.
 
   ![A selected lake and its panel](img/water-panel-en.jpg)
 
@@ -723,7 +863,8 @@ over the 128 px squares of a rectangle, with straight edges, no shore and no eff
 flooded field or lava in a pit.
 - A drag begun on water of that kind grows that water, at its level; begun elsewhere, it makes a new
   water just over the ground under it, or at the row's **LEVEL** `-` `+` (`PgUp` / `PgDn`, Shift+wheel;
-  `Home` or NEW: just over the ground again). The squares it lays are shown while you drag.
+  `Home` or NEW: just over the ground again). The squares it lays are shown while you drag; squares another
+  water already holds are framed in red and left as they are (the status line counts them).
 - Shift+drag or the right button takes the kind's squares in the rectangle away.
 - **THE WHOLE MAP** lays it everywhere there is no water yet, under the ground (or at LEVEL).
 
@@ -844,6 +985,15 @@ The editor does the same by itself after you lay track, shape the ground or lay 
 has no track, and takes the camera to the first one: the game leaves such a line or arrival out (it
 does not come, and the level starts as usual). Lay the track there, or delete the line or the arrival;
 saving the map says so in the status line too.
+*(test version)* A rail end that joins another rail in its middle, not at an end (a branch off the middle of a
+straight or a curve), is a switch for the game, and trains pass it. The Track tool says so while you lay such a
+line ("joins a rail in its middle"), shows a small green diamond there, and **CHECK THE TRACK** lists it after
+the faults as a notice, not as something wrong. An end on the **centre of a curve** joins it only because of
+the order the rails were laid in: the editor keeps that order when it saves, but deleting and putting back the
+curve, or saving the map in an older version of the editor, loses the join. The Track tool's dot is orange for it,
+with a small orange mark, and **CHECK THE TRACK** lists it as a notice. A join at a rail's end holds always. If
+such a join was lost (a save in an older version), CHECK THE TRACK lists the near miss and says to delete that end's
+rail and lay it again - it then joins.
 
 Now lay the main line the way the missions do: from **past the west edge** (scroll out over the grid)
 across the map, so trains come and go out of sight. Then make a spur for the factory: a branch off the
@@ -1027,7 +1177,9 @@ R / E like any object. Set it at the end of a track yourself.
 **One-way lines** (**Push line**, key 4). No train may enter a one-way line against its direction. The
 missions use them at the entry onto the map, the exit, the factories and the repair points.
 Click its beginning and its end on the track. On the map a line has a bar at its beginning and arrows
-the way it runs; the mouse over it tells what it does.
+the way it runs; the mouse over it tells what it does. A train you place inside a line facing against
+it is turned round when the level starts; if the line pushes, the train is pushed to the line's end and
+takes no orders while it is pushed. Place trains outside the lines, or facing the way they run.
 
 Click a line's bar or arrow to select it (in the Select tool too; the right button opens its panel).
 The status line names its beginning, its end and what it does. Then `T` switches pushing on or off,
@@ -1066,6 +1218,9 @@ takes it away (NONE).
 and for a neutral one (whose list becomes yours once you capture it), click the units it may build.
 They keep the game's order and keys F1-F12, [ and ]. For the unit you clicked last, **IN THE LIST**
 sets from when (at the start or after a time), and **AT MOST** how many of them the player may have.
+*(test version)* With mods a factory can offer more cars than its two rows of 9 cells. The list then shows
+one page and says which part above it ("1-18 OF 32"). The arrows in the button bar, or the wheel over the
+cells, turn the pages.
 
 In the game, the factory's panel shows it. A car with a limit has a counter in its icon's bottom-left
 corner (`1/2`: one of the two allowed is on the map or in a factory's queue), and at the limit it is
@@ -1133,6 +1288,13 @@ older map gets the rest with CONVERT in the Arrivals panel.
   first, Esc clears the search.
   The **ARMY** row under the icons sets whose it will be: AS IN THE MISSIONS, OURS, ENEMY, NEUTRAL or
   PIRATES (the Vehicles palette starts on ours). `K` while placing does the same.
+  *(test version)* **Favourites**: nine objects at hand. Right-click an object in the palette to put it in
+  the first empty place (right-click it again to take it out), or press `Alt+Shift+1` ... `Alt+Shift+9`
+  with the mouse over an object - or while placing one - to put it in that place. `Alt+1` ... `Alt+9` then
+  picks it from any tool. **FAVOURITES** at the top of the groups shows the nine with their digits, and
+  so does the strip above the bar when it is chosen. They are kept for this game folder (in
+  `editor_favourites.txt`), between sessions and through updates; a mod's object is greyed while its mod
+  is off, and comes back when it is on.
   Good to know:
   - the **mining plant** has one gun socket and goes onto the track like the fort, as 29 of the
     missions' 30 do. The citadel, walls, buildings and robots are here too;
@@ -1170,8 +1332,9 @@ older map gets the rest with CONVERT in the Arrivals panel.
   **GREY, ON GUARD** (grey flies when your trains come near, and a swarm when it is destroyed).
 - **Mine** (units and creatures). It goes onto a rail point, in the palette row's army. The editor
   marks every mine with its army (MINE: ENEMY). In the game only its own army sees it: a train of
-  another army sets it off, and its own trains stop in front of it (the mine closes its rail point to
-  them once the level runs). Its panel's **CHANCE** row says how often the mine is there when the level
+  another army sets it off, and its own army's trains drive over it unharmed - every army's alike, the
+  player's and the computer's. A repair car that drives onto a mine, its own army's or an enemy's, takes
+  it. Its panel's **CHANCE** row says how often the mine is there when the level
   starts: ALWAYS, 1 IN 3, 1 IN 2 or OWN, with the percent in the PERCENT row (- + by 5, by 1 with Shift).
   Each mine rolls on its own, and the ones that lose are gone before anyone sees them; there is no script
   to write, the editor adds the roll when it saves the map. The label on the map shows the chance
@@ -1209,6 +1372,9 @@ older map gets the rest with CONVERT in the Arrivals panel.
       off is left where it is: drag it up to the end first.
     - Select several cars with a box: `C` cuts them out of their train as a train of their own, or, when
       they belong to two trains, couples those two.
+    - At a dead end a car you place, or drag on its own, stands where the cursor takes it, up to the very end of the rail,
+      and no farther; pointing just past the rail's end puts it right at the end. A whole train you place, drag, paste
+      or turn there goes right up to the end too, its other cars coupled behind; one too long for the track is refused.
     - A car placed at a train's end is coupled at once (above), and so is a train you drag or paste
       (`Ctrl+V`) so that it touches a train of its own army. Touching a train of another army it stays
       apart, and the status line tells you; `C` couples it.
@@ -1245,26 +1411,61 @@ map that runs arrivals gives it the rows below. A map made with an older version
 until you press **CONVERT TO ARRIVALS** in the Arrivals panel.
 
 - **ORDERS: DRIVE TO...** a point, or **PATROL...** between where the train stands and a point, and
-  **FIGHTS: ATTACK**, **GUARD...** a point, or **AREA...** - for a train of any army; a point is a click
-  on the track. The enemy's ATTACK, GUARD and PATROL are its AI's (with a gun car; its AI makes a bare
+  **FIGHTS: ATTACK**, **GUARD...** a point, **AREA...** or **AT A POINT...** - for a train of any army; a
+  point is a click on the track (for AREA and AT A POINT, on any ground). The enemy's ATTACK, GUARD and PATROL are its AI's (with a gun car; its AI makes a bare
   locomotive a ram). For the others, ATTACK hunts the nearest hostile train, one after another, and
   GUARD goes to the point and holds it, taking on a hostile train within 150 px.
 - **AREA...** is different: the train stays where it stands and defends the area round the point you
   clicked, anywhere on the map, far from the train too. When a hostile train enters the area or comes
   within 120 px of it, the train sets off and attacks the nearest one. The **AREA** row sets the radius
-  (- 300 PX +) and **RETURNS** (back to its place once the target is gone or 240 px out of the area) or
+  (- 300 PX +, 50 px a click, 10 px with Shift) and **RETURNS** (back to its place once the target is gone or 240 px out of the area) or
   **CHASES** (after the target until it is gone, then back). The selected train shows its area as a
   ring, with a dotted line from the train to its middle. Hostile means by the map's rules: the
   neutrals start no fight.
+- **AT A POINT...** *(test version)*: click any ground of the map, far from the track too. The train's guns
+  fire at that point when the order starts, again every so many seconds (**SALVOS: - EVERY 10 S +**,
+  Shift for steps of 1 s), so many times and then the train stands, or **WITHOUT END** (**TIMES**).
+  **OUT OF RANGE: DRIVES INTO RANGE** - the train drives along its track until a gun reaches the point,
+  fires and stops (as the player's forced attack); **STAYS** - it never moves, and only the guns that
+  reach the point fire. When no gun reaches the point from where the train stands, a ring shows the
+  longest range of its guns. It works for any army's train; a mortar, a cannon and a rocket car alike.
 - **AT AN ENEMY** *(test version)*, for a train on **PATROL**: what it does when a hostile train comes near. **KEEPS ITS
   ROUTE** - it drives on and its guns fire in passing, as patrols always did. **RETURNS** - it leaves the
-  route for a hostile train within the distance (- 300 PX +), and comes back once the target is gone or
+  route for a hostile train within the distance (- 300 PX +, 50 px a click, 10 px with Shift), and comes back once the target is gone or
   240 px farther from where it left. **CHASES** - after the target until it is gone. Then it drives to
   the nearer end of its route and patrols again. The enemy's patrol is its AI's: its **RETURNS** goes
   after a hostile train near the ends of its route and comes back, as before; its other two choices
   work as for the others.
+- **ROUTE** *(test version)*, for a train with **DRIVE TO** or **PATROL**: **DIRECT** - the game finds its way, as
+  before. **+ POINTS...**, then click the track where it should drive through, in order (at most 8; Esc, the right
+  button or a click on the order's own point ends it and brings its panel back): the train drives through them,
+  then to its point, and a patrol comes back the same way. **REMOVE LAST** and **CLEAR** take them off. The
+  selected train shows its route as a dotted line through the numbered points; the row's tip names a stretch it
+  cannot drive (a one-way line in the way, no track). In the game a point the train gets no nearer to for 30 s is
+  left out (waiting at a red light or behind another train does not count). Use it to keep two trains off each
+  other's track; to send a train through a switch, put the point a car's length or more past the switch. A copied
+  train is pasted with its order but without its route (the points are the copied place's); a block moved, turned
+  or mirrored takes its points along.
+- **PLAN** *(test version)*, on a map with arrivals: the order is step 1 of a plan of up to 10 steps.
+  **+ STEP** adds a step after the one shown (a **WAIT** of 10 s), **< >** shows another, **REMOVE** takes it off;
+  while a step is shown, **ORDERS**, **FIGHTS** (and **WAIT**) and the rows below them are that step's - its kind,
+  its point on the map, its route, its area. **NEXT AFTER: WHEN DONE** (a drive at its point, a target gone) or
+  **AFTER n S**; a patrol, an area, an attack or a guard is never done, so for them it is **NEVER** or **AFTER n S**.
+  **WAIT: n S** for a wait. **AT THE END: KEEP THE LAST**, **STOP** or **REPEAT FROM STEP 1**. The times by 10 s,
+  with `Shift` by 1 s; a click on the number types it. The selected train shows the shown step's route and the
+  other steps' points ("step 2"...). A train rebuilt when lost starts its plan again at step 1, from where it is
+  built: an **AREA** step 1 watches from there, not from the lost train's place; your own order in play ends the
+  whole plan. **NONE** on step 1 takes the whole plan off (undo brings it back). An enemy's **TARGET** step goes on
+  to the next step once the target is gone; only as the last step under **KEEP THE LAST** does the train go to
+  its AI to attack, as a single target order does. The enemy's **GUARD** steps share the AI's 10 posts with its
+  queue and arrivals (one point takes one post however many steps guard it); a guard past the tenth still guards
+  its point, the script's guard (150 px round it), and the status line says so. A copied train is pasted with its
+  order (step 1) only. A map saved in an older editor keeps step 1 only.
 - A train that another side takes in play (its locomotive destroyed, your locomotive couples to its
   wagons) loses its order for good and does only what its new side tells it.
+- *(test version)* Your own train with an order obeys you: once you give it an order in play, its
+  order from the editor ends for good (in a match, the same for each player's own trains). Before, a
+  GUARD, AREA, ATTACK or a patrol that returns or chases took the train back from you.
 - **TARGET: PICK...**, then click a unit or building of another army (a fort: one of its guns). The
   train attacks it when the level starts, instead of its other order; once the target is gone, the
   enemy's train goes over to its AI and the others' stay. **STARTS: AT ONCE** or **AFTER n S** holds
@@ -1293,7 +1494,7 @@ until you press **CONVERT TO ARRIVALS** in the Arrivals panel.
   what it is told to attack. In the editor every car, of every army, shows its life and ammunition bars
   and the activity dot beside them: lit is active, dark is passive.
 - The train's panel: **SETS: THE WHOLE TRAIN** or **THIS CAR** says what the next rows change.
-  **ACTIVITY: ACTIVE / PASSIVE**. **LIFE: - 100 % +** in steps of 10 %. **AMMO: - 20 OF 20 +**, a shell
+  **ACTIVITY: ACTIVE / PASSIVE**. **LIFE: - 100 % +** in steps of 10 % (1 % with Shift). **AMMO: - 20 OF 20 +**, a shell
   at a time; a car with no gun has no AMMO row. The life and the shells are saved with the map, and the car
   has them when the level starts, at every difficulty: the difficulty changes the full value, the car
   keeps its share. Ctrl+Z undoes each change.
@@ -1364,14 +1565,22 @@ under the track itself, use the Track tool's PAINT BED ("The gravel bed" above).
   itself (`R` `E` turn it round). An arched bridge goes under the rails at their height, turned as in
   the missions;
 - **HEIGHT** (`PgUp` / `PgDn` or Shift+wheel, `Home`) sets the height before you place, the Decals brush's
-  too; the preview shows it;
+  too; the preview shows it. A mod's thing that stands still and has an `altitude` in its table goes that much
+  higher, HEIGHT on top, and the status line says so *(test version)*;
+- **HEIGHT: ABOVE GROUND / FIXED LEVEL** (`Ctrl+L`) *(test version)*. ABOVE GROUND, as before, is the height over
+  the ground under each object, so on a slope objects rise and sink with the ground. FIXED LEVEL makes the number
+  one level of the map for everything you place - one by one, dragged or scattered - whatever the ground under it:
+  pieces of a cliff set side by side on a slope keep their tops on one line. `Home` then takes the ground's level
+  under the cursor, so you can pick a level from a spot and place elsewhere at it; RANDOM HEIGHT goes up and down
+  from the level. Objects whose height the track or the ground decides keep it (help page 56);
 - **TURN: RANDOM** (`Q`) turns each object differently. The preview shows the next turn, and `R` `E`
   draw another;
 - **PLACE: ONE / SCATTER** (`X`), chosen for each object and remembered for next time. Grass, bushes
   and the like scatter on a drag, the rest go one at a time, and a wreck decal no longer scatters. A
   tree or a flower can be scattered too.
 - **RANDOM HEIGHT** puts each object you place, one or scattered, a little higher or lower than HEIGHT, at random,
-  by up to the number beside it (`-` `+`). The preview shows the next one's height.
+  up to UP higher and up to DOWN lower (each with its `-` `+`; 0 keeps that side out, so UP 0 puts them only lower).
+  The preview shows the next one's height.
 - The **money crate** goes onto the nearest point of the track up to 30 px away, a step above the rails;
   farther, it stays on the ground. With its **ONTO TRACK: OFF** (`N`, also with a crate selected, or the
   row in its panel) it stays where you put it, on the ground beside the track, as some of the missions'
@@ -1404,7 +1613,10 @@ trains, orders and things on it come along, each thing facing the turned way. Th
 so a turned piece grows longer one way and shorter the other: a line of 4 rails down the screen becomes a
 line of 4 rails across, which is longer. Track can only turn by quarters: a rail has no shape halfway
 between. Things with one picture (a tree, a rock) keep it and only move. With nothing selected, `R` / `E`
-turn your copy, and `Ctrl+V` pastes it so. One undo takes a turn back.
+turn your copy, and `Ctrl+V` pastes it so. One undo takes a turn back. *(test version:)* Things that
+stand on the track - a factory, a repair point, a semaphore, a crusher, Scylla and the like - turn and mirror only with
+their track: select the track with them and they go onto the turned track the way it asks; without it they stay where
+they are, and the status line says how many stayed.
 
 **Shadows in the ground.** Objects you place cast their own shadows, as in the game. Where many plants
 or stones stand close, those shadows pile up into dark patches; if you want, select them (a box takes
@@ -1418,6 +1630,14 @@ gets it anew, and an object you move or delete takes its shadow along. A painted
 ground only, not on other objects: a bush beside a baked tree is no longer darkened by it, and if the
 map's own script removes such an object, its shadow stays. The game without OpenLocoland draws both
 shadows, so the ground there is darker.
+
+*(test version)* **Weapons' ranges.** **RANGES** in the Select tool's row draws two rings round armed units
+and buildings: **SELECTED** round the ones you have selected, **ALL** round every one on the map, **OFF** none.
+The solid line is how far it fires (the weapon's battleRange), with the inside faintly shaded; the dashed
+line is how far it looks for a target (detectRange). Both are in the army's colour, and one army's
+overlapping rings make one outline, so even a dense base stays readable. With **ALL**, what is selected is
+drawn bolder on top. The money crate has no ring (it is no gun). A combat car shows its turret's, and a
+mod's unit its own weapon's. The rings are only shown in the editor; nothing is saved.
 
 **Sets of the missions** (All objects). What the authors always put together is one object, and its
 panel chooses the part: the border post with its corkscrew (whole or broken), the level exit with its
@@ -1433,12 +1653,42 @@ beside the mission's own. Only in mission 6, whose script runs its own Charybdis
 the ones of those kinds you place follow that script instead, and the editor tells you so when you save.
 
 **Regions.** Pick **Region** in the strip and drag its rectangle. Its panel sets fog (mist, dust, haze,
-glow) and splashes, over the region or the whole map (**OVER**, a row of its own). A creature placed
-inside a region keeps to it.
+glow) and splashes, over the region or the whole map (**OVER**, a row of its own). A region is also a
+fence for the walkers: a civilian robot or a creature (the underwater dragon, a fish, a golem) that starts
+inside a region never steps out of it, and a civilian robot there strolls only to the houses inside it -
+as two robots of mission 3 keep to their square among the houses. It may cross into another region
+of the same kind that touches its own; one placed outside every region walks anywhere. A region with no
+fog and no splashes does only this. Trains are not held by regions: they go where their track and
+orders take them - to keep a train to a part of the map give it **AREA...**, **GUARD...** or **PATROL**
+in its panel (7. The enemy).
 In Select, Delete and Region every region's dashed frame shows, with a small **handle** in its middle.
 A click on the handle selects the region even when other objects stand in it, a drag there moves it,
 and the right button opens its panel (in Select too). A click inside, where nothing else stands,
 selects it as well; the Delete tool and `Del` delete it.
+
+**Walls blocking fire / view** (the Region tool's row DRAW: VIEW WALL; help page "WALL BLOCKING FIRE / VIEW").
+A wall is an invisible line. Units on its two sides do not see each other: they do not pick each other as
+targets, do not fire across it and do not answer fire across it. A train sent at a target behind a wall drives
+to a place where it sees the target and its guns reach it. If there is no such place, it drops the order and
+stops, as for a target it has no route to. So a train sent at a target walled in on every side stays where it
+is instead of driving up and standing there unable to fire. A target on the rails is always seen from the
+track under it, so a train sent at another train never drops the order this way. A train follows a moving
+target only while some track lets it see and reach it. When the target goes behind a wall where no track
+does, the order is dropped at once, and the train does not take it up again when the target comes back into
+sight: give it again. A script that orders its standing trains again and again (as the computer's armies do)
+gives the order every moment, and the train stays where it is. Aircraft see over a wall. An attack on a point
+(Shift and the right button, or a script's `ACT_COOR_ATTACK`) and a shell already flying pass through it, so
+a mortar can still shell what is behind a wall when it is told where.
+
+Click on the map for the wall's first point, then the next ones. Click its last point again, or press
+`Enter` or the right button, to end it. `Shift` keeps each piece to one of eight directions, `Ctrl+G` puts
+the points on the grid, `Backspace` takes the last point back, and a click on another wall's end joins the
+two into one (a wall has at most 64 points). When you are not laying a wall: drag a point to move it, drag
+the line between two points to add one there, click a point and press `Del` to delete it (`Shift+Del` deletes
+the whole wall). Click a wall's end and then the map to make it longer. Each change is one undo step. The
+walls are drawn only in the editor, as a violet curtain along the line and on the minimap. They are never
+drawn in a level, not even one run from the editor. They are saved in the map's script
+(`#define VIEW_WALL<n>`). An older version of the game plays the map as if they were not there.
 
 Effects that have no picture while you edit (bubbles, water circles, smoke, sparks, fire) have a small
 cyan mark where they stand, only in the editor, so you can see, select and delete them.
@@ -1446,8 +1696,8 @@ cyan mark where they stand, only in the editor, so you can see, select and delet
 A fog is thickest low down, and objects rise out of it: over a region it takes the shape of a hollow
 (a lake bed), on flat ground it is a tinted rectangle. **OVER: THE WHOLE MAP** makes it a haze over the
 whole view, as in missions 7, 13 and 18, and turns a region's explosions into splashes everywhere.
-- **HEIGHT**: **RAISE** and **LOWER** move the region's level, and its fog with it, four levels a click
-  (PgUp / PgDn or Shift+wheel on the selected region do the same); **ON THE GROUND** (Home) puts it back at the level
+- **HEIGHT**: **RAISE** and **LOWER** move the region's level, and its fog with it, four levels a click,
+  one with Shift held (PgUp / PgDn or Shift+wheel on the selected region do the same); **ON THE GROUND** (Home) puts it back at the level
   of the ground under it. Use it when the fog lies too deep to be seen or floats too high. The rectangle
   stays where it is on the screen. A water's own splash region has no frame of its own: it goes with its
   water (select the water to raise or lower it: see 3. Water, swamp, lava).
@@ -1456,12 +1706,52 @@ whole view, as in missions 7, 13 and 18, and turns a region's explosions into sp
   is then the opposite of the fog's colour, so a pink haze turns the snow green). Choosing **DUST** or
   **HAZE** sets DARKENS, as missions 1 and 7 have them, **MIST** or **GLOW** LIGHTENS; you can change it
   after.
+- **FOG STRENGTH** (with a fog): **0 %** to **100 %**, **-** and **+** by 10 (Shift + click: by 1), or click the
+  number and type it; how much the fog adds or takes away; **0 %** is no fog, **100 %** the missions' fogs and every fog made before. The game
+  shows a thin fog in a few levels of colour, so on the screen it grows in a few visible jumps between 0 and 100, not
+  at every step. Another fog chosen keeps the strength. A lake's panel has the same row for its fog. An older
+  version of the game shows every fog at 100 %.
 - **FOG MOTION**: **STEADY**; **RISES AT THE START** (it comes up once from the bottom after the map is
   loaded, about half a second for each level of height, and stays; the editor shows the rise when you
   choose it); or **PULSES** (it swells and sinks as long as the map runs; **PULSE: SLOW, NORMAL, FAST**
   is once in 12, 6 or 3 seconds of game time).
 
 The **Effects** theme of All objects has the region and the one with rain circles.
+
+**Triggers: things that appear or go when a train comes** *(test version)*. A region or a money crate can
+set off a trigger, and other things of the map wait for it:
+- In a region's panel, **TRIGGER: A TRAIN ENTERS** makes it trigger **NUMBER** n (the next free one, up to
+  255), and **TRAIN OF:** says whose train sets it off - when a car of that army has its foot inside the
+  rectangle; **ANYONE** - any train. In a money crate's panel it is **TRIGGER: WHEN TAKEN** and **TAKEN
+  BY:** - a train of that army takes the crate (**ANYONE**: whoever takes it). **NONE** takes the trigger
+  away.
+- In the panel of anything else (a rail, a bush, a building, a decal...) **IN PLAY:** is **ALWAYS** (as
+  before), **APPEARS** (not there until the trigger happens) or **GOES** (there until then), and **WHEN:**
+  picks the trigger with `-` and `+`.
+- When the trigger happens, its things appear or go once, for good. The map shows each trigger's number
+  and army, and **APPEARS: n** / **GOES: n** over the things that wait for it.
+- A rail can only appear (rails are never taken away in play). A gap in the real track that closes when
+  the train comes: mark the missing rail APPEARS and hide the gap under a bush that GOES with the same
+  trigger, while a decoy track lies in plain sight. Until then the gap is a gap for everyone: a train
+  that wants to go past it stops at its end or goes round; once the rail is there it is track for every
+  train, the enemy's too.
+- The map's script gets the triggers when it is saved; a map without triggers gets nothing new. A map whose
+  script you wrote yourself (or one without the editor's blocks) gets no triggers, and the save says so.
+- Triggers work in a network match too: both games see the trigger happen at the same moment.
+- A map with triggers needs this version or a later one. Older versions (v0.2.15-beta.4 and before) do not
+  play it: their editor opens it without its script and says the script does not compile, their **CUSTOM MAPS**
+  page refuses it. To share a map with players of an older version, set each region and crate back to
+  **TRIGGER: NONE** and save it again.
+
+**The game's levels: more on a harder level** *(test version)*. A map can have more on NORMAL and HARD, as the game's
+own missions 8 and 10 have more of the enemy's guns there (help page 68):
+- In the panel of a car (each car its own: a train can be longer on HARD) or of a bush, a building, a decal...: **ON LEVELS: ALL**, **NORMAL+**
+  (on NORMAL and HARD, not on EASY) or **HARD** (only on HARD). The map shows **LEVEL: NORMAL+** / **LEVEL: HARD**
+  beside it.
+- An arrival's **WHEN** and a factory plan's **WHILE**: **THE LEVEL IS AT LEAST NORMAL** or **HARD**.
+- A network match plays as **NORMAL**: what is on **HARD** only is not there.
+- **Mission settings**, page **MISSION**, **TEST AT**: the level **Ctrl+R** plays the map at - **PLAYER'S** is the
+  one chosen in the main menu. It is not saved in the map.
 
 ### 9. Look at it working
 
@@ -1483,7 +1773,9 @@ Menu → **MISSION SETTINGS** (or the gear in the strip) opens a window in the g
 pages - MISSION, BRIEFING, PLAYER, ENEMY, WORLD, WATER, MUSIC and SCRIPT - are listed down its left
 side; click one (or use Up / Down) to show it.
 - Click a choice; the one that is set is lit and underlined.
-- A number has `[-]` and `[+]`. With Shift it takes a bigger step, and held down it keeps counting.
+- A number has `[-]` and `[+]`. With Shift it takes a bigger step, and held down it keeps counting. (The panels of
+  an object, of the arrivals and of a factory go the other way: where Shift changes a step there, it takes a smaller
+  one, to set a time, a distance or the life finely.)
 - A line of text - the title, the header, the water's warning - is clicked and typed into; Enter keeps
   it.
 
@@ -1503,7 +1795,10 @@ The settings:
 - **Money at the start** - a new map starts with 0: give the player some (e.g. 1000), or the factory
   cannot build anything. And the **time of day at the start** (day, evening, night, morning); then it
   moves on, 5 minutes each. *(test version)* The editor shows the map in that light; the four buttons above the music at
-  the top right set the same thing.
+  the top right set the same thing. **Each lasts** sets how long each of the four lasts (1 to 60 minutes) and **change
+  of light** how long the light takes to change as one begins (5 to 60 seconds, the game's 30, at most half of one) - a
+  click on the time types it, as 1:30 or 90; a
+  map that keeps 5:00 and 0:30 is saved as before, and an older version of the game plays 5 minutes whatever is set.
 - **Weather** - rain, snow, clouds, storm clouds or meteorites - and **how often**: never, now and then
   (it comes and goes, about half a minute each), or all the time.
 - **Lightning** - flashes in a clear sky. With rain, only while it rains; none with snow, clouds or
@@ -1526,6 +1821,16 @@ The settings:
   On the yellow side the bar and the list are a bright yellow, so the queue's darker yellow tiles stand
   out. On the black side they are a dark purple and the selected train glows grey, so you can see them.
   The path's dots keep their colours, which are the orders (move green, attack red).
+- *(test version)* **Start view** - where the player's view opens when the map is played. **AS SAVED**, as
+  at first: where the view stood when you saved the map. **HERE** takes the middle of the view as it is now -
+  close the window, move the view where you want it, open the window again and click HERE. The point's numbers
+  come after it; a click on them brings the view back there. While the window is open a dashed frame marked
+  START VIEW shows that first view on the map and on the minimap (as big as your own view: a smaller screen sees
+  less round the same middle, and the view never goes past the map's edge). A map's own script can still move
+  the view at the start. In a match both players start at this same point: on a match map with
+  a base for each side, leave it AS SAVED and let the map's script put each player at their own base (as
+  PERMAFROST's does with `LocalArmy()`). A game in progress cannot be saved, so only the map's start and
+  RESTART MISSION show this view.
 - **Music, played in turn** - files from the game's `music` folder. Each row has `[^]` and `[V]` to move
   the file and `[X]` to take it out. **+ ADD...** lists the folder's files; a click adds one after the
   file chosen in the list (click it to choose it), or at the end. The level plays them from the first,
@@ -1577,8 +1882,8 @@ The settings:
 
 - **Survive** (WIN CONDITIONS, **SURVIVE** in WIN WHEN) - won once the mission has gone on so many
   minutes of the game's time, whatever is left on the map: the clock stops while the game is paused
-  and runs faster at a higher game speed. **MINUTES** - **-** and **+** change it by a minute, with
-  Shift by ten (10 when you add it, at most 240). With ANY the player only has to last - LOSE
+  and runs faster at a higher game speed. **MINUTES** - **-** and **+** change it by a minute, and a
+  click on the number types one (10 when you add it, at most 240). With ANY the player only has to last - LOSE
   EVERYTHING can still end it before; with ALL the other ways to win have to be met too, before the
   time is up or after.
 - **Destroy all** (WIN CONDITIONS, **DESTROY ALL** in WIN WHEN) - won once the enemy (red) has
@@ -1663,6 +1968,9 @@ The settings:
   the lines from `// <editor>`, `// <editor main>`, `// <editor arrivals>` and `// <editor tact>` to
   their `// </editor ...>` lines. It writes only those blocks; whatever you write outside them stays. A
   script without the blocks is left alone, but saved under a new name it gets them.
+  Your own trains' car lists (`int this_trainNN[]={...,0};`) go above `// <editor>`, and take the numbers
+  kept for map makers: 81-84, 86-88, 91-94 and 96-98 - the editor never uses them. The numbers the
+  editor gives its own trains can change at any save, so never use them in your own code.
   If you write the whole script yourself, choose **NO**: the script gets the line `// <editor off>` at
   its next save (you can also type it in yourself). From then on no save, save under a new name or
   quick test writes anything into it, nor into the texts; the settings here are only shown, and the
@@ -1694,11 +2002,12 @@ with a script that stops the game while the map runs: the game starts again at t
 ### 12. Save
 
 `Ctrl+S` saves the map into its file. A map that has no file yet (a campaign map, a new map) asks for a
-name. So do POLIGON and the template, because an update would overwrite them: the dialog proposes
-`poligon1`, `map1` ..., and its title says why.
+name. So do SANDBOX and the template, because an update would overwrite them: the dialog proposes
+`map1`, `map2` ..., and its title says why.
 Menu → **SAVE MAP** (Alt+F2) always asks, so you can save under another name.
 
-A map saved as `maps\<name>\<name>.map` is written with its script and texts, and appears on the
+A map saved under a name is written into its own folder, `maps\custom_maps\<name>\<name>.map`, with its script
+and texts, and appears on the
 **custom maps** page under its name in capitals. If two maps' names give the same title, they show as
 NAME and NAME 2. Open a map again with **LOAD MAP** (Alt+F3).
 
@@ -1709,33 +2018,47 @@ the menus' click.
 
 **Export.** Menu → **EXPORT MAP** packs the current map - the map, its painted ground, its script, texts
 and briefing - into one `.zip` file. *(test version)* The mods the map uses go into it too, with their pictures, sounds and
-scripts, so the map is whole in your friend's game. The save dialog starts on the Desktop. Save your edits first; the
-editor offers to. Campaign maps and the empty template cannot be exported.
+scripts, so the map is whole in your friend's game. The map's picture from **SAVE A MAP PICTURE** stays out (the box at
+the end says so, with its size); everything else of the map's folder but the high scores goes in. The save dialog starts
+on the Desktop. Save your edits first; the editor offers to. Campaign maps and the empty template cannot be exported.
 
-**Import.** Menu → **IMPORT MAP** takes such a `.zip`, also one Windows has packed again, and puts the
-map on the **CUSTOM MAPS** page. If you already have a map with that name, the editor asks: **Yes**
-overwrites yours, **No** keeps both (the new one comes as `<name>_2`), **Cancel** stops. Then it offers
-to open the map in the editor. *(test version from here to the end of the paragraph)* A map that brings mods along asks instead to start the game again and
-open it then, since the game takes mods in only as it starts. The map's own files come along - also its music (`.ogg`) and data (`.dat`,
+**Import.** Menu → **IMPORT MAP** takes such a `.zip`, also one Windows has packed again or PowerShell has
+made, and puts the map on the **CUSTOM MAPS** page. If you already have a map with that name, the editor asks:
+**Yes** overwrites yours, **No** keeps both (the new one comes as `<name>_2`), **Cancel** stops. Then it
+offers to open the map in the editor. *(test version from here to the end of the paragraph)* A map that brings
+mods along asks instead to start the game again and open it then, since the game takes mods in only as it
+starts. The map's own files come along - also its music (`.ogg`) and data (`.dat`,
 `.csv`); a film or a program in the zip stays out. Maps contain scripts: install only maps from people you trust.
 The game blocks the ways a map's script is known to reach outside the game, but that is no sandbox: a
 bad map can still make the game hang or crash.
 
-**By hand.** A map is its folder. `maps\<name>\` in the game folder holds the map (`<name>.map`), its
-painted ground (`<name>.vid`), its script (`<name>.lgc`) and its texts. To give it to a friend, send the
-whole folder. They put it into `maps\` of their game folder, and it is on the custom maps page. A
-folder renamed in Explorer works too: the game renames the files inside after the folder.
+**By hand.** A map is its folder. `maps\custom_maps\<name>\` in the game folder holds the map (`<name>.map`),
+its painted ground (`<name>.vid`), its script (`<name>.lgc`) and its texts. To give it to a friend, send the
+whole folder. They put it into `maps\custom_maps\` of their game folder (or into `maps\`: the game moves it
+into `maps\custom_maps\` as it starts), and it is on the custom maps page. A folder renamed in Explorer works
+too: the game renames the files inside after the folder.
+
+**Where your maps are.** Your maps live in `maps\custom_maps\`, one folder each, and the campaigns in
+`maps\custom_story\`. *(test version)* At its first start this version moved the maps and campaigns that lay
+directly in `maps\` there, once, and said so at the bottom right of the main menu: how many maps (and
+campaigns) moved and where, that an older version finds them only after they are moved back into `maps\`,
+and where the list is - `logs\maps-moved.txt`. That file names every folder moved and every folder left where
+it was, with the reason. Nothing inside a map changes when it moves. To go back to an older version, move each
+map's folder from `maps\custom_maps\` back into `maps\`; for v0.2.14 or v0.2.15-beta.1 also each campaign's
+folder from `maps\custom_story\` into `maps\` (v0.2.15-beta.2 to beta.4 find the campaigns where they are).
 
 **Rename or delete.** Menu → **RENAME OR DELETE** gives the map a new name: its folder and files
 follow, and so do its title on the custom maps page and its briefing's header, and the old folder is
 removed. Saving your map under a new name (Menu → **SAVE MAP**) does the same: the map moves to the new
-name and nothing is left under the old one. A campaign map or POLIGON saved under a name stays as it
+name and nothing is left under the old one. *(test version:)* You go on where you were: Ctrl+Z and
+Ctrl+Y still reach the changes made before the save, and the view, the zoom, the tool and the selected
+object stay. A campaign map or SANDBOX saved under a name stays as it
 is, and you get your own copy. **RENAME OR DELETE** can also delete the map, after a question, into the
 Recycle Bin.
 
 A name may have up to 64 English letters, digits, spaces and the signs Windows allows in file names.
-It must not be the name of one of the game's own folders (`l01`-`l20`, `sandbox`, `template`,
-`script`, `outro`).
+It must not be the name of one of the game's own folders (`l01`-`l20`, `template`,
+`script`, `outro`, `custom_maps`, `custom_story`, `editor_help`).
 
 ## 7. Keys and tools of the editor
 
@@ -1755,7 +2078,8 @@ It must not be the name of one of the game's own folders (`l01`-`l20`, `sandbox`
 
 **The strip** (above the bar, left to right): Ground height, Paint the ground, Water and lava, Region,
 Mining plant, Money crate, Vehicles, Bridges, Train arrivals, Mission settings: the ground's tools,
-the rarer things to place, the two panels last.
+the rarer things to place, the two panels last. Region's row DRAW chooses REGION or VIEW WALL (walls blocking
+fire / view): both are things of the map drawn by points that the player never sees.
 
 **Bridges** (the strip, after Vehicles; help page 37). Press and drag along the bridge's line: the
 pieces join end to end at one height, one undo step. A click lays one piece; a press at the end of a
@@ -1797,9 +2121,10 @@ arched bridge or a span onto it.
 | H | show the ground's heights (contour lines) with any tool |
 | B | Track tool: the gravel bed of new track on / off; Push line tool: the selected line is its building's or no building's; Bridges: the bridge |
 | V | the kind of new rails |
-| PgUp / PgDn | the height of what the tool works on, by 4 (Shift: 16): the selected object; while placing: the object to place, the decals; Bridges: their height on top; Track tool: the next rail climbs / descends (Ctrl+wheel too); a selected water: its level, by 1 (Shift: 4); Water and lava with RECTANGLE: the LEVEL of a new water, by 1 (Shift: 4). Whatever WHEEL: ZOOM / TOOL says |
+| PgUp / PgDn | the height of what the tool works on, by 4 (Shift: 16, Ctrl: 1): the selected object; while placing: the object to place, the decals; Bridges: their height on top; Track tool: the next rail climbs / descends (Ctrl+wheel too); a selected water: its level, by 1 (Shift: 4); Water and lava with RECTANGLE: the LEVEL of a new water, by 1 (Shift: 4). Whatever WHEEL: ZOOM / TOOL says |
 | Home | the selected object back on the ground; a selected water just over the ground under its middle; while placing: the object to place on the ground; Bridges: nothing on top |
 | Ctrl+C / Ctrl+V / Ctrl+D | copy the selected object / paste it under the pointer / duplicate it beside the original; a selected water too (in this editor) |
+| Ctrl+X *(test version)* | cut: copy the selected objects (or water) and delete them, one undo step |
 | Ctrl+M / Ctrl+Shift+M | mirror what is selected left-right / top-bottom (with nothing selected: the copy, for Ctrl+V) |
 | Ctrl+G | place on a grid (its size in the row) |
 | N | place onto a nearby track's line |
@@ -1826,10 +2151,21 @@ arched bridge or a span onto it.
   way today is to turn Smart App Control off (Windows Security > App & browser control > Smart App
   Control settings); Windows cannot allow just one program there. On some Windows versions it cannot
   be turned back on without resetting Windows, so that is your call. Defender itself stays on.
-- **Where are my maps?** In `maps\` of the game folder (`C:\Users\<you>\Games\OpenLocoland`), one folder
-  each. The custom maps page lists every one of them by itself. **Game folder** in the launcher (the
-  window before the game, beside Report a problem) opens that folder in Explorer, with `maps\`, `mods\`
-  and `music\` in it.
+- **Where are my maps?** In `maps\custom_maps\` of the game folder (`C:\Users\<you>\Games\OpenLocoland`),
+  one folder each. The custom maps page lists every one of them by itself. **Game folder** in the launcher
+  (the window before the game, beside Report a problem) opens that folder in Explorer. `_README.txt` there
+  says what lies where:
+
+  | Where | What |
+  |---|---|
+  | `maps\custom_maps\` | your maps, one folder each, and the game's `SANDBOX`, `PERMAFROST` and `CLIFFWOOD` (in capitals); an update writes these three again and keeps a copy you changed beside it, e.g. `PERMAFROST_OLD` |
+  | `maps\custom_maps\pvp.lst` | the maps of a network match; the lines you add stay |
+  | `maps\custom_story\` | your campaigns |
+  | `maps\l01` ... `maps\l20` | the 20 missions of the campaign |
+  | `maps\menu.txt` | the menu's pages in one file, each under its name in brackets (`[menu41.txt]`); `menu.lst`, `thanks.txt` and `editor_help.txt` (the editor's help) are the same; an update keeps a page you changed. The game shows the page of your language from `lang\<code>\maps\menu.txt` when it has one: to change what the menu shows, edit that file |
+  | `mods\` | mods; `mods\textures\` holds your own textures |
+  | `lang\` | the languages |
+  | `logs\` | the logs; `logs\set_aside\` holds what an update took out of `maps\` |
 - **Something went wrong.** Start the game and click **Report a problem** in the launcher (the window
   before the game). It puts a zip with the game's logs on your desktop and asks whether to open
   GitHub's page for a new problem report in your browser. Write there what happened and how to make it
@@ -1838,7 +2174,8 @@ arched bridge or a span onto it.
   copy of the game, Windows, the graphics card and its driver, the settings. It never holds your name
   (your user folder is written as `<user>`), and no save or map. Nothing is sent by itself. After a
   crash the launcher offers this by itself, once. Without GitHub, send the zip on the project's
-  Discord.
+  Discord. *(test version)* A second game started from the same folder writes its own log,
+  `logs\LocoFix-2.log`. When the game ends because it ran out of memory, the crash log says so.
 - **Full screen.** It works, but windowed mode is the tested one. If the screen stays black, untick
   "full screen" in the launcher.
 - **The picture looks wrong** *(test version)*. Try a window first, then another drawing layer (below), and tell us
@@ -1940,15 +2277,20 @@ wheel choose a row, left and right change it, Enter does it, Esc goes a page bac
   player. The password itself is never sent over the network, and a strong one keeps your chat from
   eavesdroppers.
 - **PORT** - 7790. Change it only if another program uses that port.
-- **MAP** - PERMAFROST or CLIFFWOOD (SANDBOX, also in the list, is the editor's bare test ground), and every map
+- **MAP** - PERMAFROST or CLIFFWOOD, and every map
   of yours made a match map: in the map editor, Menu → **MISSION SETTINGS**, the MULTIPLAYER page, **MATCH MAP** YES,
   then save the map - its save says "in HOST GAME's list". Left and right choose the map, with Shift ten at a time.
   The map's name must be English letters and digits without spaces (Menu → **RENAME OR DELETE** otherwise; the editor
   and this page say so). The other player needs the same map, switched the same: give them the map (Menu → **EXPORT
   MAP**) and let them import it (Menu → **IMPORT MAP**) or put its folder into `maps\`. Nothing of a map is sent over the
-  network; when the joining player lacks it, their page names the map and says what to do.
+  network; when the joining player lacks it, their page names the map and says what to do. A line you added to
+  `maps\custom_maps\pvp.lst` (`maps\pvp.lst` up to v0.2.15-beta.4; an update carries your lines over) by hand that cannot be offered (a space or a letter outside English in its path, over 64 characters,
+  no such file, or not a map file - a folder) is named on this page with the reason.
 - **SPEED** - the game's speed, 0.5 to 2.0.
 - **START MONEY** - each army's money at the start, the same for both.
+
+The page remembers what you used last time - the way, the game server, the map, the speed, the money and the address
+you joined - and offers it again at the next start. It never keeps the password or a join code.
 
 Then **HOST**. The page shows **YOUR ADDRESS:** - this computer's addresses with the port, for example
 `192.168.1.20:7790` - and waits for the other player. Give them the address of your home network (it
@@ -1995,8 +2337,7 @@ of you, the later.
 A list of your own goes into `OpenLocoland.json` in the game's folder, in place of the game's - both
 players need the same entry. That file is already there: Setup keeps its record of the install in it.
 Leave what is in it and add the key `"wormholeServers"` beside the others, keeping it valid JSON (no
-comments); do not replace the file or send it to anyone. An update of the game writes the file anew,
-so add the entry again after one:
+comments); do not replace the file or send it to anyone. An update keeps the keys you added:
 
 ```json
 {
@@ -2082,6 +2423,9 @@ COMPUTER: IT PUTS THE GAME'S OWN FILES BACK; MAPS, SCORES AND PROGRESS STAY."
   to the other player, or both use the one Setup installed.
 - *Mods only in your game / only in the other player's game / in another version* - use the same mods on
   both (the `mods` folder, the launcher's **Mods** box).
+- *(test version)* Both games have the same mods but numbered them differently (one had other mods first,
+  or a mod since switched off took the lower numbers). The page of the game with the odd numbering tells
+  you to close the game, delete `numbers.tsv` in `mods\.merged` and join again.
 - *... though both are as Setup installed them* - that is the game's own fault, not yours: please send us
   a report with **MAKE A PROBLEM REPORT** (below).
 

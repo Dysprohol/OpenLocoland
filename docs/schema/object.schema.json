@@ -429,7 +429,7 @@
             "number",
             "string"
           ],
-          "description": "where the thing linked on it sits: forward"
+          "description": "where the thing linked on it sits: aside, to its right"
         },
         {
           "type": "null",
@@ -444,7 +444,7 @@
             "number",
             "string"
           ],
-          "description": "where the thing linked on it sits: aside"
+          "description": "where the thing linked on it sits: ahead"
         },
         {
           "type": "null",
@@ -654,9 +654,377 @@
         {
           "type": [
             "number",
-            "string"
+            "string",
+            "boolean"
           ],
           "description": "1: a part linked on another type (linkNvid) starts on its parent's frame, so the two animate in step; each parent keeps its own random start"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "price": {
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "string"
+          ],
+          "description": "what a factory takes for it, 0 or more, apart from its build time; without it the build time in seconds is the price"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "carRole": {
+      "anyOf": [
+        {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string",
+              "examples": [
+                "ammo",
+                "repair"
+              ]
+            }
+          ],
+          "description": "a car on the rails that works as one of the game's two: ammo fills the guns of its train as the ammunition car (45) does, repair mends it, lays mines and takes them away as the repair car (85)"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "countsAs": {
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "string"
+          ],
+          "description": "the game's type a new type counts as in the scripts' lists - who has won or lost, the points, the hit points by difficulty (GetVid(nvid,VID_BASE)): the game's number its base ends in (game:5) unless written; 0 none (a type made from nothing)"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "nextGun": {
+      "anyOf": [
+        {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "object.schema.json"
+            }
+          ],
+          "description": "on a car: one more gun beside the one it links (linkNvid); on that gun: the next one, up to eight. The mod's by name, mod:name, the game's (game:26), or one written in place; 0 none"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "gunAhead": {
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "string"
+          ],
+          "description": "where a gun named by nextGun sits on its car: ahead of the car's middle, px"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "gunRight": {
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "string"
+          ],
+          "description": "where it sits: to the car's right, px (below 0: to its left)"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "gunUp": {
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "string"
+          ],
+          "description": "where it sits: up, px"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "gunFacing": {
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "string"
+          ],
+          "description": "the way it faces at rest, degrees from the car's front: 90 its right side, -90 its left"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "gunArc": {
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "string"
+          ],
+          "description": "how far it turns to either side of that, degrees (0 or 180: all round)"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "shotsPerShell": {
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "string"
+          ],
+          "description": "how many of its shots one shell of the car's store is, 1 to 64 (0: 1) - a light fast gun does not empty the store it shares"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "ramHoldFire": {
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "string",
+            "boolean"
+          ],
+          "description": "1 on a car: the guns of its train leave the train it is ordered to ram alone"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "freeShots": {
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "string",
+            "boolean"
+          ],
+          "description": "1 on a gun named by nextGun: it takes no shells from the car's store (rifles from the slits of a car that carries no gun)"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "nightLight": {
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "string",
+            "boolean"
+          ],
+          "description": "1: it belongs to the dark. A light (a colour box) gives the ground and what stands on it back the colours the night took, in its own colour, nothing by day; a picture is seen only while the street lamps are lit. 2: a light that is an ordinary one by day and gives back what the night took as it darkens; a picture seen always. A JSON file's true is read as 1, false as no field"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "damagedPicture": {
+      "anyOf": [
+        {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "object.schema.json"
+            }
+          ],
+          "description": "the type whose picture is drawn while the thing has half its life or less, with as many frames as its own: the mod's by name, mod:name, or one written in place; 0 none"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "spreadFire": {
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "string",
+            "boolean"
+          ],
+          "description": "1 on a gun: on a train it takes a target no other gun of the train is shooting at, while there is one in its reach"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "damageVs": {
+      "anyOf": [
+        {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100
+              }
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "description": "on what explodes (a shell, a rocket, a thing whose death hurts around it): its damage times a number for some targets - class:B_Unit x1.5, game:85 x2, tank x0.25 (a JSON object: {\"class:B_Unit\": 1.5}); 0 to 100, three decimals. The target's own type first, then the game's type it counts as, then its class"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "minTargetHeight": {
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "string"
+          ],
+          "description": "on a thing that fires (a gun on a car, one named by nextGun, a tower): it takes a target that is no flier only when it stands at least that many px above the ground under it - a gun on a fort's wall, not a robot -, a train's car never; fliers as always. 0: any"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "colour": {
+      "anyOf": [
+        {
+          "anyOf": [
+            {
+              "enum": [
+                "dark stone",
+                "ash",
+                "sand",
+                "rust",
+                "moss"
+              ]
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "patternProperties": {
+                "^x-": {}
+              },
+              "properties": {
+                "note": {},
+                "red": {
+                  "type": "integer",
+                  "minimum": -127,
+                  "maximum": 127
+                },
+                "green": {
+                  "type": "integer",
+                  "minimum": -127,
+                  "maximum": 127
+                },
+                "blue": {
+                  "type": "integer",
+                  "minimum": -127,
+                  "maximum": 127
+                }
+              }
+            },
+            {
+              "type": "string",
+              "examples": [
+                "-40 -40 -40"
+              ]
+            }
+          ],
+          "description": "the type's colour in every army, by day and by night: one of the editor's ready colours (dark stone, ash, sand, rust, moss), worked out from its picture, or three levels of red, green and blue, -127 (darkest) to 127, 0 leaving it - -40 -40 -40 (a JSON object: {\"red\": -40, \"green\": -40, \"blue\": -40}). A map's colour of the type wins. A unit takes it only when colours.tsv says own for it"
+        },
+        {
+          "type": "null",
+          "description": "null: 0, or nothing (a value of its base taken away)"
+        }
+      ]
+    },
+    "bars": {
+      "anyOf": [
+        {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string",
+              "examples": [
+                "always",
+                "cursor",
+                "never"
+              ]
+            }
+          ],
+          "description": "when a unit's bars (its health, its ammunition) are drawn: always - with the key I and under the cursor, also where the game draws none (a creature, a robot that does not fight); cursor - only under the cursor; never. Without it the game decides as before. Only the drawing: an enemy's hidden thing (a mine) stays hidden"
         },
         {
           "type": "null",
@@ -1161,7 +1529,7 @@
                       "number",
                       "string"
                     ],
-                    "description": "where what it throws starts: ahead"
+                    "description": "where what it throws starts: aside, to its right (the name says forward; the game puts it across)"
                   },
                   {
                     "type": "null",
@@ -1176,7 +1544,7 @@
                       "number",
                       "string"
                     ],
-                    "description": "where what it throws starts: aside"
+                    "description": "where what it throws starts: ahead (the name says side; the game puts it along its direction)"
                   },
                   {
                     "type": "null",
@@ -1280,7 +1648,7 @@
                       "number",
                       "string"
                     ],
-                    "description": "where what it throws starts: ahead"
+                    "description": "where what it throws starts: aside, to its right (the name says forward; the game puts it across)"
                   },
                   {
                     "type": "null",
@@ -1295,7 +1663,7 @@
                       "number",
                       "string"
                     ],
-                    "description": "where what it throws starts: aside"
+                    "description": "where what it throws starts: ahead (the name says side; the game puts it along its direction)"
                   },
                   {
                     "type": "null",

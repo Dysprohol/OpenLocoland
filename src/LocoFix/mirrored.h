@@ -22,6 +22,8 @@ const uint8_t* frame(uint8_t* o, const uint8_t** end);
 }  // namespace mirrored
 
 void install_mirrored();
+// The function it puts in SpriteVid's draw slot, which calls the engine's: mod_looks.cpp chains after it.
+uintptr_t mirrored_draw_function();
 // frame_limit.cpp's Level_Load wrapper, after the level is loaded (`held`: in the editor, where no object is
 // updated): the VIDs are new ones; in play the marks go out of the stacks into a list of this file's own.
 void mirrored_level_loaded(void* world, bool held);

@@ -13,7 +13,11 @@ Not from here, by hand in both languages: RESTool's own file layout (res_tool.py
 mods_merge.h the same), which is that tool's format, not our fields.
 
 Kinds: i int, h int shown in hex, f float, c class (CLASS_NAMES), b raw bytes in hex (`size` of them), t text,
-p byte, u o w e sets of bits (SPRITE_TYPES, OBJECT_FLAGS, WEAPON_FLAGS, BEHAVES). Offsets: an object's in the part of
+m multipliers by target (damageVs: "class:B_Unit x1.5, game:85 x2"; pairs of int32 target, int32 per mille),
+g a type's colour (colour: one of COLOURS, or three levels "-40 -40 -40"; 4 bytes - red, green, blue as signed bytes and
+the colour's number in COLOURS from 1, 0 for the levels -, none when empty),
+p byte, u o w e r d sets of bits (SPRITE_TYPES, OBJECT_FLAGS, WEAPON_FLAGS, BEHAVES, CAR_ROLES: one of the two, BARS: one
+of the three). Offsets: an object's in the part of
 its record after its name (-1 its name, -2 its picture's file, -3 OWN: not in the record, OpenLocoland's own value kept
 beside it by the merge and read by LocoFix), an animation's the number of its 17 values' block, a
 weapon's in its record, a sound's file the number of the file (0-7).
@@ -60,8 +64,11 @@ WEAPON_FLAGS = {0x1: ["P_AnyDirFire"], 0x2: ["P_FrontEye"], 0x4: ["P_DirectHead"
                 0x8000: ["P_NotStopInAttack"], 0x10000: ["P_ImmediateFireToDirection"], 0x20000: ["P_Crusher"]}
 BEHAVES = {0x1: ["beh_aggressive", "AGGRESSIVE"], 0x2: ["beh_active", "ACTIVE"], 0x4: ["beh_careful", "CAREFUL"],
            0x8: ["BEH_HAUNT", "HAUNT", "beh_random_move"], 0x10: ["BEH_BIGFIRE", "BIGFIRE"]}
+CAR_ROLES = {0x1: ["ammo"], 0x2: ["repair"]}   # one of them (0 none): the game's car a mod's car works as, 45 or 85
+BARS = {0x1: ["always"], 0x2: ["cursor"], 0x4: ["never"]}   # one of them (0: as the game decides): when a unit's bars are drawn
 SETS = {"u": (SPRITE_TYPES, "a sprite type", "SPRITE_TYPES"), "o": (OBJECT_FLAGS, "a flag", "OBJECT_FLAGS"),
-        "w": (WEAPON_FLAGS, "a flag", "WEAPON_FLAGS"), "e": (BEHAVES, "a behaviour", "BEHAVES")}
+        "w": (WEAPON_FLAGS, "a flag", "WEAPON_FLAGS"), "e": (BEHAVES, "a behaviour", "BEHAVES"), "r": (CAR_ROLES, "a role", "CAR_ROLES"),
+        "d": (BARS, "a way to draw the bars", "BARS")}
 ANIMATIONS = ["STAND", "STOP_MOVE", "GO", "START_MOVE", "L_ROTATE", "R_ROTATE", "OPEN", "CLOSE", "FIGHT", "SALUT",
               "STAND_OPEN", "LOAD", "UNLOAD", "WOUND", "BIRTH", "DEATH", "DEATH2"]   # ANI_... of export.lgc
 ANIMATION_ALIASES = {"BUILD": 1, "HIT": 7, "LINK": 11, "LAZY": 12, "CLASH": 12}         # export.lgc's other names
@@ -72,6 +79,17 @@ OWN = -3   # an object type's field that is not in the game's record: OpenLocola
 
 def f(name, kind, offset, restool=None, names=None, words="", size=4):
     return Field(name, kind, offset, size, restool, names, words)
+
+
+# The ready colours a type's colour may name (591): targets, not numbers - each is worked out for the type from the average
+# colour of its picture, as the editor's KIND'S COLOUR buttons (editor_vid_colour.cpp READY, in this order).
+COLOURS = ["dark stone", "ash", "sand", "rust", "moss"]
+COLOUR_LEVEL = 127   # a level of red, green or blue: -127 (darkest) to 127, 0 leaves it
+
+
+# An object type's switches: 1 on, 0 off, and in a JSON file also true and false (since 0.2.15-beta.5; beta.4 took only
+# 1 and 0, and left a mod with "syncWithParent": true out). Both spellings make the same cell, so the same merged tables.
+SWITCHES = ("syncWithParent", "ramHoldFire", "freeShots", "nightLight", "spreadFire")
 
 
 # The key columns of the tables (a JSON file's thing is keyed by its file's name, or its "id")
@@ -101,8 +119,8 @@ FIELDS = {
                                                          "or one written in place; its lifeTime, build time and icon too"),
         f("damageRadius", "f", 0x38, "DeathRange", words="how far its death's blast reaches"),
         f("damage", "i", 0x3c, "DeathDamage", words="the damage its death does around it"),
-        f("linkOffsetX", "f", 0x40, words="where the thing linked on it sits: forward"),
-        f("linkOffsetY", "f", 0x44, words="where the thing linked on it sits: aside"),
+        f("linkOffsetX", "f", 0x40, words="where the thing linked on it sits: aside, to its right"),
+        f("linkOffsetY", "f", 0x44, words="where the thing linked on it sits: ahead"),
         f("linkOffsetZ", "f", 0x48, words="where the thing linked on it sits: up"),
         f("linkNvid", "i", 0x4c, "LinkVid", "objects", "the thing linked on it (a gun on a car): the game's (game:26), this "
                                                        "mod's by name, mod:name, or one written in place; 0 none"),
@@ -120,13 +138,60 @@ FIELDS = {
           size=0),
         # OWN: OpenLocoland's own, kept beside the game's record (mods_merge.h Object::own, res_tool.py ModState.own)
         f("syncWithParent", "i", OWN, words="1: a part linked on another type (linkNvid) starts on its parent's frame, so the "
-                                            "two animate in step; each parent keeps its own random start")],
+                                            "two animate in step; each parent keeps its own random start"),
+        f("price", "i", OWN, words="what a factory takes for it, 0 or more, apart from its build time; without it the build "
+                                   "time in seconds is the price"),
+        f("carRole", "r", OWN, words="a car on the rails that works as one of the game's two: ammo fills the guns of its train "
+                                     "as the ammunition car (45) does, repair mends it, lays mines and takes them away as the "
+                                     "repair car (85)"),
+        f("countsAs", "i", OWN, words="the game's type a new type counts as in the scripts' lists - who has won or lost, the "
+                                      "points, the hit points by difficulty (GetVid(nvid,VID_BASE)): the game's number its "
+                                      "base ends in (game:5) unless written; 0 none (a type made from nothing)"),
+        f("nextGun", "i", OWN, names="objects", words="on a car: one more gun beside the one it links (linkNvid); on that gun: the "
+                                                      "next one, up to eight. The mod's by name, mod:name, the game's (game:26), or "
+                                                      "one written in place; 0 none"),
+        f("gunAhead", "f", OWN, words="where a gun named by nextGun sits on its car: ahead of the car's middle, px"),
+        f("gunRight", "f", OWN, words="where it sits: to the car's right, px (below 0: to its left)"),
+        f("gunUp", "f", OWN, words="where it sits: up, px"),
+        f("gunFacing", "f", OWN, words="the way it faces at rest, degrees from the car's front: 90 its right side, -90 its left"),
+        f("gunArc", "f", OWN, words="how far it turns to either side of that, degrees (0 or 180: all round)"),
+        f("shotsPerShell", "i", OWN, words="how many of its shots one shell of the car's store is, 1 to 64 (0: 1) - a light fast gun "
+                                            "does not empty the store it shares"),
+        f("ramHoldFire", "i", OWN, words="1 on a car: the guns of its train leave the train it is ordered to ram alone"),
+        f("freeShots", "i", OWN, words="1 on a gun named by nextGun: it takes no shells from the car's store (rifles from the slits "
+                                        "of a car that carries no gun)"),
+        f("nightLight", "i", OWN, words="1: it belongs to the dark. A light (a colour box) gives the ground and what stands on it "
+                                         "back the colours the night took, in its own colour, nothing by day; a picture is seen "
+                                         "only while the street lamps are lit. 2: a light that is an ordinary one by day and "
+                                         "gives back what the night took as it darkens; a picture seen always. A JSON file's true is read as 1, "
+                                         "false as no field"),
+        f("damagedPicture", "i", OWN, names="objects", words="the type whose picture is drawn while the thing has half its life or "
+                                                             "less, with as many frames as its own: the mod's by name, mod:name, or "
+                                                             "one written in place; 0 none"),
+        f("spreadFire", "i", OWN, words="1 on a gun: on a train it takes a target no other gun of the train is shooting at, while there "
+                                         "is one in its reach"),
+        f("damageVs", "m", OWN, size=0, words="on what explodes (a shell, a rocket, a thing whose death hurts around it): its damage "
+                                               "times a number for some targets - class:B_Unit x1.5, game:85 x2, tank x0.25 (a "
+                                               "JSON object: {\"class:B_Unit\": 1.5}); 0 to 100, three decimals. The target's "
+                                               "own type first, then the game's type it counts as, then its class"),
+        f("minTargetHeight", "f", OWN, words="on a thing that fires (a gun on a car, one named by nextGun, a tower): it takes a target "
+                                              "that is no flier only when it stands at least that many px above the ground under it - "
+                                              "a gun on a fort's wall, not a robot -, a train's car never; fliers as always. 0: any"),
+        f("colour", "g", OWN, size=0, words="the type's colour in every army, by day and by night: one of the editor's ready "
+                                             "colours (dark stone, ash, sand, rust, moss), worked out from its picture, or three "
+                                             "levels of red, green and blue, -127 (darkest) to 127, 0 leaving it - -40 -40 -40 "
+                                             "(a JSON object: {\"red\": -40, \"green\": -40, \"blue\": -40}). A map's "
+                                             "colour of the type wins. A unit takes it only when colours.tsv says own for it"),
+        f("bars", "d", OWN, words="when a unit's bars (its health, its ammunition) are drawn: always - with the key I and under the "
+                                  "cursor, also where the game draws none (a creature, a robot that does not fight); cursor - only "
+                                  "under the cursor; never. Without it the game decides as before. Only the drawing: an enemy's "
+                                  "hidden thing (a mine) stays hidden")],
     "animations": [
         f("frames", "i", 0, "NoFrame", words="frames per direction"),
         f("sfx", "i", 1, "SFX", "sounds", "the sound it plays: the game's (game:52), this mod's by name, mod:name, or one "
                                           "written in place; 0 none"),
-        f("childForward", "f", 2, "ChildX", words="where what it throws starts: ahead"),
-        f("childSide", "f", 3, "ChildY", words="where what it throws starts: aside"),
+        f("childForward", "f", 2, "ChildX", words="where what it throws starts: aside, to its right (the name says forward; the game puts it across)"),
+        f("childSide", "f", 3, "ChildY", words="where what it throws starts: ahead (the name says side; the game puts it along its direction)"),
         f("childZ", "f", 4, "ChildZ", words="where what it throws starts: up"),
         f("childNvid", "i", 5, "ChildVid", "objects", "what it throws (a shell, smoke, a wreck): the game's (game:342), "
                                                       "this mod's by name, mod:name, or one written in place; 0 none"),
@@ -141,7 +206,7 @@ FIELDS = {
         f("battleRange", "f", 0x18, "BattleRange", words="how far it fires (0: it does not)"),
         f("aim", "f", 0x1c, "WeaponAim", words="its aim"),
         f("reloadTime", "i", 0x20, "ReloadTime", words="milliseconds between shots"),
-        f("buildTime", "i", 0x24, "BuildTime", words="milliseconds a factory takes; the price is that in seconds"),
+        f("buildTime", "i", 0x24, "BuildTime", words="milliseconds a factory takes; the price is that in seconds, unless the type has a price of its own"),
         f("lifeTime", "i", 0x28, words="how long a thing whose weaponIndex names this weapon lives, ms (999999: for ever)"),
         f("ammo", "i", 0x2c, words="the most shells it carries (999999: no end)"),
         f("army", "i", 0x30, "DefaultArmy", words="the army it is made for"),
@@ -155,7 +220,7 @@ FIELDS = {
 }
 # A thing written in place in a JSON file, where a field names one, is named <owner>.<suffix> unless it has an "id"
 IN_PLACE = {("objects", "linkNvid"): "link", ("objects", "weaponIndex"): "weapon", ("animations", "childNvid"): "child",
-            ("animations", "sfx"): "sfx"}
+            ("animations", "sfx"): "sfx", ("objects", "nextGun"): "gun", ("objects", "damagedPicture"): "damaged"}
 
 
 def columns(table):
@@ -199,7 +264,7 @@ def cpp():
     for kind, (names, _, cname) in SETS.items():
         out.append(f"const BitName {cname}[] = {{" + ", ".join("{0x%xu, %s, %s}" % (b, q(n), "true" if i == 0 else "false")
                                                               for b, ns in names.items() for i, n in enumerate(ns)) + "};")
-    out += ["// A column: its kind (i int, h int in hex, f float, c class, b raw bytes in hex, t text, p byte, u o w e a set of",
+    out += ["// A column: its kind (i int, h int in hex, f float, c class, b raw bytes in hex, t text, p byte, u o w e r d a set of",
             "// bits: BIT_SETS) and where it is in the record (objects: in the part after the name, -1 the name, -2 the picture,",
             "// -3 OWN_FIELD: not in the record, OpenLocoland's own value kept beside it in Object::own;",
             "// animations: the block of 17; weapons: in the record; sounds: the file's number).",
@@ -217,6 +282,11 @@ def cpp():
             "struct Reference {", "    const char* table;", "    const char* column;", "    const char* names;", "    const char* in_place;", "};",
             "const Reference REFERENCES[] = {" + ", ".join("{%s, %s, %s, %s}" % (q(t), q(c), q(n), q(IN_PLACE[(t, c)]))
                                                           for (t, c), n in references().items()) + "};",
+            "// The ready colours a type's colour (kind g) may name, in the order of their numbers from 1; a level's reach.",
+            "const char* const COLOURS[] = {" + ", ".join(q(c) for c in COLOURS) + "};",
+            f"constexpr int COLOUR_LEVEL = {COLOUR_LEVEL};",
+            "// An object type's switches: a JSON file's true and false are taken as 1 and 0.",
+            "const char* const SWITCHES[] = {" + ", ".join(q(s) for s in SWITCHES) + "};",
             "", "}  // namespace mods_merge", ""]
     return "\n".join(out)
 
@@ -232,8 +302,19 @@ def value_schema(table, x):
         one = {"anyOf": [{"type": "integer"}, {"type": "string", "examples": names}]}
     elif x.kind == "t":
         one = {"type": "string"}
+    elif x.kind == "m":
+        one = {"anyOf": [{"type": "object", "additionalProperties": {"type": "number", "minimum": 0, "maximum": 100}},
+                         {"type": "string"}]}
+    elif x.kind == "g":
+        level = {"type": "integer", "minimum": -COLOUR_LEVEL, "maximum": COLOUR_LEVEL}
+        one = {"anyOf": [{"enum": COLOURS},
+                         {"type": "object", "additionalProperties": False, "patternProperties": {"^x-": {}},
+                          "properties": {"note": {}, "red": level, "green": level, "blue": level}},
+                         {"type": "string", "examples": ["-40 -40 -40"]}]}
     elif x.kind == "b":
         one = {"type": "string", "pattern": "^([0-9a-fA-F]{2} ?){0,%d}$" % x.size}
+    elif table == "objects" and x.name in SWITCHES:
+        one = {"type": ["number", "string", "boolean"]}
     else:
         one = {"type": ["number", "string"]}
     if x.names:
@@ -307,6 +388,8 @@ def schemas():
                                  "description": "objects/ files read first, in this order: the order the types are numbered and offered"},
                        "scripts": {"type": "array", "items": {"type": "string", "pattern": "^[^\\\\/:]+\\.lgc$"},
                                    "description": "the files of its scripts folder in the order to join them (without it: by their names)"},
+                       "everyMap": {"type": "boolean", "description": "true: its script runs on every map played while the mod is "
+                                    "on, the game's missions too (since 0.2.15-beta.5; write \"openlocoland\": \"0.2.15-beta.5\")"},
                        "categories": {"description": "kept for later: not supported yet"}}}
     return {name: json.dumps(s, indent=2, ensure_ascii=False) + "\n" for name, s in out.items()}
 

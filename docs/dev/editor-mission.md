@@ -25,7 +25,8 @@ the title on the custom maps page and the briefing's header (read-only for a cus
 map without a name: they are the map's name, which Rename changes; editable for POLIGON, the
 template and the campaign), money at the start (`SetMoney(0, MONEY)`
 of `initdefault.lgc`), the time of day at the start (`START_DAYNIGHT` 1-4: day, evening, night,
-morning; `daynight.lgc` then goes on, 5 minutes each), the weather (`RAIN_TYPE`: rain, snow, clouds,
+morning; `daynight.lgc` then goes on, 5 minutes each, or as the block's `TIME1`-`TIME4` and `TIME_CHANGE` say -
+"The length of a day"), the weather (`RAIN_TYPE`: rain, snow, clouds,
 storm clouds, meteorites - `environmenttact.lgc` makes the last three) and how often (`RAIN`: 0
 never, 1 now and then - it comes and goes, about half a minute each -, 2 all the time;
 `daynight.lgc`'s own comment has 1 and 2 the other way round, its code does this), lightning
@@ -109,8 +110,8 @@ first reads them, instead of an `#ifdef` inside the block, which a save would lo
 win and loss. Its texts had lines of 45-47 characters, which a save would have broken; they are
 broken at the sentence. A save keeps the briefing's high scores page (`hiscores.txt`, last in
 `brief.lst`, as the sandbox and the campaign have it) when the list had it and the folder has the
-page, and writes a text the language pack has a copy of (the sandbox's,
-`lang\<code>\maps\sandbox\`) into that copy - the game reads it instead of the root's, so an edit
+page, and writes a text the language pack has a copy of (SANDBOX's,
+`lang\<code>\maps\SANDBOX\`) into that copy - the game reads it instead of the root's, so an edit
 written to the root never showed.
 
 **The window's pages** (v0.2.14, the maintainer's choice of 2026-11-30, "proposal C"; `editor_mission_panel.cpp`, the
@@ -119,11 +120,18 @@ page, and a Windows dialog cannot let the map be clicked: Mission settings is no
 editor_panel.cpp's panels like the Arrivals panel - the menu device with its seven sockets (Mission settings' own lit,
 a click on it does nothing; Help opens page 9), the menu page (VID 484), the menu font. Its pages - MISSION (title,
 header, objectives, win, loss), BRIEFING, PLAYER (side, money, the arrivals or the authors' reinforcement and its train),
-ENEMY (the start trains, the factory's plan, the attackers at once), WORLD (time of day, weather, how often, lightning,
-fliers), WATER (the rising water), MUSIC and SCRIPT - are a list down the left as the palette's groups (`MissionPage...`
+ENEMY (the start trains, the factory's plan, the attackers at once), WORLD (time of day, each lasts, change of light,
+weather, how often, lightning, fliers), WATER (the rising water), MUSIC and SCRIPT - are a list down the left as the palette's groups (`MissionPage...`
 keys; the chosen one lit and underlined, Up / Down or the wheel over the list turn them), "n / N" on the strip, and the
 chosen page's rows on the right in two columns - the labels, and what each row offers in a column of its own ("The two
-columns and the parts" below) - the player's side with a square of its colour; numbers as `[-] n [+]` (Shift a big step; held 0.4 s they step every 70 ms,
+columns and the parts" below) - the player's side with a square of its colour; numbers as `[-] n [+]`: a click on - / + moves by the row's `step`, with Shift by 1 - the smallest unit, as Shift is
+the finer step in every panel (changes.md 589, the maintainer 2026-12-22; until then Shift was the big step here: MONEY
+50 / 500, WAVES 1 / 5, the water's times 5 / 30 s, while the object's, Arrivals' and factory's panels had it the other
+way) - MONEY and START MONEY 10, the water's times 1 s, WITHIN 5 px, the PvP AFTER 10 s, the rest 1; a click on n types
+it (`number_input`, the NumberInput of 479: Enter takes it as one step of the history, out of the row's range held to
+it with the message), and the PvP icons' corners open their unit's AT MOST / AFTER input instead of stepping (+1 / +30
+s, with Shift the other way, before 589). The guides
+say it in the window's part; held 0.4 s they step every 70 ms,
 the whole hold one step of the history); the title, header and the water's warning typed in the window (a click, the
 keys, Enter or a click elsewhere keeps it, Esc leaves it; not editable where they are the map's name); the four long
 texts as their first lines and EDIT..., a small Windows box over the game (`text_box`: the prototype's green colours -
@@ -251,6 +259,75 @@ placed, played (units, flags, the bar and the factory's list, the minimap, the s
 neutral under the cursor, the colours after the light changed), then switched green - red - yellow - black and
 back several times, saving twice each time - the lines once, none for green; the 20 missions pass.
 
+**The water's depth** (changes.md 71 and 441; `editor_mission.cpp`, `map_water_z` in `editor_edit.cpp`,
+`water_depth.cpp`, `game/maps/script/gametact.lgc.patch`). The missions' drowning is `gametact.lgc`'s block `#ifdef
+WATER_Z`: once a second every unit with hp (not the VIDs of `WATER_Z_ARRAY`: the original's 250 and 418, and since 452
+and 488 what else the originals place in water - the fly nest 265, the mine 86, the detonator 87 and Charybdis's eye
+256, mortars 258 and cannons 260; and every mine, a mod's too, by `IsMine`; `water_spared.h`) below `WATER_Z` takes `1 + depth / 3`, and 300 more when
+it is over 25 below. Missions 11, 16 and 17 define `WATER_Z` themselves, a few levels under their water's surface on
+purpose (l11 tiles at 60 / `WATER_Z` 50, l16 16 / 12, l17 63 / 55), so a unit in shallow water there takes nothing.
+The editor writes, when the map has still water and no rising water, `#define WATER_Z` with the level of `map_water_z`
+- the highest of its kinds' levels (light, dark and swamp water; each kind's level is its first tile's,
+`water_level_of`; not the lava) - and beside it `#define WATER_Z_LOCAL 1` (both on the list of the editor's own
+defines, so a map saved again has each once). `WATER_Z` turns the rule on and is what the pumpkins' sowing and other
+scripts read; `WATER_Z_LOCAL` makes the rule measure the depth from the water over the unit itself: `GetUnitWaterZ(i1)`
+(extern 171, `water_depth.cpp`), the level of the highest light, dark or swamp tile whose square covers the unit's
+place, and a unit no tile covers takes nothing. Without it a map with waters at 38 and 63 blew up a train in the
+shallow water at 38 at once (the depth counted from 63) and harmed a unit on dry ground lower than 63 anywhere.
+Water is water (changes.md 510; the maintainer, 2026-12-22): a 750 region's light water counts as tiles do - its
+rectangle on the map (x, y, half its width and height round it, as `World_FindRegionAt` and the editor's water model
+take it) at its own level, the higher surface where it and tiles lie over the same place - and `map_water_z` takes its
+level too, so a map whose only water is a 750 gets `WATER_Z` and the marker. The missions with a 750 (l01, l05) define
+no `WATER_Z`, so nothing changes there; until 510 a unit in a 750 never drowned on an editor map. **What a map maker
+sees:** a map saved before keeps what it did until it is saved again; once saved, a unit standing below a 750's level
+inside its rectangle drowns in play as in tile water. F (the rising water's preview key) on a map with still water and
+no rising water marks in red every unit the water will drown - below the water over its own place, not spared - and the
+status line counts them ("water's drowning (F): on - red: N units below the water over them, they drown in play",
+`each_drowning`, the same answer as `GetUnitWaterZ` through `water_surface_at`); the save's log line counts them too.
+Help page 35 says it in one sentence. Known limit: a 750's picture is tiled in whole 128 px tiles from its corner and
+can show up to one tile past its rectangle; a unit standing in that strip stands in water on the screen but does not
+drown and is not marked (the rectangle decides, as for `World_FindRegionAt`). The water's panel's TO TILES (changes.md
+546) makes such a water tiles over every square its picture shows, the strip with them, and its question counts the
+units that will drown there.
+Only the editor writes the marker: the missions, hand-written scripts (permafrost, which
+keeps l17's `WATER_Z` 55 under its tiles at 63), the rising water (`WATER_Z flood_now_z`) and every editor map saved
+before 2026-12-22 keep the whole-map rule, byte for byte the original's line (`#else`), until the map is saved again in
+the editor or run from it. The editor still writes the water's surface itself as `WATER_Z`, not some levels under it
+as the missions do. Checked in the test rig (2026-12-22): a map with light water at 84 (a train at 76 in it), swamp
+water at 110 (a train), dark water at 120 away from all units and swamp water 2 at 66 under a repair point at 70,
+saved by the editor before the change and played on both builds - every unit at 70-76 destroyed within 2 s; saved
+again after - the locomotive in the shallow water loses 3 hp (1 + 8 / 3) at each of the rule's ticks while it is in it, the train in the deep water
+is destroyed at the first second, the buildings on the dry ground at 70 and the repair point over the lower water keep
+all their hp.
+
+**Where the view starts** (2026-12-22, change 489, GitHub issue #26 point 7: "the camera starts in the corner";
+`editor_mission.cpp`, `editor_mission_panel.cpp` R_VIEW, `editor_edit.cpp` `draw_start_view`, `edit_view_middle`,
+`edit_view_to`; help page 58). The row START VIEW on the PLAYER page of Mission settings, under the money: **AS
+SAVED** (as before: nothing written, the view opens where the HEAD's camera stood at the save) or **HERE**, the
+middle of the editor's view as it is now, clamped to the map; when set, the point's numbers follow, and a click on
+them moves the view there (its middle on the point). The settings' block gets `#define START_VIEW_X <x>` /
+`#define START_VIEW_Y <y>` (map pixels, the view's middle; the test file's keys `view` 0/1, `view_x`, `view_y`) and
+`main()`'s `// <editor main>` block, in its `iff(1)`, the line `SetPosition(START_VIEW_X, START_VIEW_Y);` - the
+script's SetPosition takes the view's middle, as the missions' own calls do. So the view is there on the first frame
+of Run the level, Play, a start from the game's menu and RESTART MISSION alike, and a map's own code after the block
+still wins: POLIGON's `SetPosition(0,1536)` and the missions' own calls stand (the template has none). A match: the
+same point for both players (a camera is each machine's own; a point per army is not done). While the window is open
+(`mission_panel_shown`) a dashed frame of the view's size, with a cross at its middle and the words START VIEW, marks
+that first view on the map, and the same rectangle the editor's minimap (`START_VIEW_COLOUR`); closed, or AS SAVED,
+nothing is drawn or looked at. The change is one undo step, like every row. Checked in the test rig on the laptop
+(1024x768 English, 1920x1080 Polish): the row, the frame and the minimap's rectangle, HERE, the point's click,
+AS SAVED and its undo, the map saved with the two defines and the line, Run the level starting with the view's
+middle there (the camera `w` step: 500,300 for the point 1012,684 at 1024x768; at 1920x1080 the point 1388,840 of
+mission 3's copy gave 128,300 - the view kept inside the map), and POLIGON with a point, whose own SetPosition
+still decides (the run's camera at 0,816). In play (2026-12-22): RESTART MISSION from the Esc menu, after the view
+was scrolled away, starts at the point again (500,300); a match of two games on SANDBOX with a point (its own
+SetPosition taken out for the test), started through the menu, opened both players at the point, no desync. The
+game cannot be saved in play, so there is no load to keep a view for. A map given to the test with `--test-map`
+opens at 0,0 whatever it asks: it is the first level of the process, and the Direct3D device made in its frame 0
+puts the camera back after Level_Load and the script placed it (mission 11 there: 0,0, after a restart its own
+2048,1584) - a player's first level is the menu's scene, so only a load from a running level shows the first view.
+The menu's Play list loads it that way (`Load(map)`, as the restart) - the click itself was not tried.
+
 **Rising water** (2026-11-29, a roadmap item of 0.2.14; `editor_mission.cpp` `flood_tact`, `editor_edit.cpp`
 "the rising water", Mission settings' row RISING WATER, help page 35). Mission 15's flood is the script's, not the
 engine's: `l15.lgc` defines `FLOOD`, `FLOOD_Z1` 21, `FLOOD_Z2` 94, `FLOOD_TIME` 80, `FLOOD_NVID` 204 (light water),
@@ -331,8 +408,8 @@ track: the rail point's `semaphore` (engine.md "The rail network"). A value 4 + 
 it to that army's route search (`RailDot_CanPass`: no route over it; a goal beyond it gives the reachable point
 nearest to it, as any unreachable goal does), and a train of that army stops before a point with the value
 (`Train_Update`); the player's trains and the other armies' are not touched. The scripts set it with
-`SetSemaphore(x, y, value, army)` (0x434840): the AI's scripts hold trains with it, a mine marks its point for its
-own side (`ai_default_event.lgc`), and `l15.lgc` has, commented out, five `SetSemaphore(x, y, 5, 0)` calls for the
+`SetSemaphore(x, y, value, army)` (0x434840): the AI's scripts hold trains with it, the original's mine marked its point for
+its own side (`ai_default_event.lgc`; not since changes.md 463), and `l15.lgc` has, commented out, five `SetSemaphore(x, y, 5, 0)` calls for the
 enemy's track at the flood's start and `(x, y, 0, 0)` at its end - the authors' own plan for this. So the editor
 closes the flooded track the same way: at a save it lists the links of the network whose higher point stands at
 least `FLOOD_SHUT` (10) levels under the end level (`map_flood_gates`; a car stands at its rail's points, so a
@@ -396,7 +473,7 @@ the page TRANSPORT, help page 45; changes.md 114). Mission settings' page TRANSP
 mods.md "The second example: the gear platform"), then the player's cars of the Vehicles palette (`hold_units`) and
 the map's own if another; YES with no kind chosen takes the first; THE PLACE, a
 rail point picked on the map as the start trains' points are (PICK; YES without a place starts the pick at once),
-in screen coordinates; WITHIN 20-400 px (60; - + 10, Shift 50); LOST WITH IT YES / NO. The settings' block gets
+in screen coordinates; WITHIN 20-400 px (60; - + 5, Shift 1, typed; 10 / Shift 50 until 589); LOST WITH IT YES / NO. The settings' block gets
 `DELIVERY`, `DELIVERY_NVID` (a mod's car by its mod's name, `1300/*gear-car:platform*/` - mods.md "Maps with
 mods' objects": put right on another computer, -1 there without the mod, and the rule then rests), `DELIVERY_X`, `DELIVERY_Y`, `DELIVERY_R`, `DELIVERY_LOSE` and the variables of its
 state, main()'s block "// <editor tact>" the lines of `delivery_tact` (beside the arrivals' call and the water's;
@@ -590,7 +667,7 @@ and what stands of it (`FoesStand(PlayerArmy(0))`, the enemies' trains to arrive
 an author's own `Win()` counts as it always did (armies.md "The mission's end and the score"; changes.md 406).
 
 **Survive** (2026-12-11, the first kind of stage 2b; changes.md 279). SURVIVE in WIN WHEN is `EndRules::survive`
-minutes (0: not in the list; + ADD puts `SURVIVE_DEFAULT` 10; MINUTES - + a minute, with Shift ten, 1 to
+minutes (0: not in the list; + ADD puts `SURVIVE_DEFAULT` 10; MINUTES - + a minute (typed by a click on it; Shift ten until 589), 1 to
 `SURVIVE_MAX` 240), saved as `WIN_SURVIVE <minutes>` (a typed goal line as `GOAL_SURVIVE`); the define alone makes the
 goals' block written. Its slot follows the car's among the wins. `GoalsTact()` meets it when `GetTime()` reaches the
 minutes - `g_gameTime`, the simulation's milliseconds since the level began, which stops while the game is paused,
@@ -657,6 +734,131 @@ destroyed: `maxHp` 0). The goal line is "CAPTURE BUILDINGS k / N", given anew at
 `GOALS: buildings ...` lines in error.log say the start and each change. The page shows HOW MANY as ALL or < n >, up
 to the buildings not the player's on the map as it is in the editor, and the condition's row "ALL OF 6".
 
+**Triggers: a thing appears or goes when a train comes** (2026-12-22, the maintainer's wish for decoy tracks on his map:
+the real track broken by one missing piece hidden under a bush, which goes and the piece comes when his train enters a
+region at its start, a decoy's bush only goes; changes.md 480 and 481; `trigger_mark.cpp`, `editor_edit.cpp` the
+panels' rows, `editor_mission.cpp` `triggers_block`). The conditions the editor had: an arrival's WHEN and a factory
+plan's WHILE are the runner's `MissionIf(code, n)` - codes 1-12 of `ArrivalIf`, one table of names, `mission_conditions()`
+-, asked once a second; a placed train's STARTS (AT ONCE / AFTER n S, `Order::wait`); WIN WHEN / LOSE WHEN, the goals'
+block's slots asked every tact. All of them read only the world in the simulation. A **trigger** is one more such
+condition with a number 1..255 (the mark's 8 bits, `trigger_mark::MAX`) that, once it happens, stays happened: a
+region (any `B_REGION`) - A TRAIN OF an army
+ENTERS (one of its cars has its foot, x and y - z, inside the region's rectangle as the editor draws it) - or a money
+crate - TAKEN BY A TRAIN OF an army (the crate gone, and the last goal its weapon had while it lay there of that army:
+the engine's taker is the crate's goal, `F169_8`, read at each TriggersTact (the script's main(), the game's
+tact); a crate gone without the script ever seeing it with a goal (taken within the tact it got one) by the old test,
+the nearest engine within 90 px of where it lay, `CRATE_NEAR`; error.log says which way each crate went. Nothing in a
+fight aims at a crate - no IN A FIGHT row, `in_fights` - so a crate goes only by its taker). Two regions or crates with one number (a pasted one keeps its number; a hand-edited map) are two
+places of that trigger: either sets it off, and the script's arrays are as long as the map's list. What happens
+then is the objects': a rail, or any object that is no unit, car, region or crate, has IN PLAY: ALWAYS (as before),
+APPEARS or GOES, and WHEN: the trigger. A rail only APPEARS - one that went from under a train would be refused or
+leave the train on nothing, so a rail is never taken away in play.
+The rows, each in the panel the thing already has: the region's TRIGGER: NONE / A TRAIN ENTERS and TRAIN OF: ANYONE,
+OURS, ENEMY, NEUTRAL, PIRATES (the ARMY row's names; ANYONE: whoever's train, the mark's bit 10 - `ANYONE_BIT`, 1024 in
+its third value beside the number and the army, which an older game, reading only those, takes as the army stored with
+it; the script's `trig_army[]` -1); the crate's TRIGGER: NONE / WHEN TAKEN and TAKEN BY: the same five; the
+object's IN PLAY: ALWAYS / APPEARS / GOES and WHEN: - TRIGGER n + (the map's triggers in turn; NONE YET without one).
+Turning a region's or crate's trigger off keeps the objects' marks - such an object stays as it is in play (APPEARS:
+never comes) and the save says so. Every change is one step of the history. The held editor shows every object, and the
+number of its trigger beside a trigger's region, crate and objects.
+Kept as the targets' marks are (above): a command of the object's own stack, {ACT_TRIGGER 176, kind, trigger + army *
+256, "Trig"} - kind 1 appears, 2 goes, 3 a region's trigger, 4 a crate's -, saved and loaded with the map, going with the
+object when it is moved, in the history's state of an object; a copy does not carry it. As the level loads to be played
+LocoFix takes the marks out of the stacks (the engine would log an act it does not know), keeps the objects of each
+trigger in the world's order, and takes the APPEARS ones out of the world as the editor's delete does
+(`ACT_UNDO_REMOVE`, a rail's points and links with it: `rail_take_out`) - not drawn, not on the minimap, no rail for a
+route; the cars by them find their links again. When a trigger happens the script calls `TriggerFire(t)` (LocoFix's
+extern 181, a number the engine never had and LocoFix had not taken - 219 is the menu's LanMap): the APPEARS objects come back as the editor's undo brings them (`ACT_UNDO_INSERT`, a rail's direction set
+again, which lays its points and links them as loading does - engine.md "The rail network"), the GOES ones go the same
+way. Nothing of it asks the screen, the clock or the local player, so a network match stays the same on both machines.
+The script: a map with a trigger gets the block `// <editor triggers>` after header.lgc's line, above the arrivals'
+block: `#define TRIGGERS n`, the columns `trig_kind[]` (1 a region, 2 a crate), `trig_army[]`, `trig_x/y[]` (a region's
+middle on the screen, a crate's place), `trig_w/h[]` (half its width and height; a crate's VID in `trig_w`), `trig_u[]`
+and `trig_f[]` (a crate found by its VID within 24 px of its place at the first tact, as the targets; the engine clears a
+variable that holds a deleted unit, so "gone" is `!trig_u[i]` or another VID there), `trig_s[]` and `trig_t[]` (a
+crate seen with a goal, and that goal's army: its taker), `trig_done[]`, `TriggerDone(t)`
+and `TriggersTact()`, which the tact block calls before ArrivalsTact (after GoalsTact; a match's runner too), every tact, for each trigger
+not yet happened. The runner's `MissionIf` gets code 13,
+`IF_TRIGGER` - "trigger n has happened" - in a line marked TRIGGER, which only such a map gets, so any WHEN that takes a
+condition can wait for one: 481's STARTS of a unit's fire at a point (when the panel's TARGET: POINT is there), an
+arrival (`if=13 n=<t>` in a test file; the panel does not offer it yet). A map without a trigger gets neither block nor
+line: its script is written byte for byte as before, and an older map opens and plays as it did.
+In a match both machines run the script and the world the same (lockstep, changes.md 209): a trigger happens in the same
+step on both and TriggerFire changes the same objects in the world's order. The editor's match function (`pvp_runner`)
+calls TriggersTact before ArrivalsTact; a script with a match branch of its own (sandbox's `#ifdef PVP` in main():
+`PvpTact(); ... ArrivalsTact(); return;`, which never reaches the tact's block) gets the call right after that
+branch's `PvpTact();`, between `// <editor pvp triggers>` and its closing marker (emptied when the map has no trigger
+left). The editor's match function returns before such a branch, so no tact runs it twice. A script the editor does
+not write - one without the editor's blocks (permafrost, cliffwood) or the author's own (`// <editor off>`) - gets no
+triggers: the save says so (MsgTriggersOwnScript), and in play its APPEARS objects never come.
+**The game's levels: from a level up** (2026-12-22, GitHub #11 - the maintainer's answer: the levels exist in the menu,
+the editor should deal with them as the game's developers did; changes.md 568-570; help page 68). The level is the
+main menu's, a player's (`Players\d<n>`: 1 EASY, 2 NORMAL, 3 HARD), and `GetDifficulty()` (basefunctions.lgc) gives it
+to the scripts - 2 in a match (`#ifdef PVP`). The shared scripts read it for the player's hit points (InitDefault:
+200 / 150 / 100 %), the score's weights (menuend.lgc), the computer's attacks (trainstact.lgc: trains at once
+`FortCaptured + level / 2`, the first attack after `FIRSTATTACKTIME * (4 - level) / 2`; trainstactfunctions.lgc: an
+attack train of 1 / 2 / 3 cars after its locomotive) and the flies (fly.lgc); an editor map includes them, so it had
+all of that already. Two missions have their own: l08 makes VID 25 of army 1 at its posts `ATA_STAND1` and
+`ATA_STAND2` in main()'s `iff(1)`, one each on EASY, two on NORMAL, three on HARD; l10 one, two, three at
+`ATA_STAND0` as the level starts. Each tests `GetDifficulty()==` the three levels, but what it does only grows with
+the level - never fewer of a thing, never one only on EASY -, so the editor offers "from a level up" alone:
+- **TEST AT** (Mission settings, MISSION page; 568): PLAYER'S / EASY / NORMAL / HARD, the level Run the level plays
+  at. While the level runs inside the editor (`editor_level_running`) script_safety.cpp answers the script's `GetReg`
+  of the Players key's `d<n>` with it - the one value GetDifficulty reads -; nothing is written, nothing saved, the
+  menus and a match read the player's own.
+- **ON LEVELS** (an object's panel; 569): ALL / NORMAL+ / HARD, kept as `{ACT_TRIGGER 176, from, 0, "Levl"}` in the
+  object's stack (`trigger_mark::level`), each car its own (l08's guns are cars of one train: the engine couples each
+made on the place of the one before, so a train longer on a harder level is its cars each with a level). Offered for a car and for what a trigger's
+  GOES takes (no unit, rail, region or crate). As the level loads LocoFix takes the marks out and keeps the objects; the
+  line the editor writes into main()'s block, after InitDefault,
+  `Log("LEVEL "+itoa(GetDifficulty())+": "+itoa(TriggerFire(-GetDifficulty()))+" objects of a higher level gone ...")`,
+  takes away every one of a higher level - a car by its Delete with the script's events off (RemoveCar's,
+  `remove_car_quietly`), another as GOES does - and a trigger of its never brings it back. The extern's line (480's)
+  is written into the triggers' block, which a map with ON LEVELS and no trigger gets with that line alone.
+- **THE LEVEL IS AT LEAST** (an arrival's WHEN, a factory plan's WHILE; 570): `MissionIf(14, n)`, `GetDifficulty()>=n`,
+  n 2 or 3, in two runner lines marked LEVEL (`\x07`), which only a map that asks it gets.
+A match plays everything as NORMAL on both machines: NORMAL+ there, HARD not. The 20 missions and the shared scripts
+are not touched; a map with none of it saves byte for byte as before. An older game: one with extern 181 (480) leaves
+the marked objects on every level (its TriggerFire(-n) finds no trigger) and the engine drops the mark's act; one
+before 480 (v0.2.15-beta.4 and older) refuses the script at compile, as for triggers - played 2026-12-22 on beta.4: the
+CUSTOM MAPS start falls back to the menu, its editor opens the map without the script. Saved there in that older editor,
+the map keeps the marks and the extern's line but its `<editor main>` is written anew without the level line: the
+script then compiles, and the map is the same on every level from then on - in beta.4 (each marked car logs "176
+Action() have not this act" once at the load, all of them there and fighting, no crash) and in this version too (no
+line fires the marks). Saving it again in this version writes the line back. Not done: a placed train's STARTS by the level (its train
+is ON LEVELS), the balance numbers per level (the game's own reach an editor map), a non-car unit or a rail ON LEVELS.
+
+**An older game** (v0.2.15-beta.4 and before) has no extern 181: script_bounds refuses `TriggerFire` at compile
+("Invalid extern TriggerFire 181 with 1 parameters: no function of the game", error.log). Its editor opens the map
+without the script and says so ("The map's script does not compile - the map is open without it"); its CUSTOM MAPS page
+does not load the map and says why (CustomMapScriptError), and a map started straight away falls back to the menu - no
+crash, nothing played wrong. Saving the map in the older editor keeps the block, so it stays so. A map maker who wants a
+map for older versions takes its triggers away (TRIGGER: NONE in each region and crate) and saves in this version: the
+block is then empty, and the objects' marks are acts the older game does not have, which its engine logs as it does a
+car's life mark (above) - read from the code, not played in an older game.
+Once the real track is there it is a rail like any other, and the enemy's AI may route over it (the maintainer's
+decision, 2026-12-22: wanted, not a gap to close).
+Measured in the rig (2026-12-22, the sandbox's track with the rail at 1810,575 marked APPEARS under a bush that GOES):
+in play the rail's two points are gone and its neighbours' links to them with them (4 points with 2+2 links in the
+editor, 2 with 1 each after the load); TriggerFire brings back the 4 points with the same links as in the editor. An
+enemy train sent past the gap (an arrival driving to 1810,400) stopped at its end; with the trigger in its way (a
+region of its army) the rail came at 32 s and it drove through to its point. The arrival waiting for `if=13 n=3` (the
+crate) came when the crate was taken. A map without triggers saved by the build before and after: its script the same
+byte for byte.
+
+**The length of a day** (565, the maintainer's word of 2026-12-22 after 561; `editor_mission.cpp` `read_mission` /
+`settings_block` / `apply_fields`, `editor_mission_panel.cpp` the page WORLD, help page 70). Two rows under TIME OF DAY:
+EACH LASTS (m:ss, - + 30 s, with Shift 1 s as every row since 589, 1:00 to 60:00) sets `daynight.lgc`'s `TIME1`-`TIME4` (ms: day, evening,
+night, morning) all four, and CHANGE OF LIGHT (5 s, with Shift 1 s, 0:05 to 1:00; both typed by a click on the value, m:ss or seconds - NumberInput's `time` - and held to their range with the status line's message) its `TIME_CHANGE`, the light's fade at the
+start of each part - which the part's length counts in, so once either is changed the fade is cut to half the shortest
+part. They are written into the settings block, before `header.lgc` as `daynight.lgc`'s `#ifndef` needs (561), only
+when not the game's 300000 / 30000: a map that keeps them has no line, and its save is the same byte for byte. A block
+whose four parts differ (written by hand) shows them as "5:00/2:00/5:00/2:00" and keeps them until EACH LASTS is
+changed; a value that is not a number shows "?" and is kept the same way. Set in the script's own code instead, out of the block (an author's #define TIME1 above it or before
+header.lgc), the rows show those values, a change is refused ("The day's length is set in the map's own script code")
+and the block writes no line of them - it would be a second #define. The test file's (M) names: `day_part`,
+`day_fade` (seconds). An older game ignores the lines (its `daynight.lgc` has no `#ifndef`) and plays 5 minutes.
+
 **Pumpkins** (2026-12-03, the maintainer's wish of that day; `editor_mission.cpp` `read_mission` / `settings_block`,
 `editor_mission_panel.cpp` the page WORLD, `game/editor/palette.tsv`, help page 46; changes.md 148). The plants of
 missions 4, 10 and 11 that fly up, burst and grow again elsewhere are the game's own mechanism, and the editor only
@@ -685,7 +887,7 @@ name nor its number was found by the palette's search (P545 of the test steps co
 UNITS, CREATURES have Pumpkin (`Obj545`, the name the game's own Shift+B list gives it: Тыква, Pumpkin, Dynia; the
 other packs Kürbis, Dýně, Tök), its icon the grown frame 29 (`patch_data.py` `PALETTE_ICON_FRAME`; frame 0, the bud,
 would be a dot), and Mission settings' page WORLD has PUMPKINS
-YES / NO and AT MOST 1-999 (- + 1, Shift 10; dim while NO). Off unless the author turns them on (the maintainer's
+YES / NO and AT MOST 1-999 (- + 1, typed; Shift 10 until 589; dim while NO). Off unless the author turns them on (the maintainer's
 word of 2026-12-03, as the fliers start at none): the block always gets `#define TYKVA_COUNT n` - NO writes 0 (a burst
 then sows nothing, so the pumpkins fly once and are gone - the define can do no other "no"), YES the limit chosen, 20
 at first as the game's; the template's script (`game/maps.new/template`, `map_tool.py new --script`) has the 0 line,
@@ -739,15 +941,29 @@ map "Vulcanic Uprising": before v0.2.12 the order of laying the track chose the 
   (`building_dot`: its leg's point within 40 px) anywhere on its way - drawn by hand or with an end
   moved; on a line through several buildings the first met from its begin. A building has one line: its
   rule line first, else the first line through it in the editor's order (which a save keeps). A line of
-  two buildings' rule (one standing on the other's place) is neither's, as before. A line through a
+  two buildings' rule (one standing on the other's place) is the first's by place (x, then y, then the
+  objects' order; 647 - until then it was neither's, and the one dropped there got a second red light on the
+  first one's); the other gets no line and no lights of its own there. A line through a
   building is the building's even when a post stands at its end as if it owned it (`owns`): a factory's
   exit with its red light at the end has that shape - POLIGON's own line, and every exit whose end was
   dragged with its light - so the building comes first, as for a rule line, and that post has no line of
-  its own. The 2026-11-14 rule holds: a building's move, turn or deletion takes only its rule
-  line and the lights of it - a line drawn or changed by the map maker is never erased by a building, its
-  lights stay with it -, and a building moved or placed where a line runs through it keeps that line
-  (`MsgBuildingLineThrough`) instead of getting a second one. Turning a repair point round (R) turns only
-  its rule line; a line through it is turned with the line's own R.
+  its own. A building's turn or deletion takes only its rule line and the lights of it - a line drawn or
+  changed by the map maker is not erased by them, its lights stay with it -, and a building moved or placed
+  where a line runs through it keeps that line (`MsgBuildingLineThrough`) instead of getting a second one. A
+  move takes its rule line with its lights, and (647, since 2026-12-23) also its own line through it when,
+  after the move, that line runs through it no more and is no other building's: the line and its lights
+  (the posts `post_owners` gives that line) go in the move's step of the history, the building gets the
+  editor's line at its new place, and the status line says so (`MsgBuildingLineLeft`). Before, such a line
+  stayed with its two lights on the track the building had left - the maintainer's "the lights duplicate
+  when moved along the tracks, or come off": on a map whose lines are not the editor's rule lines (a map
+  from an older editor - the sandbox's repair point has a 350 px line -, a line drawn by hand or with an end
+  dragged; l05 opened in the editor: its repair point at 1741,390 and both factories) every move away left a
+  second set behind. A short move along
+  the line, which still runs through the building, keeps the line and its lights where they are. A block
+  moved, turned or mirrored with its rails (`change_selection`) takes a building's line with it only when
+  the block's rails hold both its ends; else (647) that line - rule or through - goes with its lights in the
+  block's step and the building gets the editor's line at its new place (`lines_left_by_block`). Turning a
+  repair point round (R) turns only its rule line; a line through it is turned with the line's own R.
 - *BUILDING'S: YES / NO.* The line's panel (the right button on it) has the row when the line runs through
   a building or was set to no building's; B on a selected line switches it. NO keeps the line from every
   building: in the editor it is the map maker's (no building's move takes it), in play no factory's exit
@@ -878,7 +1094,13 @@ In the script (`editor_mission.cpp`, "arrivals", has the details): `#define ARRI
 its own cars as `int this_trainNN[]={...,0}` - the authors' way of redefining a template, with a type
 no template has (ones digit 4, 6, 7 or 8; the tens digit the kind the AI treats it as: 1x mortars, 2x
 rockets, 3x airships, 5x flame, 6x landing, 7x the super weapons, 0x the rest; a template's cars as
-they are keep its ATT_ type) -, the posts and patrols (`ATA_STANDn_X/Y`, `ATA_PATROLn_*`, numbered
+they are keep its ATT_ type; never 4x, the AI's helpers, and never 81-84, 86-88, 91-94 or 96-98, kept
+for the maps' authors - 580, `train_types.h`: 28 types in all, the next tens' after a kind's four;
+given anew at every save; a number the script declares itself outside the block, `author_types` - not
+one the game declares or a template's, so the sandbox's own cars of 0, 1, 10, 11 stay as they were - is
+never given, and a train of the same cars as such a list gets its number with no list written; when
+none of the 28 is left the save writes no script and names the trains, and Check the track names a
+number the script declares twice or an own list of a number the editor gives) -, the posts and patrols (`ATA_STANDn_X/Y`, `ATA_PATROLn_*`, numbered
 after the start trains' and the queue's) before `TrainsTactDeclares.lgc`, the columns
 `arrival_army[]` ... `arrival_last[]` (each with a 0 after the last arrival) after it. The runner is
 the block `// <editor arrivals>` after `header.lgc` - the same text in every map (`ARRIVALS_RUNNER` of
@@ -1264,7 +1486,8 @@ once a second, takes the nearest hostile train within the radius of it (`OrderFo
 `FindNearestSprite` of class ENGINE with that army's `GETSPRITE_ARMYn`, the nearest by `SizeTo`) with
 ACT_ATTACK (`OrderArea`, state 5); back to the post with ACT_MOVE when the target is gone or - RETURNS, the
 default - when the target is 1.5 radii from the post or the train 2 radii; with CHASES only when the target
-is gone. The panel's AREA row: - n PX + (50 ... 2000, steps of 50) and RETURNS / CHASES; the selected
+is gone. The panel's AREA row: - n PX + (50 ... 2000, steps of 50, with Shift 10: `order_radius_step`, changes.md 430) and
+RETURNS / CHASES; the selected
 train's area is a ring of dots in its army's colour round the post (a GUARD of the others' too, 150 px).
 Hostile follows the FACTIONS rules (`OrderHostile`, `OrderPeaceful`): ours and the enemy fight each other, a
 peaceful army (the neutrals by default) attacks nobody first and is attacked first only by an army against
@@ -1324,7 +1547,198 @@ before (807 - 1422); RETURNS left it at 18 s, stood at 1175,1375 firing, took th
 gun car again at 69 s, and at 105 s, the enemy gone, drove back towards the route's near end (1294 at 108 s); CHASES
 left it at 18 s, crossed to the enemy's track at 69 s and followed it east to 1573,1325 until its own first car, the
 one that holds the order, was destroyed at 105 s ("patrol: the train is lost"; the rest of the train then stands, as
-with AREA). The patrols of the arrivals (`arrival_task` -3) have no AT AN ENEMY yet.
+with AREA). The patrols of the arrivals (`arrival_task` -3) have no AT AN ENEMY yet. The distance's - + go by 50 px, with
+Shift by 10 (`order_radius_step`, as AREA's).
+
+**A train's route and plan - the design** (2026-12-22, GitHub issue #13: "an exact planned route for a train? AI can
+choose routes that cause clashes between trains" and "an action plan for a train: 1) drive to a place, 2) guard the
+place, 3) delay, 4) attack"; changes.md 493 the route - built 2026-12-22 as below, except that a copied train does not
+take its route along -, 494 the plan - not built yet: this paragraph is the design its build follows). Both are for the trains of the map with an order of the editor, in a map that runs arrivals (the
+runner's `OrdersTact`); a map without the runner offers neither (CONVERT first, as for every order but the patrol).
+The engine's route search (`RailDot_CanPass`, `Train_Update`) is not changed: the runner gives the train one goal
+after another, and the engine finds the way to each, as it does for any order. The enemy AI's own trains (the
+`ai_trains[]` of `trainstact.lgc`: start trains, the factory's queue, arrivals given to the AI) are no objects of the
+map and get neither. **Byte for byte**: what is new is written only for an order that has way points or more than one
+step - its own columns and the runner's lines marked WAY and PLAN (`arrivals_runner`, as FIGHT and CARGO are) - so a
+map without them saves the same script as before, and a train of one step is today's train in the script and in play.
+
+*The route (493).* DRIVE TO... and PATROL... get a row ROUTE: DIRECT / VIA n [+ POINTS...] [REMOVE LAST] [CLEAR]. + POINTS
+takes clicks on the track as the order's PICK does (the rail point nearest the cursor, cyan), each one appended, until
+Esc, the right button or a click on the order's own point ends it; at most 8 a step (`ROUTE_POINTS`; at the limit the
+pick ends and the status line says `MsgRouteFull`). The train drives through them in order, then to the order's point;
+a patrol runs start - 1 - ... - n - point and back the same way. The map shows the selected train's route as the
+order's line is shown today, joined through its points, each with its number. The editor walks each leg with
+`reachable` as it does the order's point and names the first leg that cannot be done in the ROUTE row's tip ("point
+2 cannot be reached from point 1: the one-way line ... is in the way"). In the script (only with points): `WAYS n`,
+`way_x/y/z[]`, `order_way[]` (the first point + 1, 0 none), `order_ways[]` (how many) and the runner's state
+`order_leg[]`, `order_still[]`. The runner (WAY lines) gives ACT_MOVE to the leg's point and, at every call of
+`ArrivalsTact` (as `PiecesTact`, not only once a second, so a train does not stop at each point), gives the next leg
+as soon as the engine has ended the leg's move (its command no longer COM_ENGINE_MOVE) with a car of the train within
+`WAY_NEAR` (200 px) of the point. Measured in the rig (2026-12-22, a mortar train at 64 px/s, proof
+`train-plan-proof\493-speed`): a new ACT_MOVE to a moving train keeps its speed; the engine ends the move and brakes
+about 160 px before the goal (the train stands about 110 px short of it, measured at the car the order found), so a next
+leg given within a frame of that end keeps the speed (one sample at 60 px/s), one given a second late finds the train
+almost standing (12 px/s) and costs 1.5 s to speed up again - hence every call, not once a second, and the end of the
+move, not a distance of 40 px, which comes when it is already braking. So a way point counts as passed when the train's
+front is still about 70 px short of it (rig, 2026-12-22: a 3-car train's next leg at 1165 for a point at 1000, its
+front 96 px ahead): a point meant to take the train through a switch goes a car's length or more past the switch. A
+patrol's two ends are not passed but turned at: there the next leg waits until the train stands (the first rig run
+turned 150 px short of each end). A patrol with points is driven by the runner leg by
+leg instead of `PatrolEngine`. The enemy's patrol with points is the runner's, not its AI's (as with AT AN ENEMY set);
+its ATTACK and GUARD are the AI's and offer no route (the AI chooses its way; the tip says so). AT AN ENEMY RETURNS
+or CHASES with points: back on the route at the leg it left. **A point not reached**: the engine stops a train short of
+a goal it cannot reach - the nearest point it can reach, as for any order: a cut track, a one-way line, a semaphore
+closed for its army (a flood, its own side's mine), a train standing in the way - or, the move given again, it shuttles
+there (the rig, a track island: for 70 s and more). The runner counts progress: the closest the train has been to its
+leg's point (`order_best`) not bettered by 16 px for 30 s (`WAY_GIVE_UP`) leaves that way point out for the next,
+logging `ORDER n route: leg k to x,y not reached - no nearer than d px for 30 s, at x,y - on to the next`; standing
+with the engine's move ended, it gets the ACT_MOVE again every 5 s (`WAY_RETRY`). Waiting - speed 0 with the move
+still on (a red light, a train ahead) - starts the count again: a held train never skips its point (rig 2026-12-22,
+`r493j-drive\red`: the bottom line's link closed for army 0 by `SetSemaphore(x, y, 4, 0)` for 45 s - the train stood
+before it 40 s with the move on, no "not reached", and passed its point 4 s after the link opened). The order's own
+point is never left out: a drive's route ends there, short of it, as today.
+A train that drives onto an enemy's mine is the engine's (it is hit, as any train); one destroyed is lost as today.
+Two trains of the map routed against each other on one track can still stand nose to nose - each leaves out its point
+after 30 s, then the engine decides; keeping them apart is what the points are for.
+In the editor: each point clicked, REMOVE LAST and CLEAR is one step of the history ("route"; Ctrl+Z / Ctrl+Y, rig
+2026-12-22). A pick's end (`end_train_pick`) sets `g_order_task` back to none with `g_patrol_train`, so no later click
+is taken as a route point (the three places that start a pick - + POINTS, TARGET's PICK, the ORDERS row's - each set
+the task first). A copy leaves the route out (`clip_of` clears `State::way`): its points are the copied place's, so a
+pasted train keeps its order (its point moved with the paste or dropped, as before) and has no route, on this map or
+another. Check the track (`check_track_start`) logs every bad route; on screen the first one is said by the box A ROUTE
+CANNOT BE DRIVEN when nothing else is wrong, by the status line beside THE EXIT IS CLOSED's box, and inside the start
+message (`MsgCheckStartRoute`) when there are places to look at (the status line shows the last message only; rig
+screenshots 2026-12-22, `train-plan-proof\493\r493-screens`). **An older editor** (v0.2.15-beta.4 and before) saving a
+map with a route writes its own runner and columns: the route is lost and the train drives straight to its point, the
+script compiles (played 2026-12-22, `r493-oldsave`); the line `#define WAYS n` it keeps as the author's is dropped
+again by this editor (`WAYS` is on `OWN`; before, a second save of a route map had the line twice). The ROUTE row's tip
+says so, as ON LEVELS' does.
+
+*The plan (494).* A train's order becomes a list of steps; the first step is today's order (ORDERS, FIGHTS, AREA, AT
+AN ENEMY, TARGET and ROUTE rows), written in today's `order_*[]` columns, so a game or an editor that knows no plan
+still runs it. A step is any of the existing kinds - DRIVE TO, PATROL, ATTACK (the hunt; the enemy's AI attack),
+GUARD, AREA, TARGET - or WAIT n S (the train stands: ACT_STOP; its guns fire as IT FIRES says). Each step ends: a
+drive when the train has ended its route at its point (`WayNext`: `order_leg` 0) or, without a route, stands within
+`WAY_NEAR` of it with the engine's move ended, or gives up by the route's rule (`WayCheck`: 30 s without 16 px of
+progress, waiting at a red light or behind a train starts the count again - one rule for both, 2026-12-22); a target
+when it is gone; WAIT after its time; the lasting kinds (patrol, attack, guard, area) after NEXT AFTER n s, or never
+(WHEN DONE - for them: never). The end of the list: STOP (the train stands; an enemy's train leaves the AI), REPEAT
+FROM STEP 1 (STARTS AFTER is not counted again), KEEP THE LAST (the last step goes on, its NEXT AFTER not counted -
+the default, which is today's train). STARTS AFTER n S stays the whole plan's start. The runner (PLAN lines) keeps
+`order_cur[]` (the step) and `order_since[]` (when it began: the second at which StepTact gave it, 637); when a step
+ends it copies the next step's columns into the order's `order_task/to/tvid/radius/chase/type[]`, clears `order_home`
+and `order_target` and sets `order_state` 1, so `OrderTry`, `OrderArea`, `OrderTarget` and `OrderPatrol` run it
+unchanged. An enemy's step of its AI (ATTACK, GUARD; a PATROL without route or AT AN ENEMY only as step 1 - a later
+PATROL step is the runner's RETURNS, chase 2) puts the train in an AI slot as today (`find_num`; with none free it
+tries again every second, logged once - "no free AI slot" - and its NEXT AFTER counts from that first try, 637); when
+the step ends the runner takes the slot back as `MissionDrop` frees it. A plan's train writes at most 200 lines into
+the game's log (`PlanSay`, `PLAN_SAID`; the log is `logs\error<date>.log` in every game), then one line that says so
+- its route's, steps', targets' and fire lines alike (a fire line asks `PlanSay` on a map without a plan too: there
+it is a line marked FIRES_NOPLAN that writes every line); an order without a plan is not counted (637). In the script
+(only on a map with an order of two steps or more; the runner's lines marked PLAN `\x0F` / NOPLAN `\x10`): `STEPS n`,
+`step_task/to_x/to_y/to_z/tvid/radius/chase/type/for/if/if_n/way/ways[]` (every step of such an order, the first one
+too, an order's steps together; a step's way points in the routes' `way_x/y/z[]` from `step_way` - 1, `step_ways` of
+them), `order_step[]` (its first step + 1, 0 none), `order_steps[]`, `order_end[]` (the plan's end: 0 KEEP THE LAST,
+1 STOP, 2 REPEAT), `order_cur[]`, `order_since[]`. WAIT is task -12 in the script (registered 2026-12-22; -10 and -11
+are 498's). `step_if`, `step_if_n` are the hook for WAIT UNTIL: a step that waits for `MissionIf(if, n)` - the
+arrivals' conditions list; with the triggers' code 13 (`IF_TRIGGER`, branch of 480-481) "a train enters a region" or
+"a crate is taken" -; 494 writes them 0 and offers WAIT n S only, the condition comes as a choice of the WAIT step
+once the triggers are in.
+
+Not built in 494: FIRES AT A POINT (498) as a step - `step_task` takes -10 / -11 and the runner's copy carries them,
+but the panel does not offer it in a step (control, 2026-12-22); WAIT UNTIL (the `step_if` hook, written 0).
+
+*What interrupts a plan* - each rule is the one the game has for a single order:
+- another army takes the train (capture, coupling): `OrderKept` drops the order for good (state 6) - the whole plan.
+- the player gives the train an order in play (a train of ours; in a match either player's own): the plan is dropped
+  for good, as an arrival's fight is ("The player's order wins": `OrderPlayer`, a line of every map with orders and
+  older than the plan, through `PlayerOrder`, function 180) - a single order is dropped the same way.
+- the train is lost and REBUILT WHEN LOST: the new train starts the plan from step 1, without STARTS AFTER
+  (`PlanReorder` resets `order_cur` with `order_wait`); for an enemy's plan whose first step is its AI's, the new
+  train is taken out of the AI's slot first (`PlanReorder` today leaves an AI task to the AI).
+- repair: a train with an editor order is not sent to a repair point today, and the plan does not change that (the
+  enemy's repair rules of task 469 are the AI's, for `ai_trains[]`). The hook, if a later rule sends such a train for
+  repair: `order_pause[i]` - while it is set `OrdersTact` leaves the order alone; cleared, the step it was in begins
+  again (`order_state` 1; a route from the leg it was on).
+- an arrival's THEN and the factory's plan entries keep one task; a plan for them would use the same columns with
+  the arrival's number - not in 494.
+- RESTART MISSION loads the level and its script again: every plan from step 1. The game has no save in play (the
+  engine keeps no save of its whole state, determinism-rules.md), so there is nothing to resume.
+- a network match: the runner uses the game's time and the world's state alone, `t` and the per-call route check
+  run at the same step on both machines (lockstep-design.md section 4), and `PlayerOrder` is marked in `mp_step` -
+  both sides get the same steps at the same step. RESTART MISSION is off in a match.
+
+*The panel.* The train's object panel keeps its rows; the order rows (ORDERS ... TARGET, ROUTE) are those of the step
+chosen. One row more: PLAN: STEP [<] 2 / 3 [>] [+ STEP] [REMOVE] - with one step only [+ STEP] (+ STEP adds one after
+the chosen step, a WAIT of 10 s, and chooses it; REMOVE not on the only step). With two steps or more two rows more:
+NEXT AFTER: WHEN DONE (NEVER for the lasting kinds) / - AFTER n S + (the chosen step's) and AT THE END: STOP / REPEAT
+/ KEEP THE LAST. WAIT is a choice of ORDERS from step 2 on, with a row of its own, WAIT: - n S +. So a train of 1
+step has one row more than today (and ROUTE under a drive or patrol), a train of 3 or of 10 steps three more - the
+same for 3 and 10; the list itself is the PLAN row's tip ("Plan: 1 DRIVE TO 1200,400; 2 GUARD 1200,400; 3 WAIT 20 S;
+4 ATTACK; the last goes on. ..."), and on the map the selected train's steps' points are named "step 2", "step 3" ... At 1024x768 a
+car's panel has about 15 rows and `context_shape` closes the rows up to fit (down to 19 px); 18 rows are to be
+checked with `panel_rows_check.py` in all six packs at 1024x768 and at the interface x2. At most 10 steps a train
+(`PLAN_STEPS`; + STEP is not shown then). The number field of task 479 types into NEXT AFTER's and WAIT's seconds (as
+into STARTS), and into AREA's and AT AN ENEMY's px as today; points are only clicked. Every change is one step of the
+history (the plan is in the object's editor state with the order, `State`); copy and paste drop the plan: a pasted
+train has its order, step 1, only (`clip_of`). Test file: `order:` takes `via=x:y:z/x:y:z`, and `step:` / `plan_end:`
+lines add steps and the end to the train of the `order:` line before them.
+
+*Size.* For 50 trains of 4 steps, 2 of them with 4 way points: 200 steps of 14 columns (about 14 KB of text), 400
+way points (about 6 KB) and the WAY and PLAN lines of the runner (about 8 KB) - the bytecode is to be measured in the
+first build against the compile's 1 MB (the largest real map so far about 147 KB). An older game (v0.2.15-beta.4) plays
+such a map whole: the plan is script, its only function of LocoFix is `PlayerOrder` (180), which beta.3 has. An older
+editor keeps the first step of every order and the defines as the author's own, and drops the plan's and the route's
+columns at its save - the trains then do their first step without a route (the rig, 494: so they do).
+
+*Order of work.* First 493 alone (the route: rows, pick, drawing, `reachable` per leg, columns, WAY lines, help page
+60, changes 493) - self-contained and smaller; then 494 on it (the drive's end the plan needs is the route's
+standing-short test; help page 61, changes 494). Each with texts in six packs, the guides, and the proof in the test rig: the rows clicked as a
+map maker clicks them, each interruption above in play, a map without them saved byte for byte, a match of two games
+on a map with a plan, two runs logging the same steps at the same seconds.
+
+**Fires at a point** (task 498, 2026-12-22; the maintainer: the order a tester found works, `ACT_COOR_ATTACK`, offered
+to map makers; changes.md 447 measured it). A train's panel (a map that runs arrivals) has FIGHTS: ... AT A POINT... -
+the next click takes the point of the ground the cursor shows (`map_point`, as AREA's, anywhere on the map), which
+replaces the train's other order (`TASK_POINT`). What the engine does with one order (447, measured): given to the
+locomotive, every gun of the train that reaches the point fires one shell and the order is over; out of every gun's
+range the train drives along its track until one reaches it, fires once and stops; given to a gun (a car's
+`ACT_GET_LINK`), only that gun fires and nothing moves - out of its range it drops the order. Mortar, cannon and rocket
+car alike, the computer's army too, while driving too; a gun busy with an enemy fires at the point and takes the enemy
+up again. So the order's rows are about repeating it and about range:
+- SALVOS: - EVERY n S + (1 ... 600 s, by 10, with Shift by 1, as STARTS; 10 at first) and TIMES: WITHOUT END (0, the
+  first) / - k TIMES + (up to 99) - the runner gives the order again every n s, k times or for as long as the order
+  stands (two rows: one row of two - + pairs could not be told apart, by the test steps' `T` either);
+- OUT OF RANGE: DRIVES INTO RANGE (the locomotive gets the order: the player's own forced attack) / STAYS (each gun car's
+  gun gets it: a gun out of range does nothing, the train never moves);
+- STARTS: AT ONCE / AFTER n S, as every order (`order_wait`).
+The map shows the selected train's point as the other orders' points are shown (a square, the word "fires", a line of
+dots from its first car), and, when no gun of the train reaches the point from where it stands, a ring of the longest
+range of its guns round that gun (`point_reach`: `battleRange` of each gun's weapon, the distance on the map) - STAYS
+then fires never, DRIVES drives; the click's message says so too (no gun at all: it fires at nothing). Help page 62.
+In the script: `order_task` -10 (DRIVES INTO RANGE) or -11 (STAYS); `order_to_x/y/z` the point as the screen shows it
+(x, y - z, z the ground's height there: the runner gives `ACT_COOR_ATTACK, order_to_x, order_to_y`, and since 448 the
+shell lands on that ground on hills too); `order_radius` the seconds between salvos, `order_chase` the times (0 without
+end) - the columns every order has, so a step of a train's plan (494) carries them without new columns. The runner:
+`OrderTry` (after STARTS and the pushing line, as every order) sets `order_state` 10, and `OrderShoot(i,t)` once a
+second gives the salvo when `t` reaches `order_home_x[i]` (its next second; 0 at the start, the column the save writes
+as zeros) and counts it in `order_target[i]`; after the last one `order_state` 2 (done: the train stands, a plan's
+step ends). `OrderSalvo(u,stay,x,y)`: DRIVES - to the train's locomotive (VID 5 or 10, else its first car without a
+gun, else its first car - never the repair car 85 nor the brander 97, which would lay a mine or ram there); STAYS - to
+each car's gun; a unit that is no train (a gun standing alone) gets it itself. A train built again (REBUILT WHEN LOST,
+`PlanReorder`) starts its salvos anew. A train
+lost or taken by another army ends the order as every order (`OrderKept`). The log: `ORDER n fires at x,y: salvo k at
+t s, ammo a`. The runner's new lines are marked FIRES (one old line NOFIRES, `arrivals_runner`): only a map with a
+train firing at a point gets them, so every other map is written byte for byte as before; an older game reading a map
+with one runs that map's own script, so the order works there too. Deterministic in a match: the runner reads only the
+world, once a second of the game's clock.
+**For the triggers (481, `editor-triggers`):** a trigger that starts the fire is a STARTS condition: in `OrderTry` the
+line `if( t<order_wait[i] ) return 0;` is where a condition `MissionIf(order_if[i], order_if_n[i])` (code 13, the
+trigger) goes - for every kind of order at once, this one too. **For the plan (494, `train-plan`):** the step kind
+FIRES AT A POINT is `step_task` -10 / -11 with `step_to_x/y/z`, `step_radius` (every n s), `step_chase` (k times);
+the step ends when `order_state` is 2 after its k salvos; with WITHOUT END it is a lasting kind (NEXT AFTER m:ss).
+A gun building (a fort's gun, a gun standing alone) has no order of the map yet - the orders are kept with a train's
+first car (`g_patrols`, `edit_train_patrols`); the runner already takes such a unit (above), the panel does not.
 
 **A captured train loses its order** (2026-11-21, the maintainer's report: trains that had a guard or patrol
 order in the editor kept it after the player captured them). How the player takes an enemy train is the
@@ -1442,6 +1856,170 @@ goal (command 28, its hp falling) in both fight modes - the old build moved ther
 towers and the neutrals' repair point (capture, 15) as before, and the same map without FACTIONS as before.
 Mission 17's crates: the same cursor (2), click (a move) and minimap dots in both builds.
 
+**View walls** (GitHub issue #14 point 2, a map maker's request, and the maintainer's decision of 2026-12-22: useful,
+and clearly marked in the editor; built the same day, `view_walls.cpp`, `view_walls.h`, the editor's tool in
+`editor_edit.cpp` "view walls", changes.md 500; its name from the maintainer: "ściana blokowania ostrzału / widoku",
+in English "Wall blocking fire / view"). An invisible line a map's author draws so that units on one side do not see -
+and so do not pick, fire at or drive to fire at - units on the other. *What the engine had*: no line of sight at all.
+Every unit that fires on its own takes its target in `Object_FindTarget` (0x449ea0; called by Unit_Action four times,
+Engine_UpdateAttack, Creature_Action, Avia_Wander, Avia_AttackGoal, Balloon_AttackGoal): the unit list of
+`g_objectMap`, the weapon's `kind` as the mask of target types (`U_UNIT` 4, `U_AVIA` 8), the army test (`factions.cpp`,
+0x449f7b), the octagonal distance against `detectRange` and `deadZone`, the weapon flag 2's 0x20 turn limit, then
+`Object_CanSee(target)` (0x44b4a0) - a stub, `mov eax,1; ret 4`, the original's own unfinished place for this test -,
+`Object_IsBetterTarget` and the spared trains (`unit_commander.cpp`, 0x44a120). A flying seeker without a goal
+(`spriteType` 8, +0x6c clear) skips CanSee and the comparison. Firing is `Object_UpdateAttack` (0x44b4f0): turn, then
+distance against `battleRange`; results 1 / 2 are "out of range" (a standing unit drops the goal and searches again, a
+moving one goes nearer). A train's guns are kept in line with the train's order by Engine_UpdateAttack; a train
+ordered to attack drives to "shooting distance" (`RailMap_BeginSearch`, `Train_GetAttackRange`; in `RailDot_Search`,
+for COM_ENGINE_ATTACK / ONEATTACK, a rail point whose octagonal distance to the goal is within it and better than the
+best so far is recorded by `RailSearch_Found`, 0x432e2a ... 0x432eb0; with none the route ends at the point nearest
+the goal) and stops when `Train_GetGoalRangeState` (0x40b2c0) says 1 (Train_Update asks it at a point and at the
+route's end, and for a standing train one frame in five: not 1 sets it moving again). The scripts know everything: the
+AI (`trainstact.lgc`, `ai_*.lgc`) and the editor's runner choose with `FirstUnit` / `FindNearestSprite` over the whole
+map or a radius and give `ACT_ATTACK` or `ACT_COOR_ATTACK`; `CanAttackEngine` (254) is a stub nobody calls. Nothing
+stopped a shot or a target choice - shells fly and fall by gravity (`Cannon_Move`, `Cannon_Action`: path blocks and
+the ground), buildings and relief stop no aim; the only "seeing" LocoFix had is the grudge's "within detectRange"
+(`factions.cpp` `note_hit`). The game has no fog of war (a region's fog is a picture), so a wall hides nothing on the
+player's screen and on the minimap; it changes only what units do. Of three ways - a wall as a polyline tested against
+the sight line; an invisible placed object with a footprint (a new type in the map's objects, which an older version
+keeps as an unknown object, many of them for a long line); a region kind "no firing across" (axis-aligned rectangles
+saved in the map, a kind an older version does not know) - the first is built.
+
+*Where the engine asks* (each site's bytes checked before it is written, "skipped view walls: unexpected bytes"
+otherwise): `Object_CanSee` itself, so every target search of the engine obeys; the shot in `Object_UpdateAttack`
+(0x44b792, after the range test: a goal not seen takes the engine's own "out of range" exit, 0x44b77b - so an order or
+a script's `ACT_ATTACK` does not fire through either); `Train_GetGoalRangeState` (a goal in range but not seen from the
+train's attacking car, else its first car, is not "in range"); the route search, twice: at 0x432e2a a point within
+shooting distance ends the route only when the goal is seen from it, else the search goes on as for a point out of
+range; and `RailMap_BeginSearch` (0x435180, hooked at its entry) gets a goal point of its own for an attack. A train
+with an attacking car has no shooting distance to speak of (`Train_GetAttackRange` is 0 then, the distance 20), and an
+attack's search has no goal point (`Train_Update` passes the engine's goalDot, 0), so its route ends at the rail point
+nearest to the goal and the train stops on the way where the range test says 1. Behind a wall that point does not see
+the goal: the first build's train (the test rig, case E below) drove there, could not fire, set off again and shuttled
+back and forth. Now the train does one of two things, decided when the rail point nearest to the goal does not see
+it: (1) a rail point sees the goal from the whole stretch of track within the train's length of it (its first car to
+its last, octagonal, + 16; places every 8 px along the links, through the rail points beyond - the points of a straight
+track lie too far apart to say it) and has the goal within the attacking car's reach (its gun's battleRange, as
+Train_GetAttackRange reads it, or a mod's extra guns' longest - `car_guns_reach`: nextGun guns with shells in the
+car's store, freeShots ones with none -, whichever is longer; a train with no attacking car: the longest reach of its
+cars that can fire) less the
+farthest that car stands from the train's front, either end leading (rounded up to 16 px: wherever the front stops
+on the point, that car reaches the goal - a long train with its gun car last gets a nearer point): the nearest
+such point (octagonal distance) is the search's goal point, the train drives there and stops on the way where its
+attacking car sees and reaches the goal; (2) there is no such point - points see the goal but none within reach, or
+none sees it at all (walled in all round) - : the range test drops the attack (`Engine_SetTrainCommand` with nothing,
+0x4078f0, as Train_Update itself drops an order it finds no route for, 0x40b889) and the train stops where it is,
+behind the wall, until its player orders it again. Shown in the test rig, the train's x and the tower's hp each second
+(sheet `500-sciana-widoku`): case E (the cannon reaches 350 px octagonal, the nearest point that sees is 389 px off)
+- before, the train shuttled between x 730 and 1035 and never fired; a first fix (the nearest point that sees, no
+reach) killed the tower in 50 s but swung between x 1010 and 1320 all the while; standing at the nearest point that
+sees left the train in the sight of a tower that outranged it (destroyed at 59 s, the tower at 35 of 40 hp); now
+the order is dropped at once and the train stays at its start, unhurt. Case E2 (the wall 100 px shorter: a point in
+reach sees) drives to x 964, stands and destroys the tower by 41 s. Case E3 (the wall 100 px longer: the track
+sees the tower only some 500 px from it) and case F (walled in all round): dropped at once. An answer is a function of its key alone,
+never of the order in which trains asked (16 answers kept, replaced in turn - which one goes changes only a later
+answer's cost; all of them go when a rail point is released in play - a script's Destroy, Genocide, ReplaceUnit, act
+134 or act 60, `dot_release` in engine_acts.cpp -, and one is used only while its point is still in the rail map's
+list at its index and place, since the point count alone may come back the same and a kept point could be freed): the goal's 8 px cell (the point is chosen for the cell's middle, at most 4 px from the goal, half the
+8 px step of the stretch check), the rail map and its point count, and the train's needs (`view_walls::needs_of`:
+its length rounded up to 16 px, its reach, the reach less the car's place): two trains of different reach at one goal
+get an answer each (case R: the cannon train drops the order, the mortar train beside it drives to x 1189 and
+destroys the tower), a train whose length changes by a few pixels on a curve keeps its answer (a new one only where
+a 16 px step is crossed: one more scan), a goal that moves costs one scan per 8 px cell it enters, a building one
+scan. `tools/test_view_walls.cpp` tests the needs and the cells. Integers of the map only, the points in the rail
+map's order.
+The cost (LocoFix.log's `view walls: so far` lines, at the 1st, 2nd, 4th... scan, and at the level's end): a scan reads each rail point once - PERMAFROST
+(3072 x 2304, one of the largest maps: 1298 rail points; the most track is SHEN-KA-DOO's and l15's, about 1.7 and 1.4
+times as much) takes 90 us on average and 311 us at the longest; two trains chasing each other across a walled map
+made over 128 scans in some 40 s, a building attacked one scan, the rest answered from the kept answers. A network
+match on PERMAFROST with two walls and a train behind each (the rig, two games, 2189 and 15510 steps): every step's
+hash the same on both machines, no desync. And the grudge of a neutral's armed bystanders
+(`note_hit` asks `view_walls_see`: they answer a hit they see; the unit hit answers as before). Not blocked: a shell
+already flying and its splash; an attack on a point (`ACT_COOR_ATTACK`, the goal the empty-VID marker - the player's or
+a script's blind fire over a wall, which keeps mortars useful; shown in the rig: a mortar train's point order over a wall
+lands 37 shells and fells a neutral tower in 17 s, as without the wall, while the same tower attacked as a unit makes the
+train drive past the wall's end first, 33 s); flying units, as seekers and as targets, and anything
+riding on one (they see over a wall; the engine skips CanSee for a flier already). Indirect weapons get no exception of
+their own: no flag of a weapon tells a mortar from a gun (flag 2, gravity, is on most shells), and a list would have to
+cover the mods too. Not asked either: `Object_Attack`'s immediate shot of a Linker (class 12) with a weapon - the
+game's only one is VID 64, the outro's convoy (`maps\outro\outro.lgc`), no fight.
+
+*The test* (`view_walls.h`): the walls are read once at the level's load into a table; on a map without walls every
+hook returns at its first test and the level plays exactly as before - the 20 missions, the old maps, a match. The
+segments are in whole pixels of the map (x, y; the height is not asked - a wall is a curtain of any height); the
+seeker's and the candidate's places are rounded half up the same way (a double's compare and truncation, no rounding
+mode asked); the answer is integer orientation tests in 64 bits - the same on every machine and at every frame rate,
+the walls from the map's script, the places from the world, nothing from drawing. Both ways the same (A sees B exactly
+when B sees A); a unit standing on a segment sees both sides of it and is seen from both; a sight line through a point
+of a wall - a joint of two segments or an end - is blocked, so there is no gap at a joint; one along a segment from
+beyond one end to beyond the other is blocked. One-way walls would cost one sign test, but they make a side that is
+fired at and cannot answer - left out unless asked for. Cost: a test runs only for a candidate already in range; a
+wall, then a segment, is first left by its box. Measured (`tools/test_view_walls.py`): 50 walls of 64 points (3150
+segments) 0.26 microseconds a sight line, 4 walls (252) 0.03 - no grid is needed. The test compares 200000 random
+cases, both ways, with an exact reference in fractions (blocked exactly when the two closed segments meet and neither
+end of the sight line lies on the wall's segment) and checks the fixed cases above, the reading and the rounding (CI).
+
+*Saved* in the script's `// <editor>` block, as the settings are: `#define VIEW_WALL<n> "x,y;x,y;..."`, one per wall
+(the order of `n` is the table's; spaces and a `//` comment after it are allowed; a wall of fewer than two different
+points or of more than 256 is left out with a log line), read at the level's load by `map_script_defines`
+(`red_lights.cpp` takes the names starting `VIEW_WALL`). A count define such as `VIEW_WALLS` is not read. The game's
+compiler keeps a define's line up to 4095 characters (`Script_ReadLine`, 0x4396a0: "Very long line" ends the run) and
+expands a define only where its name is used - none of these is used, so they cost the compile nothing; a wall of 64
+points of five-digit places is 833 characters, so the editor is to write at most 64 points a wall and split a longer
+line into several walls. No object and no extern: a map without walls is written byte for byte as before, and an older
+version reads defines it does not use - it plays the map as if there were no wall and logs nothing; only an older
+editor saving the map writes its block anew without them. LocoFix.log names a level's walls as it loads ("view walls:
+maps\x\x.map - 2 walls of 9 segments") and, when the next level loads, how many choices each kind blocked. Test mode
+only, never in a network match: `LOCOFIX_VIEW_WALLS=off` leaves a map's walls unread (the same map without them),
+`=log` writes the blocked choices to LocoFix.log (the first 200 of a level, then every 500th of each kind).
+
+*The editor* (as built; the help's last page, 64 of 64 - its file edithelp63.txt -, appended so that no other page's number moves): a tool
+of its own, `Tool::ViewWall`, the bar's entry `ToolViewWall` (icon frame 15, `patch_data.py`'s "view_wall"), in a cell
+of its own no longer (the maintainer, 2026-12-22: "w regionie ma dać"): the Region tool's options row DRAW: [REGION]
+[VIEW WALL] chooses it (`option_groups`; the entry stays, `hidden_entry`: no icon, no key, its place the Region
+cell's, which stays lit), so the bar keeps its 20 cells. Before, it sat in a cell past the strip's right end (a row
+over the strip, the first place, lay under the tools' option rows). The switch ends a wall being laid
+(`wall_tool_left`, as any other tool) and a region's rectangle not let go. Drawing a region opens the region's context panel,
+and a click outside that panel only closes it; a click on the DRAW row with it open closes it and switches at once
+(WM_LBUTTONDOWN, before `context_click`) - before, the view wall took a second click. Clicks lay
+the points: onto an existing point under the cursor, else onto the grid with Ctrl+G; Shift keeps each piece to one of
+eight directions. Enter, the right button, Esc or a click on the last point ends it; a click on its first point closes
+it round; a click on another wall's end joins the two (refused past 64 points); Backspace, Del or Ctrl+Z while laying
+take the last point back. Not laying: a press on a point selects and drags it, a drag on the line adds a point there,
+Del deletes the selected point (a point dragged stays selected; with no point selected Del does nothing but say so) and
+Shift+Del the wall, and a selected end continues on a click on the map (a wall dragged down to one point is deleted,
+and nothing stays selected: the index would name the next wall). File > Map size grows or crops the map at its right
+and bottom edges, so no coordinate moves and the walls stay right; a wall past a cropped edge is kept (the objects
+there go) - it blocks nothing on the map, and the editor no longer reaches it to delete it. The editor's mirror
+(Ctrl+M) mirrors a selection of objects, regions among them; walls are not in a selection and stay. There is no
+whole-map shift or mirror (mirrored.cpp turns one object's picture over). Each change
+is one history step (`Operation::walls`, `commit_walls`); changing the tool or saving ends a wall being laid. Drawn in
+`draw_overlay` only - the held level, never a played map nor a level run from the editor: a translucent violet curtain
+24 px over the ground along the line, a dark-edged bright line on the ground, a dotted top edge, square handles (the
+selected wall lit, the point under the cursor cyan, the selected one yellow), violet lines on the editor's minimap, the
+wall under the cursor named in the status line. Saved in the `// <editor>` block (`settings_block`, `VIEW_WALL0..`
+after the extras); a wall outside the block, or in a script without blocks, is drawn grey and is not editable; a new
+map made from a script without blocks takes its walls in, as the push lines. Texts in the six packs (26 keys after
+`ToolRegion`), the guide, MAP_RULES.md. Not done: the Select tool, a box selection, copy / paste and a block's move,
+turn or mirror do not take walls (they are edited with their own tool only); there is no mark along the curtain besides
+its colour. They are always drawn in the editor, as the push lines, the arrivals and the regions: the editor has no
+switch that hides its helper marks (its one such switch is the height contours').
+*What is not done, and what it would take.* The editor's own orders (AREA, guard, hunt: the runner's
+`FindNearestSprite` within a radius, `OrderFoe`) and the AI's choice of a train to send (`trainstact.lgc`) still choose
+by distance over walls; the train sets off and its guns fire only once they see. For a script to ask a wall it needs a
+script function, and no number is free: `export.lgc`'s undeclared numbers are all LocoFix's now (engine.md "LocoFix's
+own script functions"). Three ways, each with its cost: (1) give 254 `CanAttackEngine(engine, enemy)` - declared by
+`export.lgc`, a stub that pops its two arguments and pushes nothing, called by no script of the game - its declared
+meaning (1 when the engine sees the enemy and has it in range): no number taken, but a map whose script calls it, played
+by a version before this, gets nothing pushed, and the call's use reads a missing value (the expression stack one short:
+a wrong answer or a script error) - so the runner would call it only on maps with walls, which an older version then
+plays wrongly; (2) one of LocoFix's own functions taking a "question" argument (one number, many questions - e.g.
+`LanText`'s kind), which an older version answers as before, with no view wall question in it - the same break as (1);
+(3) no script function: the runner's choice made in the engine (a hook of `FindNearestSprite` 0x420840 for the calls
+of the runner only, told apart by their return address) - no script change, but a hook that has to know the runner's
+code, which changes with the editor. (1) is the plainest if the maintainer accepts that a map with walls needs this
+version or later.
+
 **What a row does, and click-and-hold** (2026-11-05; `editor_rows.cpp` `PanelRows::tip` / `hold_area`,
 `ContextRow.tip` and `LABEL_TIPS` of `editor_edit.cpp`, `ROW_TIPS` of `editor_arrivals.cpp` and
 `editor_factory.cpp`). The status line at the top names what the row under the mouse does - every row of an
@@ -1461,6 +2039,46 @@ which keep the pressed area of the last frame (`press` / `release`). Checked in 
 English 1920x1080): the CARS and REPEAT tips in the status line, the train panel's tips and order, the strip
 over arrival 1's second car with "Miotacz ognia (VID 90): pusc, by go tu wstawic", the car replaced by it
 on letting go (undo 1), the factory entry's NEXT row.
+
+**A number typed into a row** (changes.md 479; `editor_rows.h` `NumberInput` and `number_field`, `PanelRows::number`,
+`Choice::input` of `editor_edit.cpp`; the maintainer's wish of 2026-12-19, "typing one's own value everywhere"). A
+row's number could only be stepped with its - + (Shift a smaller step, changes.md 430). Now a click on the number
+itself - not on its [-] / [+] - opens a small input in its place: the number lit with a cursor after it, in the
+row's own font. The first digit typed replaces the number, the next ones go after it, Backspace takes the last one
+away; a time (m:ss) takes "90" or "1:30" alike (both 90 s). Enter takes it, Esc leaves the number as it was, a
+click elsewhere takes it too (and then does what it does there, so a click on the row's - or + steps from the
+number taken), the right button leaves it. Taken, the number is held to the row's own limits - the ones its - +
+already keep (LIFE 10-100 %, AREA 50-2000 px, a wave's time at least 10 s ...) - and the status line says so when
+it was moved there ("3000 typed - the most this row holds is 2000"). Every row has an upper limit (589: a time in
+seconds a day, a count 999, money 999999, ALL ATTACK's minutes 1440 - `ROW_*_MAX` in `editor_rows.h`), and the input
+takes at most one digit more than it, 5 at least, so a number above it can be typed and is held to it. What the row stores is what its setter makes of the number (LIFE as the car's hit points, as a click of + does).
+It is the same setter the row's - + call, so a number taken is one step of the history, as a click on + is; a number
+not changed (Enter at once) is no step. One mechanism, described once: a row opts in by giving its limits and its
+setter (`NumberInput`: the number now, min, max, whether it is a time, the setter, and a name that tells the rows of
+a panel apart); `PanelRows::number` draws the opted number as a value that lights under the mouse, the object's
+panel draws a choice with `input` the same way, and both show the input's text while it is open. While it is open
+the editor's keys do not fire - digits and letters are shortcuts there: `edit_message` asks the input first, before
+the music player, the panels and the tools, as Mission settings' typed line takes the keys before the editor's in its
+window. The same guard as that line's and the palette's search: a character is typed only when its key went down
+while the input was open (the click that opened it types nothing), and a key with Ctrl is never typed - it leaves the
+input and goes on as usual (Ctrl+Z, Ctrl+Y); Ctrl+S and Ctrl+R are the window's own and come before the editor's
+keys, as they do for Mission settings' line. Alt+digit and Alt+Shift+digit (the palette's favourites, change 492) wait
+while the input is open: it keeps its focus and its typed text and nothing is picked or filled, where the palette's
+search lets Alt+digit pick (editor-ground.md "The palette's favourites"). The input closes by itself, taking nothing, when two of the editor's
+frames in a row ended without its row drawn (the panel closed, its screen changed, a level loaded:
+`number_field::frame` at the end of `draw_interface`); counted in frames, not time: a screenshot or a slow
+frame holds one longer than any fixed time would allow (250 ms closed it in the rig). Why in place and not the Win32 prompt the
+editor uses for Mission settings' long texts: both panels draw their rows as texts every frame and know where the
+number stands, Mission settings already types its lines in place in the same font, and a Windows box over the
+game's picture takes the focus and hides the row it is for. The status line over a typable number says "A click
+types a number: Enter takes it, Esc leaves it" (`TipNumberType`). Wired: the object's panel - AREA's radius, AT AN
+ENEMY's distance, STARTS' AFTER n S (while it is not AT ONCE: there a click still sets AFTER 10 S, as before),
+REBUILT IN, LIFE, AMMO, FRAME, PERCENT; the Arrivals panel - WHEN's AFTER and NOT BEFORE, WHEN THE PLAYER PAYS,
+REPEAT's times, EVERY, a guard's area radius; a factory's panel - IN THE LIST's AFTER, AT MOST, an entry's time
+(AT, AFTER ANOTHER, NOT BEFORE), WHILE's N, REPEAT's times, EVERY, and the AI's ATTACK AT ONCE, AGAIN AFTER, RAIDS FROM and A RAID
+LASTS. Left out: RAIDS (its value is NONE, EVERY m:ss or EACH ITS OWN - no one number), ALL ATTACK (no effect on an
+editor map, its note says so), Mission settings' own - + rows (a window of its own with its own typed line and
+repeat), and the rows of the tools above the bar (no panel: the tools' keys are theirs).
 
 **The templates** (TEMPLATE... in the Arrivals panel and in the enemy factory's queue) are the authors'
 trains exactly, read from the game's own scripts when the list is first shown
@@ -1636,6 +2254,18 @@ before every watch), and a car the runner starts to watch forgets an earlier mar
 inherits nothing. A map saved with these choices needs a LocoFix that knows function 180. Seen in the test rig, a
 single game: the player's order to ours attacking from the entry logged `player order: ... command 28 -> 23` and
 `the arrival's order dropped at 45 s`, and the second wave still attacked. Not seen in a match.
+**A train of the map too** (2026-12-22, changes.md 499). The trains' orders (`OrdersTact`) had no such rule: a GUARD
+of the player's drove back to its point and attacked as soon as the player sent it away, AREA, ATTACK (the hunt) and a
+patrol that RETURNS or CHASES gave their commands again, and an order not begun yet (STARTS AFTER, a train waiting at
+a line's end) began over whatever the player had ordered meanwhile. A DRIVE TO, a patrol that keeps its route and a
+TARGET give one command and leave the train alone once it is given. Now `OrdersFind` starts to watch every train it
+finds (`PlayerOrder(u,1)`, and `PlanReorder` a train built again), and `OrderPlayer`, after `OrderKept` once a second
+in every state of the order, drops it for good when its player has given the train an order (`order_state` 6; `ORDER
+n task t: its player gave the train an order - order dropped at s s at x,y, its command c`): the AI's slot is freed
+(`MissionFree`, the first half of `MissionDrop`), the player's command is left as it is. So the five kinds are the
+same: the editor's order holds until the player orders the train, then never again. The enemy's trains in a single
+game are no player's and never marked; in a match each side's own are. The extern's declaration is in every runner
+now (it was in the FIGHT lines only); a game before function 180 (v0.2.15-beta.3) would log the unknown function and keep the old rule (read in the code, not tried).
 
 **A factory's build options** (`src/LocoFix/editor_factory.cpp` the panel, `editor_mission.cpp`
 "factories", `editor_edit.cpp` "a factory's panel's side"). How the missions do it: what a factory

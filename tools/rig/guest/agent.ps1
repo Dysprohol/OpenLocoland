@@ -28,6 +28,7 @@
 #   C:\rig\io\agent\display-want.json / display-done.json   the display asked of the host / its answer
 #   C:\rig\io\agent\screen.png    the guest's screen, every few seconds while a job runs (to look in)
 #   C:\rig\io\agent\agent.log
+#   C:\rig\io\first.txt           callers served first, one name per line (written by hand on the host, read every turn)
 # -NoShutdown: end the agent without shutting the guest down (a nested test agent)
 param([string]$Io = "C:\rig\io", [switch]$NoShutdown)
 $ErrorActionPreference = "Continue"
@@ -79,7 +80,7 @@ New-Item -ItemType Directory -Force "C:\work\games" | Out-Null
 # (a mapped games folder is not under C:\work: the grant above would walk every copy kept there)
 if (-not $gamesOwnDisk) { New-Item -ItemType Directory -Force $gamesDir | Out-Null }
 
-$done = 0; $lastWork = Get-Date
+$done = 0; $refused = 0; $lastWork = Get-Date   # refused: jobs ended "not run" (they leave the box fresh)
 $running = [ordered]@{}        # id -> the running job
 $slots = @{}                   # n -> @{ User; Cred; Job }
 $lastServed = @{}              # caller -> when its last job started
@@ -153,12 +154,28 @@ function Read-Queue {
   foreach ($k in @($parsed.Keys)) { if (-not ($list | Where-Object { $_.File -like "*\$k" })) { $parsed.Remove($k) } }
   return , $list
 }
-function Box-Fresh { return ($done -eq 0 -and $running.Count -eq 0) }
+# A box is fresh while no job has RUN in it: jobs refused before starting ("not run") do not count - a -Fresh job must not lose
+# its fresh box to them (2026-12-22: four refused jobs made a new box "fresh False")
+function Box-Fresh { return (($done - $refused) -le 0 -and $running.Count -eq 0) }
 function Games-Running { $t = 0; foreach ($r in $running.Values) { $t += $r.Games }; $t }
+# The oldest waiting job that needs a fresh box (none on a fresh box: it starts at once there).
+function Fresh-Waiting($waiting) {
+  if (Box-Fresh) { return $null }
+  return @($waiting | Where-Object { $_.Cls.Fresh -and -not $_.Cls.Legacy } | Sort-Object { $_.Id }) | Select-Object -First 1
+}
 # The job whose turn it is: on a fresh box a job that needs one; otherwise the oldest job of the
 # caller whose last job started longest ago (a caller never served comes first).
 function Pick($waiting) {
   if (Box-Fresh) { $f = $waiting | Where-Object { $_.Cls.Fresh } | Select-Object -First 1; if ($f) { return $f } }
+  # A job that waits for a fresh box closes the queue behind it: only the jobs queued before it are picked until it
+  # has run - otherwise shared jobs sent after it kept starting and the box never emptied (a Setup job waited 30
+  # minutes, 2026-12-22). The jobs before it still go first, as before; it is not held up by anything newer.
+  $fw = Fresh-Waiting $waiting
+  if ($fw) { $waiting = @($waiting | Where-Object { [string]::CompareOrdinal($_.Id, $fw.Id) -le 0 }) }
+  # Callers named in <io>\first.txt (one per line) go before everyone else: their jobs are picked first, among
+  # themselves in the usual turns. Read every turn: writing or deleting the file takes effect at once.
+  $first = @(Get-Content (Join-Path $Io "first.txt") -ErrorAction SilentlyContinue | ForEach-Object { $_.Trim() } | Where-Object { $_ -and -not $_.StartsWith("#") })
+  if ($first.Count) { $pri = @($waiting | Where-Object { $first -contains $_.Cls.Caller }); if ($pri.Count) { $waiting = $pri } }
   $best = $null; $bestKey = $null
   # A job that must run alone (or in a fresh box) holds the whole box: it goes after the jobs that can
   # share it, unless it has waited 20 minutes already (so it is not starved).
@@ -242,7 +259,7 @@ function Fail-Queued($c, [string]$why) {
   "$(Get-Date -Format 'HH:mm:ss.fff') not run: $why" | Add-Content (Join-Path $dir "job.log") -Encoding utf8
   WriteJson (Join-Path $dir "done.json") ([ordered]@{ exit = 3; seconds = 0; killed = "not run: $why"; uptime = [int]((Get-Date) - $boot).TotalSeconds })
   Log "job $($c.Id) not run: $why"
-  $script:done++; $script:lastWork = Get-Date
+  $script:done++; $script:refused++; $script:lastWork = Get-Date
 }
 # The copies of game folders (<GamesDir>\<build>-s<slot>[-lane<n>], about 0.55 GB each) stay for
 # the next job of the same build in that slot (it then copies only what changed), up to GamesGB in
@@ -256,23 +273,50 @@ function Copy-Name($spec, [int]$slot) {
   $h = [BitConverter]::ToString((New-Object Security.Cryptography.SHA1Managed).ComputeHash([Text.Encoding]::UTF8.GetBytes(([string]$spec.Game).ToLower()))).Replace("-", "").Substring(0, 10)
   return $h + $(if ($slot) { "-s$slot" } else { "" })   # as runjob.ps1 names it
 }
-function Free-Disk([string]$keep = "") {
+# The job copy a folder belongs to: the copy itself, a missions lane (<copy>-lane<n>), or a folder a
+# job's script made beside it (<copy>-A, <copy>-B for a match's sides) - all of them in use while that
+# job runs. (Only "-lane<n>" was known before: a match's side folders were removed under running games.)
+function Copy-Base([string]$name) { if ($name -match '^([0-9A-Fa-f]{10}(?:-s\d+)?)(?:-|$)') { return $Matches[1] }; return $name }
+# Copies over the limit are removed where they hold no job up. On a mapped GamesDir (a folder of the host, with room)
+# a job's start removes none - the loop removes one copy per turn, only on a turn in which no job started, with a
+# heartbeat after it (a delete takes 3-4 s on a quiet box and 20-40 s with nine games running: removed inside the
+# starts, a ten-job start took 2 minutes and the heartbeat stopped for 74 s, 2026-12-22). A start still removes one
+# copy when the copies are more than $hardOverGB over the limit, so a long busy evening cannot fill the disk. On the
+# guest's own disk a start removes as before (at most $seconds of removing; the rest on the next turns), as its free
+# space must stay.
+$trimLeft = $false; $startedNow = 0
+$hardOverGB = 20
+# The limit for game copies: <io>\games-gb.txt (one number, GB) when it holds one - so the rig's keeper can overrule the
+# value the box's starter gave (-GamesGB) without a restart; absent or not a number: that value. Read at each call.
+function Games-GB {
+  $f = Join-Path $Io "games-gb.txt"; $v = 0.0
+  $t = (Get-Content -LiteralPath $f -TotalCount 1 -ErrorAction SilentlyContinue | Out-String).Trim()
+  if ($t -and [double]::TryParse($t, [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$v) -and $v -gt 0) { return $v }
+  return [double]$config.GamesGB
+}
+# $max: at most so many copies removed (0: no count); $overGB: removed only while the copies are more than this over
+# the limit; $seconds: no more removing after so long while there is room. $trimLeft says whether copies are left over.
+function Free-Disk([string]$keep = "", [int]$max = 0, [double]$overGB = 0, [double]$seconds = 15) {
+  $script:trimLeft = $false; $t0 = Get-Date; $removed = 0
   $all = @(Get-ChildItem $gamesDir -Directory -ErrorAction SilentlyContinue)
   foreach ($d in $all) { if (-not $sizes.ContainsKey($d.Name)) { $t = 0L; try { foreach ($f in $d.EnumerateFiles("*", [IO.SearchOption]::AllDirectories)) { $t += $f.Length } } catch { }; $sizes[$d.Name] = $t } }
   $total = 0; foreach ($d in $all) { $total += $sizes[$d.Name] }
-  $budget = [double]$config.GamesGB * 1GB
+  $gb = Games-GB; $budget = $gb * 1GB
   # the guest disk's free space counts only while the copies are on it
   function Room { return (-not $gamesOwnDisk -or (Get-PSDrive C).Free / 1GB -ge $config.MinFreeGB) }
-  if ($total -le $budget -and (Room)) { return }
+  $script:trimLeft = $total -gt $budget
+  if ($total -le $budget + $overGB * 1GB -and (Room)) { return }
   $busy = @(@($running.Values | ForEach-Object { Copy-Name $_.Spec $_.Slot }) + $keep | Where-Object { $_ })
-  $old = $all | Sort-Object { $base = $_.Name -replace '-lane\d+$', ''; if ($lastUse.ContainsKey($base)) { $lastUse[$base] } else { $_.LastWriteTime } }
+  $old = $all | Sort-Object { $base = Copy-Base $_.Name; if ($lastUse.ContainsKey($base)) { $lastUse[$base] } else { $_.LastWriteTime } }
   foreach ($d in $old) {
-    if ($total -le $budget -and (Room)) { break }
-    if ($busy -contains ($d.Name -replace '-lane\d+$', '')) { continue }
+    if ($total -le $budget + $overGB * 1GB -and (Room)) { break }
+    if ((Room) -and (($max -and $removed -ge $max) -or ((Get-Date) - $t0).TotalSeconds -ge $seconds)) { break }
+    if ($busy -contains (Copy-Base $d.Name)) { continue }
     Remove-Item $d.FullName -Recurse -Force -ErrorAction SilentlyContinue
-    $total -= $sizes[$d.Name]; $sizes.Remove($d.Name)
-    Log "disk: removed the game copy $($d.Name) (copies over $($config.GamesGB) GB or under $($config.MinFreeGB) GB free)"
+    $total -= $sizes[$d.Name]; $sizes.Remove($d.Name); $removed++
+    Log "disk: removed the game copy $($d.Name) (copies over $gb GB$(if ($overGB) { " by more than $overGB GB" }) or under $($config.MinFreeGB) GB free)"
   }
+  $script:trimLeft = $total -gt $budget
 }
 function Start-Run($c) {
   $cls = $c.Cls; $id = $c.Id
@@ -283,7 +327,8 @@ function Start-Run($c) {
     $s = Slot-User $slot; $s.Job = $id; $user = $s.User
   }
   $cn = Copy-Name $c.Spec $slot; if ($cn) { $lastUse[$cn] = Get-Date }
-  Free-Disk $cn
+  if ($gamesOwnDisk) { Free-Disk $cn } else { Free-Disk $cn -max 1 -overGB $hardOverGB }
+  $script:startedNow++
   $dir = Join-Path $jobs $id; New-Item -ItemType Directory -Force $dir | Out-Null
   # The heartbeat says "running" BEFORE the job leaves the queue: an older rig.ps1 changes the display
   # when it sees the agent idle and the queue empty, and must never see both while a job starts.
@@ -297,7 +342,7 @@ function Start-Run($c) {
     waited = [int]((Get-Date) - $c.Since).TotalSeconds; legacy = $cls.Legacy; note = $notes[$id]; started = (Get-Date).ToString("o") }
   WriteJson (Join-Path $dir "run.json") $info
   $timeout = if ($c.Spec.TimeoutMinutes) { [double]$c.Spec.TimeoutMinutes } else { 30 }
-  $argList = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$runner`"", "-Dir", "`"$dir`"", "-Fresh", $(if ($done -eq 0 -and -not $running.Count) { "1" } else { "0" }), "-Slot", "$slot", "-Games", "`"$gamesDir`"")
+  $argList = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$runner`"", "-Dir", "`"$dir`"", "-Fresh", $(if (Box-Fresh) { "1" } else { "0" }), "-Slot", "$slot", "-Games", "`"$gamesDir`"")
   $out = Join-Path $dir "runner.txt"; $err = Join-Path $dir "runner.err.txt"
   try {
     if ($slot) { $p = Start-Process powershell -Credential $slots[$slot].Cred -LoadUserProfile -WorkingDirectory C:\work -ArgumentList $argList -RedirectStandardOutput $out -RedirectStandardError $err -PassThru -WindowStyle Hidden }
@@ -334,7 +379,8 @@ function Finish-Run($r) {
 }
 function Beat($state) {
   $q = @(); $i = 0
-  foreach ($w in $script:waitingNow) { $i++; $q += [ordered]@{ id = $w.Id; caller = $w.Cls.Caller; pos = $i; games = $w.Cls.Games; display = $w.Cls.Display; alone = $w.Cls.Excl; why = $waitWhy[$w.Id] } }
+  # a job started in this turn is in the list of the turn before until the turn ends: it is listed as running only
+  foreach ($w in @($script:waitingNow | Where-Object { -not $running.Contains($_.Id) -and $_.Id -ne $script:starting })) { $i++; $q += [ordered]@{ id = $w.Id; caller = $w.Cls.Caller; pos = $i; games = $w.Cls.Games; display = $w.Cls.Display; alone = $w.Cls.Excl; why = $waitWhy[$w.Id] } }
   $rl = @(foreach ($r in $running.Values) { [ordered]@{ id = $r.Id; caller = $r.Cls.Caller; slot = $r.Slot; games = $r.Games; alone = $r.Excl; display = $r.Display; seconds = [int]((Get-Date) - $r.Start).TotalSeconds; timeout = $r.Timeout } })
   $first = if ($running.Count) { @($running.Keys)[0] } else { $null }
   $s = [ordered]@{ time = (Get-Date).ToString("o"); state = $state; job = $first; done = $done; fresh = (Box-Fresh)
@@ -345,8 +391,22 @@ function Beat($state) {
 }
 
 Log "sound: $(Set-GuestMute $true)"
+# The firewall's "allow access?" window (a game that listens, from a path the firewall has not seen - every slot's copy
+# is one) came up over a job and took its click (2026-12-22): its notifications are off for the whole guest, all users
+# and paths; nothing is let in by this (the prompt's answer would only have been asked, not given).
+try { Set-NetFirewallProfile -All -NotifyOnListen False -ErrorAction Stop; Log "firewall: its notifications off (no 'allow access?' window over a job)" }
+catch { Log "firewall: its notifications could not be turned off: $($_.Exception.Message)" }
 Log "agent up (protocol $Proto); uptime $([int]((Get-Date) - $boot).TotalSeconds) s; idle limit $($config.IdleMinutes) min; at most $($config.MaxJobs) jobs and $($config.MaxGames) games at once; default display $defaultKey %; disk free $([int]((Get-PSDrive C).Free / 1GB)) GB; game copies in $gamesDir$(if (-not $gamesOwnDisk) { ' (a folder of the host)' })"
 $script:waitingNow = @()
+# A waiting job's rig.ps1 touches <id>.alive every few seconds - but not while it starts a box itself, or waits for
+# another rig.ps1 to start one: a box's start took 3.5 min (2026-12-22 21:19-21:22) and the new agent withdrew two jobs
+# whose callers were alive. No job is withdrawn for silence before this agent has been up 2 min (from the agent's
+# start, not the guest's boot: the agent came up 220 s after it).
+$agentUp = Get-Date
+function Caller-Gone([string]$alive) {
+  if (((Get-Date) - $script:agentUp).TotalSeconds -lt 120) { return $false }
+  return (Test-Path $alive) -and ((Get-Date) - (Get-Item $alive).LastWriteTime).TotalSeconds -gt 120
+}
 Beat "idle"
 $nextShot = Get-Date
 while ($true) {
@@ -377,6 +437,7 @@ while ($true) {
       if ($sess -ne $r.LastSessions) { "$(Get-Date -Format 'HH:mm:ss') audio streams: $sess" | Add-Content (Join-Path $r.Dir "audio.txt") -Encoding utf8; $r.LastSessions = $sess }
     }
   }
+  $script:startedNow = 0
   # the queue: start what may start, in turn
   $waiting = Read-Queue
   # A job whose rig.ps1 stopped waiting (killed, closed) is withdrawn: nobody would fetch its results,
@@ -384,12 +445,23 @@ while ($true) {
   # few seconds; jobs of an older rig.ps1 have no such file and are kept.
   foreach ($w in @($waiting)) {
     $alive = Join-Path $queue "$($w.Id).alive"
-    if ((Test-Path $alive) -and ((Get-Date) - (Get-Item $alive).LastWriteTime).TotalSeconds -gt 120) {
+    if (Caller-Gone $alive) {
       Fail-Queued $w "its rig.ps1 stopped waiting for it (no sign of life for 2 min)"; Remove-Item $alive -ErrorAction SilentlyContinue
       $waiting = @($waiting | Where-Object { $_.Id -ne $w.Id })
     }
   }
   $waitWhy.Clear()
+  # ... and one whose rig.ps1 has shown no sign of life for 20 s is not STARTED meanwhile (its rig.ps1 touches
+  # <id>.alive every 5 s or so): a caller stopped with its job still queued must not get it started with nobody to
+  # receive it (2026-12-22: two jobs started a minute after their callers were stopped). It is listed, not picked.
+  $silent = @()
+  foreach ($w in @($waiting)) {
+    $alive = Join-Path $queue "$($w.Id).alive"
+    if (-not (Test-Path $alive)) { continue }
+    $age = [int]((Get-Date) - (Get-Item $alive).LastWriteTime).TotalSeconds
+    if ($age -gt 20) { $silent += $w; $waitWhy[$w.Id] = "its rig.ps1 shows no sign of life for $age s - not started (withdrawn at 120 s)" }
+  }
+  if ($silent.Count) { $waiting = @($waiting | Where-Object { $silent -notcontains $_ }) }
   if ($stop) { foreach ($w in $waiting) { $waitWhy[$w.Id] = "the box is stopping" } }
   else {
     while ($waiting.Count) {
@@ -408,13 +480,21 @@ while ($true) {
         # so the waiting job is not starved.
         $freshWait = $c.Cls.Fresh -and -not (Box-Fresh) -and ((Get-Date) - $c.Since).TotalMinutes -lt 10
         $backfill = $config.BackfillSeconds -and ((Get-Date) - $c.Since).TotalSeconds -lt $config.BackfillSeconds
+        # nothing queued after a job that waits for a fresh box starts meanwhile (no backfill past it)
+        $fw = Fresh-Waiting $waiting
         if (($running.Count -and ($c.Cls.Excl -or $c.Cls.Fresh -or $now -ne $c.Cls.Display)) -or $freshWait) {
-          foreach ($o in @($waiting | Where-Object { $_.Id -ne $c.Id -and ([string]::CompareOrdinal($_.Id, $c.Id) -lt 0 -or $backfill -or ($freshWait -and $_.Cls.Legacy)) } | Sort-Object Id)) {
+          foreach ($o in @($waiting | Where-Object { $_.Id -ne $c.Id -and ([string]::CompareOrdinal($_.Id, $c.Id) -lt 0 -or $backfill -or ($freshWait -and $_.Cls.Legacy)) -and
+                                                     (-not $fw -or $_.Cls.Legacy -or [string]::CompareOrdinal($_.Id, $fw.Id) -lt 0) } | Sort-Object { $_.Id })) {
             if (Fits $o) { $notes[$o.Id] = "started while $($c.Id) (its turn first) waited for the box to empty: same display, $(if ([string]::CompareOrdinal($o.Id, $c.Id) -lt 0) { 'queued before it' } else { 'within its first ' + $config.BackfillSeconds + ' s' })"; Start-Run $o
                            $waiting = @($waiting | Where-Object { $_.Id -ne $o.Id }) }
           }
         }
-        foreach ($w in $waiting) { if ($w.Id -ne $c.Id) { $waitWhy[$w.Id] = "waits its turn: $($c.Id) goes first" } }
+        foreach ($w in $waiting) {
+          if ($w.Id -eq $c.Id) { continue }
+          $waitWhy[$w.Id] = if ($fw -and $w.Id -ne $fw.Id -and [string]::CompareOrdinal($w.Id, $fw.Id) -gt 0) {
+            "held behind $($fw.Id), which needs a fresh box: nothing queued after it starts until it has run" }
+            else { "waits its turn: $($c.Id) goes first" }
+        }
         break
       }
       $waiting = @($waiting | Where-Object { $_.Id -ne $c.Id })
@@ -422,11 +502,13 @@ while ($true) {
     }
     if (-not $waiting.Count) { $needFresh = $null }
   }
-  $script:waitingNow = $waiting
-  if ($running.Count -or $waiting.Count) { $lastWork = Get-Date }
+  $script:waitingNow = @(@($waiting) + $silent | Sort-Object { $_.Id })   # the silent ones listed too, with their reason
+  if ($running.Count -or $waiting.Count -or $silent.Count) { $lastWork = Get-Date }
   if ($stop -and -not $running.Count) { Log "stop asked"; break }
   if (((Get-Date) - $lastWork).TotalMinutes -ge $config.IdleMinutes) { Log "idle for $($config.IdleMinutes) min - shutting down"; break }
   Beat $(if ($running.Count) { "running" } else { "idle" })
+  # copies over the limit: one per turn in which no job started, and a heartbeat after it
+  if ($trimLeft -and -not $startedNow) { Free-Disk "" -max 1; Beat $(if ($running.Count) { "running" } else { "idle" }) }
   Start-Sleep -Milliseconds 500
 }
 Beat "stopping"

@@ -21,7 +21,9 @@
 #include <windows.h>
 
 #include "mod_fields.h"
+#include "maps_place.h"
 #include "mod_json.h"
+#include "update_version.h"
 #include "vid_sizes.h"
 
 #include <algorithm>
@@ -29,6 +31,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <functional>
 #include <iterator>
 #include <map>
 #include <set>
@@ -53,7 +56,9 @@ struct BitSet {
 const BitSet BIT_SETS[] = {{'u', SPRITE_TYPES, sizeof SPRITE_TYPES / sizeof *SPRITE_TYPES, "a sprite type"},
                            {'o', OBJECT_FLAGS, sizeof OBJECT_FLAGS / sizeof *OBJECT_FLAGS, "a flag"},
                            {'w', WEAPON_FLAGS, sizeof WEAPON_FLAGS / sizeof *WEAPON_FLAGS, "a flag"},
-                           {'e', BEHAVES, sizeof BEHAVES / sizeof *BEHAVES, "a behaviour"}};
+                           {'e', BEHAVES, sizeof BEHAVES / sizeof *BEHAVES, "a behaviour"},
+                           {'r', CAR_ROLES, sizeof CAR_ROLES / sizeof *CAR_ROLES, "a role"},
+                           {'d', BARS, sizeof BARS / sizeof *BARS, "a way to draw the bars"}};
 inline const BitSet* bit_set(char kind) {
     for (const BitSet& b : BIT_SETS)
         if (b.kind == kind) return &b;
@@ -65,7 +70,7 @@ struct Object {
     std::string name;    // CP1251
     std::string fixed;   // OBJ_FIXED bytes after the name
     std::string image;   // CP1251
-    // the fields OpenLocoland keeps beside the record (OWN_FIELD columns: syncWithParent), by column: the value's bytes,
+    // the fields OpenLocoland keeps beside the record (OWN_FIELD columns: syncWithParent, price, carRole, nextGun ...), by column: the value's bytes,
     // only where a mod gave one; never written into objects.res (LocoFix reads them from the merge, mods.cpp)
     std::map<std::string, std::string> own;
 };
@@ -78,6 +83,7 @@ struct Res {
     std::string constants;
     std::vector<std::string> weapons;   // 0x44 bytes each
     std::vector<Sound> sounds;
+    size_t apart = 0;   // the bytes of the pictures loaded apart for the mods' colours (591, 636, colour_lines), all mods
 };
 
 struct Failure {   // an error in a mod, or a conflict with another one (`other`)
@@ -295,11 +301,96 @@ inline bool to_cp1251(const std::string& utf8, std::string& out) {
     return true;
 }
 
+// A type's colour (591, kind g; res_tool.py colour_bytes, the same words): one of COLOURS in any letters, or three levels
+// of red, green and blue, -COLOUR_LEVEL to COLOUR_LEVEL; 4 bytes - the levels as signed bytes, then the colour's number
+// from 1, 0 for the levels -, none for an empty cell. False and `why` when the text is neither.
+inline bool colour_bytes(const std::string& text, std::string& out, std::string& why) {
+    std::vector<std::string> words;
+    std::string word;
+    for (const char c : text + " ") {
+        if (c == ' ' || c == '\t') {
+            if (!word.empty()) words.push_back(word);
+            word.clear();
+        } else {
+            word += c;
+        }
+    }
+    out.clear();
+    if (words.empty()) return true;
+    std::string named;
+    for (const std::string& w : words) named += (named.empty() ? "" : " ") + lower(w);
+    for (size_t i = 0; i < std::size(COLOURS); ++i)
+        if (named == COLOURS[i]) {
+            out = std::string(3, '\0') + static_cast<char>(i + 1);
+            return true;
+        }
+    long long level[3] = {};
+    bool numbers = words.size() == 3;
+    for (size_t i = 0; numbers && i < 3; ++i) numbers = parse_int(words[i], level[i]);
+    if (!numbers) {
+        std::string list;
+        for (const char* c : COLOURS) list += (list.empty() ? "" : ", ") + std::string(c);
+        why = "not a colour (" + list + ") nor three levels of red, green and blue (-40 -40 -40)";
+        return false;
+    }
+    for (const long long v : level)
+        if (v < -COLOUR_LEVEL || v > COLOUR_LEVEL) {
+            why = "a level is -" + std::to_string(COLOUR_LEVEL) + " to " + std::to_string(COLOUR_LEVEL) + " (-40 -40 -40)";
+            return false;
+        }
+    for (const long long v : level) out += static_cast<char>(v & 0xff);
+    out += '\0';
+    return true;
+}
+
+// The text colour_bytes reads back to `raw`: the colour's name, or the three levels.
+inline std::string colour_text(const std::string& raw) {
+    if (raw.size() != 4) return "";
+    const unsigned char named = static_cast<unsigned char>(raw[3]);
+    if (named) return named <= std::size(COLOURS) ? COLOURS[named - 1] : std::to_string(named);
+    std::string out;
+    for (size_t i = 0; i < 3; ++i) out += (i ? " " : "") + std::to_string(static_cast<int>(static_cast<signed char>(raw[i])));
+    return out;
+}
+
+// A name of Windows' devices (con, nul, com1 ...), whatever follows its first dot: one part of a path that opens no
+// file but a device. mods_zips.h name_part takes it too.
+inline bool device_name(const std::string& part) {
+    std::string stem = lower(part.substr(0, part.find('.')));
+    while (!stem.empty() && stem.back() == ' ') stem.pop_back();
+    static const char* const devices[] = {"con",  "prn",  "aux",  "nul",  "com0", "com1", "com2", "com3", "com4", "com5", "com6", "com7",
+                                          "com8", "com9", "lpt0", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
+                                          "conin$", "conout$", "clock$"};
+    for (const char* d : devices)
+        if (stem == d) return true;
+    return false;
+}
+
+// A file a mod's cell names (621; res_tool.py file_path_problem, the same words): its path, read in the mod's folder
+// (else the game's), may not leave them - nor name a drive, a stream or a device, nor a name Windows would change. Every
+// part of it (between \ and /) is refused when it is empty (a \ or / at the start, or two together), only dots and
+// spaces (. and ..), holds a ':', ends in a dot or a space, or is a device's name. Empty when it is a plain path.
+inline std::string file_path_problem(const std::string& rel) {
+    size_t a = 0;
+    while (a <= rel.size()) {
+        size_t b = rel.find_first_of("\\/", a);
+        if (b == std::string::npos) b = rel.size();
+        const std::string part = rel.substr(a, b - a);
+        if (part.empty() || part.find_first_not_of(". ") == std::string::npos || part.find(':') != std::string::npos ||
+            part.back() == '.' || part.back() == ' ' || device_name(part))
+            return "a file's path stays in the mod's folder or the game's - no .. part, no :, no \\ or / at its start, no part ending in a dot or a space, no device name (CON, NUL, COM1 ...)";
+        a = b + 1;
+    }
+    return "";
+}
+
 // The bytes of a cell (`size` of them: 4, or 28 for kind b, 1 for p; any for t); false and `why` when the
 // text is not a value of that kind.
 inline bool cell_bytes(char kind, int size, const std::string& text, std::string& out, std::string& why) {
     long long v = 0;
     switch (kind) {
+    case 'g':
+        return colour_bytes(text, out, why);
     case 't':
         if (!to_cp1251(text, out)) {
             why = "a letter the game's code page (1251) does not have";
@@ -392,7 +483,9 @@ inline bool cell_bytes(char kind, int size, const std::string& text, std::string
     case 'u':
     case 'o':
     case 'w':
-    case 'e': {
+    case 'e':
+    case 'r':
+    case 'd': {
         const BitSet& set = *bit_set(kind);
         if (parse_int(trim(text), v)) break;   // a number alone, as it is
         std::vector<std::string> parts;
@@ -488,6 +581,13 @@ inline bool read_file(const std::string& path, std::string& out) {
 inline bool is_file(const std::string& path) {
     const DWORD a = GetFileAttributesA(path.c_str());
     return a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY);
+}
+// A file's size without reading it; false when it is no file.
+inline bool file_size(const std::string& path, size_t& size) {
+    WIN32_FILE_ATTRIBUTE_DATA d;
+    if (!GetFileAttributesExA(path.c_str(), GetFileExInfoStandard, &d) || (d.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) return false;
+    size = static_cast<size_t>((static_cast<unsigned long long>(d.nFileSizeHigh) << 32) | d.nFileSizeLow);
+    return true;
 }
 
 // A TSV of res_tool: the header's columns, then (line number, cells) - comments (#) and blank lines skipped.
@@ -619,6 +719,15 @@ struct Manifest {
     std::map<std::string, std::string> minimum;   // a mod of requires= / depends -> the oldest version it takes ("1.2")
 };
 
+// The first OpenLocoland that reads mod.json's "everyMap" (a mod whose script runs on every map, mods_scripts.cpp): an
+// older one refuses a mod.json with a key it does not know, saying only "no such key" - whatever "openlocoland" asks:
+// v0.2.15-beta.4 reads every key before it looks at the version asked for (checked on the released beta.4, 2026-12-22).
+// A mod that has it should still ask for this one ("openlocoland"), so that it says what it needs, and the report warns
+// when it does not. The next tag after the version that brought the key
+// (written by hand: a build calls itself by the tag before it, git describe).
+constexpr const char* EVERY_MAP_SINCE = "0.2.15-beta.5";
+inline update_version::Version asked_release(const std::string& asked);   // below: a version mod.json's "openlocoland" asks for
+
 // One mod of a list as depends / requires= writes it: "glow-lib" or "glow-lib >= 1.2" (that version or newer). False
 // with `why` when it is neither.
 inline bool mod_entry(const std::string& entry, std::string& id, std::string& version, std::string& why) {
@@ -741,6 +850,12 @@ inline Manifest read_manifest(const std::string& folder, std::string& why) {
                 return m;
             }
             m.keys["enabled"] = value.kind == mod_json::Value::True ? "1" : "0";
+        } else if (key == "everyMap") {   // its script runs on every map, not only on those that use the mod
+            if (value.kind != mod_json::Value::True && value.kind != mod_json::Value::False) {
+                why = "mod.json: everyMap: " + mod_json::what(value) + " where true or false is expected";
+                return m;
+            }
+            m.keys["everymap"] = value.kind == mod_json::Value::True ? "1" : "0";
         } else if (key == "scripts") {
             bool list = value.kind == mod_json::Value::Array;
             for (const mod_json::Value& v : value.items) list = list && v.kind == mod_json::Value::String;
@@ -749,7 +864,8 @@ inline Manifest read_manifest(const std::string& folder, std::string& why) {
                 return m;
             }
             for (const mod_json::Value& v : value.items) {
-                if (v.text.size() < 5 || lower(v.text.substr(v.text.size() - 4)) != ".lgc" || v.text.find_first_of("\\/:") != std::string::npos) {
+                if (v.text.size() < 5 || lower(v.text.substr(v.text.size() - 4)) != ".lgc" || v.text.find_first_of("\\/:") != std::string::npos ||
+                    !file_path_problem(v.text).empty()) {   // a device's name (con.lgc) is no file either (621)
                     why = "mod.json: scripts: '" + v.text + "' is not the name of a file of its scripts folder (name.lgc)";
                     return m;
                 }
@@ -760,7 +876,7 @@ inline Manifest read_manifest(const std::string& folder, std::string& why) {
             m.notes.push_back("mod.json: categories: the palette's categories are not supported yet - the rest of the mod loads");
         } else {
             why = "mod.json: " + key + ": no such key in a mod.json (format, id, name, version, author, description, openlocoland, "
-                  "depends, optional, incompatible, enabled, order, scripts, note)";
+                  "depends, optional, incompatible, enabled, order, scripts, everyMap, note)";
             return m;
         }
     }
@@ -829,9 +945,18 @@ inline std::vector<long long> version_of(const std::string& v) {
 // The map folders of a maps folder, relative to it: every <map> that holds <map>.map, then the maps of the players'
 // campaigns - custom_story\<campaign>\<map>, and <campaign>\<map> of a campaign at the old place (a folder with a
 // campaign.ini; docs/dev/formats.md "Campaigns") - each holding <map>.map. In that order, each part by name.
+// The players' maps' own folder custom_maps\<map> (docs/dev/maps-folders.md) first, by each map's name - the name is
+// its address (maps_place.h); a map of the same name at the old place is not listed again.
 inline std::vector<std::string> map_folders(const std::string& maps_dir) {
     std::vector<std::string> out, campaigns;
+    const std::string custom = maps_dir + "\\" + maps_place::CUSTOM;
+    for (const std::string& map : mod_folders_any(custom))
+        if (!maps_place::game_name(map) && is_file(custom + "\\" + map + "\\" + map + ".map")) out.push_back(map);
+    const size_t moved = out.size();
     for (const std::string& map : mod_folders_any(maps_dir)) {
+        bool listed = maps_place::reserved(map) && lower(map) != "custom_story";
+        for (size_t i = 0; i < moved && !listed; ++i) listed = lower(out[i]) == lower(map);
+        if (listed) continue;
         if (is_file(maps_dir + "\\" + map + "\\" + map + ".map")) {
             out.push_back(map);
         } else if (lower(map) == "custom_story") {
@@ -851,6 +976,14 @@ inline std::vector<std::string> map_folders(const std::string& maps_dir) {
     return out;
 }
 
+// The folder on disk of a map of map_folders: maps_dir\custom_maps\<map> when it lies there, else maps_dir\<map>.
+inline std::string map_disk_folder(const std::string& maps_dir, const std::string& map) {
+    const std::string custom = maps_dir + "\\" + maps_place::CUSTOM + "\\" + map;
+    if (map.find('\\') == std::string::npos && !maps_place::game_name(map) && is_file(custom + "\\" + map + ".map"))
+        return custom;
+    return maps_dir + "\\" + map;
+}
+
 // The mods to apply: those of `mods_dir` and those that maps bring along - maps_dir\<map>\mods\<id>\, the same layout,
 // for every map folder of map_folders (none when maps_dir is empty; with mods_dir empty, only the maps'). One copy of each id: the newest version=,
 // the one of mods\ when they are as new, else the first map's; `notes` says which copies were left and why. In the
@@ -861,8 +994,8 @@ inline std::vector<ModSource> mod_sources(const std::string& mods_dir, const std
         for (const std::string& id : mod_folders(mods_dir)) all.push_back({id, mods_dir + "\\" + id, "mods\\" + id, ""});
     if (!maps_dir.empty())
         for (const std::string& map : map_folders(maps_dir))
-            for (const std::string& id : mod_folders(maps_dir + "\\" + map + "\\mods"))
-                all.push_back({id, maps_dir + "\\" + map + "\\mods\\" + id, "maps\\" + map + "\\mods\\" + id, map});
+            for (const std::string& id : mod_folders(map_disk_folder(maps_dir, map) + "\\mods"))
+                all.push_back({id, map_disk_folder(maps_dir, map) + "\\mods\\" + id, "maps\\" + map + "\\mods\\" + id, map});
     std::vector<ModSource> out;
     for (const ModSource& m : all) {
         size_t k = 0;
@@ -1389,8 +1522,8 @@ inline bool adds_objects(const std::string& folder) {
         mod_json::Value top;
         if (!read_file(folder + "\\objects\\" + f, data) || !mod_json::read(data, f, top, why) || top.kind != mod_json::Value::Object) continue;
         if (!top.has("changes")) return true;
-        const mod_json::Value* link = top.get("linkNvid");
-        if (link && link->kind == mod_json::Value::Object) return true;
+        for (const char* part : {"linkNvid", "nextGun", "damagedPicture"})
+            if (const mod_json::Value* link = top.get(part); link && link->kind == mod_json::Value::Object) return true;
         if (const mod_json::Value* anims = top.get("animations"); anims && anims->kind == mod_json::Value::Object)
             for (const auto& [a, anim] : anims->members)
                 if (const mod_json::Value* child = anim.get("childNvid"); anim.kind == mod_json::Value::Object && child &&
@@ -1559,8 +1692,12 @@ struct State {
     std::vector<std::string> standing;          // the last mod's new types given STAND 1 (apply_mod), for its report line
     std::vector<std::string> notes;             // the last mod's lines of its types' sizes taken from their pictures (apply_mod)
     std::string game_folder;                    // where the game's own pictures are ("" - not looked at)
+    std::map<std::string, int> frame_speeds;    // a picture's frameSpeed, its head read once a merge (fire_lines)
+    std::map<std::pair<std::string, std::string>, std::pair<std::string, std::string>> apart_copies;   // (picture in small letters, colour's bytes) -> (the type it was loaded for, its spelling)
+    std::map<std::string, std::pair<std::string, std::string>> own_pictures;   // a mod's own picture as its cells spell it, in small letters -> its file, the mod (636)
     std::vector<ThingPalette> palette;          // the last mod's JSON things' palette rows (apply_mod)
     std::vector<ThingName> names;               // ... and their names
+    int same_names = 0;                         // the last mod's warnings of names another mod's things have (apply_mod)
 };
 
 struct ModResult {
@@ -1572,6 +1709,7 @@ struct ModResult {
     std::vector<std::pair<std::string, int>> objects;   // the object types it added: name, number
     std::vector<ThingPalette> palette;   // its JSON things' palette rows: (mods.cpp read_palette takes them after palette.tsv's)
     std::vector<ThingName> names;        // its JSON things' names (mods.cpp, after the lang\<code>\strings.ini's)
+    int same_names = 0;                  // how many mods applied before have things of the same names (its warnings)
 };
 
 inline const Column* find_column(const Column* columns, size_t n, const std::string& name) {
@@ -1608,6 +1746,16 @@ inline std::string shown_of(const State& st, int table, long long number) {
     for (const auto& [name, n] : st.ids[table])
         if (n == number) return name;
     return std::to_string(number);
+}
+
+// A number a reference cell gives (619): 0 to 2147483647, the int32 the engine reads it as an index of - below 0 a VID's
+// damaged look read the world's VID count as a picture, a weapon pointed before the table; 4294967295 is -1 there.
+// childNvid alone keeps its numbers below 0: the game's own (an animation's child made at a spread, Object_Animate).
+inline bool reference_number_ok(const std::string& column, long long n) {
+    return column == "childNvid" || (n >= 0 && n <= 0x7fffffffLL);
+}
+inline std::string reference_number_why(int table, long long n) {
+    return std::to_string(n) + " names no " + (table == 0 ? "object" : table == 1 ? "weapon" : "sound") + " (a number is 0 to 2147483647)";
 }
 
 // The number a cell names: a number as it is; a name - this mod's own (`own`, its new ones of that table);
@@ -1649,6 +1797,202 @@ inline bool resolve(const State& st, int table, const std::string& text, const s
     return true;
 }
 
+// damageVs (587): on what explodes, its damage times a number for some targets. Its bytes are pairs of int32 - the target
+// (a type's number, 0 or more; a class c as DAMAGE_VS_CLASS - c) and the multiplier in per mille, 0 to 100000 - in the
+// order written. res_tool.py's damage_vs_bytes / damage_vs_text are the same rule, word for word in the errors.
+constexpr int DAMAGE_VS_MOST = 32;
+constexpr int DAMAGE_VS_CLASS = -1000;
+inline const char* damage_vs_example() { return "class:B_Unit x1.5, game:85 x2, tank x0.5"; }
+
+// The bytes of a damageVs cell; `resolve_type` gives a type's number (a number as it is, a name of the mod, mod:name).
+// False and `why` when the text is not one.
+template <class Resolve>
+inline bool damage_vs_bytes(const std::string& text, Resolve resolve_type, std::string& out, std::string& why) {
+    out.clear();
+    std::vector<long long> seen;
+    size_t from = 0;
+    while (from <= text.size()) {
+        size_t comma = text.find(',', from);
+        if (comma == std::string::npos) comma = text.size();
+        const std::string item = trim(text.substr(from, comma - from));
+        from = comma + 1;
+        if (item.empty()) continue;
+        const size_t cut = item.find_last_of(" \t");
+        const std::string factor = cut == std::string::npos ? "" : item.substr(cut + 1);
+        const std::string target = cut == std::string::npos ? "" : trim(item.substr(0, cut));
+        if (target.empty() || factor.empty() || (factor[0] != 'x' && factor[0] != 'X')) {
+            why = "'" + item + "': a target and its multiplier (" + damage_vs_example() + ")";
+            return false;
+        }
+        const std::string number = factor.substr(1);
+        const size_t dot = number.find('.');
+        const std::string whole = number.substr(0, dot), part = dot == std::string::npos ? "" : number.substr(dot + 1);
+        bool digits = !(whole + part).empty();
+        for (char ch : whole + part) digits = digits && ch >= '0' && ch <= '9';
+        long long per_mille = 0;
+        if (digits && !(dot != std::string::npos && part.empty()) && part.size() <= 3 && whole.size() <= 3)
+            per_mille = (whole.empty() ? 0 : std::stoll(whole)) * 1000 + std::stoll((part + "000").substr(0, 3));
+        if (!digits || (dot != std::string::npos && part.empty()) || part.size() > 3 || whole.size() > 3 || per_mille > 100000) {
+            why = "'" + item + "': the multiplier is a number 0 to 100, three decimals at most (x1.5)";
+            return false;
+        }
+        const std::string lower_target = [&] {
+            std::string l = target.substr(0, 6);
+            for (char& ch : l) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+            return l;
+        }();
+        long long key = 0;
+        if (lower_target == "class:") {
+            std::string raw, words;
+            if (!cell_bytes('c', 4, target.substr(6), raw, words) || static_cast<int32_t>(u32(raw, 0)) < 0 ||
+                static_cast<int32_t>(u32(raw, 0)) >= 1000) {
+                std::string list;
+                for (const ClassName& c : CLASSES)
+                    if (c.written) list += (list.empty() ? "" : ", ") + std::string(c.name);
+                why = "'" + item + "': not a class (" + list + ") nor a number";
+                return false;
+            }
+            key = DAMAGE_VS_CLASS - static_cast<int32_t>(u32(raw, 0));
+        } else {
+            const bool game = lower_target.compare(0, 5, "game:") == 0;
+            const std::string t = game ? target.substr(5) : target;
+            long long ignored = 0;
+            if (game && !parse_int(t, ignored)) {
+                why = "'" + item + "': the game's things are numbers (game:85)";
+                return false;
+            }
+            std::string words;
+            if (!resolve_type(t, key, words)) {
+                why = "'" + item + "': " + words;
+                return false;
+            }
+            if (key < 0 || key > POOL_LAST) {   // above the types' numbers: no type (it was cut to 32 bits; 623)
+                why = "'" + item + "': no type " + std::to_string(key);
+                return false;
+            }
+        }
+        if (std::find(seen.begin(), seen.end(), key) != seen.end()) {
+            why = "'" + target + "' twice";
+            return false;
+        }
+        seen.push_back(key);
+        if (seen.size() > static_cast<size_t>(DAMAGE_VS_MOST)) {
+            why = "more than " + std::to_string(DAMAGE_VS_MOST) + " targets";
+            return false;
+        }
+        std::string pair(8, '\0');
+        put32(pair, 0, static_cast<uint32_t>(static_cast<int32_t>(key)));
+        put32(pair, 4, static_cast<uint32_t>(per_mille));
+        out += pair;
+    }
+    return true;
+}
+
+// The text damage_vs_bytes reads back to `raw`: a type by its number, a class by its written name.
+inline std::string damage_vs_text(const std::string& raw) {
+    std::string out;
+    for (size_t i = 0; i + 8 <= raw.size(); i += 8) {
+        const int32_t key = static_cast<int32_t>(u32(raw, i)), per_mille = static_cast<int32_t>(u32(raw, i + 4));
+        std::string target;
+        if (key <= DAMAGE_VS_CLASS) {
+            const int c = DAMAGE_VS_CLASS - key;
+            target = "class:" + std::to_string(c);
+            for (const ClassName& cn : CLASSES)
+                if (cn.value == c && cn.written) target = std::string("class:") + cn.name;
+        } else {
+            target = std::to_string(key);
+        }
+        std::string factor = std::to_string(per_mille / 1000);
+        if (per_mille % 1000) {
+            char b[8];
+            std::snprintf(b, sizeof b, "%03d", per_mille % 1000);
+            std::string frac = b;
+            while (!frac.empty() && frac.back() == '0') frac.pop_back();
+            factor += "." + frac;
+        }
+        out += (out.empty() ? "" : ", ") + target + " x" + factor;
+    }
+    return out;
+}
+
+// How much of a file the report's checks read (587): a WAV's first 64 KB, where its fmt chunk is (a fmt chunk beyond that
+// is not looked at: no line), and a picture's first 4 KB, where its HEAD is (the first chunk of every picture of the
+// game) - not the whole file at every start.
+constexpr size_t WAV_HEAD_READ = 65536, VID_HEAD_READ = 4096;
+
+// The first `most` bytes of a file (all of a smaller one); false when it cannot be opened.
+inline bool read_head(const std::string& path, size_t most, std::string& out) {
+    FILE* f = nullptr;
+    if (fopen_s(&f, path.c_str(), "rb") != 0 || !f) return false;
+    out.assign(most, '\0');
+    out.resize(std::fread(&out[0], 1, most, f));
+    std::fclose(f);
+    return true;
+}
+
+// What a mod's WAV file is, when it is not the kind the game's own sounds are (22050 Hz, 16 bit, mono PCM): "" when it is,
+// or when `cut` (only the file's head was read) and its fmt chunk is not in it (res_tool.py wav_problem, the same words;
+// 587). A chunk's size is checked against what is left before stepping over it: a size from a broken file can neither
+// step back nor stand still (size_t is 32 bits in LocoFix: 0xFFFFFFF8 would make the step 0).
+const char WAV_NOT_WAV[] = "not a WAV file (RIFF WAVE)";   // wav_problem's answer that is a warning (res_tool.py the same)
+inline std::string wav_problem(const std::string& data, bool cut = false) {
+    const std::string bad = WAV_NOT_WAV;
+    if (data.size() < 12 || data.compare(0, 4, "RIFF") != 0 || data.compare(8, 4, "WAVE") != 0) return bad;
+    for (size_t at = 12; at + 8 <= data.size();) {
+        const uint32_t size = u32(data, at + 4);
+        if (size > data.size() - at - 8) return cut ? "" : bad;
+        if (data.compare(at, 4, "fmt ") == 0) {
+            if (size < 16) return bad;
+            const unsigned format = static_cast<uint8_t>(data[at + 8]) | static_cast<uint8_t>(data[at + 9]) << 8;
+            const unsigned channels = static_cast<uint8_t>(data[at + 10]) | static_cast<uint8_t>(data[at + 11]) << 8;
+            const uint32_t rate = u32(data, at + 12);
+            const unsigned bits = static_cast<uint8_t>(data[at + 22]) | static_cast<uint8_t>(data[at + 23]) << 8;
+            if (format == 1 && channels == 1 && rate == 22050 && bits == 16) return "";
+            return (format != 1 ? "not plain PCM (format " + std::to_string(format) + "), " : std::string()) + std::to_string(rate) + " Hz, " +
+                   std::to_string(bits) + " bit, " + (channels == 1 ? "mono" : channels == 2 ? "stereo" : std::to_string(channels) + " channels") +
+                   " - the game's own sounds are 22050 Hz, 16 bit, mono; another kind is not tried (it may play at another pitch or not at all)";
+        }
+        at += 8 + static_cast<size_t>(size) + (size & 1);
+    }
+    return cut ? "" : bad;
+}
+
+// The name a mistaken field or column most likely meant: one of `keys` in other capitals, else the one nearest by letters
+// changed, added, left out or swapped side by side - one for a key under 6 letters, two from 6 up, none for a key under 3
+// - and only when no other name is as near (a tie gives no hint: a wrong hint is worse than none); "" none. res_tool.py's
+// like_name.
+inline std::string like_name(const std::string& key, const std::vector<std::string>& keys) {
+    for (const std::string& k : keys)
+        if (lower(k) == lower(key)) return k;
+    const std::string a = lower(key);
+    if (a.size() < 3) return "";
+    const size_t reach = a.size() < 6 ? 1 : 2;
+    std::string best;
+    size_t best_d = reach + 1;
+    bool tie = false;
+    for (const std::string& k : keys) {
+        const std::string b = lower(k);
+        if ((a.size() > b.size() ? a.size() - b.size() : b.size() - a.size()) > reach) continue;
+        std::vector<std::vector<size_t>> d(a.size() + 1, std::vector<size_t>(b.size() + 1));
+        for (size_t i = 0; i <= a.size(); ++i) d[i][0] = i;
+        for (size_t j = 0; j <= b.size(); ++j) d[0][j] = j;
+        for (size_t i = 1; i <= a.size(); ++i)
+            for (size_t j = 1; j <= b.size(); ++j) {
+                d[i][j] = (std::min)({d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1)});
+                if (i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1]) d[i][j] = (std::min)(d[i][j], d[i - 2][j - 2] + 1);
+            }
+        const size_t dist = d[a.size()][b.size()];
+        if (dist < best_d) {
+            best_d = dist;
+            best = k;
+            tie = false;
+        } else if (dist == best_d && b != lower(best)) {
+            tie = true;
+        }
+    }
+    return tie ? "" : best;
+}
+
 // ---- one file per thing (JSON) ----
 // A mod may write its things as JSON files, one per thing: objects\<name>.json (an object type: its fields by the tables'
 // column names, its animations, palette and names, and the parts it names written in place - the type linked on it, its
@@ -1662,6 +2006,8 @@ inline std::string cell_text(char kind, const std::string& raw) {
     char b[24];
     switch (kind) {
     case 't': return from_cp1251(raw);
+    case 'm': return damage_vs_text(raw);
+    case 'g': return colour_text(raw);
     case 'b': {
         static const char* const hex = "0123456789abcdef";
         std::string t;
@@ -1675,7 +2021,21 @@ inline std::string cell_text(char kind, const std::string& raw) {
     default: return std::to_string(u32(raw, 0));
     }
 }
-inline std::string zero_text(char kind) { return kind == 't' || kind == 'b' ? "" : "0"; }   // what null sets a field to
+// A picture's file name without the parts . that load it apart, each ending in \ or / (vid\.\./015wheel.vid ->
+// vid\015wheel.vid; 640's spelling and 636's .\ .\ ... alike - a mod's cell has no . part, 621).
+inline std::string picture_plain(const std::string& image) {
+    std::string out;
+    for (size_t i = 0; i < image.size();) {
+        const bool part = i == 0 || image[i - 1] == '\\' || image[i - 1] == '/';
+        if (part && image[i] == '.' && i + 1 < image.size() && (image[i + 1] == '\\' || image[i + 1] == '/')) {
+            i += 2;
+            continue;
+        }
+        out += image[i++];
+    }
+    return out;
+}
+inline std::string zero_text(char kind) { return kind == 't' || kind == 'm' || kind == 'g' || kind == 'b' ? "" : "0"; }   // what null sets a field to
 
 struct JsonFail {   // a mistake in a JSON file: its line of the report
     std::string text;
@@ -1772,9 +2132,7 @@ struct JsonThings {
     }
     // An unknown key: a warning (warnings, the key left out; returns) or the mod's error (throws) - Slip::UnknownColumn.
     void unknown(const std::string& where, const std::string& key, const std::vector<std::string>& keys, const std::string& of) const {
-        std::string like;
-        for (const std::string& k : keys)
-            if (like.empty() && lower(k) == lower(key)) like = k;
+        const std::string like = like_name(key, keys);
         const std::string text = "no field " + key + " in " + of + (like.empty() ? "" : " - " + like + "?");
         if (!warning_only(Slip::UnknownColumn)) fail(where, text);
         warnings.push_back(shown + ": " + where + ": " + text + " - left out");
@@ -1852,6 +2210,30 @@ struct JsonThings {
                 }
             }
             if (v.kind == Value::Null) return zero_text(column->kind);
+            if (v.kind == Value::Object && column->kind == 'm') {   // damageVs: {"class:B_Unit": 1.5} - the cell's text
+                std::string items;
+                for (const auto& [target, factor] : v.members) {
+                    if (target == "note" || target.compare(0, 2, "x-") == 0) continue;
+                    if (factor.kind != Value::Number) fail(where + "." + target, mod_json::what(factor) + " where a multiplier is expected (1.5)");
+                    items += (items.empty() ? "" : ", ") + target + " x" + factor.text;
+                }
+                return items;
+            }
+            if (v.kind == Value::Object && column->kind == 'g') {   // colour: {"red": -40, "green": -40, "blue": -40}
+                std::string level[3] = {"0", "0", "0"};
+                static const char* const channels[3] = {"red", "green", "blue"};
+                for (const auto& [channel, value] : v.members) {
+                    if (channel == "note" || channel.compare(0, 2, "x-") == 0) continue;
+                    const auto at = std::find_if(std::begin(channels), std::end(channels), [&](const char* ch) { return channel == ch; });
+                    if (at == std::end(channels)) fail(where + "." + channel, "not a level of a colour (red, green, blue)");
+                    if (value.kind != Value::Number) fail(where + "." + channel, mod_json::what(value) + " where a level is expected (-40)");
+                    level[at - std::begin(channels)] = value.text;
+                }
+                return level[0] + " " + level[1] + " " + level[2];
+            }
+            if ((v.kind == Value::True || v.kind == Value::False) && t == "objects" &&
+                std::find_if(std::begin(SWITCHES), std::end(SWITCHES), [&](const char* s) { return c == s; }) != std::end(SWITCHES))
+                return std::string(v.kind == Value::True ? "1" : "0");   // a switch's true and false: the same cell as 1 and 0
             if (v.kind != Value::String && v.kind != Value::Number) fail(where, mod_json::what(v) + " where a value is expected");
             std::string text = v.text;
             if (column->kind == 't' && c != "name")
@@ -2038,7 +2420,9 @@ struct JsonThings {
                     if (v != ob->own.end()) out.first[c.name] = cell_text(c.kind, v->second);
                     continue;
                 }
-                out.first[c.name] = cell_text(c.kind, c.offset == -1 ? ob->name : c.offset == -2 ? ob->image
+                // a coloured type's picture is spelled apart (vid\\.\\.\\x.vid): its copy names the file plainly, which the
+                // 621 rule takes - the copy gets a spelling of its own when it has a colour
+                out.first[c.name] = cell_text(c.kind, c.offset == -1 ? ob->name : c.offset == -2 ? picture_plain(ob->image)
                                                                      : ob->fixed.substr(static_cast<size_t>(c.offset), static_cast<size_t>(c.size)));
             }
             for (int a = 0; a < 17; ++a) {
@@ -2099,6 +2483,7 @@ struct JsonThings {
                                                   : n >= 0 && n < static_cast<long long>(th.table == "weapons" ? st.game_weapons : st.game_sounds);
             if (!ok) fail_b("'" + t + "': no " + what + " " + std::to_string(n) + " in the game");
             base = record_cells(th.table, n);
+            if (th.table == "objects") base.first["countsAs"] = std::to_string(n);   // the game's type it counts as (578)
         } else if (text && colon != std::string::npos && mod != name && good_folder_name(mod) && good_id(rest)) {
             if (std::find(requires.begin(), requires.end(), mod) == requires.end())
                 fail_b("'" + t + "': " + mod + " is not in depends (requires=) of this mod");
@@ -2371,6 +2756,435 @@ inline bool json_doubles(const std::string& folder, const std::vector<ThingPalet
     return true;
 }
 
+// The game's car a type a mod gave carRole works as (car_roles.cpp): 45, the ammunition car, 85, the repair car, 0 none -
+// only a car on the rails (B_Engine) is one.
+inline int car_role_of(const Object& ob) {
+    const auto v = ob.own.find("carRole");
+    if (v == ob.own.end() || v->second.size() != 4 || u32(ob.fixed, 4) != 21) return 0;
+    const uint32_t role = u32(v->second, 0);
+    return role == 1 ? 45 : role == 2 ? 85 : 0;
+}
+
+// The game's type a new type counts as in the scripts' lists (countsAs, car_roles.cpp VID_BASE; 578): the number its
+// base ends in, or written; 0 none - also a number that is no type of the game's (not below POOL_FIRST).
+inline int counts_as_of(const Object& ob) {
+    const auto v = ob.own.find("countsAs");
+    if (v == ob.own.end() || v->second.size() != 4) return 0;
+    const int n = static_cast<int>(u32(v->second, 0));
+    return n > 0 && n < POOL_FIRST ? n : 0;
+}
+
+// A picture's time a frame (its HEAD's frameSpeed, ms; docs/dev/formats.md) from the file's first bytes: 0 when its HEAD
+// is not in them or cannot be read (res_tool.py vid_frame_speed).
+inline int vid_frame_speed(const std::string& data) {
+    if (data.size() < 12 || data.compare(0, 4, "RES ") != 0 || data.compare(8, 4, "VID ") != 0) return 0;
+    for (uint64_t o = 12; o + 12 <= data.size();) {
+        const uint32_t size = u32(data, static_cast<size_t>(o + 4)), flags = u32(data, static_cast<size_t>(o + 8));
+        if (data.compare(static_cast<size_t>(o), 4, "HEAD") == 0) {
+            const uint64_t r = o + ((flags & 0x80000000u) ? 20 : 12);
+            if (r + 8 > data.size() || u32(data, static_cast<size_t>(r)) < 4) return 0;
+            return static_cast<uint8_t>(data[static_cast<size_t>(r + 6)]) | static_cast<uint8_t>(data[static_cast<size_t>(r + 7)]) << 8;
+        }
+        o += 8 + static_cast<uint64_t>(size) + (size & 1);
+    }
+    return 0;
+}
+
+// The report's lines of how often the guns of a mod's new car fire (587 step 2; res_tool.py fire_lines, the same rule;
+// docs/dev/mods.md "How often a car's gun fires"). The gun counts its reloadTime down only on its own picture's steps
+// (Object_Update 0x446700: on each frameSpeed tick of its VID, by the time since its last) and is busy while its FIGHT
+// plays; it fires only when its car asks, on the car's own picture's steps (Engine_UpdateAttack 0x408040 ->
+// Object_UpdateAttack 0x44b4f0). So a shot comes every max(reloadTime rounded up to the gun's step, FIGHT's frames x the
+// gun's step), rounded up to the car's step - said when that is more than a tenth slower than reloadTime (a quick gun's;
+// a reloadTime of 0 is no gun's). `picture_of(n)`: the file of a type's picture to read, "" none.
+template <class PictureOf>
+inline void fire_lines(State& st, const std::string& name, const std::map<std::string, int>& own_objects,
+                       const PictureOf& picture_of, std::vector<std::string>& out) {
+    const size_t weapon_at = static_cast<size_t>(find_column(OBJECT_COLUMNS, std::size(OBJECT_COLUMNS), "weaponIndex")->offset);
+    std::map<int, const Object*> types;
+    for (const Object& ob : st.res.objects) types[ob.nvid] = &ob;
+    std::map<int, std::string> mine;
+    for (const auto& [id, n] : own_objects) mine[n] = id;
+    const auto weapon_of = [&](int n) {
+        const auto t = types.find(n);
+        if (t == types.end()) return -1;
+        const int w = static_cast<int32_t>(u32(t->second->fixed, weapon_at));
+        return w > 0 && static_cast<size_t>(w) < st.res.weapons.size() ? w : -1;
+    };
+    std::map<std::string, int>& speeds = st.frame_speeds;   // a picture read once a merge, its head only
+    const auto speed = [&](int n) {
+        const std::string p = picture_of(n);
+        if (p.empty()) return 0;
+        const auto known = speeds.find(p);
+        if (known != speeds.end()) return known->second;
+        std::string data;
+        return speeds[p] = read_head(p, VID_HEAD_READ, data) ? vid_frame_speed(data) : 0;
+    };
+    std::map<int, std::string> lines;
+    for (const auto& [id, n] : own_objects) {
+        const auto car = types.find(n);
+        if (car == types.end() || u32(car->second->fixed, 4) != 21) continue;
+        std::vector<int> guns;
+        const int link = static_cast<int32_t>(u32(car->second->fixed, 0x4c));
+        if (link > 0 && weapon_of(link) > 0) guns.push_back(link);
+        else if (weapon_of(n) > 0) guns.push_back(n);
+        int again = 0, whole = 0;
+        for (const int g : gun_chain(types, n, again, whole))
+            if (weapon_of(g) > 0) guns.push_back(g);
+        std::string line;
+        for (const int g : guns) {
+            const int reload = (std::max)(0, static_cast<int32_t>(u32(st.res.weapons[static_cast<size_t>(weapon_of(g))], 0x20)));
+            if (reload <= 0) continue;   // no gun's
+            const int step = speed(n), own_step = speed(g);
+            if (step <= 0 || own_step <= 0) continue;
+            const int frames = (std::max)(0, static_cast<int32_t>(u32(types[g]->fixed, OBJ_ANIMS + 8 * 4)));
+            // in 64 bits: a mod's reloadTime or FIGHT frames may be as large as an int holds (623; Python does not overflow)
+            const long long ready = (std::max)((static_cast<long long>(reload) + own_step - 1) / own_step * own_step,
+                                               static_cast<long long>(frames) * own_step);
+            const long long every = (std::max)(1LL, (ready + step - 1) / step) * step;
+            if (every * 10 <= static_cast<long long>(reload) * 11) continue;   // as the tables say, or near it: no line
+            line += std::string(line.empty() ? "" : "; ") + (g == n ? "it" : "its gun " + (mine.count(g) ? mine[g] : shown_of(st, 0, g))) +
+                    " fires about every " + std::to_string(every) + " ms - ready after " + std::to_string(ready) + " ms (reloadTime " +
+                    std::to_string(reload) + ", FIGHT " + std::to_string(frames) + " frames, its picture's step " +
+                    std::to_string(own_step) + " ms), then on the car's next picture step (every " + std::to_string(step) + " ms)";
+        }
+        if (!line.empty()) lines[n] = name + ":" + id + ": " + line;
+    }
+    for (const auto& [n, line] : lines) out.push_back(line);
+}
+
+// The report's lines of a mod's new types that the missions' lists do not take as any of the game's (res_tool.py
+// counts_lines, the same rule; 587): a thing that can be hit - a unit, a car, a plane, a balloon, a building, a factory -
+// with no countsAs and no role, and not a part of another type (linked on it, a gun of nextGun, thrown by an animation).
+inline void counts_lines(const State& st, const std::string& name, const std::map<std::string, int>& own_objects,
+                         std::vector<std::string>& out) {
+    std::set<int> mine, parts;   // this mod's new types, and those of them another type makes as its part
+    for (const auto& [id, n] : own_objects) mine.insert(n);
+    if (mine.empty()) return;
+    const auto part = [&](uint32_t v) {
+        if (mine.count(static_cast<int32_t>(v))) parts.insert(static_cast<int32_t>(v));
+    };
+    for (const Object& ob : st.res.objects) {
+        part(u32(ob.fixed, 0x4c));
+        for (int a = 0; a < 17; ++a) part(u32(ob.fixed, OBJ_ANIMS + (5 * 17 + a) * 4));
+        const auto next = ob.own.find("nextGun");
+        if (next != ob.own.end() && next->second.size() == 4) part(u32(next->second, 0));
+    }
+    std::map<int, std::string> lines;
+    for (const auto& [id, n] : own_objects)
+        for (const Object& ob : st.res.objects) {
+            if (ob.nvid != n || parts.count(n)) continue;
+            const int cls = static_cast<int32_t>(u32(ob.fixed, 4));
+            const bool hit = static_cast<int32_t>(u32(ob.fixed, 0x1c)) > 0 && (cls == 2 || cls == 3 || cls == 4 || cls == 21 || cls == 24 || cls == 26);
+            if (!hit || counts_as_of(ob) || car_role_of(ob)) continue;
+            lines[n] = name + ":" + id + ": " + (cls == 21 ? "counts as a unit of either side in the missions' lists, with no points and no hit points by difficulty - write countsAs (the game's type it stands for: 5 a locomotive, 20 a gun car ...) or make it from one (base)" : "counts as nothing in the missions' lists (who has won or lost, the points, the hit points by difficulty) - write countsAs (the game's type it stands for) or make it from one (base)");
+        }
+    for (const auto& [n, line] : lines) out.push_back(line);
+}
+
+// The report's lines of the types a mod gives carRole (res_tool.py car_role_lines, the same rule), by their numbers.
+inline void car_role_lines(const State& st, const std::string& name, const std::map<std::string, int>& own_objects,
+                           std::vector<std::string>& out) {
+    std::map<int, std::string> mine, lines;
+    for (const auto& [id, n] : own_objects) mine[n] = id;
+    for (const Object& ob : st.res.objects) {
+        const auto v = ob.own.find("carRole");
+        const auto owner = st.owners.find("objects|" + std::to_string(ob.nvid) + "|carRole");
+        if (v == ob.own.end() || owner == st.owners.end() || owner->second.mod != name || !u32(v->second, 0)) continue;
+        const int as = car_role_of(ob);
+        lines[ob.nvid] = name + ":" + (mine.count(ob.nvid) ? mine[ob.nvid] : shown_of(st, 0, ob.nvid)) + ": carRole: " +
+                         (as == 45   ? "works as the ammunition car (VID 45)"
+                          : as == 85 ? "works as the repair car (VID 85)"
+                                     : "not a car on the rails (spriteClass B_Engine), so the value does nothing");
+    }
+    for (const auto& [n, line] : lines) out.push_back(line);
+}
+
+// A value OpenLocoland keeps beside a type's record, as a whole number or as a float; 0 where no mod gave one.
+inline uint32_t own_u32(const Object& ob, const char* column) {
+    const auto v = ob.own.find(column);
+    return v != ob.own.end() && v->second.size() == 4 ? u32(v->second, 0) : 0;
+}
+inline float own_float(const Object& ob, const char* column) {
+    const uint32_t bits = own_u32(ob, column);
+    float f;
+    std::memcpy(&f, &bits, 4);
+    return f;
+}
+
+// The extra guns a car's type leads to by nextGun (car_guns.cpp), in their order, eight at most; `again` the type that is
+// named a second time, where the list ends (0 none), `whole` a car (B_Engine) named as a gun, where it ends as well: it
+// would be made with guns of its own, and two cars that name each other would make one another without an end.
+inline std::vector<int> gun_chain(const std::map<int, const Object*>& types, int car, int& again, int& whole) {
+    std::vector<int> out;
+    again = whole = 0;
+    for (auto at = types.find(car); at != types.end() && out.size() < 8;) {
+        const int next = static_cast<int32_t>(own_u32(*at->second, "nextGun"));
+        at = types.find(next);
+        if (next <= 0 || at == types.end()) break;
+        if (next == car || std::find(out.begin(), out.end(), next) != out.end()) {
+            again = next;
+            break;
+        }
+        if (u32(at->second->fixed, 4) == 21) {
+            whole = next;
+            break;
+        }
+        out.push_back(next);
+    }
+    return out;
+}
+
+// What minTargetHeight does on a type (res_tool.py min_target_height_words, the same words): it is asked of the type that
+// fires - a weapon that aims at something (its kind) -, a value of 0 or less (or not a number) is none, above 1000 is 1000.
+inline std::string min_target_height_words(const Res& res, const Object& ob) {
+    const float h = own_float(ob, "minTargetHeight");
+    if (!(h > 0) || !std::isfinite(h)) return "0 or less, or not a number, so the value does nothing";
+    const uint32_t w = u32(ob.fixed, 0x34);
+    if (w == 0 || w >= res.weapons.size() || u32(res.weapons[w], 0x00) == 0)
+        return "it does not fire itself (its weapon aims at nothing), so the value does nothing - give it to the type that fires";
+    // the number as the gun takes it, to a tenth (whole: no decimals) - counted in tenths, so both readers round alike
+    const long tenths = static_cast<long>(std::floor(static_cast<double>(h < 1000 ? h : 1000) * 10 + 0.5));
+    char px[32];
+    if (tenths % 10) std::snprintf(px, sizeof px, "%ld.%ld", tenths / 10, tenths % 10);
+    else std::snprintf(px, sizeof px, "%ld", tenths / 10);
+    return std::string("it takes a target that is no flier only ") + px +
+           " px or more above the ground under it, and never a train's car or what rides on one" + (h > 1000 ? " (above 1000 is taken as 1000)" : "");
+}
+
+// The guns a car's list names past the eight gun_chain takes (`chain` its eight), in their order - left out: the
+// game makes eight extra guns at most. Ends where gun_chain would (a type named again, a car, no such type).
+inline std::vector<int> guns_past_eight(const std::map<int, const Object*>& types, int car, const std::vector<int>& chain) {
+    std::vector<int> out;
+    if (chain.size() < 8) return out;
+    for (auto at = types.find(chain.back()); at != types.end() && out.size() < 256;) {
+        const int next = static_cast<int32_t>(own_u32(*at->second, "nextGun"));
+        at = types.find(next);
+        if (next <= 0 || at == types.end() || next == car || u32(at->second->fixed, 4) == 21 ||
+            std::find(chain.begin(), chain.end(), next) != chain.end() || std::find(out.begin(), out.end(), next) != out.end())
+            break;
+        out.push_back(next);
+    }
+    return out;
+}
+
+// The report's lines of the types a mod gives a colour (591; res_tool.py colour_lines, the same rule), by their numbers:
+// left out on a type the mod does not add, and on a unit (a class the game colours by army, or linked on one: mods.cpp
+// plan_colours) unless colours.tsv says own for it - warnings, what the modder wrote and the game will not do; its picture
+// is loaded apart for it, one copy for each picture and colour, COLOURS_MOST colours of one picture for all mods together
+// (640: the most picture_apart spells; until 640 16, each copy's spelling two letters longer than the last and past
+// MAX_PATH the game could not open it - in the rig the 104th of vid\151.vid, 636), and APART_MOST bytes of copies for all mods together: every copy of a game's picture, and of a mod's own
+// picture every copy after its first (636) - past either a warning, the type keeps its picture's colours, the mod stays
+// loaded. A type colours.tsv gives a game VID's number wears that VID's army colours in play (mods.cpp plan_colours): a
+// warning, the colour kept (636).
+constexpr size_t APART_MOST = size_t{32} << 20;
+constexpr size_t COLOURS_MOST = 256;
+inline bool coloured_class(uint32_t c) { return c == 2 || c == 4 || c == 5 || c == 21 || c == 26; }   // UNIT AVIA CANNON ENGINE BALLOON
+
+// The spelling that loads a picture apart as its copy `copy` (0 .. COLOURS_MOST - 1): eight parts . before its file's name,
+// part i ending in / when bit i of `copy` is set, else in \ (640). The engine keeps a picture by its name's bytes
+// (World_LoadVid 0x4219eb, a strcmp: no case or separator folded), so each is a copy of its own, every one 16 letters
+// longer than the plain name; Windows opens them all; none is colours.tsv's own single .\ (mods.cpp plan_colours), and a
+// mod's cell never has a . part (621). Until 640 copy + 2 times .\, which passed MAX_PATH at about the 104th (636).
+inline std::string picture_apart(const std::string& image, size_t copy) {
+    const size_t slash = image.find_last_of("\\/");
+    const size_t at = slash == std::string::npos ? 0 : slash + 1;
+    std::string dots;
+    for (size_t i = 0; i < 8; ++i) dots += (copy >> i & 1) ? "./" : ".\\";
+    return image.substr(0, at) + dots + image.substr(at);
+}
+
+inline void colour_lines(State& st, const std::string& name, const std::string& folder, const std::map<std::string, int>& own_objects,
+                         std::vector<std::string>& out) {
+    std::map<int, std::string> mine;
+    for (const auto& [id, n] : own_objects) mine[n] = id;
+    std::map<int, Object*> types;
+    for (Object& ob : st.res.objects) types[ob.nvid] = &ob;
+    std::vector<int> given;
+    for (const auto& [n, ob] : types) {
+        const auto v = ob->own.find("colour");
+        const auto owner = st.owners.find("objects|" + std::to_string(n) + "|colour");
+        if (v != ob->own.end() && !v->second.empty() && owner != st.owners.end() && owner->second.mod == name) given.push_back(n);
+    }
+    if (given.empty()) return;
+    std::set<int> parts;   // linked on a unit: a car's gun
+    {
+        std::map<int, const Object*> all(types.begin(), types.end());
+        for (const auto& [n, ob] : types) {
+            if (coloured_class(u32(ob->fixed, 4)) && static_cast<int32_t>(u32(ob->fixed, 0x4c)) > 0) parts.insert(static_cast<int32_t>(u32(ob->fixed, 0x4c)));
+            int again = 0, whole = 0;
+            if (u32(ob->fixed, 4) == 21)
+                for (const int g : gun_chain(all, n, again, whole)) parts.insert(g);
+        }
+    }
+    std::map<std::string, std::string> own_rows;   // colours.tsv: a type's choice, the later row taken (as mods.cpp)
+    Tsv tsv;
+    std::string why;
+    if (is_file(folder + "\\colours.tsv") && read_tsv(folder + "\\colours.tsv", "colours.tsv", tsv, why)) {
+        const size_t key = static_cast<size_t>(std::find(tsv.columns.begin(), tsv.columns.end(), "nvid") - tsv.columns.begin());
+        const size_t value = static_cast<size_t>(std::find(tsv.columns.begin(), tsv.columns.end(), "colours") - tsv.columns.begin());
+        if (key < tsv.columns.size())
+            for (const auto& [line, cells] : tsv.rows) own_rows[trim(cells[key])] = value < cells.size() ? trim(cells[value]) : "";
+    }
+    for (const int n : given) {
+        Object& ob = *types[n];
+        const std::string value = ob.own.at("colour");
+        const std::string called = mine.count(n) ? mine[n] : shown_of(st, 0, n);
+        const std::string line = name + ":" + called + ": colour " + colour_text(value);
+        const std::string left = "warning: " + name + ": " + called + ": colour " + colour_text(value) + " - left out";
+        if (!mine.count(n)) {
+            out.push_back(left + ": only a type a mod adds takes a colour - make one from it (\"base\": \"game:" + std::to_string(n) + "\")");
+            ob.own.erase("colour");
+            continue;
+        }
+        const auto row = own_rows.find(mine[n]);
+        if ((coloured_class(u32(ob.fixed, 4)) || parts.count(n)) && (row == own_rows.end() || lower(row->second) != "own")) {
+            out.push_back(left + ": a unit wears the armies' colours; write own for it in colours.tsv to give it one colour in every army");
+            ob.own.erase("colour");
+            continue;
+        }
+        const std::string plain = picture_plain(ob.image);
+        if (plain.empty()) {
+            out.push_back(line);
+            continue;
+        }
+        const std::string image = from_cp1251(plain);
+        const auto own_picture = st.own_pictures.find(lower(plain));
+        long long source = 0;
+        if (row != own_rows.end() && own_picture != st.own_pictures.end() && own_picture->second.second == name &&
+            parse_int(row->second, source) && source > 0 && source < 1300)
+            out.push_back("warning: " + name + ": " + called + ": colour " + colour_text(value) + " - colours.tsv gives it the army "
+                          "colours of the game's " + std::to_string(source) + ": in play it wears them, not this colour (the editor "
+                          "shows this one); write own for it, or no row");
+        std::vector<int> shared;
+        for (const int g : st.game_objects)
+            if (g != n && types.count(g) && lower(picture_plain(types[g]->image)) == lower(plain)) shared.push_back(g);
+        std::sort(shared.begin(), shared.end());
+        shared.erase(std::unique(shared.begin(), shared.end()), shared.end());
+        std::string listed;
+        for (size_t i = 0; i < shared.size() && i < 6; ++i) listed += (i ? ", " : "") + std::to_string(shared[i]);
+        if (shared.size() > 6) listed += " and " + std::to_string(shared.size() - 6) + " more";
+        const auto copy = std::make_pair(lower(plain), value);
+        if (const auto had = st.apart_copies.find(copy); had != st.apart_copies.end()) {   // the same picture in the same colour: one copy
+            ob.image = had->second.second;
+            out.push_back(shared.empty() ? line : line + " - its picture " + image + " is the game's " + listed + " too: the copy loaded apart for " + had->second.first);
+            continue;
+        }
+        size_t copies = 0;   // its colours so far, all mods
+        for (const auto& [k, v] : st.apart_copies) copies += k.first == lower(plain);
+        if (copies >= COLOURS_MOST) {
+            out.push_back(left + ": its picture " + image + " is loaded apart in " + std::to_string(COLOURS_MOST) + " colours already "
+                          "(all mods), the most one picture takes - it keeps its picture's colours");
+            ob.own.erase("colour");
+            continue;
+        }
+        size_t bytes = 0;   // its size only: the picture is not read
+        const std::string& g = st.game_folder;
+        // by where the file is (636): a mod's own picture every copy after its first, from the mod's folder; else the game's
+        // folder, every copy - shown by a game's type or not; a file found in neither stays unsized
+        const bool own = own_picture != st.own_pictures.end();
+        const bool sized = own ? copies > 0 && file_size(own_picture->second.first, bytes)
+                               : !g.empty() && file_size(g + (g.back() == '\\' || g.back() == '/' ? "" : "\\") + plain, bytes);
+        const std::string kb = std::to_string((bytes + 1023) / 1024) + " KB";
+        const char* whose = !shared.empty() ? " is the game's too, and " : own ? " is loaded apart once more for it, and " : " is a file of the game's, and ";
+        if (sized && st.res.apart + bytes > APART_MOST) {
+            out.push_back(left + ": its picture " + image + " (" + kb + ")" + whose +
+                          "the pictures loaded apart for the mods' colours would pass " + std::to_string(APART_MOST >> 20) + " MB (" +
+                          std::to_string((st.res.apart + 1023) / 1024) + " KB taken, all mods) - it keeps its picture's colours");
+            ob.own.erase("colour");
+            continue;
+        }
+        if (sized) st.res.apart += bytes;   // the one sum: mods.cpp's limit line prints it (Res::apart)
+        const std::string spelled = picture_apart(plain, copies);
+        st.apart_copies[copy] = {name + ":" + called, spelled};
+        ob.image = spelled;
+        out.push_back(!shared.empty() ? line + " - its picture " + image + " is the game's " + listed + " too: loaded apart for it" + (sized ? " (" + kb + ")" : "")
+                      : !sized ? line
+                      : own ? line + " - its picture " + image + " loaded apart once more for it (" + kb + ")"
+                            : line + " - its picture " + image + " is a file of the game's: loaded apart for it (" + kb + ")");
+    }
+}
+
+// The report's lines of the types a mod gives nextGun, a gun's place, shotsPerShell, freeShots, ramHoldFire, spreadFire, nightLight
+// (and which value: one that is neither 1 nor 2 is said to be drawn as without it), damagedPicture, minTargetHeight or bars
+// (res_tool.py car_gun_lines, the same rule), by their numbers.
+inline void car_gun_lines(const State& st, const std::string& name, const std::map<std::string, int>& own_objects,
+                          std::vector<std::string>& out) {
+    std::map<int, std::string> mine;
+    for (const auto& [id, n] : own_objects) mine[n] = id;
+    std::map<int, const Object*> types;
+    for (const Object& ob : st.res.objects) types[ob.nvid] = &ob;
+    const auto theirs = [&](int n, const char* column) {
+        const auto owner = st.owners.find("objects|" + std::to_string(n) + "|" + column);
+        return owner != st.owners.end() && owner->second.mod == name && own_u32(*types[n], column);
+    };
+    const auto called = [&](int n) { return mine.count(n) ? name + ":" + mine[n] : shown_of(st, 0, n); };
+    std::set<int> led_to;   // the types some car's list has
+    int again = 0, whole = 0;
+    for (const auto& [n, ob] : types)
+        if (u32(ob->fixed, 4) == 21)
+            for (const int g : gun_chain(types, n, again, whole)) led_to.insert(g);
+    for (const auto& [n, ob] : types) {
+        const std::string shown = name + ":" + (mine.count(n) ? mine[n] : shown_of(st, 0, n));
+        const bool car = u32(ob->fixed, 4) == 21;
+        if (theirs(n, "nextGun")) {
+            if (car) {
+                std::string names, past;
+                const std::vector<int> chain = gun_chain(types, n, again, whole);
+                for (const int g : chain) names += (names.empty() ? "" : ", ") + called(g);
+                const std::vector<int> cut = guns_past_eight(types, n, chain);
+                for (const int g : cut) past += (past.empty() ? "" : ", ") + called(g);
+                out.push_back(shown + ": nextGun: more guns on the car: " + (names.empty() ? "none" : names) +
+                              (again ? "; " + called(again) + " is named again, so the list ends there" : "") +
+                              (whole ? "; " + called(whole) + " is a car itself (spriteClass B_Engine), so the list ends there" : "") +
+                              (cut.empty() ? "" : "; the list ends at eight - " + past + (cut.size() > 1 ? " are" : " is") + " left out"));
+            } else if (!led_to.count(n)) {
+                out.push_back(shown + ": nextGun: no car's list of guns leads to it, so the value does nothing");
+            }
+        }
+        const std::string nowhere = "no car's list of guns leads to it, so the value does nothing";
+        std::string place;
+        for (const char* c : {"gunAhead", "gunRight", "gunUp", "gunFacing", "gunArc"})
+            if (theirs(n, c)) place += (place.empty() ? "" : ", ") + std::string(c);
+        if (!place.empty())
+            out.push_back(shown + ": " + place + ": " + (led_to.count(n) ? "its place on the car whose list of guns names it" : nowhere));
+        if (theirs(n, "shotsPerShell")) {
+            const int belt = static_cast<int32_t>(own_u32(*ob, "shotsPerShell"));
+            out.push_back(shown + ": shotsPerShell: " +
+                          (led_to.count(n) ? std::to_string(belt < 1 ? 1 : belt > 64 ? 64 : belt) + " of its shots take one shell of its car's store"
+                                           : nowhere));
+        }
+        if (theirs(n, "freeShots"))
+            out.push_back(shown + ": freeShots: " + (led_to.count(n) ? "it takes no shells from its car's store" : nowhere));
+        if (theirs(n, "ramHoldFire"))
+            out.push_back(shown + ": ramHoldFire: " +
+                          (car ? "the guns of its train leave the train it is to ram alone"
+                               : "not a car on the rails (spriteClass B_Engine), so the value does nothing"));
+        if (theirs(n, "spreadFire")) out.push_back(shown + ": spreadFire: on a train it leaves the targets of the train's other guns alone while it has another");
+        if (theirs(n, "minTargetHeight")) out.push_back(shown + ": minTargetHeight: " + min_target_height_words(st.res, *ob));
+        if (theirs(n, "nightLight")) {
+            const int32_t night = static_cast<int32_t>(own_u32(*ob, "nightLight"));
+            if (night == 1)
+                out.push_back(shown + ": nightLight: 1: it belongs to the dark (a light gives back what the night took, a picture is seen " +
+                              "while the street lamps are lit)");
+            else if (night == 2)
+                out.push_back(shown + ": nightLight: 2: an ordinary light by day that gives back what the night took (a picture: always seen)");
+            else
+                out.push_back(shown + ": nightLight: " + std::to_string(night) + " is neither 1 (by night only) nor 2 (an ordinary light by day, " +
+                              "more by night), so it is drawn as without the field");
+        }
+        if (theirs(n, "damagedPicture"))
+            out.push_back(shown + ": damagedPicture: drawn as " + called(static_cast<int32_t>(own_u32(*ob, "damagedPicture"))) +
+                          " while it has half its life or less");
+        if (theirs(n, "bars")) {
+            const uint32_t bars = own_u32(*ob, "bars");
+            out.push_back(shown + ": bars: " + (bars == 1 ? "always - with the key I and under the cursor"
+                                                : bars == 2 ? "cursor - only under the cursor, not with the key I"
+                                                            : "never - no bars"));
+        }
+    }
+}
+
 // One mod applied to `st` (in place); false with `fail` set when it has an error or a conflict.
 // The report's lines of the types a mod gives syncWithParent (res_tool.py in_step_lines, the same rule): a part of a type
 // that links it (linkNvid) starts on that type's frame, so the two animate in step (linked_phase.cpp); a type no type
@@ -2400,6 +3214,33 @@ inline void in_step_lines(const State& st, const std::string& name, const std::m
         for (const int p : parents) names += (names.empty() ? "" : ", ") + (mine.count(p) ? name + ":" + mine[p] : shown_of(st, 0, p));
         out.push_back(shown + ": syncWithParent: starts on the frame of the type it is linked on (" + names + "); the two stay in step when their pictures change frame at the same pace (LocoFix.log says it for each pair)");
     }
+}
+
+// What a factory takes for a type, its `price` (a value OpenLocoland keeps beside the record): -1 when no mod gave one, or
+// one below 0 - its build time in seconds is its price then, as the engine has it.
+inline int own_price(const Object& ob) {
+    const auto v = ob.own.find("price");
+    if (v == ob.own.end() || v->second.size() != 4) return -1;
+    const int price = static_cast<int32_t>(u32(v->second, 0));
+    return price < 0 ? -1 : price;
+}
+
+// The report's lines of the types a mod gives a price of their own (res_tool.py price_lines, the same rule), in the order
+// of their numbers.
+inline void price_lines(const State& st, const std::string& name, const std::map<std::string, int>& own_objects,
+                        std::vector<std::string>& out) {
+    std::map<int, std::string> mine, lines;
+    for (const auto& [id, n] : own_objects) mine[n] = id;
+    for (const Object& ob : st.res.objects) {
+        const auto v = ob.own.find("price");
+        const auto owner = st.owners.find("objects|" + std::to_string(ob.nvid) + "|price");
+        if (v == ob.own.end() || owner == st.owners.end() || owner->second.mod != name) continue;
+        const std::string value = std::to_string(static_cast<int32_t>(u32(v->second, 0)));
+        lines[ob.nvid] = name + ":" + (mine.count(ob.nvid) ? mine[ob.nvid] : shown_of(st, 0, ob.nvid)) + ": price: " +
+                         (own_price(ob) < 0 ? value + " is below 0 - it costs its build time in seconds"
+                                            : "it costs " + value + " in a factory, however long it takes to build");
+    }
+    for (const auto& [n, line] : lines) out.push_back(line);
 }
 
 inline bool apply_mod(State& st, const std::string& folder, const std::string& name, const std::vector<std::string>& requires,
@@ -2445,11 +3286,15 @@ inline bool apply_mod(State& st, const std::string& folder, const std::string& n
                 ++i;
                 continue;
             }
+            std::vector<std::string> names(f.keys.begin(), f.keys.end());
+            for (size_t k = 0; k < f.ncol; ++k) names.push_back(f.columns[k].name);
+            const std::string like = like_name(c, names);
+            const std::string text = file + ": no column " + c + " in " + t + (like.empty() ? "" : " - " + like + "?");
             if (!warning_only(Slip::UnknownColumn)) {
-                fail.text = file + ": no column " + c + " in " + t;
+                fail.text = text;
                 return false;
             }
-            slips.push_back(file + ": no column " + c + " in " + t + " - left out");   // the column dropped
+            slips.push_back(text + " - left out");   // the column dropped
             f.tsv.columns.erase(f.tsv.columns.begin() + static_cast<long>(i));
             for (auto& row : f.tsv.rows)
                 if (i < row.second.size()) row.second.erase(row.second.begin() + static_cast<long>(i));
@@ -2552,6 +3397,17 @@ inline bool apply_mod(State& st, const std::string& folder, const std::string& n
     st.notes.clear();
     for (const std::string& slip : slips) st.notes.push_back("warning: " + name + ": " + slip);
     for (const std::string& note : manifest.notes) st.notes.push_back(name + ":" + note);
+    {
+        const auto every = manifest.keys.find("everymap");
+        const auto asked = manifest.keys.find("openlocoland");
+        if (every != manifest.keys.end() && every->second == "1" &&
+            (asked == manifest.keys.end() || asked->second.empty() ||
+             update_version::compare(asked_release(asked->second), asked_release(EVERY_MAP_SINCE)) < 0))
+            st.notes.push_back("warning: " + name + ": mod.json: everyMap: OpenLocoland reads it since " + EVERY_MAP_SINCE +
+                               " - v0.2.15-beta.4 and older do not load the mod (\"everyMap: no such key in a mod.json\"), with \"openlocoland\" or "
+                               "without it, as they read every key before the version asked for; write \"openlocoland\": \"" +
+                               EVERY_MAP_SINCE + "\" so that the mod says which version it needs");
+    }
     int values = 0;
     // What the game takes in silence but nothing uses, for the report's lines after those (docs/dev/mods.md "Links the
     // report checks"): numbers that point at nothing, the mod's weapons and sounds no row names, the side files' names.
@@ -2651,6 +3507,10 @@ inline bool apply_mod(State& st, const std::string& folder, const std::string& n
                         fail.text = cat + ": " + label + " '" + cells[ci] + "': " + why;
                         return false;
                     }
+                    if (!reference_number_ok(c, n)) {   // the engine and the drawing read it as an index (619)
+                        fail.text = cat + ": " + label + " '" + cells[ci] + "': " + reference_number_why(names_table, n);
+                        return false;
+                    }
                     used[names_table].insert(n);
                     // a number is taken as it is (the game's); one the game does not have points at nothing
                     long long ignored_n = 0;
@@ -2659,7 +3519,7 @@ inline bool apply_mod(State& st, const std::string& folder, const std::string& n
                     if (parse_int(text, ignored_n) && label.substr(dot == std::string::npos ? 0 : dot + 1) != "base") {   // a base's numbers: what it names
                         if (names_table == 0 && n > 0 && std::find(st.game_objects.begin(), st.game_objects.end(), n) == st.game_objects.end())
                             warnings.push_back(who + ": " + cat + ": " + label + " " + std::to_string(n) + ": no object " + std::to_string(n) +
-                                               " in the game - " + (c == "linkNvid" ? "nothing is linked" : "nothing is thrown") +
+                                               " in the game - " + (c == "linkNvid" || c == "nextGun" ? "nothing is linked" : c == "damagedPicture" ? "it has no damaged look" : "nothing is thrown") +
                                                " (a mod's type is named, not numbered)");
                         else if (names_table == 1 && (n < 0 || n >= static_cast<long long>(st.game_weapons)))
                             warnings.push_back(who + ": " + cat + ": " + label + " " + std::to_string(n) + ": no weapon " + std::to_string(n) +
@@ -2680,22 +3540,50 @@ inline bool apply_mod(State& st, const std::string& folder, const std::string& n
                     sizes_given[key] |= 1 << axis;
                 }
                 if (column->kind == 't' && c != "name" && !text.empty()) {   // a file of the mod's own folder
+                    if (const std::string bad = file_path_problem(text); !bad.empty()) {   // never outside it (621)
+                        fail.text = cat + ": " + label + " '" + cells[ci] + "': " + bad;
+                        return false;
+                    }
                     std::string rel = text;
                     for (char& ch : rel)
                         if (ch == '/') ch = '\\';
                     const bool picture = t == "objects" && mine && c == "imageFile";
                     if (is_file(folder + "\\" + rel)) {
                         if (picture) pictures[key] = {folder + "\\" + rel, rel, true};
+                        std::string wav;
+                        if (t == "sounds" && read_head(folder + "\\" + rel, WAV_HEAD_READ, wav))
+                            if (const std::string why_wav = wav_problem(wav, wav.size() == WAV_HEAD_READ); !why_wav.empty()) {
+                                // a file that is no WAV is never heard: a warning (counted in the launcher's window of
+                                // the mods, mods.cpp); another kind of WAV may still play - a line only
+                                if (why_wav == WAV_NOT_WAV)
+                                    warnings.push_back("warning: " + name + ": " + cat + ": " + label + " " + text + ": " + why_wav);
+                                else
+                                    warnings.push_back((mine ? shown : name + ":" + shown) + ": " + cat + ": " + label + " " + text + ": " + why_wav);
+                            }
                         const size_t slash = folder.find_last_of('\\');
                         text = (rel_folder.empty() ? "mods\\" + folder.substr(slash == std::string::npos ? 0 : slash + 1) : rel_folder) +
                                "\\" + rel;
-                    } else if (picture) {
-                        const std::string& g = st.game_folder;
-                        pictures[key] = {g.empty() ? "" : g + (g.back() == '\\' || g.back() == '/' ? "" : "\\") + rel, rel, false};
+                        if (picture) st.own_pictures[lower(text)] = {folder + "\\" + rel, name};
+                    } else {
+                        if (picture) {
+                            const std::string& g = st.game_folder;
+                            pictures[key] = {g.empty() ? "" : g + (g.back() == '\\' || g.back() == '/' ? "" : "\\") + rel, rel, false};
+                        }
+                        text = rel;   // the game's file (or none) spelled with \ as the game's types and a JSON file's cell spell it (636)
                     }
                 }
                 std::string raw;
-                if (!cell_bytes(column->kind, column->size, text, raw, why)) {
+                if (column->kind == 'm') {   // damageVs: its targets named as a cell that names an object is
+                    const auto type_of = [&](const std::string& t, long long& n, std::string& words) {
+                        return resolve(st, 0, t, name, requires, own[0], n, words);
+                    };
+                    if (!damage_vs_bytes(text, type_of, raw, why)) {
+                        fail.text = cat + ": " + label + " '" + cells[ci] + "': " + why;
+                        return false;
+                    }
+                    for (size_t i = 0; i + 8 <= raw.size(); i += 8)
+                        if (static_cast<int32_t>(u32(raw, i)) >= 0) used[0].insert(static_cast<int32_t>(u32(raw, i)));
+                } else if (!cell_bytes(column->kind, column->size, text, raw, why)) {
                     fail.text = cat + ": " + label + " '" + cells[ci] + "': " + why;
                     return false;
                 }
@@ -2712,6 +3600,15 @@ inline bool apply_mod(State& st, const std::string& folder, const std::string& n
                         put32(raw, 0, 1);
                         st.notes.push_back(shown + ": nDir " + std::to_string(n_dir) + ": one direction taken");
                     }
+                }
+                if (t == "objects" && c == "carRole" && u32(raw, 0) > 2) {   // ammo 1, repair 2: one of them
+                    fail.text = cat + ": " + label + " '" + cells[ci] + "': one role, ammo or repair (0: none)";
+                    return false;
+                }
+                if (t == "objects" && c == "bars" && u32(raw, 0) != 0 && u32(raw, 0) != 1 && u32(raw, 0) != 2 &&
+                    u32(raw, 0) != 4) {   // always 1, cursor 2, never 4: one of them
+                    fail.text = cat + ": " + label + " '" + cells[ci] + "': one of always, cursor or never (0: as the game decides)";
+                    return false;
                 }
                 const std::string okey = t + "|" + key_text + "|" + c;
                 const auto owner = st.owners.find(okey);
@@ -2746,7 +3643,7 @@ inline bool apply_mod(State& st, const std::string& folder, const std::string& n
                 } else {
                     st.res.constants.replace(static_cast<size_t>(key) * 4, 4, raw);
                 }
-                ++values;
+                if (!(t == "objects" && c == "countsAs")) ++values;   // a base gives it to every copy: not one of the report's values
             }
         }
     }
@@ -2810,6 +3707,26 @@ inline bool apply_mod(State& st, const std::string& folder, const std::string& n
         }
         st.notes.push_back(note);
     }
+    // A new type with no picture, from itself or its base, that links another: the game makes no object of it (no VID for
+    // its number), so its part is never made either - a modder's tree, 2026-12-22, whose part written in place had only
+    // flags lost its light by day as well. A warning, as res_tool.py.
+    const size_t link_at = static_cast<size_t>(find_column(OBJECT_COLUMNS, std::size(OBJECT_COLUMNS), "linkNvid")->offset);
+    for (const auto& [id, n] : own[0]) {
+        if (pictures.count(n)) continue;
+        int32_t link = 0;
+        for (const Object& o : st.res.objects)
+            if (o.nvid == n) link = static_cast<int32_t>(u32(o.fixed, link_at));
+        if (!link) continue;
+        std::string linked = std::to_string(link);
+        for (const auto& [lid, ln] : own[0])
+            if (static_cast<int32_t>(ln) == link) {
+                linked = lid;
+                break;
+            }
+        warnings.push_back(name + ":" + id + ": it has no picture (imageFile) - the game makes no object of it, so what it "
+                           "links (" + linked + ") is never made either; give it a picture or a base that has one "
+                           "(\"base\": \"game:583\")");
+    }
     // A weapon or a sound the mod names and no row of it uses is taken in silence and does nothing: a type takes a
     // weapon by its weaponIndex (its lifeTime too), an animation a sound by its sfx. A type named like it is likely the
     // one meant (a modder's weapon glowing_flowers_light_begin for the type glowing_flowers_light_start, To_do 6.12).
@@ -2836,7 +3753,53 @@ inline bool apply_mod(State& st, const std::string& folder, const std::string& n
         warnings.push_back(line);
     }
     in_step_lines(st, name, own[0], warnings);
+    price_lines(st, name, own[0], warnings);
+    car_role_lines(st, name, own[0], warnings);
+    counts_lines(st, name, own[0], warnings);
+    // a type's picture: this mod's own as it named it, else the game's (or an earlier mod's) under the game folder
+    fire_lines(st, name, own[0], [&](int n) -> std::string {
+        const auto p = pictures.find(n);
+        if (p != pictures.end()) return p->second.path;
+        for (const Object& o : st.res.objects)
+            if (o.nvid == n && !o.image.empty() && !st.game_folder.empty())
+                return st.game_folder + (st.game_folder.back() == '\\' || st.game_folder.back() == '/' ? "" : "\\") + o.image;
+        return std::string();
+    }, warnings);
+    car_gun_lines(st, name, own[0], warnings);
+    colour_lines(st, name, folder, own[0], warnings);
     side_file_warnings(folder, name, new_objects, warnings);
+    // New things of the same names as those of a mod applied before: no conflict - each mod's stay its own, a:car and
+    // b:car, both in the game, and a mod's own script's GetModVid("car") is its own -, but a map's script's
+    // GetModVid("car") without the mod's name finds neither (0, mods.cpp).
+    // A warning for each such mod, naming both and the names (docs/dev/mods.md "Several mods together").
+    st.same_names = 0;
+    {
+        static const char* const kinds[3] = {" (an object type)", " (a weapon)", " (a sound)"};
+        std::map<std::string, std::vector<std::pair<int, std::string>>> same;   // the other mod -> its tables and names
+        for (int i = 0; i < 3; ++i)
+            for (const auto& [full, n] : st.ids[i]) {
+                const size_t c = full.find(':');
+                if (c != std::string::npos && full.compare(0, c, name) != 0 && own[i].count(full.substr(c + 1)))
+                    same[full.substr(0, c)].push_back({i, full.substr(c + 1)});
+            }
+        for (auto& [other, things] : same) {
+            std::sort(things.begin(), things.end());
+            std::string list, object;
+            for (const auto& [i, id] : things) {
+                list += (list.empty() ? "" : ", ") + id + kinds[i];
+                if (i == 0 && object.empty()) object = id;
+            }
+            const std::string first = things[0].second;
+            std::string line = "warning: " + name + ": " + list + " - the mod " + other + " has the same name" +
+                               (things.size() > 1 ? "s" : "") + ": both mods' things are in the game, each named by its mod (" +
+                               other + ":" + first + " and " + name + ":" + first + ")";
+            if (!object.empty())
+                line += "; a map's script's GetModVid(\"" + object + "\") without the mod's name finds neither (0) - write GetModVid(\"" +
+                        other + ":" + object + "\") or GetModVid(\"" + name + ":" + object + "\")";
+            warnings.push_back(line);
+            ++st.same_names;
+        }
+    }
     st.notes.insert(st.notes.end(), warnings.begin(), warnings.end());
     for (int i = 0; i < 3; ++i)
         for (const auto& [id, n] : own[i]) st.ids[i][name + ":" + id] = n;
@@ -2863,21 +3826,55 @@ inline std::vector<std::string> split_list(const std::string& s) {
 // Every mod of `mods_dir` on top of `res`, each after the mods its requires= names: the report's results, one per
 // mod folder in the folders' order, and `applied` the mods applied in the order they were; `res` holds the mods that
 // applied and `numbers` (the table of an earlier merge, whose numbers stay) the numbers of every name now.
-// An OpenLocoland version's numbers ("v0.2.15-beta.1 (3-gabc)" -> 0 2 15; res_tool.py game_numbers); none for a build
-// without one ("dev", a commit), which takes every mod.
-inline std::vector<long long> game_numbers(const std::string& version) {
-    std::string v = trim(version);
-    if (!v.empty() && (v[0] == 'v' || v[0] == 'V')) v.erase(0, 1);
-    v = v.substr(0, v.find_first_of("- "));
-    bool digits = !v.empty() && std::isdigit(static_cast<unsigned char>(v[0]));
-    for (size_t a = 0; digits && a <= v.size();) {
-        size_t b = v.find('.', a);
-        if (b == std::string::npos) b = v.size();
-        digits = b > a;
-        for (size_t i = a; i < b; ++i) digits = digits && std::isdigit(static_cast<unsigned char>(v[i]));
-        a = b + 1;
+// An OpenLocoland version read as the launcher's update check reads the game's own (update_version.h; res_tool.py
+// release_of): "v0.2.15-beta.3-2-gabc" and the shown "v0.2.15-beta.3 (2-gabc)" (version_text.h) are 0.2.15-beta.3, a
+// pre-release below the release it leads to (0.2.15-beta.2 < 0.2.15-beta.3 < 0.2.15). Not valid for a build without
+// a version ("dev", a commit), which takes every mod.
+inline update_version::Version release_of(const std::string& version) {
+    const std::string v = trim(version);
+    return update_version::parse(v.substr(0, v.find(' ')));
+}
+
+// The commits a build is after its tag: "v0.2.15-beta.4-128-gabc" and the shown "v0.2.15-beta.4 (128-gabc)" 128; a
+// tag itself (or "-0-g...") 0.
+inline int commits_after(const std::string& version) {
+    const std::string v = trim(version);
+    for (size_t i = 0; i < v.size(); ++i) {
+        if (v[i] != '-' && v[i] != '(') continue;
+        size_t j = i + 1;
+        long long n = 0;
+        while (j < v.size() && update_version::digit(v[j]) && j - i <= 9) n = n * 10 + (v[j++] - '0');
+        if (j > i + 1 && j + 1 < v.size() && v[j] == '-' && v[j + 1] == 'g') return static_cast<int>(n);
     }
-    return digits ? version_of(v) : std::vector<long long>();
+    return 0;
+}
+
+// The game's own version as a mod's "openlocoland" is compared with it (changes.md 560): release_of, except that a
+// build between tags of test versions counts as the next one - v0.2.15-beta.4-128-g... holds what beta.5 will, and is
+// what is tested before it - while a build after a full release counts as that release (what comes next is not
+// known). "dev" stays no version (it takes every mod).
+inline update_version::Version game_release(const std::string& version) {
+    update_version::Version r = release_of(version);
+    if (r.valid && !r.pre.empty() && commits_after(version) > 0) ++r.pre_number;
+    return r;
+}
+
+// The version a mod.json's "openlocoland" asks for: as release_of, or - for one that is not such a version ("1",
+// "0.3x") - its numbers as version= is read (version_of), a release.
+inline update_version::Version asked_release(const std::string& asked) {
+    update_version::Version r = release_of(asked);
+    if (r.valid) return r;
+    r.valid = true;
+    for (long long n : version_of(trim(asked))) r.numbers.push_back(static_cast<int>(n));
+    return r;
+}
+
+// "0.2.15-beta.3": a version as the report names it.
+inline std::string release_text(const update_version::Version& r) {
+    std::string out;
+    for (int n : r.numbers) out += (out.empty() ? "" : ".") + std::to_string(n);
+    if (!r.pre.empty()) out += "-" + r.pre + (r.pre_number ? "." + std::to_string(r.pre_number) : std::string());
+    return out;
 }
 
 inline std::vector<ModResult> apply_mods(Res& res, const std::vector<ModSource>& sources, std::vector<std::pair<std::string, int>>& numbers,
@@ -2914,7 +3911,7 @@ inline std::vector<ModResult> apply_mods(Res& res, const std::vector<ModSource>&
         const auto enabled = ini.find("enabled");
         const auto requires = ini.find("requires");
         const auto needed = ini.find("openlocoland");
-        const std::vector<long long> have = game_numbers(game_version);
+        const update_version::Version have = game_release(game_version);
         if (!good_folder_name(folder)) {
             r.line = "not loaded - the folder's name may have only letters a-z, digits, - and _";
             failed.push_back(folder);
@@ -2924,10 +3921,10 @@ inline std::vector<ModResult> apply_mods(Res& res, const std::vector<ModSource>&
         } else if (enabled != ini.end() && trim(enabled->second) == "0") {
             r.line = manifest.file == "mod.ini" ? "off (enabled=0 in its mod.ini)" : "off (\"enabled\": false in its mod.json)";
             failed.push_back(folder);
-        } else if (needed != ini.end() && !needed->second.empty() && !have.empty() && version_of(needed->second) > have) {
-            std::string shown;
-            for (long long n : have) shown += (shown.empty() ? "" : ".") + std::to_string(n);
-            r.line = "not loaded - mod.json: it needs OpenLocoland " + needed->second + " or newer, this is " + shown;
+        } else if (needed != ini.end() && !trim(needed->second).empty() && have.valid &&
+                   update_version::compare(asked_release(needed->second), have) > 0) {
+            r.line = "not loaded - mod.json: it needs OpenLocoland " + trim(needed->second) + " or newer, this is " + release_text(have) +
+                     (commits_after(game_version) > 0 && !have.pre.empty() ? " (a test build after " + release_text(release_of(game_version)) + ")" : "");
             failed.push_back(folder);
         } else {
             pending.emplace_back(folder, requires != ini.end() ? split_list(requires->second) : std::vector<std::string>());
@@ -2997,6 +3994,7 @@ inline std::vector<ModResult> apply_mods(Res& res, const std::vector<ModSource>&
                     st.notes.clear();
                     r.palette = st.palette;
                     r.names = st.names;
+                    r.same_names = st.same_names;
                 }
             } else {
                 continue;
@@ -3029,6 +4027,37 @@ inline std::vector<ModResult> apply_mods(Res& res, const std::vector<ModSource>&
     return out;
 }
 
+// ---- the plain numbering (606) ----
+//
+// Whether the numbers the mods in use got are the ones a fresh merge of the same mods gives (an empty numbers.tsv): the
+// merge meets their new names in a fixed order - the mods as applied (`applied`: by folder name, after their requires=),
+// inside a mod the order it reads its tables and files (ModResult::objects) - and a fresh one gives each the lowest free
+// number of the pool, the game's own types (`game_objects`) left out, so the k-th name met gets the k-th such number.
+// The order does not depend on the numbers already given, and a mod refused part way gives its names no number
+// (apply_mods tries it on a copy of the state). Only the mods in use count: a mod switched off or taken out still holds
+// its numbers in numbers.tsv, and when those push the mods in use off the fresh numbers the game is not plain - its
+// numbers.tsv deleted, it would number them as every fresh copy does. `first_off`: the first name that is not where a
+// fresh merge puts it ("mod:name n, fresh m").
+inline bool plain_numbering(const std::vector<ModResult>& results, const std::vector<std::string>& applied,
+                            const std::vector<int>& game_objects, std::string* first_off = nullptr) {
+    std::map<std::string, const ModResult*> by_folder;
+    for (const ModResult& r : results) by_folder[r.folder] = &r;
+    int next = POOL_FIRST;
+    for (const std::string& folder : applied) {
+        const auto it = by_folder.find(folder);
+        if (it == by_folder.end()) continue;
+        for (const auto& [name, number] : it->second->objects) {
+            while (next <= POOL_LAST && std::find(game_objects.begin(), game_objects.end(), next) != game_objects.end()) ++next;
+            if (number != next) {
+                if (first_off) *first_off = folder + ":" + name + " " + std::to_string(number) + ", fresh " + std::to_string(next);
+                return false;
+            }
+            ++next;
+        }
+    }
+    return true;
+}
+
 
 // The mods of `mods_dir` alone (no maps' own).
 inline std::vector<ModResult> apply_mods(Res& res, const std::string& mods_dir, std::vector<std::pair<std::string, int>>& numbers,
@@ -3057,11 +4086,14 @@ struct PlainNumber {
     int line;            // 1 = the file's first
     int number;
     std::string source;  // the line, trimmed, at most 80 characters
+    size_t at = 0;       // where its digits begin in the script, and how many they are (name_plain_numbers, 605)
+    size_t length = 0;
 };
 
 inline std::vector<PlainNumber> plain_type_numbers(const std::string& s) {
     struct Tok {
         int line;
+        size_t at;
         char kind;   // 'n' a plain number, 'm' a number named by the comment after it, 'w' a word, 'd' #define, 'p' a sign
         std::string text;
     };
@@ -3099,7 +4131,7 @@ inline std::vector<PlainNumber> plain_type_numbers(const std::string& s) {
             line_start = false;
             continue;
         }
-        Tok k{line, 'p', std::string(1, c)};
+        Tok k{line, i, 'p', std::string(1, c)};
         size_t e = i + 1;
         if (c == '#' && line_start) {
             while (e < n && word_char(s[e])) ++e;
@@ -3175,8 +4207,92 @@ inline std::vector<PlainNumber> plain_type_numbers(const std::string& s) {
         std::string src = a == std::string::npos ? "" : s.substr(a, s.find('\n', a) == std::string::npos ? std::string::npos : s.find('\n', a) - a);
         src = trim(src);
         if (src.size() > 80) src = src.substr(0, 77) + "...";
-        out.push_back({t[k].line, number, src});
+        out.push_back({t[k].line, number, src, t[k].at, t[k].text.size()});
     }
+    return out;
+}
+
+// A map's <map>.mods (mods.cpp mods_map_saved): number -> "mod:name", the numbers of its mods' objects when it was saved.
+inline std::map<int, std::string> map_table(const std::string& table) {
+    std::map<int, std::string> out;
+    size_t a = 0;
+    while (a < table.size()) {
+        size_t b = table.find('\n', a);
+        if (b == std::string::npos) b = table.size();
+        std::string line = table.substr(a, b - a);
+        a = b + 1;
+        while (!line.empty() && line.back() == '\r') line.pop_back();
+        const size_t tab = line.find('\t');
+        long long number = 0;
+        if (line.empty() || line[0] == '#' || tab == std::string::npos || !parse_int(line.substr(0, tab), number)) continue;
+        out[static_cast<int>(number)] = trim(line.substr(tab + 1));
+    }
+    return out;
+}
+
+// `path` given `data` whole or not at all, as level_save.cpp writes a map: a file beside it (<path>.new) written and
+// flushed, then put in its place (MoveFileEx, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH). On any failure the file
+// is as it was and the one beside it is gone; `error` the system's error.
+inline bool replace_file(const std::string& path, const std::string& data, unsigned long& error) {
+    const std::string temp = path + ".new";
+    error = 0;
+    HANDLE f = CreateFileA(temp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (f == INVALID_HANDLE_VALUE) {
+        error = GetLastError();
+        return false;
+    }
+    DWORD written = 0;
+    bool ok = data.empty() || (WriteFile(f, data.data(), static_cast<DWORD>(data.size()), &written, nullptr) && written == data.size());
+    ok = ok && FlushFileBuffers(f);
+    if (!ok) error = GetLastError();
+    CloseHandle(f);
+    if (ok && !MoveFileExA(temp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        error = GetLastError();
+        ok = false;
+    }
+    if (!ok) DeleteFileA(temp.c_str());
+    return ok;
+}
+
+// ---- a plain number written by name (605) ----
+//
+// The editor's save, when the map maker says yes: each plain number of plain_type_numbers that the map's .mods names
+// (`saved`: the .mods as it was before this save rewrites it) is written "<number now>/*mod:name*/" - the form the game
+// puts right as the script opens (mods.cpp renumber_script) -, `now` giving that name's number in this game (-1 when
+// its mod is not in use: the number stays as it was, with the name after it). Nothing is guessed: a plain number the .mods does not name (a type only the script makes)
+// stays as it is and comes back in `left`. What plain_type_numbers skips stays too: the editor's blocks, comments,
+// texts in quotes, numbers outside a type's place, numbers already named. Only the text given - the map's own script,
+// never a file it includes.
+struct NamedPlain {
+    int line;
+    int number;   // as it stood
+    std::string id;
+    int now;      // as it is written
+};
+inline std::string name_plain_numbers(const std::string& s, const std::map<int, std::string>& saved,
+                                      const std::function<int(const std::string&)>& now, std::vector<NamedPlain>* named = nullptr,
+                                      std::vector<PlainNumber>* left = nullptr) {
+    std::vector<PlainNumber> found = plain_type_numbers(s);
+    std::string out = s;
+    // from the end, so each number's place stays where plain_type_numbers found it
+    std::sort(found.begin(), found.end(), [](const PlainNumber& a, const PlainNumber& b) { return a.at > b.at; });
+    std::vector<NamedPlain> done;
+    std::vector<PlainNumber> kept;
+    for (const PlainNumber& p : found) {
+        const auto it = saved.find(p.number);
+        if (it == saved.end() || p.length == 0 || p.at + p.length > out.size()) {
+            kept.push_back(p);
+            continue;
+        }
+        // a mod not in use here: the number it had stays before its name (the game puts it right where the mod is)
+        const int n = now(it->second) >= 0 ? now(it->second) : p.number;
+        out.replace(p.at, p.length, std::to_string(n) + "/*" + it->second + "*/");
+        done.push_back({p.line, p.number, it->second, n});
+    }
+    std::reverse(done.begin(), done.end());
+    std::reverse(kept.begin(), kept.end());
+    if (named) *named = done;
+    if (left) *left = kept;
     return out;
 }
 

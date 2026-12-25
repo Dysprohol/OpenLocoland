@@ -97,7 +97,7 @@ the maps you made or added, mods, high scores, screenshots; the Steam game stays
   switched on and off in the launcher. Start with [Your first mod](docs/MODDING.md); two example mods,
   [OpenLocoland-v0.2.14-example-mods.zip](https://github.com/Dysprohol/OpenLocoland/releases/download/v0.2.14/OpenLocoland-v0.2.14-example-mods.zip),
   are on the release page (Setup does not install them).
-- **Custom maps.** The OpenLocoland page of the menu holds **POLIGON**, a ready mission to try, and
+- **Custom maps.** The OpenLocoland page of the menu holds **SANDBOX**, a big map to try things on, and
   every map you make or get from a friend, listed by title from A to Z. A map goes to a friend as one
   file and turns up on their custom maps page.
   **[Download a map - The Factory (8 MB)](https://github.com/Dysprohol/OpenLocoland/releases/download/v0.2.12/TheFactory-1.4.zip)**

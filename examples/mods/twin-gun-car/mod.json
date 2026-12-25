@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "$schema": "../../../docs/schema/mod.schema.json",
+  "name": "Twin gun car",
+  "version": "1.0",
+  "author": "OpenLocoland",
+  "description": "A combat car with a second gun at its back and a headlamp that lights the track ahead by night. Its two guns share out their targets, and a factory sells it for 60. It needs OpenLocoland 0.2.15-beta.5: beta.4 would give it one gun and no lamp, so the mod asks for the newer game instead of loading half.",
+  "openlocoland": "0.2.15-beta.5"
+}

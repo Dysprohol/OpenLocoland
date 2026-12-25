@@ -36,6 +36,17 @@ std::vector<int> edit_player_factory_units();
 // map's own script takes both armies' lists as they stand in the map (the network mode unions them).
 void edit_match_factory_units(const std::vector<int>& vids);
 
+// View walls (editor-mission.md "View walls"): lines units do not see across, each its points in map pixels (x, y),
+// kept in the editor's block as `#define VIEW_WALL<n> "x,y;x,y;..."` (view_walls.cpp reads them as a level loads).
+// The editor's own (the View wall tool edits them) and the script's outside the block or in a script without the
+// blocks (shown, not edited). A wall the editor writes has at most VIEW_WALL_POINTS points.
+using WallPoints = std::vector<POINT>;
+constexpr size_t VIEW_WALL_POINTS = 64;
+std::vector<WallPoints>& mission_view_walls();
+const std::vector<WallPoints>& mission_script_view_walls();
+// The text of a wall's define value, quotes included ("x,y;x,y").
+std::string view_wall_value(const WallPoints& wall);
+
 // The push lines of the editor's block in main(): the Push line tool edits them.
 std::vector<PushLine>& mission_push_lines();
 // The SetPushLine calls of the script outside that block (shown, not edited).
@@ -46,6 +57,43 @@ const std::vector<PushLine>& mission_script_push_lines();
 // With the arrivals' runner (mission_arrivals().on) a train has an order of the Arrival's kinds
 // instead (`task`: TASK_DRIVE / TASK_PATROL for any army; TASK_ATTACK / TASK_GUARD / TASK_PATROL the
 // enemy's AI, editor_mission.cpp "orders"); without it only the patrol is written.
+// A way point of a train's route (DRIVE TO / PATROL, the ROUTE row): a rail point, screen x, y (as Engine_CommandToPoint
+// takes it) and its height; the train drives through them in order, then to the order's point (editor-mission.md "A
+// train's route and plan - the design").
+struct WayPoint {
+    int x = 0, y = 0, z = 0;
+    bool operator==(const WayPoint& o) const { return x == o.x && y == o.y && z == o.z; }
+};
+constexpr size_t ROUTE_POINTS = 8;   // at most this many a route
+// A step of a train's plan (494; editor-mission.md "A train's route and plan - the design") after its first, which
+// is the order itself: the kind (ArrivalTask, below: DRIVE TO, PATROL, ATTACK, GUARD, AREA, TARGET, WAIT; FIRES AT A
+// POINT is read and written, not offered), its point (screen, and its height), what the order's fields of the same
+// name are for that kind, its route, and `next`: NEXT AFTER s for a lasting kind (0: when done - never for them),
+// WAIT's time.
+struct PlanStep {
+    int task = 5;                  // TASK_DRIVE
+    int x = 0, y = 0, z = 0;
+    int target = 0;
+    int radius = 300, chase = 0;
+    bool stays = false;
+    std::vector<WayPoint> way;
+    int next = 0;
+    bool operator==(const PlanStep& o) const {
+        return task == o.task && x == o.x && y == o.y && z == o.z && target == o.target && radius == o.radius && chase == o.chase &&
+               stays == o.stays && way == o.way && next == o.next;
+    }
+};
+constexpr size_t PLAN_STEPS = 10;   // at most this many steps a train, its order the first
+enum PlanEnd : int { PLAN_KEEP = 0, PLAN_STOP = 1, PLAN_REPEAT = 2 };   // AT THE END: KEEP THE LAST, STOP, REPEAT FROM STEP 1
+// A train's plan: its steps after the order (none: a train of one step, today's), the order's own NEXT AFTER and
+// what the train does after the last step.
+struct Plan {
+    std::vector<PlanStep> steps;
+    int next = 0;
+    int end = PLAN_KEEP;
+    bool operator==(const Plan& o) const { return steps == o.steps && next == o.next && end == o.end; }
+    bool operator!=(const Plan& o) const { return !(*this == o); }
+};
 struct TrainPatrol {
     int nvid, x, y, to_x, to_y;
     int task = 4;                // TASK_PATROL (ArrivalTask, below)
@@ -67,6 +115,10 @@ struct TrainPatrol {
     int radius = 300, chase = 0;   // TASK_AREA: the watched area's radius (px); 0 back to its own place, 1 chases its target
                                    // TASK_PATROL: at a hostile train within `radius` of it 0 keeps its route (the enemy's: its
                                    // AI's patrol), 1 chases, 2 returns, 3 keeps its route (the enemy's too)
+                                   // TASK_POINT: a salvo every `radius` s, `chase` times (0 without end)
+    bool stays = false;            // TASK_POINT: out of range the train stays (its guns get the order), else it drives into range
+    std::vector<WayPoint> way;     // TASK_DRIVE / TASK_PATROL: the route's points (none: straight to the point)
+    Plan plan;                     // its plan's later steps (494; none: one step, the order)
 };
 // An enemy train of the script's start (start_trains*: the AI makes it when the level starts) or of
 // Mission settings' queue as the dialog reads it.
@@ -164,6 +216,7 @@ struct Flood {
     }
 };
 const Flood& mission_flood();
+std::string mission_script_names_750();   // the first "file:line" of the map's own scripts naming VID 750, empty none (546)
 
 // A car to bring (Mission settings' TRANSPORT page; editor-mission.md "A car to bring"): the golden gear's
 // transport of paulevs's test map as a rule of the mission, for any kind of car - a mod's too, named in the script
@@ -285,6 +338,8 @@ enum ArrivalTask : int {
     TASK_TARGET,       // a train of the map or an arrival, any army: attack the object (VID `target`) at the point (ACT_ATTACK)
     TASK_AREA,         // a train of the map, any army: stays put and defends the area of `radius` round the point (the runner)
     TASK_TAKE,         // an arrival, any army: drives to the dropped cargo of the car to bring and takes it (the runner, -8)
+    TASK_POINT,        // a train of the map, any army: fires at a point of the ground (ACT_COOR_ATTACK) - the runner, -10 / -11
+    TASK_WAIT,         // a step of a train's plan (494): it stands for the step's time (ACT_STOP) - the runner, -12
 };
 enum ArrivalIf : int {
     IF_NONE = 0,
@@ -300,6 +355,10 @@ enum ArrivalIf : int {
     IF_OWN_FACTORY,      // no locomotive and a factory of the player's (the old template's, POLIGON's second wave)
     IF_MANY_TRAINS,      // the player has more than n locomotives and branders (11: added after the others, the maps keep their codes)
     IF_CARGO_DROPPED,    // the car to bring dropped its cargo once more than the arrival has come (12: a wave a drop; not MissionIf's)
+    IF_TRIGGER,          // trigger n has happened (13: a region a train entered, a crate taken - trigger_mark.h; MissionIf's
+                         // only on a map with triggers, the panels do not offer it yet)
+    IF_LEVEL,            // the game's level is at least n: 2 NORMAL, 3 HARD (14, 570: GetDifficulty() - NORMAL in a match;
+                         // MissionIf's only on a map that asks it)
     IF_COUNT
 };
 // The conditions as one list - the WHEN of an arrival and of a factory's plan entry (later of the
@@ -313,6 +372,8 @@ struct Condition {
     bool enemy;             // offered for the enemy's factory (the player paying is not)
 };
 const std::vector<Condition>& mission_conditions();
+// IF_LEVEL's n in the main menu's words: EASY, NORMAL, HARD (the editor's LevelEasy ... keys)
+std::string level_word(int level);
 const Condition& mission_condition(int code);
 constexpr int ARRIVAL_GUARD_RADIUS = 300, ARRIVAL_RADIUS_MIN = 50, ARRIVAL_RADIUS_MAX = 2000;   // GUARDS A POINT's area, px
 struct Arrival {
@@ -474,8 +535,10 @@ const std::vector<AuthorTrain>& mission_author_trains();
 std::string mission_author_train_name(const AuthorTrain& t);
 // The AI's limits a map's arrivals and start trains share: patrols and posts (ATA_PATROL0-9,
 // ATA_STAND0-9), and the enemy trains at the start and from its factory. The patrols and posts
-// past ten are written as attacks (ATA_FIGHT); the panels warn of them.
-void mission_ai_use(int& patrols, int& posts, int& start_trains, int& queue_trains);
+// past ten are written as attacks (ATA_FIGHT); the panels warn of them. `order_posts` (637): the posts the enemy
+// trains' orders and their plans' GUARD steps add (a point once, none already the queue's or an arrival's) - past the
+// tenth such a guard is the runner's guard of its point, not an attack.
+void mission_ai_use(int& patrols, int& posts, int& start_trains, int& queue_trains, int* order_posts = nullptr);
 // The level's music the editor can choose (Mission settings, the editor's player): the files of the
 // game's music\ folder but the menu's (musicmenu.ogg), by name - mus00.ogg ... mus11.ogg.
 std::vector<std::string> mission_music_files();
@@ -496,8 +559,14 @@ enum MissionSetting : int {
     MS_DELIVERY_DROP, MS_END_BEAT, MS_END_EVERYTHING, MS_END_WIN_ALL, MS_END_LOSE_ALL, MS_GOALS_SHOWN, MS_GOAL_BEAT, MS_GOAL_CAR,
     MS_GOAL_EVERYTHING, MS_GOAL_CAR_LOST, MS_END_SURVIVE, MS_GOAL_SURVIVE, MS_END_DESTROY_ALL, MS_GOAL_DESTROY_ALL,
     MS_END_TARGETS, MS_GOAL_TARGETS, MS_END_DEFEND, MS_GOAL_DEFEND, MS_END_CAPTURE, MS_GOAL_CAPTURE,
-    MS_PVP, MS_PVP_MONEY, MS_PVP_UNIT, MS_PVP_LIMIT = MS_PVP_UNIT + 14, MS_PVP_DELAY = MS_PVP_LIMIT + 14  // MS_PVP_UNIT+i / MS_PVP_LIMIT+i / MS_PVP_DELAY+i: a match map's ticks / limits / delays, parallel to PVP_UNIT_VIDS
+    MS_PVP, MS_PVP_MONEY, MS_PVP_UNIT, MS_PVP_LIMIT = MS_PVP_UNIT + 14, MS_PVP_DELAY = MS_PVP_LIMIT + 14,  // MS_PVP_UNIT+i / MS_PVP_LIMIT+i / MS_PVP_DELAY+i: a match map's ticks / limits / delays, parallel to PVP_UNIT_VIDS
+    MS_VIEW = MS_PVP_DELAY + 14, MS_VIEW_X, MS_VIEW_Y,   // START VIEW: "1" the map maker's own, and its middle (map pixels)
+    MS_DAY_PART, MS_DAY_FADE   // EACH LASTS and CHANGE OF LIGHT: seconds (the day's parts, the light's change)
 };
+// The view at the start (Mission settings' START VIEW; editor-mission.md "Where the view starts"): the middle of the
+// player's first view, chosen by the map maker - the script's SetPosition(START_VIEW_X, START_VIEW_Y) on its first
+// frame. False: none chosen, the view starts where the map's HEAD has it (where the view stood at the save), as before.
+bool mission_start_view(int& x, int& y);
 // The pumpkins (VID 545, placed from the palette) as the missions 4, 10 and 11 have them: ai_default_event.lgc's F546_15
 // sows seeds while fewer than TYKVA_COUNT of them are on the map (MS_PUMPKINS "1" and MS_PUMPKIN_LIMIT the number),
 // none with TYKVA_COUNT 0 (MS_PUMPKINS "0", what an editor map has until its author turns them on; a script without
@@ -506,6 +575,15 @@ constexpr int PUMPKINS_DEFAULT = 20, PUMPKINS_MAX = 999;
 // YES on a map whose author placed none: as many sown at the start as mission 4 starts with for its 20 - a fifth of the
 // limit, at least 2 (never more than the limit)
 constexpr int pumpkins_sown(int limit) { return limit < 2 ? limit : limit / 5 > 2 ? limit / 5 : 2; }
+// The day's four parts - day, evening, night, morning, in turn - and the light's change at the start of each (Mission
+// settings' WORLD > EACH LASTS and CHANGE OF LIGHT): maps\script\daynight.lgc's TIME1-TIME4 and TIME_CHANGE (ms), which
+// a map's script sets by its own #define before header.lgc (561). Written only when not the game's 5 minutes and
+// 30 s, so a map that keeps them saves as before. MS_DAY_PART sets all four parts; a script whose four differ keeps
+// them until it is changed. The light's change is at most half a part.
+constexpr int DAY_PART_MS = 300000, DAY_FADE_MS = 30000;
+constexpr int DAY_PART_MIN = 60, DAY_PART_MAX = 3600, DAY_FADE_MIN = 5, DAY_FADE_MAX = 60;   // seconds
+// EACH LASTS as shown: "5:00", or the four parts "5:00/2:00/5:00/2:00" when they differ ("?" one not a number)
+std::string mission_day_parts_shown();
 using MissionValues = std::map<int, std::wstring>;
 // Every setting's value now.
 MissionValues mission_values();

@@ -1,19 +1,21 @@
 --- maps/script/trainstact.lgc
 +++ maps/script/trainstact.lgc
-@@ -1,1 +1,22 @@
+@@ -1,1 +1,376 @@
 +
 +// OpenLocoland: a train that needs repairing goes to the repair point of its own army nearest to it by the route
 +// it would drive, picked when it needs one (LocoFix, repair_choice.cpp; docs/dev/engine.md "Repair car and arsenal").
 +// Before, every train went to the last repair point of the unit list, chosen once at the level's start.
 +extern RepairPointFor(int unit) 188;
 +int ai_repair_x[16]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0},
-+    ai_repair_y[16]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
++    ai_repair_y[16]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0},
++    ai_repair_u[16]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
 +
 +// the point of train i: its army's nearest by the route; x, y (the old point) when RepairPointFor finds none
 +RepairTarget(int i, int x, int y)
 +{
 +   int point;
 +   point=RepairPointFor(ai_trains[i]);
++   ai_repair_u[i]=point;
 +   if(point)
 +   {
 +      x=GetX(point);
@@ -22,17 +24,397 @@
 +   ai_repair_x[i]=x;
 +   ai_repair_y[i]=y;
 +}
++
++// OpenLocoland: one train at a time goes to a repair point. Trains sent together met on its line and coupled into
++// one long train (an engine rule: a moving train couples to a train of its army the point's push line pushes) or
++// stood nose to nose (both had the same goal, which the route search does not treat as an obstacle). A damaged
++// train keeps its task while the point is busy, and asks again at its next turn. A point is busy while a train of
++// its army that can move (PROP_SPEED) is on its way to it - it has moved 20 px within REPAIR_STUCK and come nearer to
++// the point within REPAIR_NEARER (a route may lead away from it first) -, and after the trip until that train is
++// REPAIR_CLEAR from the point or REPAIR_LEAVE has passed; a train that stops on the point's line after its trip is
++// sent off it once (MoveAway). A trip that is stuck so does not count, and its move is given again every
++// REPAIR_STUCK (the original gave it again only when the train had no command).
++#define REPAIR_STUCK 30000
++#define REPAIR_NEARER 120000
++#define REPAIR_CLEAR 250
++#define REPAIR_LEAVE 40000
++int ai_repair_t[16]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0},
++    ai_repair_d[16]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0},
++    ai_repair_p[16]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0},
++    ai_repair_r[16]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0},
++    ai_repair_left[16]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0},
++    ai_repair_m[16]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0},
++    ai_repair_mx[16]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0},
++    ai_repair_my[16]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0},
++    ai_repair_mt[16]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
++// a trip starts (the train is sent to ai_repair_x, ai_repair_y)
++RepairStart(int i)
++{
++   ai_repair_t[i]=GetTime()+1;
++   ai_repair_d[i]=100000;
++   ai_repair_p[i]=GetTime();
++   ai_repair_r[i]=GetTime();
++   ai_repair_left[i]=0;
++   ai_repair_m[i]=0;
++   ai_repair_mx[i]=GetX(ai_trains[i]);
++   ai_repair_my[i]=GetY(ai_trains[i]);
++   ai_repair_mt[i]=GetTime();
++}
++RepairAbs(int v)
++{
++   if(v<0)
++      return -v;
++   return v;
++}
++// 1 while the trip of slot i is not stuck
++RepairMoving(int i)
++{
++   int now;
++   now=GetTime();
++   return now-ai_repair_mt[i]<REPAIR_STUCK && now-ai_repair_p[i]<REPAIR_NEARER;
++}
++// on the way: where it was when it last moved 20 px, the nearest it has been to the point, and when; stuck - the move
++// is given again every REPAIR_STUCK
++RepairProgress(int i)
++{
++   int d,now,x,y;
++   now=GetTime();
++   if(now<ai_repair_p[i] || now<ai_repair_r[i] || now<ai_repair_mt[i])   // a game loaded: the clock began again
++   {
++      ai_repair_p[i]=now;
++      ai_repair_r[i]=now;
++      ai_repair_mt[i]=now;
++   }
++   x=GetX(ai_trains[i]);
++   y=GetY(ai_trains[i]);
++   if(RepairAbs(x-ai_repair_mx[i])+RepairAbs(y-ai_repair_my[i])>=20)
++   {
++      ai_repair_mx[i]=x;
++      ai_repair_my[i]=y;
++      ai_repair_mt[i]=now;
++   }
++   d=SizeToZ(ai_trains[i],ai_repair_x[i],ai_repair_y[i]);
++   if(d<ai_repair_d[i]-20)
++   {
++      ai_repair_d[i]=d;
++      ai_repair_p[i]=now;
++   }
++   if(!RepairMoving(i) && now-ai_repair_r[i]>=REPAIR_STUCK && TrainProperty(ai_trains[i],PROP_SPEED)>0)
++   {
++      ai_repair_r[i]=now;
++      Log("AI: the train at "+itoa(x)+","+itoa(y)+" on its way to repairs is stuck (moved "+itoa((now-ai_repair_mt[i])/1000)+" s ago, nearer "+itoa((now-ai_repair_p[i])/1000)+" s ago): its move again");
++      Action(ai_trains[i],ACT_STOP,0,0);
++      Action(ai_trains[i],ACT_MOVE,ai_repair_x[i],ai_repair_y[i]);
++   }
++}
++// a trip ended: from now the train leaves the point's line (marked at once, before any other train's turn)
++RepairEnd(int i)
++{
++   ai_repair_t[i]=0;
++   ai_repair_left[i]=GetTime()+1;
++   ai_repair_m[i]=0;
++}
++// each turn of a train: a trip ended another way (a task given over it) - it leaves the point's line
++RepairLeave(int i)
++{
++   int d,age;
++   if(ai_repair_t[i] && ai_trains_task[i]!=ATA_REPAIR)
++      RepairEnd(i);
++   if(!ai_repair_left[i])
++      return;
++   age=GetTime()-ai_repair_left[i];
++   d=SizeToZ(ai_trains[i],ai_repair_x[i],ai_repair_y[i]);
++   if(age<0 || age>=REPAIR_LEAVE || d>=REPAIR_CLEAR || ai_trains_task[i]==ATA_REPAIR)
++      ai_repair_left[i]=0;
++   else if(!ai_repair_m[i] && Action(ai_trains[i],ACT_GET_COMMAND)==COM_NONE && TrainProperty(ai_trains[i],PROP_SPEED)>0)
++      if(ai_repair_u[i])
++         if(GetUnitVid(ai_repair_u[i]) && SizeBetween(ai_trains[i],ai_repair_u[i])>0)
++         {
++            ai_repair_m[i]=1;
++            Log("AI: the train at "+itoa(GetX(ai_trains[i]))+","+itoa(GetY(ai_trains[i]))+" stopped on its repair point's line: sent off it");
++            MoveAway(ai_trains[i],ai_repair_u[i],REPAIR_CLEAR+100);
++         }
++}
++// 1 when slot j holds the point x, y
++RepairBusy(int j, int x, int y)
++{
++   int age;
++   if(ai_repair_x[j]!=x || ai_repair_y[j]!=y)
++      return 0;
++   if(TrainProperty(ai_trains[j],PROP_SPEED)==0)
++      return 0;
++   if(ai_trains_task[j]==ATA_REPAIR)
++      return RepairMoving(j);
++   return ai_repair_left[j]!=0;
++}
++RepairFree(int i, int x, int y)
++{
++   int j,first;
++   first=1;
++   for(j=0;j<ARR_LENGTH;j++)
++      if(j!=i && ai_trains[j])
++         if(ai_trains_task[j]==ATA_REPAIR || ai_repair_left[j])
++         {
++            if(first)
++            {
++               RepairTarget(i,x,y);
++               first=0;
++            }
++            if(RepairBusy(j,ai_repair_x[i],ai_repair_y[i]))
++               return 0;
++         }
++   return 1;
++}
++
++// OpenLocoland (changes.md 550): two trains of the AI that couple on touch - the engine couples two trains of an army
++// when either is on a push line (a factory's exit, a repair point's line) - are split again where the one met the
++// other, each back to its own task. The original let one of the two go ("U_Trains: Annulating One"): the long train
++// stayed and the lost one was built again where its start train renews; its own split (switched off) cut by the
++// number of cars, wherever the train stood. Each train's make-up is remembered while it runs alone (its first and its
++// last car and how many); a train that has coupled is split off at its end of the long one once no car of it is on a
++// push line (TrainPushed, LocoFix) - there the engine would couple them again at the next touch - and when each part
++// has a locomotive. The part split off stands COUPLED_HOLD while the other drives off, then starts its task again.
++// Until then the long train follows the orders of its lowest slot only. A make-up that does not fit (a car lost, a
++// train not known) or a wait over COUPLED_WAIT: the original's rule.
++extern TrainPushed(int unit) 73;
++#define COUPLED_HOLD 10000
++#define COUPLED_WAIT 90000
++int ai_mk_a[16]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0},
++    ai_mk_b[16]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0},
++    ai_mk_n[16]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0},
++    ai_mk_h[16]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0},
++    ai_mk_w[16]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0},
++    ai_mk_keep[16]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
++CoupledPower(int v)
++{
++#ifdef MOD_BASES   // a mod's locomotive counts as the game's type it stands for (578)
++   v=GetVid(v,VID_BASE);
++#endif
++   return v==5 || v==10 || v==97;
++}
++CoupledCount(int i)
++{
++   int k,n;
++   n=0;
++   for(k=Action(ai_trains[i],ACT_FIRST_ENGINE,0,0);k;k=Action(k,ACT_NEXT_ENGINE,0,0))
++      n++;
++   return n;
++}
++// the make-up of slot i's train as it runs alone
++CoupledRecord(int i)
++{
++   int k,n;
++   n=0;
++   for(k=Action(ai_trains[i],ACT_FIRST_ENGINE,0,0);k;k=Action(k,ACT_NEXT_ENGINE,0,0))
++      n++;
++   ai_mk_a[i]=Action(ai_trains[i],ACT_FIRST_ENGINE,0,0);
++   ai_mk_b[i]=Action(ai_trains[i],ACT_LAST_ENGINE,0,0);
++   ai_mk_n[i]=n;
++}
++// slot i's make-up in its long train: 0 it does not fit (or a part would have no locomotive), 1 it fits in the
++// middle (the parts at the ends go first), 2 it is at an end and can be split off (CoupledCut)
++CoupledFit(int i)
++{
++   int k,n,ia,ib,iu,m,powin,powout;
++   n=0;
++   ia=-1;
++   ib=-1;
++   iu=-1;
++   powin=0;
++   powout=0;
++   for(k=Action(ai_trains[i],ACT_FIRST_ENGINE,0,0);k;k=Action(k,ACT_NEXT_ENGINE,0,0))
++   {
++      if(k==ai_mk_a[i])
++         ia=n;
++      if(k==ai_mk_b[i])
++         ib=n;
++      if(k==ai_trains[i])
++         iu=n;
++      n++;
++   }
++   if(ia<0 || ib<0)
++      return 0;
++   if(ia>ib)
++   {
++      m=ia;
++      ia=ib;
++      ib=m;
++   }
++   if(ib-ia+1!=ai_mk_n[i] || iu<ia || iu>ib || ib-ia+1>=n)
++      return 0;
++   m=0;
++   for(k=Action(ai_trains[i],ACT_FIRST_ENGINE,0,0);k;k=Action(k,ACT_NEXT_ENGINE,0,0))
++   {
++      if(CoupledPower(GetUnitVid(k)))
++      {
++         if(m>=ia && m<=ib)
++            powin=1;
++         else
++            powout=1;
++      }
++      m++;
++   }
++   if(!powin || !powout)
++      return 0;
++   if(ia>0 && ib<n-1)
++      return 1;
++   return 2;
++}
++// splits slot i's make-up off its end of the long train: at its car next to the rest, from the rest's car next to it
++// (BreakTrain uncouples a car from its neighbour nearer to x, y)
++CoupledCut(int i)
++{
++   int k,n,ia,ib,m,cut,outer,x,y;
++   n=0;
++   ia=-1;
++   ib=-1;
++   for(k=Action(ai_trains[i],ACT_FIRST_ENGINE,0,0);k;k=Action(k,ACT_NEXT_ENGINE,0,0))
++   {
++      if(k==ai_mk_a[i] || k==ai_mk_b[i])
++      {
++         if(ia<0)
++            ia=n;
++         ib=n;
++      }
++      n++;
++   }
++   cut=0;
++   outer=0;
++   m=0;
++   for(k=Action(ai_trains[i],ACT_FIRST_ENGINE,0,0);k;k=Action(k,ACT_NEXT_ENGINE,0,0))
++   {
++      if(ia==0)
++      {
++         if(m==ib)
++            cut=k;
++         if(m==ib+1)
++            outer=k;
++      }
++      else
++      {
++         if(m==ia)
++            cut=k;
++         if(m==ia-1)
++            outer=k;
++      }
++      m++;
++   }
++   if(!cut || !outer)
++      return 0;
++   x=GetX(outer);
++   y=GetY(outer);   // the car's own place: BreakTrain compares it with the cars' x, y (not the ground's height)
++   BreakTrain(cut,x,y);
++   return n;
++}
++// each turn of slot i, before its task: 1 when the slot gives no orders this turn (it is held after a split, or its
++// long train follows a lower slot until it can split); ai_mk_keep[i] 1 keeps the original from letting it go
++CoupledTact(int i)
++{
++   int j,lead,found,r,n,now;
++   ai_mk_keep[i]=0;
++   if(!ai_trains[i] || ai_trains_type[i]>=ATT_DEPO_CREATED)
++      return 0;
++   now=GetTime();
++   if(ai_mk_h[i])
++   {
++      if(now+1>=ai_mk_h[i] && now+1-ai_mk_h[i]<COUPLED_HOLD)
++         return 1;
++      ai_mk_h[i]=0;
++      ai_trains_behave[i]=ABT_NONE;
++      ai_trains_time[i]=0;
++   }
++   if(ai_trains_task[i]==ATA_LINK || ai_trains_task[i]==ATA_REBUILD)
++      return 0;
++   lead=i;
++   found=0;
++   for(j=0;j<ARR_LENGTH;j++)
++      if(j!=i && ai_trains[j])
++         if(UnitInTrain(ai_trains[i],ai_trains[j]) && ai_trains_task[j]!=ATA_LINK)
++         {
++            found=1;
++            if(j<lead)
++               lead=j;
++         }
++   if(!found)
++   {
++      CoupledRecord(i);
++      ai_mk_w[i]=0;
++      return 0;
++   }
++   if(!ai_mk_n[i])
++      return 0;
++   r=CoupledFit(i);
++   if(!r)
++      return 0;
++   if(!ai_mk_w[i] || now+1<ai_mk_w[i])
++   {
++      ai_mk_w[i]=now+1;
++      Log("AI: a train coupled on touch at "+itoa(GetX(ai_trains[i]))+","+itoa(GetY(ai_trains[i]))+": its "+itoa(ai_mk_n[i])+" cars to be split off");
++   }
++   if(now+1-ai_mk_w[i]>=COUPLED_WAIT)
++   {
++      Log("AI: a coupled train at "+itoa(GetX(ai_trains[i]))+","+itoa(GetY(ai_trains[i]))+" could not be split in "+itoa(COUPLED_WAIT/1000)+" s: one train is let go");
++      ai_mk_w[i]=0;
++      return 0;
++   }
++   if(r==2 && !TrainPushed(ai_trains[i]))
++   {
++      n=CoupledCut(i);
++      if(n && (!UnitInTrain(ai_mk_a[i],ai_mk_b[i]) || CoupledCount(i)!=ai_mk_n[i]))
++         Log("AI: a split at "+itoa(GetX(ai_trains[i]))+","+itoa(GetY(ai_trains[i]))+" did not give back the "+itoa(ai_mk_n[i])+" cars: "+itoa(CoupledCount(i)));
++      if(n)
++      {
++         Log("AI: a train of "+itoa(n)+" cars split at "+itoa(GetX(ai_trains[i]))+","+itoa(GetY(ai_trains[i]))+": "+itoa(ai_mk_n[i])+" cars back to their own task after "+itoa((now+1-ai_mk_w[i])/1000)+" s");
++         Action(ai_trains[i],ACT_STOP,0,0);
++         ai_mk_h[i]=now+1;
++         ai_mk_w[i]=0;
++         return 1;
++      }
++   }
++   ai_mk_keep[i]=1;
++   if(lead!=i)
++      return 1;
++   return 0;
++}
  
-@@ -380,2 +401,3 @@
+@@ -134,3 +509,3 @@
+       //if(i>=ARR_LENGTH || i<0) return;
+-      if(ai_trains[i] && ai_trains_type[i]<ATT_DEPO_CREATED)
++      if(ai_trains[i] && ai_trains_type[i]<ATT_DEPO_CREATED && !CoupledTact(i))
+       //не рассматриваем те составы, что создаются в депо.
+@@ -147,2 +522,3 @@
+           }
++          RepairLeave(i);
+ #ifdef AI_FORTES
+@@ -370,2 +746,3 @@
+                 if(need_to_repair && ai_trains_task[i]!=ATA_REBUILD)
++                if(RepairFree(i,EnemyMasterX,EnemyMasterY))
+                 //выяснили, что необходимо состав чинить в мастерской
+@@ -380,2 +757,4 @@
                     ai_trains_task[i]=ATA_REPAIR;
 +                   RepairTarget(i,EnemyMasterX,EnemyMasterY);
++                   RepairStart(i);
                     ai_trains_time2[i]=0;
-@@ -744,3 +766,3 @@
+@@ -680,3 +1059,7 @@
+               for(j=Action(ai_trains[i],ACT_FIRST_ENGINE,0,0);j;j=Action(j,ACT_NEXT_ENGINE,0,0))
++#ifdef MOD_BASES   // a mod's car with the repair car's role too (578)
++                if(GetVid(GetUnitVid(j),VID_BASE)==85)
++#else
+                 if(GetUnitVid(j)==85)
++#endif
+                 {
+@@ -716,3 +1099,4 @@
+                    {
+-                     if(ai_trains_target[i]<5)
++                     // OpenLocoland: a train's target that is an object, not a mine (0-4), is left out whatever its address
++                     if(ai_trains_target[i]>-1 && ai_trains_target[i]<5)
+                        mines_on[ai_trains_target[i]]=1;
+@@ -744,3 +1128,3 @@
             {
 -               Action(ai_trains[i],ACT_MOVE,EnemyMasterX,EnemyMasterY);
 +               Action(ai_trains[i],ACT_MOVE,ai_repair_x[i],ai_repair_y[i]);
                 ai_trains_time2[i]=GetTime();
-@@ -752,3 +774,6 @@
+@@ -752,3 +1136,6 @@
                 if( GetVid(104 ,VID_COUNT1)>0)
 -                  Action(ai_trains[i],ACT_MOVE,EnemyMasterX,EnemyMasterY);
 +               {
@@ -40,8 +422,18 @@
 +                  Action(ai_trains[i],ACT_MOVE,ai_repair_x[i],ai_repair_y[i]);
 +               }
                 else
-@@ -765,3 +790,3 @@
+@@ -765,3 +1152,4 @@
            //починку
 -          if((SizeToZ(ai_trains[i],EnemyMasterX,EnemyMasterY)<50)
++          RepairProgress(i);
 +          if((SizeToZ(ai_trains[i],ai_repair_x[i],ai_repair_y[i])<50)
               ||
+@@ -771,2 +1159,3 @@
+              //восстанавливаем задачу после починки
++             RepairEnd(i);
+              ai_change_task(i,ATA_NONE,O_FROM_TASK2);
+@@ -900,3 +1289,3 @@
+       //проверка на то, что один на состав две ссылки в логике
+-      if(ai_trains_task[i]!=ATA_LINK && ai_trains_task[i]!=ATA_REBUILD)
++      if(ai_trains_task[i]!=ATA_LINK && ai_trains_task[i]!=ATA_REBUILD && !ai_mk_keep[i])
+       for(j=0;j<ARR_LENGTH;j++)

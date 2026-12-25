@@ -2,7 +2,7 @@
 # copy, then the map folders named in -Out copied out to the job's folder (with LocoFix.log). -In "hostpath>gamepath;..."
 # is copied into the game first (a map, a mod). {DIR} in the steps is the job's folder (exports E{DIR}\x.zip land there).
 # Used by tools\ground_fuzz.py; any editor run of steps can use it.
-param([string]$Dir, [string]$Game, [string]$Steps = "w@3", [string]$Map = "maps\sandbox\sandbox.map", [string]$In = "",
+param([string]$Dir, [string]$Game, [string]$Steps = "w@3", [string]$Map = "maps\rigtest\rigtest.map", [string]$In = "",
       [string]$Out = "", [string]$Language = "en", [string]$Resolution = "1024x768")
 $ErrorActionPreference = "Continue"
 $Tools = Split-Path (Split-Path $PSScriptRoot)

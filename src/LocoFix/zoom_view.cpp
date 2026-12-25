@@ -75,6 +75,8 @@
 #include <cmath>
 #include <vector>
 
+bool mods_build_hover(float screen_w, float screen_h, float out[4]);   // mods.cpp: the build mode's box's line under the pointer
+
 bool screen_set_view(int w, int h, int surface_w, int surface_h, const RECT* target);   // screen_scaling.cpp
 bool screen_zoom_view();
 bool screen_game_surfaces(IDirectDrawSurface7** out);
@@ -309,9 +311,26 @@ bool snapshot_size(uint8_t* g, int& w, int& h) {
     h = static_cast<int>(d.dwHeight);
     return w > 0 && h > 0;
 }
+float __cdecl script_screen_x();
+float __cdecl script_screen_y();
+// The build mode's box's line under the pointer drawn lighter (mods.cpp build_mode_hover), over the scripts' texts and
+// under the screen effects (a fade takes it too): in the frame's one pass here, in a zoom view's interface pass
+// before its effects - in the scripts' pixels either way (ScreenX / ScreenY as the script laid the box out by).
+constexpr uint32_t HOVER_LIGHT = 0xb0b0b0;   // the pixels times 1.69 (Graphics_BrightenRect: DESTCOLOR + ONE)
+void draw_box_hover(void* g) {
+    float r[4];
+    if (!mods_build_hover(script_screen_x(), script_screen_y(), r)) return;
+    static int told = 0;
+    if (told++ < 3)
+        patch::log("build mode: the line under the pointer lighter, %.0f,%.0f - %.0f,%.0f", r[0], r[1], r[2], r[3]);
+    using Rect_t = void(__fastcall*)(void* g, void* edx, float l, float t, float r, float b, uint32_t color);
+    reinterpret_cast<Rect_t>(BRIGHTEN_RECT)(g, nullptr, r[0], r[1], r[2], r[3], HOVER_LIGHT);
+}
+
 void __fastcall world_effects(void* g, void* edx, int draw) {
     const auto effects = reinterpret_cast<Effects_t>(DRAW_EFFECTS);
     if (split_now()) return effects(g, edx, 0);
+    if (draw) draw_box_hover(g);
     auto* gr = static_cast<uint8_t*>(g);
     uint32_t* start = &at<uint32_t>(gr, EFFECT_START);
     int sw = 0, sh = 0;
@@ -799,6 +818,7 @@ void interface_pass(uint8_t* g, IDirectDrawSurface7* picture, int w, int h) {
                                                     g_brighten[3], g_brighten_color);
         g_brighten_pending = false;
     }
+    draw_box_hover(g);   // the interface's: the box is one of its texts
     // the screen effects over the whole window (their timing ran in the world pass; the scroll effect not again)
     uint32_t& scroll = at<uint32_t>(g, EFFECT_START + 4 * EFF_SCROLL);
     const uint32_t kept_scroll = scroll;
@@ -875,6 +895,19 @@ int test_value(const char* name, int fallback) {
 
 }  // namespace
 
+// The cursor in the scripts' texts' pixels (mods.cpp: MouseScreenX / MouseScreenY, the build mode's box's line under
+// the pointer): while a zoom view is in effect the window's - the scripts lay their texts out by the window's size then
+// (script_screen_x / y) and the engine's cursor is the view's - else nothing (false: the engine's screen cursor is it).
+bool zoom_view_script_cursor(float& x, float& y) {
+    if (!g_view) return false;
+    POINT p = screen_window_cursor();
+    p.x = (std::max)(0L, (std::min)(p.x, static_cast<LONG>(window_w() - 1)));
+    p.y = (std::max)(0L, (std::min)(p.y, static_cast<LONG>(window_h() - 1)));
+    x = static_cast<float>(p.x);
+    y = static_cast<float>(p.y);
+    return true;
+}
+
 bool map_picture_hides(const uint8_t* object);   // map_picture.cpp
 
 // view_culling.cpp (and the stub for layers 0 and 7): -1 no opinion (the usual test), 0 leave out, 1 draw.
@@ -944,6 +977,11 @@ void zoom_view_layout_end(void* token) {
 // room below the map is the bar's height in map pixels, the editor's margin past the map its bar's and rows'), 1 at
 // the level's own screen.
 double zoom_view_room() { return g_view ? 1.0 / g_z : 1.0; }
+
+// status_bar.cpp: the window's pixels below the map's picture - black, the bar over it - when the view is the whole
+// map and less high than the window (a map smaller than the window: its own zoom; 0 when the picture reaches the
+// window's bottom).
+int zoom_view_below() { return g_view && g_target.bottom < window_h() ? window_h() - g_target.bottom : 0; }
 
 // screen_scaling.cpp, after Direct3D's EndScene of a split frame: the stretch of `source` (the logical picture
 // in `back_buffer`, our surface) into `target` of `picture` (the game's window-sized back buffer), then the

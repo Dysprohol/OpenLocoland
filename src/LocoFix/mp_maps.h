@@ -13,6 +13,9 @@ namespace mp_maps {
 constexpr size_t MARK_BYTES = 65536;   // the part of a script read for the mark (the editor's settings block is at the top)
 constexpr size_t PATH_MAX_LEN = 64;    // a map's path on the wire and in the menu's lines
 constexpr size_t MAX_MAPS = 200;       // HOST GAME's MAP row at most
+// The list of the match maps ("<map> = <title>" a line), in the players' maps' folder since changes.md 665
+// (maps\pvp.lst up to v0.2.15-beta.4; Setup carries it over, build.py PVP_LIST is the same path).
+constexpr const char* PVP_LIST = "maps\\custom_maps\\pvp.lst";
 
 // The script text (its first MARK_BYTES at most, any line ends: CRLF, LF, CR) says it is a match map: a line
 // `#define PVP_MAP <n>` with n not 0 (the editor's Mission settings > MULTIPLAYER > MATCH MAP, written only when on),

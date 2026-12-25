@@ -18,7 +18,11 @@ static bool g_mp = false;
 static int g_grudge_lines = 0;
 int mp_player_army(int player) { return g_mp && player >= 0 && player < 2 ? player : -1; }   // a match of two
 int mp_salute_army(void*) { return -1; }
+bool car_guns_may_target(void*, void*) { return true; }   // car_guns.h: a mod's guns only
+bool car_guns_high_enough(void*, void*) { return true; }  // car_guns.h: a mod's minTargetHeight only
+int __cdecl damage_vs_scaled(void*, void*, int damage) { return damage; }   // damage_vs.h: a mod's damageVs only
 int local_seat_army() { return 0; }   // local_army.h: the machine's player, asked by the click's tests only
+int view_walls_see(void*, void*) { return 1; }   // view_walls.cpp: a map without view walls (tools/test_view_walls.py tests them)
 namespace patch {
 void log(const char* format, ...) {
     if (std::strstr(format, "answers army")) ++g_grudge_lines;

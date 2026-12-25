@@ -6,7 +6,7 @@ ARMÁDA / AKTIVITA       K / A, CTRL+A
 NÁVÌSTIDLO ÈERV./ZELENÉ T
 ÚSEK U NÁVÌSTIDLA       L / SHIFT+L
 VÝŠKA / NA ZEM          PGUP / PGDN / HOME
-VÝŠKA TAKÉ              SHIFT+KOLEÈKO
+VÝŠKA TAKÉ / PO 1       SHIFT+KOLEÈKO / CTRL+PGUP/PGDN
 DEKORACE / ROZESTUP     [ ] / < >
 ŠTÌRKOVÉ LOŽE ZAP./VYP. B
 ULOŽIT MAPU             CTRL+S

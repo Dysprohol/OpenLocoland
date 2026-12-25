@@ -4,7 +4,7 @@ VYBRAT OBJEKT           LTM NA NÌJ
 PØESUNOUT HO            TÁHNOUT HO
 OTOÈIT HO (STRANA 15)   R / E, CTRL+KOLEÈKO
 JEHO PANEL              PTM NA NÌJ
-SMAZAT HO               DEL
+SMAZAT / VYJMOUT HO     DEL / CTRL+X
 KOPÍROVAT/VLOŽIT/VEDLE  CTRL+C / V / D
 UMÍSTIT Z LIŠTY         VYBRAT, LTM NA MAPU
 ZPÌT K VÝBÌRU           PTM NEBO ESC

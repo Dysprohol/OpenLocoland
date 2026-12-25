@@ -16,6 +16,7 @@ enum Part {
     ED_FRAME,     // the map's frame against the void
     ED_HEIGHTS,   // the heights view (contours)
     ED_MARKS,     // selection circles, a train's patrol marks, the mines
+    ED_RANGES,    // the Select tool's RANGES: the weapons' rings (draw_ranges)
     ED_REGIONS,   // the regions' frames
     ED_LINES,     // the push lines
     ED_TRAINS,    // the enemy trains' orders
@@ -41,6 +42,12 @@ enum Counter {
     LOCKS,          // Surface_Lock calls (the back and the depth buffer for software drawing)
     LIGHTS,         // Graphics_DrawLight calls (the lights of colour-box VIDs, layer 8)
     PUTS,           // software pixels put on the picture without a lock (soft_overlay.cpp: messages, the editor's overlay)
+    CACHE_HITS,     // of the editor's overlay's puts, those of pixels kept from the frame before (overlay_cache.cpp)
+    CACHE_MISSES,   // ... and those drawn (the batches the cache was asked for)
+    CACHE_KB,       // the overlay cache's kept memory, KB (overlay_cache.cpp)
+    RANGE_ARMED,    // RANGES: the armed objects whose rings were looked at this frame
+    RANGE_RINGS,    // ... the rings drawn (a fire's and a sight's each count)
+    RANGE_CALLS,    // ... the calls into the device they took (a FillRect, a batch's list)
     COUNTERS
 };
 
@@ -54,7 +61,7 @@ int64_t put_count();                   // the puts of this frame so far (soft_ov
 void add_put_count(Part part, int64_t n);  // ... of them made in a part
 void count(Counter counter, int n);
 // The overlay's time by its stage (soft_overlay.cpp, editor_edit.cpp's soft::): what a put costs where.
-enum PutStage { PS_DRAW, PS_COLLECT, PS_SCAN, PS_BOX, PS_RECTS, PS_CUT, PS_BACK, PS_KEY, PS_CLEAR, PS_MINIMAP_PUT, PS_MINIMAP_DRAW, PUT_STAGES };
+enum PutStage { PS_DRAW, PS_COLLECT, PS_SCAN, PS_BOX, PS_RECTS, PS_CUT, PS_BACK, PS_KEY, PS_CLEAR, PS_MINIMAP_PUT, PS_MINIMAP_DRAW, PS_CACHE, PUT_STAGES };
 void add_put_stage(PutStage stage, int64_t ticks);
 int current_layer();   // the layer World_DrawLayer draws now, -1 outside it
 

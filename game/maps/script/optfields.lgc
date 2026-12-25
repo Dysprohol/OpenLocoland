@@ -5,18 +5,19 @@
 // 495/496 as types of their own, game/objects.override), so a click on them is not taken for the
 // sound or the music. The value is kept with SetReg next to the sound and music settings.
 //
-// Row 0 is under the mouse buttons' row, OPT_DY below it as the page's own rows are apart; it is the
-// last one that fits above the panel's bottom strip. The interface's size and
-// the editor's interface size are in the free band between the page's title and the sound row, 24 px
-// apart (row -4, 40 px above the sound row, less 7 and plus 17: their arrows 7 px apart, the title
-// and the sound row's arrows clear). The page's own rows stay where they are: the panel's picture has
-// dark slots behind the sound and music bars at their rows, and with the rows moved those slots showed
-// empty. Our three rows of the lower half stand in the free places between and under the page's own,
-// OPT_HALF_DY (half a row) from their neighbours, so the list runs evenly from the music row down and
-// ends above the strip: the processor cores between the music row and the mouse buttons' row, the
-// minimap's size under the mouse buttons' row, the overlapping shadows on row 0 (a row under row 0
-// lies on the panel's bottom strip). A label must end before the left arrow: 20
-// letters. Each field: a pair of arrows of its own, its texts MenuOptions<Name> and
+// The rows by kind, top to bottom (docs/dev/changes.md 673): the sizes - INTERFACE SIZE, EDITOR
+// INTERFACE, MINIMAP SIZE -, the sound - the page's own SOUND FX VOLUME and MUSIC VOLUME -, the
+// picture - FLASHES, OVERLAPPING SHADOWS -, the controls - the page's own SWAP MOUSE BUTTONS - and the
+// machine - PROCESSOR CORES. The rows are OPT_DY apart as the page's own (row -3 the sound row, -2 the
+// music row) and OPT_HALF_DY in between. The sound and music rows stay where they are: the panel's
+// picture has dark slots behind their bars, and with the rows moved those slots showed empty; the half
+// row between them is left free (no other row is sound). The three sizes stand in the band between the
+// page's title and the sound row, OPT_TOP_DY apart: an arrow's box is 17 px high, so the boxes stay 1 px
+// apart and the top one 2 px under the title. Under the music row, half rows: the flashes, the
+// overlapping shadows on row -1, the mouse buttons' row (the page's own, moved by the patches of
+// maps\menu.lgc and maps\script\menutact.lgc to row -1 + OPT_HALF_DY), the processor cores on row 0 -
+// the last that fits above the panel's bottom strip. A label must end before the left arrow: 20
+// letters. There is no free row left: a new field needs the page split into pages (the plan). Each field: a pair of arrows of its own, its texts MenuOptions<Name> and
 // MenuOptions<Name><value> in each pack's strings.override.ini, and a line in each of the three
 // functions below.
 #define OPT_ROW_Y   89    // row 0, from the Y of CreateOptionsMenu: the mouse buttons' row + 40
@@ -30,15 +31,16 @@
 #define OPT_MINIMAP_SIZES 3   // as the interface (0), the original size, twice, three times (LocoFix minimap.cpp: MinimapSize)
 #define OPT_INTERFACE_LEFT  954
 #define OPT_INTERFACE_RIGHT 955
-#define OPT_INTERFACE_ROW   (-4)
-#define OPT_INTERFACE_UP    7    // the interface's row this much above row -4, the editor's ...
-#define OPT_EDITOR_DOWN     17   // ... this much below it
+#define OPT_TOP_DY          18   // the three sizes above the sound row (row -3), this far apart
 #define OPT_EDITOR_LEFT     956
 #define OPT_EDITOR_RIGHT    957
 #define OPT_SHADOWS_LEFT    959   // overlapping shadows: as the original (0) or one shade (1)
 #define OPT_SHADOWS_RIGHT   960   // (LocoFix shadow_stencil.cpp: MergedShadows)
 #define OPT_CORES_LEFT      962   // the processor's cores: automatic (0) or one core (1)
 #define OPT_CORES_RIGHT     963   // (LocoFix thread_pool.cpp: Cores; a change counts at once)
+#define OPT_FLASHES_LEFT    966   // the screen's flashes: full (0), soft (1), off (2)
+#define OPT_FLASHES_RIGHT   967   // (LocoFix side_flash.cpp: Flashes; at once)
+#define OPT_FLASHES_LAST    2
 
 // LocoFix's InterfaceSizeMax (src/LocoFix/interface_scale.cpp, extern number 207): the biggest interface
 // size the game's window takes - the row offers no more
@@ -51,6 +53,7 @@ int opt_interface=1, opt_interface_max=1, opt_interface_name=0, opt_interface_va
 int opt_editor=1, opt_editor_max=1, opt_editor_name=0, opt_editor_value=0;
 int opt_shadows=0, opt_shadows_name=0, opt_shadows_value=0;
 int opt_cores=0, opt_cores_name=0, opt_cores_value=0;
+int opt_flashes=0, opt_flashes_name=0, opt_flashes_value=0;
 int opt_x, opt_y, opt_z, opt_text_z;   // where CreateOptionsMenu put the page, and its depths
 string opt_text;
 
@@ -69,10 +72,10 @@ OptRowY(int n)
   return opt_y+OPT_ROW_Y+n*OPT_DY+MENU_OPTIONS_SHIFT_Y;
 }
 
-// The minimap's row: half a row under the mouse buttons' row (row -1).
+// The minimap's row: the last of the sizes, right above the sound row (row -3).
 OptMinimapY()
 {
-  return OptRowY(0)-OPT_HALF_DY;
+  return OptRowY(-3)-OPT_TOP_DY;
 }
 
 OptMinimapSizeText()
@@ -80,7 +83,7 @@ OptMinimapSizeText()
   if(opt_minimap==1) return OptString("MenuOptionsMinimap1","NORMAL");
   if(opt_minimap==2) return OptString("MenuOptionsMinimap2","TWICE AS BIG");
   if(opt_minimap==3) return OptString("MenuOptionsMinimap3","3 TIMES AS BIG");
-  return OptString("MenuOptionsMinimap0","AS THE INTERFACE");
+  return OptString("MenuOptionsMinimap0","AS INTERFACE");
 }
 
 OptMinimapValue()
@@ -101,8 +104,8 @@ OptInterfaceSizeText(int size,int max)
 // The rows' Y: the interface's (editor 0) and the editor's interface's (1).
 OptInterfaceY(int editor)
 {
-  if(editor) return OptRowY(OPT_INTERFACE_ROW)+OPT_EDITOR_DOWN;
-  return OptRowY(OPT_INTERFACE_ROW)-OPT_INTERFACE_UP;
+  if(editor) return OptRowY(-3)-2*OPT_TOP_DY;
+  return OptRowY(-3)-3*OPT_TOP_DY;
 }
 
 OptInterfaceValue()
@@ -121,7 +124,7 @@ OptEditorValue()
 
 OptShadowsY()
 {
-  return OptRowY(0);
+  return OptRowY(-1);
 }
 
 OptShadowsValue()
@@ -135,7 +138,7 @@ OptShadowsValue()
 
 OptCoresY()
 {
-  return OptRowY(-1)-OPT_HALF_DY;
+  return OptRowY(0);
 }
 
 OptCoresValue()
@@ -145,6 +148,22 @@ OptCoresValue()
   else opt_text=OptString("MenuOptionsCores0","AUTOMATIC");
   opt_cores_value=PrintTextAtCenter(opt_x+OPT_VALUE_X+MENU_OPTIONS_SHIFT_X,OptCoresY()+opt_text_z,opt_text_z,
                                     opt_text,2);
+}
+
+// The flashes' row: half a row under the music row (row -2), the first of the picture's.
+OptFlashesY()
+{
+  return OptRowY(-2)+OPT_HALF_DY;
+}
+
+OptFlashesValue()
+{
+  if(opt_flashes_value) Destroy(opt_flashes_value);
+  if(opt_flashes==1) opt_text=OptString("MenuOptionsFlashes1","SOFT");
+  else if(opt_flashes==2) opt_text=OptString("MenuOptionsFlashes2","OFF");
+  else opt_text=OptString("MenuOptionsFlashes0","FULL");
+  opt_flashes_value=PrintTextAtCenter(opt_x+OPT_VALUE_X+MENU_OPTIONS_SHIFT_X,OptFlashesY()+opt_text_z,opt_text_z,
+                                      opt_text,2);
 }
 
 // After the page's own rows: X, Y as CreateOptionsMenu has them (GetRCX/GetRCY), the depth of its
@@ -202,6 +221,15 @@ OptFieldsCreate(int at_x,int at_y,int depth,int text_depth)
   MenuCreate(OPT_CORES_RIGHT,0,opt_x+OPT_RIGHT_X+MENU_OPTIONS_SHIFT_X,OptCoresY(),opt_z);
   opt_cores_value=0;
   OptCoresValue();
+
+  opt_flashes=GetReg("SOFTWARE\\Gromada\\steam\\Players","Flashes","0");
+  if(opt_flashes<0 || opt_flashes>OPT_FLASHES_LAST) opt_flashes=0;
+  opt_flashes_name=PrintText(opt_x-144+MENU_OPTIONS_SHIFT_X,OptFlashesY()-8+opt_text_z,opt_text_z,
+                             OptString("MenuOptionsFlashes","FLASHES"),2);
+  MenuCreate(OPT_FLASHES_LEFT,0,opt_x+OPT_LEFT_X+MENU_OPTIONS_SHIFT_X,OptFlashesY(),opt_z);
+  MenuCreate(OPT_FLASHES_RIGHT,0,opt_x+OPT_RIGHT_X+MENU_OPTIONS_SHIFT_X,OptFlashesY(),opt_z);
+  opt_flashes_value=0;
+  OptFlashesValue();
 }
 
 OptFieldsKill()
@@ -219,6 +247,11 @@ OptFieldsKill()
   if(opt_cores_name) Destroy(opt_cores_name);
   if(opt_cores_value) Destroy(opt_cores_value);
   opt_cores_name=0; opt_cores_value=0;
+  if(opt_flashes_name) Destroy(opt_flashes_name);
+  if(opt_flashes_value) Destroy(opt_flashes_value);
+  opt_flashes_name=0; opt_flashes_value=0;
+  Genocide(OPT_FLASHES_LEFT);
+  Genocide(OPT_FLASHES_RIGHT);
   Genocide(OPT_CORES_LEFT);
   Genocide(OPT_CORES_RIGHT);
   Genocide(OPT_SHADOWS_LEFT);
@@ -275,5 +308,13 @@ OptFieldsClick(int clicked)
     PlaySFX(24);
     SetReg("SOFTWARE\\Gromada\\steam\\Players","Cores",itoa(opt_cores));
     OptCoresValue();
+  }
+  if(clicked==OPT_FLASHES_LEFT || clicked==OPT_FLASHES_RIGHT)
+  {
+    if(clicked==OPT_FLASHES_LEFT && opt_flashes>0) opt_flashes=opt_flashes-1;
+    if(clicked==OPT_FLASHES_RIGHT && opt_flashes<OPT_FLASHES_LAST) opt_flashes=opt_flashes+1;
+    PlaySFX(24);
+    SetReg("SOFTWARE\\Gromada\\steam\\Players","Flashes",itoa(opt_flashes));
+    OptFlashesValue();
   }
 }

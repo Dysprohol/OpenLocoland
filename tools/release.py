@@ -13,7 +13,10 @@ r"""Builds the release: build\release\Setup.exe, the installer of OpenLocoland.
    game draws through LocoFix's own; external\dgVoodoo2 is the developers'), version.txt and
    payload.txt (the list of its files, which Setup checks before it builds). Nothing of the game: the installer
    assembles it from the player's Steam copy (build.py); the payload is checked against the
-   game's file names and extensions before it is packed,
+   game's file names and extensions before it is packed, and every new map in it is read as an install
+   reads it (check_maps). A file Setup would carry that git neither tracks nor ignores stops the build
+   before step 2 (untracked_rule; --allow-untracked builds anyway, the version marked +untracked),
+
 4. PyInstaller freezes tools\installer.py (with build.py and the modules it imports, Pillow
    included) and the payload into one Setup.exe (--onefile --windowed), which needs neither
    Python nor Visual Studio on the player's machine. The exe gets a Windows version resource
@@ -104,6 +107,125 @@ def install_modules():
     return seen
 
 
+def carried(rel, modules=None):
+    """`rel` (a path of the repository, / or \\) is one Setup carries: under game\\ or lang\\, or of tools\\ an
+    install module or a file of TOOLS_DATA (collect)."""
+    parts = rel.replace("\\", "/").split("/")
+    top = parts[0].lower()
+    if top in ("game", "lang"):
+        return True
+    if top != "tools" or len(parts) < 2:
+        return False
+    if len(parts) == 2:
+        return parts[1].lower().endswith(".py") and parts[1][:-3] in (install_modules() if modules is None else modules)
+    return parts[1].lower() in TOOLS_DATA
+
+
+def untracked_files(repo=REPO):
+    """The files Setup would carry that git does not know and does not ignore (changes.md 598): a file
+    under game\\ that was never added is left out of the payload, and an install that needs it fails on
+    the player's computer. Ignored files (local test output, the rule's purpose) are not listed."""
+    out = subprocess.run(["git", "ls-files", "--others", "--exclude-standard", "--", "game", "lang", "tools"],
+                         cwd=repo, capture_output=True, text=True, check=True).stdout
+    modules = install_modules()
+    return sorted(p for p in out.splitlines() if p and carried(p, modules))
+
+
+UNTRACKED_MARK = "+untracked"   # the version of a build made with --allow-untracked (version.txt, the title)
+
+
+def untracked_rule(untracked, allow):
+    """What the build does with the untracked files: stops naming them, or with --allow-untracked goes on
+    and returns the mark its version takes ("" when there are none)."""
+    if not untracked:
+        return ""
+    if not allow:
+        sys.exit(f"{len(untracked)} file(s) Setup would carry are not in git (neither tracked nor ignored) and "
+                 "would be left out of it:\n" + "\n".join(f"  {p}" for p in untracked) +
+                 "\nAdd them to git (or remove or ignore them); --allow-untracked builds anyway, as a build "
+                 f"marked {UNTRACKED_MARK} that is no release.")
+    print(f"--allow-untracked: {len(untracked)} file(s) not in git are left out; the version is marked "
+          f"{UNTRACKED_MARK}")
+    return UNTRACKED_MARK
+
+
+def map_folders(game):
+    """The folders of game\\maps.new an install packs as maps, as build.new_maps walks them: (relative
+    name, folder)."""
+    root = os.path.join(game, build.MAPS_NEW)
+    found = []
+    for name in sorted(os.listdir(root)) if os.path.isdir(root) else []:
+        folder = os.path.join(root, name)
+        if not os.path.isdir(folder):
+            continue
+        if name.lower() == build.CAMPAIGNS:
+            for campaign in sorted(os.listdir(folder)):
+                where = os.path.join(folder, campaign)
+                for entry in sorted(os.listdir(where)) if os.path.isdir(where) else []:
+                    if os.path.isdir(os.path.join(where, entry)):
+                        found.append((f"{name}/{campaign}/{entry}", os.path.join(where, entry)))
+        else:
+            found.append((name, folder))
+    return found
+
+
+def check_maps(payload=PAYLOAD):
+    """Every new map of the payload is read as an install reads it (changes.md 598): a map.json map and a
+    ground of its own are packed (map_tool.pack, into a scratch file); a map made from the game's
+    (base.json) names its map, and a ground that takes part of the game's picture has the pictures of its
+    own that fill_base reads - those two need the player's game, which a build has not. The problems,
+    one line each ("game/maps.new/SANDBOX/vid: ...ground.png: No such file ..."); empty when all is read."""
+    import json
+    import tempfile
+    import map_tool
+    def said(e, folder):   # a file that is not there by its name in the map's folder, as the base case says it
+        for cause in (e, e.__cause__, e.__context__):   # map_tool says an OSError as a DataError of its own
+            if isinstance(cause, FileNotFoundError) and cause.filename:
+                return f"{safe_relpath(cause.filename, folder).replace(os.sep, '/')}: missing"
+        return str(e)
+    problems = []
+    scratch = tempfile.mkdtemp(prefix="release_check_")
+    try:
+        for rel, folder in map_folders(os.path.join(payload, "game")):
+            where = f"game/{build.MAPS_NEW}/{rel}"
+            try:
+                if os.path.isfile(os.path.join(folder, build.BASE_MAP)):
+                    if not json.load(open(os.path.join(folder, build.BASE_MAP), encoding="utf-8")).get("map"):
+                        problems.append(f"{where}/{build.BASE_MAP}: no \"map\"")
+                elif os.path.isfile(os.path.join(folder, "map.json")):
+                    map_tool.pack(folder, os.path.join(scratch, "map"))
+                else:
+                    problems.append(f"{where}: no map.json")
+            except (map_tool.DataError, OSError, ValueError, KeyError, TypeError) as e:
+                problems.append(f"{where}: {said(e, folder)}")
+            vid = os.path.join(folder, "vid")
+            if not os.path.isfile(os.path.join(vid, "vid.json")):
+                continue
+            try:
+                if map_tool.load_json(os.path.join(vid, "vid.json")).get("base"):
+                    for f in ("ground.png", "height.png", map_tool.BASE_MASK, "tiles.tsv"):
+                        if not os.path.isfile(os.path.join(vid, f)):
+                            problems.append(f"{where}/vid: {f}: missing")
+                else:
+                    map_tool.pack(vid, os.path.join(scratch, "vid"))
+            except (map_tool.DataError, OSError, ValueError, KeyError, TypeError) as e:
+                problems.append(f"{where}/vid: {said(e, vid)}")
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
+    return problems
+
+
+def check_zip(zip_path, payload=PAYLOAD):
+    """The payload's zip holds every file payload.txt lists (installer.missing_own_files checks that list
+    after unpacking): the names missing from it."""
+    import zipfile
+    with open(os.path.join(payload, PAYLOAD_LIST), encoding="utf-8") as f:
+        listed = {line.strip().replace(os.sep, "/") for line in f if line.strip()}
+    with zipfile.ZipFile(zip_path) as z:
+        names = set(z.namelist())
+    return sorted(listed - names)
+
+
 def collect(dll, ver):
     if os.path.isdir(PAYLOAD):
         shutil.rmtree(PAYLOAD)
@@ -120,13 +242,15 @@ def collect(dll, ver):
     # stays the developers' (build.py --dev); a player's own layer goes into draw\<name>\ (docs/GUIDE.md)
     # the licence text build.py puts into the game folder (build.NOTICES: LICENSE), at its place in the
     # repository's layout, where the frozen build.py reads it
-    for source in build.NOTICES.values():
+    for source in list(build.NOTICES.values()) + list(build.GUIDES.values()):   # and the guides (build.GUIDES)
         if not os.path.isfile(os.path.join(PAYLOAD, source)):
+            os.makedirs(os.path.dirname(os.path.join(PAYLOAD, source)) or PAYLOAD, exist_ok=True)
             shutil.copy2(os.path.join(REPO, source), os.path.join(PAYLOAD, source))
     shutil.copy2(dll, os.path.join(PAYLOAD, "LocoFix.dll"))
     open(os.path.join(PAYLOAD, "version.txt"), "w", encoding="utf-8").write(ver + "\n")
 
-    # only files git knows (no local test output) and no game file
+    # only files git knows (no local test output: ignored files; an untracked one stopped the build before,
+    # untracked_rule, unless --allow-untracked) and no game file
     tracked = {os.path.normcase(os.path.normpath(p)) for p in git("ls-files", "game", "lang", "tools").splitlines()}
     for directory, _, files in os.walk(PAYLOAD):
         for f in files:
@@ -137,6 +261,11 @@ def collect(dll, ver):
                 print(f"left out (not in git): {rel}")
             elif os.path.splitext(f)[1].lower() in GAME_KINDS:
                 sys.exit(f"{rel}: looks like a game file - not packed")
+    # what an install reads of the payload is there: a map's picture left out above (an ignored file) stops
+    # the build here, not the player's install (changes.md 598)
+    problems = check_maps()
+    if problems:
+        sys.exit("the payload misses what an install reads:\n" + "\n".join(f"  {p}" for p in problems))
     # the list of the payload's files, which Setup checks before it builds (installer.missing_own_files):
     # a file an antivirus took from what the bootloader unpacked is then named at once
     files = sorted(safe_relpath(os.path.join(d, f), PAYLOAD) for d, _, fs in os.walk(PAYLOAD) for f in fs)
@@ -298,6 +427,9 @@ def main():
     p.add_argument("--x86-pins", metavar="FILE",
                    help="only write the pinned packages the 32-bit build needs (tools\\requirements-release.txt but "
                         "X86_NOT_NEEDED) to FILE, for pip install -r in its venv, and stop")
+    p.add_argument("--allow-untracked", action="store_true",
+                   help="build although files Setup would carry are not in git (they are left out); the version "
+                        f"is marked {UNTRACKED_MARK}, a local build that is no release")
     a = p.parse_args()
     if a.x86_pins:
         with open(a.x86_pins, "w", encoding="utf-8") as f:
@@ -305,12 +437,15 @@ def main():
         return
     if a.x86:
         check_x86(a.x86)
-    ver = version()
+    ver = version() + untracked_rule(untracked_files(), a.allow_untracked)
     print(f"OpenLocoland {ver}")
     dll = build_locofix.build(os.path.join(OUT, "LocoFix"), ver)
     print(f"LocoFix.dll: {dll}")
     collect(dll, ver)
     payload_zip = pack_payload()
+    missing = check_zip(payload_zip)
+    if missing:
+        sys.exit(f"{payload_zip} misses files payload.txt lists:\n" + "\n".join(f"  {m}" for m in missing))
     tools = os.path.join(REPO, "tools")
     work = os.path.join(OUT, "pyinstaller")
     icon = os.path.join(tools, "icon", "openlocoland.ico")   # tools/make_icon.py

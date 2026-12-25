@@ -28,6 +28,11 @@ std::string game_folder();
 // and LocoFix.log.
 std::string log_folder();
 
+// The name of this game's own LocoFix log in log_folder(): LocoFix.log, or LocoFix-<n>.log for a second (third...)
+// game started from the same folder while the first runs (locofix.cpp), n up to MAX_COPIES.
+const char* log_name();
+constexpr int MAX_COPIES = 9;
+
 // One command line token, quoted or not, and the position moved past it.
 inline std::string read_token(const char*& at) {
     while (*at == ' ' || *at == '\t') ++at;

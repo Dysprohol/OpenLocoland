@@ -16,9 +16,11 @@ struct Package {
 
 struct MapModsUse;   // mods.h
 
-// Packs the saved map `map` (maps\<name>\<name>.map) and its folder - not the high scores - into `zip`, with exactly the
-// mods it uses; `mods` (when given) gets those and the mods of its folder left out.
-bool exchange_export(const std::string& map, const std::string& zip, std::string& error, int& files, MapModsUse* mods = nullptr);
+// Packs the saved map `map` (maps\<name>\<name>.map) and its folder - not the high scores, not the map's own picture
+// (<name>.png of SAVE A MAP PICTURE) - into `zip`, with exactly the mods it uses; `mods` (when given) gets those and the
+// mods of its folder left out, `preview` (when given) the bytes of the map's picture left out (0: none there).
+bool exchange_export(const std::string& map, const std::string& zip, std::string& error, int& files, MapModsUse* mods = nullptr,
+                     unsigned long long* preview = nullptr);
 // Reads a package; false (with `error`) when it is not a map's.
 bool exchange_read(const std::string& zip, Package& p, std::string& error);
 // The same, of the package's files already read (names as in the zip); `label` names it in the log.

@@ -4,7 +4,7 @@ ZAZNACZ OBIEKT          LPM NA NIM
 PRZESUÑ GO              PRZECI¥GNIJ GO
 OBRÓÆ GO (STR. 15)      R / E, CTRL+KÓ£KO
 OTWÓRZ JEGO PANEL       PPM NA NIM
-USUÑ GO                 DEL
+USUÑ / WYTNIJ GO        DEL / CTRL+X
 KOPIUJ / WKLEJ / OBOK   CTRL+C / V / D
 POSTAW NOWY OBIEKT      WYBÓR, LPM NA MAPIE
 PRZESTAÑ STAWIAÆ        PPM LUB ESC

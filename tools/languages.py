@@ -32,11 +32,11 @@ labels for the language) and in game/ the texts, by kind (pack_path gives each o
 the pack):
 
     game/strings.override.ini        strings.ini (changes, see patch_text.py)
-    game/briefings/<map>/*.txt       maps\<map>\ (the missions', sandbox's and template's texts;
+    game/briefings/<map>/*.txt       maps\<map>\ (the missions', SANDBOX's and template's texts;
                                      custom_story/<campaign>/<map>/ for a campaign's map,
                                      maps\custom_story\<campaign>\<map>\)
     game/menus/*.txt                 maps\ (the menu's pages)
-    game/editor/*.txt                maps\ (the editor's help pages)
+    game/editor/*.txt                maps\editor_help\ (the editor's help pages)
     game/scripts/*.lgc.patch         maps\script\ (the developer mode scripts)
     game/scripts/shiftb.txt.patch    maps\ (the developer mode's help)
     fonts/<font>.png                 fonts\<font>*.bmp (the pack's own letters, see font_cells.py)
@@ -150,7 +150,9 @@ def pack_path(rel):
     kind = parts[1] if len(parts) > 2 else None
     if kind == "briefings" and (len(parts) in (4, 5) or (len(parts) == 6 and parts[2].lower() == "custom_story")):
         return os.path.join("maps", *parts[2:-1], name)
-    if kind in ("menus", "editor") and len(parts) == 3:
+    if kind == "editor" and len(parts) == 3:
+        return os.path.join("maps", "editor_help", name)   # their own folder (changes.md 501; loose in maps\ before)
+    if kind == "menus" and len(parts) == 3:
         return os.path.join("maps", name)
     if kind == "scripts" and len(parts) == 3:
         script = name.lower().endswith((".lgc", ".lgc.patch"))
@@ -235,6 +237,52 @@ def textures_readme(code):
         except UnicodeEncodeError:
             continue
     return None, None
+
+
+FOLDERS_SECTION = "folders_readme"   # language.ini: the note of what lies where in the game folder (build.py FOLDERS_NOTE)
+FOLDERS_COLUMN = 26
+
+
+def folders_readme(code):
+    """The note of what lies where in the game folder (build.py FOLDERS_NOTE), in one language: [folders_readme] of
+    pack `code` when it has every key of the English pack's and its letters fit its code page, else the English one -
+    "<place> | <what>" a key, the first the title, the last ("end") a closing line -, wrapped at README_WIDTH
+    columns, CRLF."""
+    import configparser
+    import textwrap
+
+    def texts(pack):
+        ini = configparser.ConfigParser(interpolation=None)
+        ini.read(os.path.join(LANG, pack, "language.ini"), encoding="utf-8-sig")
+        return dict(ini.items(FOLDERS_SECTION)) if ini.has_section(FOLDERS_SECTION) else {}
+
+    def note(t, keys):
+        lines = [t["title"], ""]
+        for key in keys[1:]:
+            value = t[key]
+            if " | " not in value:
+                lines += [""] + textwrap.wrap(value, README_WIDTH, break_long_words=False, break_on_hyphens=False)
+                continue
+            place, what = (s.strip() for s in value.split(" | ", 1))
+            wrapped = textwrap.wrap(what, README_WIDTH - FOLDERS_COLUMN, break_long_words=False, break_on_hyphens=False)
+            if len(place) >= FOLDERS_COLUMN - 1:
+                lines.append(place)
+                lines += [" " * FOLDERS_COLUMN + w for w in wrapped]
+            else:
+                lines += [(place if i == 0 else "").ljust(FOLDERS_COLUMN) + w for i, w in enumerate(wrapped)]
+        return lines
+
+    english = texts("en")
+    if not english:
+        return None
+    keys = list(english)
+    own = texts(code) if code and code != "en" else {}
+    if own and all(own.get(k) for k in keys):
+        try:
+            return ("\r\n".join(note(own, keys)) + "\r\n").encode(f"cp{pack_value(code, 'codepage', '1252').strip()}")
+        except UnicodeEncodeError:
+            pass
+    return ("\r\n".join(note(english, keys)) + "\r\n").encode("cp1252")
 
 
 def pack_base(code):
@@ -430,13 +478,70 @@ def install(code, game_folder, target, copy, read_original=None, write=None, ski
         original = os.path.join(source, name)
         if not os.path.isfile(original):
             original = os.path.join(game_folder, name)
-        written += write(os.path.join(pack, name), patch_text.changed_file(
-            src, original, (read_original or patch_text.read)(original), fill_only=own))
+        data = (read_original or patch_text.read)(original)
+        if own and name.lower() == "strings.ini":
+            data = apply_letters(code, data)   # the capture's words with their letters (letters.tsv)
+        written += write(os.path.join(pack, name), patch_text.changed_file(src, original, data, fill_only=own))
     codepage = int(pack_value(code, "codepage", "1252"))
     for rel, sheet in fonts.items():
         written += write(os.path.join(pack, rel), font_cells.apply(
             patch_text.read(os.path.join(source, rel)), sheet, codepage, only_empty=own))
     return written
+
+
+LETTERS = "letters.tsv"   # lang/<code>/letters.tsv: the capture's words without their letters, and with them
+
+
+def strip_letters(text):
+    """`text` with every letter's marks taken off (ą -> a, Ł -> L, Ä -> A): what a text written without its
+    language's letters has in their place."""
+    import unicodedata
+    text = text.replace("ł", "l").replace("Ł", "L")
+    return "".join(c for c in unicodedata.normalize("NFD", text) if not unicodedata.combining(c))
+
+
+def letters_map(code):
+    """Pack `code`'s word map (LETTERS): [(plain, lettered)], longest first. A line is `<plain>\\t<lettered>` (UTF-8;
+    `#` a comment): a word or a few words of the capture's own texts as the capture writes them (without the
+    language's letters) and as they are written; matched whole and with their case, so each case form is its own
+    line. A line whose lettered form is not its plain one with letters is an error (ValueError)."""
+    path = os.path.join(LANG, code, LETTERS)
+    if not os.path.isfile(path):
+        return []
+    out = []
+    with open(path, encoding="utf-8-sig") as f:
+        for n, line in enumerate(f, 1):
+            line = line.rstrip("\r\n")
+            if not line.strip() or line.startswith("#"):
+                continue
+            plain, _, lettered = line.partition("\t")
+            if not lettered or strip_letters(lettered) != plain or lettered == plain:
+                raise ValueError(f"{path}:{n}: '{line}' - the second column must be the first with its letters")
+            out.append((plain, lettered))
+    return sorted(out, key=lambda p: -len(p[0]))
+
+
+def apply_letters(code, data):
+    """The capture's strings.ini `data` (bytes, in pack `code`'s code page) with the words of its values that
+    letters_map knows written with their letters; keys, sections and comments stay as they are. Only letters
+    change: the result with its letters stripped is `data` again."""
+    import re
+    pairs = letters_map(code)
+    if not pairs:
+        return data
+    cp = f"cp{pack_value(code, 'codepage', '1252')}"
+    word = re.compile("(?<![^\\W\\d_])(" + "|".join(re.escape(p) for p, _ in pairs) + ")(?![^\\W\\d_])")
+    to = dict(pairs)
+    # surrogateescape both ways: a byte the code page does not define (a capture we have not seen, a patched file)
+    # comes back as it was - this never fails an install
+    lines = data.decode(cp, errors="surrogateescape").split("\n")
+    for i, line in enumerate(lines):
+        s = line.lstrip()
+        if "=" not in s or s.startswith((";", "[")):
+            continue
+        key, value = line.split("=", 1)
+        lines[i] = key + "=" + word.sub(lambda m: to[m.group(1)], value)
+    return "\n".join(lines).encode(cp, errors="surrogateescape")
 
 
 def translates(path, source):

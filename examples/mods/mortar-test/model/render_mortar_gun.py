@@ -12,10 +12,10 @@
 # barrel's recoil and the muzzle's flash. For every frame two PNGs: color_NNN.png (RGBA) and height_NNN.png (16-bit grey, (world Z + 1) /
 # 256, 0 = empty). The scene is also saved as mortar_gun.blend in the out folder.
 #
-# The camera and the light are those measured on the game's sprites (our Blender-to-.vid test, docs/dev/mods.md
-# "A picture of one's own"): orthographic, pitched 40.5 degrees, looking north; 1 Blender unit = 1 screen pixel
-# across; direction 0 is north (into the screen), the following ones turn clockwise seen from above; the light from
-# the left, the viewer's side and above.
+# The camera and the light are those measured on the game's sprites (docs/dev/mods.md "A picture of one's own"):
+# orthographic, pitched 45 degrees (Blender: Rotation X 45, location y = -z), looking north; 1 Blender unit = 1 screen
+# pixel across; direction 0 is north (into the screen), the following ones turn clockwise seen from above; the light
+# from the left, the viewer's side and above.
 import bpy, math, os, sys
 from mathutils import Vector
 
@@ -29,7 +29,7 @@ NDIR = 32
 #        recoil  flash  bulb  lip
 FIGHT = [(-2.0, 0.6, 0.86, 1.15), (-4.0, 1.0, 0.82, 1.25), (-3.0, 0.9, 0.92, 1.15), (-2.0, 0.6, 1.06, 1.0),
          (-1.0, 0.3, 1.03, 0.97), (0.0, 0.1, 1.0, 1.0)]
-THETA = math.radians(40.5)
+THETA = math.radians(45)
 LIGHT = Vector((-0.49, -0.35, 0.80))                    # toward the light: left, toward the viewer, up
 TILT = math.radians(55)
 os.makedirs(OUT, exist_ok=True)
@@ -266,7 +266,9 @@ nt.links.new(plus.outputs[0], div.inputs[0])
 nt.links.new(div.outputs[0], em.inputs["Color"])
 nt.links.new(em.outputs[0], out.inputs["Surface"])
 
-bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT, "mortar_gun.blend"))
+# the scene's data only: a save of the whole file (wm.save_as_mainfile) also stores the file browser's last folder of
+# the computer that made it
+bpy.data.libraries.write(os.path.join(OUT, "mortar_gun.blend"), set(bpy.data.scenes), compress=True)
 
 
 # the muzzle's flash: a warm light at the mouth, on only while firing

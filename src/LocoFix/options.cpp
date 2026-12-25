@@ -42,6 +42,7 @@ std::wstring launcher_text(const char* key, const wchar_t* fallback);   // langu
 void add_launcher_relabel(void (*relabel)(HWND dialog));                // language.cpp
 std::string wholes_file(const char* path);   // wholes.cpp: a whole's kind switched on for the level (wholes_<kind>_on.lgc)
 std::string mods_scripts_file(const char* path);   // mods_scripts.cpp: the mods' joined scripts of the level, for maps\script\mods.lgc
+std::string mod_bases_file(const char* path);      // mods.cpp: #define MOD_BASES for maps\script\mod_bases.lgc (578)
 std::vector<std::pair<std::string, std::wstring>> draw_layer_list();   // draw_gateway.cpp: the layers, ours first
 std::string draw_layer_chosen();                                      // draw_gateway.cpp: the one chosen
 bool draw_layer_has_dgvoodoo();                                       // draw_gateway.cpp: a dgVoodoo2 is listed already
@@ -306,6 +307,7 @@ HANDLE WINAPI CreateFileA_options(LPCSTR name, DWORD access, DWORD share, LPSECU
     }
     if (disposition == OPEN_EXISTING && variant.empty()) variant = wholes_file(name);
     if (disposition == OPEN_EXISTING && variant.empty()) variant = mods_scripts_file(name);
+    if (disposition == OPEN_EXISTING && variant.empty()) variant = mod_bases_file(name);
     return g_create_file(variant.empty() ? name : variant.c_str(), access, share, security, disposition, flags,
                          template_file);
 }

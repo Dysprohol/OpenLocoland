@@ -108,6 +108,11 @@ void freeze() {
 WNDPROC g_game_wndproc = nullptr;
 
 bool g_activated = false;
+// LOCOFIX_TEST_FOCUS=1 (594): WM_ACTIVATEAPP FALSE reaches the game (test_game.ps1's ~0), and a test press while the
+// game is inactive comes as a click into an inactive window does - its hit test first, while the game still ignores
+// the mouse, then WM_ACTIVATEAPP TRUE, then the press with no hit test of its own
+bool g_focus_test = false;
+bool g_inactive = false;
 
 // test_game.ps1's c40058: a burst of the game's own screenshots, faster than the test's steps can take them
 // (each of those waits for its file): `count` pictures `every` ms apart (WM_TIMER), each the rectangle
@@ -315,7 +320,10 @@ LRESULT CALLBACK test_wndproc(HWND window, UINT m, WPARAM w, LPARAM l) {
         (*reinterpret_cast<BOOL(WINAPI**)(POINT*)>(IAT_GetCursorPos))(&c);
         l = MAKELPARAM(c.x, c.y);
     }
-    if (m == WM_ACTIVATEAPP && !w) return 0;   // the game keeps running behind other windows
+    if (m == WM_ACTIVATEAPP) {
+        if (!w && !g_focus_test) return 0;   // the game keeps running behind other windows
+        g_inactive = !w;
+    }
     if (m == WM_SHOWWINDOW && w && !g_activated) {
         g_activated = true;
         PostMessageA(window, WM_ACTIVATEAPP, TRUE, 0);
@@ -323,11 +331,14 @@ LRESULT CALLBACK test_wndproc(HWND window, UINT m, WPARAM w, LPARAM l) {
     return CallWindowProcA(g_game_wndproc, window, m, w, l);
 }
 
+using RegisterClassA_t = ATOM(WINAPI*)(const WNDCLASSA*);
+RegisterClassA_t g_register_class = nullptr;   // the hook before this one (wait_cursor.cpp's), or Windows' own
+
 ATOM WINAPI RegisterClassA_test(const WNDCLASSA* cls) {
     WNDCLASSA copy = *cls;
     g_game_wndproc = copy.lpfnWndProc;
     copy.lpfnWndProc = &test_wndproc;
-    return RegisterClassA(&copy);
+    return g_register_class(&copy);
 }
 
 BOOL WINAPI virtual_GetCursorPos(POINT* p) {
@@ -359,6 +370,10 @@ BOOL WINAPI PeekMessageA_test(MSG* m, HWND window, UINT first, UINT last, UINT r
         ClientToScreen(m->hwnd, &p);
         g_cursor = p;
         SendMessageA(m->hwnd, WM_NCHITTEST, 0, MAKELPARAM(p.x, p.y));
+        if (g_inactive && (m->message == WM_LBUTTONDOWN || m->message == WM_RBUTTONDOWN)) {
+            patch::log("test: a press into the inactive window - WM_ACTIVATEAPP TRUE before it");
+            SendMessageA(m->hwnd, WM_ACTIVATEAPP, TRUE, 0);
+        }
     } else if (is_mouse(m->message) && !g_human) {
         m->message = WM_NULL;      // the real mouse has no effect on the test
     }
@@ -437,12 +452,15 @@ void install_test_mode() {
 
     // LOCOFIX_DET_HUMAN=1: the real mouse and keyboard play (a game played by hand and recorded, determinism.cpp)
     g_human = GetEnvironmentVariableA("LOCOFIX_DET_HUMAN", value, sizeof value) && value[0] == '1';
+    g_focus_test = GetEnvironmentVariableA("LOCOFIX_TEST_FOCUS", value, sizeof value) && value[0] == '1';
+    if (g_focus_test) patch::log("test: WM_ACTIVATEAPP FALSE reaches the game (LOCOFIX_TEST_FOCUS)");
     GetCursorPos(&g_cursor);
     if (!g_human) {
         replace_iat(IAT_GetCursorPos, reinterpret_cast<void*>(&virtual_GetCursorPos));
         replace_iat(IAT_SetCursorPos, reinterpret_cast<void*>(&virtual_SetCursorPos));
     }
     replace_iat(IAT_PeekMessageA, reinterpret_cast<void*>(&PeekMessageA_test));
+    g_register_class = *reinterpret_cast<RegisterClassA_t*>(IAT_RegisterClassA);
     replace_iat(IAT_RegisterClassA, reinterpret_cast<void*>(&RegisterClassA_test));
     replace_iat(IAT_timeGetTime, reinterpret_cast<void*>(&timeGetTime_test));
     patch::log(g_human ? "test mode: the real mouse plays (LOCOFIX_DET_HUMAN), the game stays active behind other windows"

@@ -63,12 +63,17 @@ SHARED = {
     "ai_log_debugmode": "dokeys.lgc, never run in a match", "BuildModVid": "dokeys.lgc, never run in a match",
     "BuildModPage": "dokeys.lgc, never run in a match", "BuildModX": "dokeys.lgc, never run in a match",
     "BuildModY": "dokeys.lgc, never run in a match", "BuildModHeld": "dokeys.lgc, never run in a match",
+    "BuildSide": "dokeys.lgc, never run in a match", "BuildTook": "dokeys.lgc, never run in a match (LocoFix's wrapper "
+    "passes a match's input through untouched, mods.cpp HandleInput_build)", "BuildGroup": "dokeys.lgc, never run in a match",
+    "BuildPlace": "dokeys.lgc, never run in a match", "BuildPlaceText": "dokeys.lgc, never run in a match",
     "PrintDebug_text": "debug_functions.lgc's PrintDebug: shows only under aidebug_mode, never set in a match",
     "PrintDebug_strnum": "debug_functions.lgc's PrintDebug: shows only under aidebug_mode, never set in a match",
     # the match's own (pvp_on.lgc, pvp_tact.lgc)
     "option_pvp": "the match's switch, the same on both", "option_armies": "armies.lgc's last declaration, a constant",
     "option_pvp_tact": "the match's rules, the same on both",
     "pvp_result": "the match's result, computed by the shared script on both", "pvp_check_time": "the result's timer, game time",
+    # armies.lgc ModLists (578): the mods' new types with a base, from the merged types - the same mods on both sides
+    "mod_base_n": "armies.lgc ModLists: how many new types have a base, from the same merged mods on both machines",
     # the launcher's options as the scripts get them: a match's scripts get the "off" files whatever the options say
     "option_cheats": "cheats.lgc: a match always gets the off file (options.cpp)",
     "option_unlock_all": "unlock.lgc: the main menu's, a match always gets the off file (options.cpp)",
@@ -105,10 +110,16 @@ _VIEW_BAR = "the state bar shown or not for this player (SetStateBar): the view"
 _NOBODY = "nothing in a level calls it (the main menu's players page / an old helper)"
 _TEXT = "a text of strings.ini for a message's line or a printed text: shown only"
 LOCAL_READS = {
-    "BuildModClick": dict.fromkeys(["ModBoxWidth", "ModVehicles", "MouseScreenX", "MouseScreenY", "ScreenX", "ScreenY"], _DEVKEYS),
-    "BuildModMake": {"ModVehicle": _DEVKEYS},
-    "BuildModShow": dict.fromkeys(["ModVehicles", "ScreenX", "ScreenY"], _DEVKEYS),
-    "BuildModTurn": {"ModVehicles": _DEVKEYS},
+    "BuildModClick": dict.fromkeys(["ModBoxWidth", "MouseScreenX", "MouseScreenY", "ScreenX", "ScreenY"], _DEVKEYS),
+    "BuildModShow": dict.fromkeys(["ScreenX", "ScreenY"], _DEVKEYS),
+    "BuildCount": {"ModVehicle": _DEVKEYS},
+    "BuildMake": {"ModVehicle": _DEVKEYS},
+    "BuildOpen": dict.fromkeys(["GetInputX", "GetInputY", "ScreenX", "ScreenY"], _DEVKEYS),
+    "BuildPick": dict.fromkeys(["ScreenX", "ScreenY"], _DEVKEYS),
+    "BuildPlacing": dict.fromkeys(["GetInputState", "GetInputX", "GetInputY", "GetKey"], _DEVKEYS),
+    "CheatChangeArmy": {"Flagman": _DEVKEYS},
+    "CheatExplodeAt": {"GetSpriteScr": _DEVKEYS},
+    "CheatRepair": {"Flagman": _DEVKEYS},
     "Explode": dict.fromkeys(["GetInputX", "GetInputY", "GetSpriteScr"], _DEVKEYS),
     "ChangeFonarState": {"GetGamma": _LIGHT},
     "Rain": {"GetGamma": _LIGHT},

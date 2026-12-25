@@ -17,6 +17,7 @@
 // measuring), and the test command c40098 switches between one thread and the chosen count within a run.
 #include "thread_pool.h"
 #include "patch.h"
+#include "reg_number.h"
 
 #include <intrin.h>
 #include <xmmintrin.h>
@@ -90,16 +91,7 @@ int env_int(const char* name) {
 
 // The Players key's Cores: 1 one core, anything else automatic.
 bool one_core_chosen() {
-    HKEY key;
-    if (RegOpenKeyExA(HKEY_CURRENT_USER, REG_KEY, 0, KEY_QUERY_VALUE, &key) != ERROR_SUCCESS) return false;
-    char text[16] = {};
-    DWORD size = sizeof text - 1, type = 0;
-    const LONG r = RegQueryValueExA(key, "Cores", nullptr, &type, reinterpret_cast<BYTE*>(text), &size);
-    RegCloseKey(key);
-    int value = 0;
-    if (r == ERROR_SUCCESS && type == REG_SZ) value = std::atoi(text);
-    if (r == ERROR_SUCCESS && type == REG_DWORD && size == 4) std::memcpy(&value, text, 4);
-    return value == 1;
+    return reg_number(HKEY_CURRENT_USER, REG_KEY, "Cores").or_default(0) == 1;   // as the page reads it
 }
 
 bool one_core() {
@@ -144,7 +136,7 @@ void guard(bool on) {
 
 // A line straight into LocoFix.log, for the handler below (patch::log refuses a worker).
 void write_line(const char* text) {
-    if (FILE* f = std::fopen((patch::log_folder() + "LocoFix.log").c_str(), "a")) {
+    if (FILE* f = std::fopen((patch::log_folder() + patch::log_name()).c_str(), "a")) {
         std::fputs(text, f);
         std::fputc('\n', f);
         std::fclose(f);

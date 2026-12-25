@@ -90,8 +90,8 @@ in CP1251 (comments in Russian). The compiler and the bytecode: "Script machine"
 - `vid\455icon.vid` - unit bar icons: a 256x256 RGB565 texture from 0x52 and a table of
   54 frames. A unit's frame number = field 13 of its WEAP entry.
 
-**Texts.** `strings.ini` (CP1250, without Polish diacritics - that's how the existing
-translation looks) is read with GetPrivateProfileString: leading spaces in a value need
+**Texts.** `strings.ini` (CP1250; the Polish edition writes its own texts without the Polish
+letters, ours have them, and `lang/pl/letters.tsv` gives the edition's words theirs - TRANSLATING.md) is read with GetPrivateProfileString: leading spaces in a value need
 quotes. The mouse tip is the name of the object under the cursor (`[Units]`, keyed by the
 object number) and, when there is none, an entry of `[MouseTips]` for the menu item under the
 cursor: `MenuVid<nvid>AllDir` first, then `MenuVid<nvid>Dir<dir>` (direction of the item's icon,
@@ -275,8 +275,8 @@ pack drawn as Ц). A pack without a capture is checked against its code page onl
 `--fonts en` previews a pack with the English fonts.
 
 The texts of our maps are per language the way the missions' are: `language.cpp` reads a file
-from `lang\<code>\` when the pack has one, so `maps\sandbox\brief.txt` at the root is English
-and `lang/pl/game/briefings/sandbox/brief.txt` (`de`, `hu`, `ru`) replaces it in that pack - POLIGON's
+from `lang\<code>\` when the pack has one, so `maps\SANDBOX\brief.txt` at the root is English
+and `lang/pl/game/briefings/SANDBOX/brief.txt` (`cs`, `de`, `hu`, `ru`) replaces it in that pack - SANDBOX's
 objectives, briefing pages, win and loss texts, and the template's (`lang/<code>/game/briefings/template/`),
 which File > New copies into a new map in the language it is made in. Not the high score page
 (`hiscores.txt`): the game writes it at the root after a win, with the pack's own header, so a
@@ -290,7 +290,17 @@ file stays behind; LocoFix keeps the 3 newest of those and deletes the rest at s
 `logs\LocoFix.log` starts afresh every run; the previous run's is kept as `logs\LocoFix-previous.log`,
 and a run that ended with an exception nothing handled (crash_log.cpp's line "crash: the exception was
 not handled - the game ends", written by our last-chance filter in front of the engine's) also as
-`logs\LocoFix-crash.log`, kept until the next crash. Setup writes `logs\install.log` at the end of every
+`logs\LocoFix-crash.log`, kept until the next crash. A second game started from the same folder while the first
+runs (a named mutex of the folder, taken at the start: the first free of nine) writes `logs\LocoFix-2.log` (`-3` ...),
+started afresh, and leaves the first one's `LocoFix.log`, `LocoFix-previous.log`, `LocoFix-crash.log` and the dated
+error logs alone; its log's second line says so. Before, every start moved the running game's `LocoFix.log` aside and
+both games wrote into one new `LocoFix.log` (a player's crash after almost seven hours, 2026-12-21: the log held the
+crashed game's last 17 minutes mixed with the second game's lines). The dated `error<date> <time>.log` of the running
+game was safe already: it is the newest, so the three kept, and the engine holds it open, so it could not be deleted
+(`fopen` shares no deletion). The problem report takes the `LocoFix-<n>.log` there are. An exception nothing handled
+that is a C++ `std::bad_alloc` - `new` found no free block of the size asked, in a game of 2 GB of address space (4 GB with the large-address flag, large-address.md) -
+gets a line of its own under the crash line: `crash: out of memory (std::bad_alloc) - address space used N of 2048 (4096) MB,
+the largest free block M MB` (`crash_log.cpp`, the thrown type's name read from the exception's record). Setup writes `logs\install.log` at the end of every
 install (the window's log, from v0.2.14 also without `--auto`; `--silent` line by line), and
 `build.py` (so Setup too) `logs\edition.txt` - the line that says which edition of the game the copy is
 (`tools/edition_id.py`: every file of the game's own entries of the copy's root read and its SHA-256

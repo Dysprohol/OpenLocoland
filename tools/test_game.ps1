@@ -21,7 +21,7 @@
 #           loaded), and a step whose regex already matches is skipped - so a click can be
 #           listed twice as a retry that only happens when the first one did not take;
 #           with -Editor, S<file> saves the map and L<file> loads one (game paths, e.g.
-#           "Smaps\sandbox\saved.map@3" - File > Save / Load without the dialog, sent as
+#           "Smaps\rigtest\saved.map@3" - File > Save / Load without the dialog, sent as
 #           WM_COPYDATA, src/LocoFix/editor.cpp); c<id> posts a menu command (WM_COMMAND),
 #           e.g. c40010 for Options > Run the level - not one that opens a dialog;
 #           Q<file> types the file into the game's open file dialog (File > Load / Save, the
@@ -47,7 +47,8 @@
 #           G<n>[:<ms>] clicks the middle of its n-th one (the numbers of H) as k does, T[<k>|]<text> the k-th
 #           (1st) whose text begins with <text> (editor test mode); with no panel open T<text> clicks the button of
 #           the tool's rows above the bar of those English words, T<label>><words> the first after that label
-#           (TSIZE:>+, TEDGE:>HARD: src/LocoFix/editor_edit.cpp edit_option_middle);
+#           (TSIZE:>+, TEDGE:>HARD: src/LocoFix/editor_edit.cpp edit_option_middle), T#<nvid>[/<look>] the strip's
+#           icon of that object (of the kind whose first look it is) - or, not on the page shown, the strip's >;
 #           M<file> sets the mission settings from a file (editor test mode, src/LocoFix/editor_mission.cpp);
 #           Z<w>:<h> resizes the map (editor test mode: File > Map size);
 #           O<kind>:<numbers> puts damage into the ground picture's depth (editor test mode: Oblob:x:y:r:dz,
@@ -56,12 +57,23 @@
 #           R<name> renames the map, X deletes it (editor test mode: Rename or delete without the dialog);
 #           N<name>:<line>[:<w>:<h>[:<level>]] makes a new map (editor test mode: File > New, line = the dialog's ground,
 #           level = its ground height, 70 by default);
+#           u[new:<name>|]<colour>|<height>|<above|seen>[|<grey at 0>|<grey a level>] imports the ground from the two pictures
+#           (editor test mode: GROUND PICTURES; new: as File > New's FROM PICTURES; "-" a value the picture's own or the
+#           default), v<colour file>|<above|seen> exports it (the height picture next to it) - no , or @ in the paths;
 #           j<x>:<y> / J<x>:<y> only press / only let go the left button there;
 #           K<code> / U<code> only press / only let go a key (K16,l...,U16 drags with Shift held);
 #           r<code>:<n> the key's auto-repeat: n more presses as Windows sends them while it is held (K16,r39:5,U16);
 #           C<code> the character with that code (WM_CHAR: C77 = 'M', a developer key);
+#           !<vk>[.<vk>...] real keys (keybd_event, as a player presses them, the game brought in front first):
+#           pressed in that order, let go in the reverse, e.g. !18.49 Alt+1, !16.18.57 Alt+Shift+9, !165.65 AltGr+A
+#           (165 the right Alt, an extended key); !L<layout> asks the game's window to take that keyboard layout
+#           (!L00000415 Polish (programmers), whose right Alt is AltGr) - only the game's, the machine's is left;
 #           A<seconds> Alt+Tab away from the game (real keys), a screenshot of its window
-#           (<Shot>_<n>_away.png), and Alt+Tab back after that many seconds;
+#           (<Shot>_<n>_away.png), and Alt+Tab back after that many seconds; a - Alt+Tab away only;
+#           U<x>:<y> / H<x>:<y> the REAL cursor moved to a point of the game area / moved there and a real left
+#           click (with -Env LOCOFIX_DET_HUMAN=1, so the game follows the real mouse; a, H and U run visible); a
+#           point above the game area (y < 0) is the window's title bar (H960:-13);
+#           ~0 / ~1 WM_ACTIVATEAPP FALSE / TRUE posted (FALSE reaches the game with -Env LOCOFIX_TEST_FOCUS=1);
 #           ^<code> a key with Ctrl (^90 = Ctrl+Z), +<code> with Shift, l<x>:<y>-<x>:<y> a drag with the left
 #           button (moving an object in the editor), b<x>:<y>-<x>:<y> the same with the right button,
 #           g<x>:<y>-<x>:<y>:<ms>[:<period>[:<l|r|n>[:<every>]]] a fast drag back and forth between the two points for
@@ -73,6 +85,11 @@
 # -Menu    the m/k/p points are points of the menu, which the scripts lay out for a
 #           1024x768 screen and which the game scales to fit and centres in the game area
 #           (the 4:3 picture pillarboxed in a 16:9 window), so they are scaled and moved
+# STEPS' LETTERS. A step goes to the FIRST branch of the steps' loop that reads it, in the loop's order, and a step no
+#           branch reads refuses the whole run before the game starts (exit code 2). Two branches may read the same
+#           step (P20:1 is both P<vid> and p<x>:<y>; the first wins) - so a new step's letter must be one none takes:
+#           taken (case counts) - A a B b C c D d E F G g H I J j K k L l M m N O P p Q R r S s T t U u V v W w X x Y Z
+#           # ! ^ + ~ and a number (a key); R is the editor's Rename (R<file>), so the real click is H<x>:<y>.
 # -LastShotOnly  no screenshot after each step, only the final one
 # -Language language pack code (pl, en...; default pl), the game's choice for the run
 # -Resolution the start window's mode (default 1024x768); -SetFull 1 also saves full screen
@@ -99,6 +116,9 @@
 #           command and goal) and the level's events (win, loss, level change) to logs\record.txt
 #           (LOCOFIX_RECORD, src/LocoFix/recorder.cpp); -Seed n gives the game's random numbers the seed n at
 #           every level load instead of the time (LOCOFIX_RECORD_SEED)
+# -CloseWait seconds to wait for the game to end after WM_CLOSE before it is killed (default 10)
+# -HangProbe a script (a path under tools\ may be relative to it) run with -Id <the game's process> -Out <the shot's folder> when the game has not ended by then,
+#           before the kill (where a game that does not close spins: tools\rig\guest\hang_probe.ps1)
 # -Env      more environment for the game, "NAME=value,..." - e.g. "LOCOFIX_TEST_WORLD_FLAGS=400" (every unit's bars)
 # -Visible  run on the user's desktop as before. Without it a run is quiet: the script starts itself
 #           again on a Win32 desktop of its own (CreateDesktop), so neither the start window nor the
@@ -113,7 +133,7 @@
 # If the full screen box is disabled and the test should run in a window, the game is
 # closed without clicking OK - so the display mode is not switched.
 param([string]$Exe = (Join-Path (Split-Path (Split-Path $PSScriptRoot)) "Locoland\Locoland.exe"), [int]$Wait = 60, [string]$Shot = "", [int]$ClickOk = 0, [switch]$Screen, [int]$SetFull = -1, [string]$Steps = "", [string]$WaitFor = "", [int]$LogWait = 60, [string]$Language = "", [string]$Map = "", [switch]$LastShotOnly, [switch]$Menu, [switch]$Editor, [switch]$Visible,
-      [string]$Resolution = "1024x768", [int]$Cheats = 0, [int]$UnlockMissions = 0, [int]$FrameLimit = 60, [int]$FpsCounter = 0, [string]$Reg = "", [switch]$ResetTestKey, [string]$TestScreen = "", [string]$PickMode = "", [string]$TestDpi = "", [switch]$Ask, [int]$Record = 0, [string]$Seed = "", [string]$Env = "")
+      [string]$Resolution = "1024x768", [int]$Cheats = 0, [int]$UnlockMissions = 0, [int]$FrameLimit = 60, [int]$FpsCounter = 0, [string]$Reg = "", [switch]$ResetTestKey, [string]$TestScreen = "", [string]$PickMode = "", [string]$TestDpi = "", [switch]$Ask, [int]$Record = 0, [string]$Seed = "", [string]$Env = "", [int]$CloseWait = 10, [string]$HangProbe = "")
 Add-Type @"
 using System; using System.Runtime.InteropServices; using System.Text;
 public class W {
@@ -134,6 +154,11 @@ public class W {
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
   [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, IntPtr extra);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr LoadKeyboardLayout(string id, uint flags);
+  [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
+  [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref POINT p);
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint flags, int dx, int dy, int data, IntPtr extra);
   [DllImport("kernel32.dll")] public static extern IntPtr OpenProcess(int a, bool i, int pid);
   [DllImport("kernel32.dll")] public static extern bool ReadProcessMemory(IntPtr h, IntPtr addr, byte[] buf, int n, out int r);
   public static int Rd(int pid, long addr) { IntPtr h = OpenProcess(0x10, false, pid); byte[] b = new byte[4]; int r; ReadProcessMemory(h, new IntPtr(addr), b, 4, out r); return BitConverter.ToInt32(b, 0); }
@@ -173,7 +198,33 @@ public class W {
 "@
 Add-Type -AssemblyName System.Drawing, System.Windows.Forms
 [W]::RealPixels()
-$quiet = -not $Visible -and -not $Screen -and $SetFull -ne 1 -and $Steps -notmatch '(^|,)\s*[AQ]'
+# Every step is checked before anything runs: a step that no branch of the steps' loop below reads (a letter that is
+# not a step, a "@60" without its step) ends the run here with exit code 2 and the steps named - it would else be
+# skipped and the run go on without it. The branches are read from this file (each "if / elseif ($vk -match ...)"
+# line of the loop), so a new step needs no second list. A number is a key. Which branch takes a step that two read
+# is not checked: the first one does (see "Steps" above).
+if ($Steps) {
+  $branches = foreach ($line in Get-Content -LiteralPath $PSCommandPath) {
+    if ($line -match '^\s*(\} elseif|if) \(\$vk ') {
+      foreach ($m in [regex]::Matches($line, "\`$vk -(c?match|ceq|eq) '([^']+)'")) { , @($m.Groups[1].Value, $m.Groups[2].Value) }
+    }
+  }
+  $unread = @(foreach ($step in $Steps.Split(',')) {
+    $v = $step.Split('@', 2)[0]
+    if ($v.Trim() -match '^\d+$') { continue }
+    $read = $false
+    foreach ($b in $branches) {
+      $read = switch ($b[0]) { 'cmatch' { $v -cmatch $b[1] } 'match' { $v -match $b[1] } 'ceq' { $v -ceq $b[1] } default { $v -eq $b[1] } }
+      if ($read) { break }
+    }
+    if (-not $read) { "'$step'" }
+  })
+  if ($unread.Count) {
+    "Steps refused before the game starts - no branch of this script reads them: $($unread -join ', ')"
+    exit 2
+  }
+}
+$quiet = -not $Visible -and -not $Screen -and $SetFull -ne 1 -and $Steps -notmatch '(^|,)\s*[AQ!]' -and $Steps -cnotmatch '(^|,)\s*[HU]-?\d'
 if ($quiet -and $env:LOCOFIX_QUIET_INNER -ne "1") {
   # Start this script again on a desktop of its own with the same parameters, and pass its output on.
   Add-Type @"
@@ -525,9 +576,10 @@ if ($Steps) {
     } elseif ($vk -cmatch '^(?:Q|O(?![a-z]+:-?\d))(.*)$') {   # not O<kind>:<numbers>, the damage below
       # the game's file dialog (a #32770 window of the process): the name typed into its file
       # name box (the Edit with id 1001) and OK, or Cancel
+      # - the enabled one when there are more (a question box over its dialog, which it disables)
       $file = $Matches[1]
       $dlg = $null
-      $cb = [W+EnumProc]{ param($h, $x) $id = 0; [void][W]::GetWindowThreadProcessId($h, [ref]$id); $c = New-Object Text.StringBuilder 64; [void][W]::GetClassName($h, $c, 64); if ($id -eq $p.Id -and [W]::IsWindowVisible($h) -and $c.ToString() -eq '#32770') { $script:dlg = $h }; $true }
+      $cb = [W+EnumProc]{ param($h, $x) $id = 0; [void][W]::GetWindowThreadProcessId($h, [ref]$id); $c = New-Object Text.StringBuilder 64; [void][W]::GetClassName($h, $c, 64); if ($id -eq $p.Id -and [W]::IsWindowVisible($h) -and $c.ToString() -eq '#32770' -and (-not $script:dlg -or [W]::IsWindowEnabled($h))) { $script:dlg = $h }; $true }
       [void][W]::EnumWindows($cb, [IntPtr]::Zero)
       if (-not $dlg) { "Dialog: none open" } else {
         $t = New-Object Text.StringBuilder 128; [void][W]::GetWindowText($dlg, $t, 128); "Dialog: '$($t.ToString())'"
@@ -539,6 +591,10 @@ if ($Steps) {
           if ($edit -eq [IntPtr]::Zero) { $edit = [W]::ChildById($dlg, 1148, "Edit") }   # the Vista dialog's name box
           if ($edit -eq [IntPtr]::Zero) { $edit = [W]::GetDlgItem($dlg, 1152) }   # the old dialog
           [void][W]::SendText($edit, 0x000C, [IntPtr]::Zero, $file)
+          # and typed over it as keys: the Vista dialog (IFileSaveDialog) takes no WM_SETTEXT's name - only its box's
+          # own change notice, which typed characters send (the dialog otherwise keeps the name it proposed)
+          [void][W]::SendMessage($edit, 0x00B1, [IntPtr]::Zero, [IntPtr](-1))   # EM_SETSEL: all
+          foreach ($ch in $file.ToCharArray()) { [void][W]::SendMessage($edit, 0x0102, [IntPtr][int]$ch, [IntPtr]::Zero) }   # WM_CHAR
           [void][W]::PostMessage($dlg, 0x0111, [IntPtr]1, [IntPtr]::Zero)   # IDOK
         } else {
           [void][W]::PostMessage($dlg, 0x0111, [IntPtr]2, [IntPtr]::Zero)   # IDCANCEL
@@ -570,13 +626,19 @@ if ($Steps) {
         Start-Sleep -Milliseconds $hold
         [void][W]::PostMessage($game, 0x8001, [IntPtr]0x0202, $l)
       }
-    } elseif ($vk -cmatch '^P(\d+)(?::(-?\d+))?$') {
-      # editor test mode: the palette's object of that VID picked to place (army -1 or none: as in the missions)
+    } elseif ($vk -cmatch '^P(\d+)(?::(-?\d+))?(?:/(\d+))?$') {
+      # editor test mode: the palette's object of that VID picked to place (army -1 or none: as in the missions);
+      # /<look>: the kind of a VID of two whose first look it is (P626/4: the white picket fence, editor_kinds.h)
       $army = if ($Matches[2]) { $Matches[2] } else { "-1" }
-      "Pick $($Matches[1]) army ${army}: " + [W]::Command($game, 40050, "$($Matches[1]) $army")
+      $look = if ($Matches[3]) { $Matches[3] } else { "-1" }
+      "Pick $($Matches[1]) army ${army} look ${look}: " + [W]::Command($game, 40050, "$($Matches[1]) $army $look")
     } elseif ($vk -cmatch '^D(-?\d+):(-?\d+)$') {
       # editor test mode: the rail points near a map point into LocoFix.log
       "Rail points $($Matches[1]),$($Matches[2]): " + [W]::Command($game, 40041, "$($Matches[1]) $($Matches[2])")
+    } elseif ($vk -cmatch '^#(\w*)=([\d.]+)$') {
+      # editor test mode: the objects of those VIDs (#tag=n.n.n) in the layer lists - entries, objects, taken away,
+      # linked, left alone (linked to a host that is gone) - into LocoFix.log
+      "Count $($Matches[1]): " + [W]::Command($game, 40091, "$($Matches[1])|$($Matches[2] -replace '\.', ',')")
     } elseif ($vk -cmatch '^Y(-?\d+):(-?\d+)(?::(\d+))?$') {
       # editor test mode: the ground's GRID, the picture's heights and the rails' levels near a map point into LocoFix.log
       $r = if ($Matches[3]) { $Matches[3] } else { "60" }
@@ -623,6 +685,15 @@ if ($Steps) {
       # editor test mode: File > New without the dialog, <name>:<ground line>[:<width>:<height>]
       $r = [W]::Command($game, 40043, ($Matches[1] -replace ':', ' '))
       "New map $($Matches[1]): " + $(if ($r -eq 1) { "ok" } else { "failed" })
+    } elseif ($vk -cmatch '^u(.+)$') {
+      # editor test mode: GROUND PICTURES' import without the dialog (src/LocoFix/editor_ground_io.h),
+      # u[new:<name>|]<colour>|<height>|<above|seen>[|<grey at 0>|<grey a level>] ("-": the picture's own or the default)
+      $r = [W]::Command($game, 40057, $Matches[1])
+      "Import ground $($Matches[1]): " + $(if ($r -eq 1) { "ok" } else { "failed" })
+    } elseif ($vk -cmatch '^v(.+)$') {
+      # editor test mode: GROUND PICTURES' export without the dialog, v<colour file>|<above|seen> (the height file next to it)
+      $r = [W]::Command($game, 40058, $Matches[1])
+      "Export ground $($Matches[1]): " + $(if ($r -eq 1) { "ok" } else { "failed" })
     } elseif ($vk -cmatch '^M(.+)$') {
       # editor test mode: the mission settings of a file instead of File > Mission settings
       $r = [W]::Command($game, 40042, $Matches[1])
@@ -632,6 +703,32 @@ if ($Steps) {
       # one (the Shift of a posted key is not in the keyboard state) - C77 is the developer key M
       [void][W]::PostMessage($game, 0x0102, [IntPtr][int]$Matches[1], [IntPtr]1)
       "Character $($Matches[1])"
+    } elseif ($vk -cmatch '^!L([0-9A-Fa-f]{8})$') {
+      # the game window's keyboard layout (WM_INPUTLANGCHANGEREQUEST): a Polish one makes the right Alt AltGr there
+      $hkl = [W]::LoadKeyboardLayout($Matches[1], 0)
+      [void][W]::PostMessage($game, 0x0050, [IntPtr]::Zero, $hkl); Start-Sleep -Milliseconds 300
+      "Keyboard layout $($Matches[1]) asked of the game's window (0x$($hkl.ToString('X')))"
+    } elseif ($vk -cmatch '^!(\d+(?:\.\d+)*)$') {
+      # real keys, as a player presses them: the game in front, each key down in order, then up in the reverse
+      $keys = @($Matches[1].Split('.') | ForEach-Object { [int]$_ })
+      # the game must be in front before a key goes down: else the keys go elsewhere and the step proves nothing - asked
+      # up to five times, then the run stops here, nothing pressed, and says why
+      $shown = $Matches[1]
+      for ($try = 0; $try -lt 5 -and [W]::GetForegroundWindow() -ne $game; ++$try) {
+        # Windows lets a program bring a window in front only when it had the last input: from the second try a key
+        # nothing uses (F24) goes down and up first, which makes this script that program
+        if ($try -gt 0) { [W]::keybd_event([byte]0x87, 0, 0, [IntPtr]::Zero); [W]::keybd_event([byte]0x87, 0, 2, [IntPtr]::Zero) }
+        [void][W]::SetForegroundWindow($game); Start-Sleep -Milliseconds 300
+      }
+      if ([W]::GetForegroundWindow() -ne $game) {
+        "Real keys $shown NOT pressed: the game is not in front (asked 5 times) - the run stops"
+        throw "real keys $shown`: the game is not in front"
+      }
+      $ext = { param($k) if ($k -in 165, 163, 37, 38, 39, 40, 45, 46) { 1 } else { 0 } }   # the right Alt and Ctrl, the arrows: extended keys
+      foreach ($k in $keys) { [W]::keybd_event([byte]$k, 0, (& $ext $k), [IntPtr]::Zero); Start-Sleep -Milliseconds 60 }
+      [array]::Reverse($keys)
+      foreach ($k in $keys) { [W]::keybd_event([byte]$k, 0, (2 -bor (& $ext $k)), [IntPtr]::Zero); Start-Sleep -Milliseconds 60 }
+      "Real keys $shown (game in front = $([W]::GetForegroundWindow() -eq $game))"
     } elseif ($vk -cmatch '^A(\d+)$') {
       # Alt+Tab away from the game (real keys, as a player would press them), a screenshot of
       # the game window while another one is in front, and after that many seconds Alt+Tab back
@@ -646,6 +743,22 @@ if ($Steps) {
       }
       Start-Sleep -Seconds ([Math]::Max(0, [int]$Matches[1] - 2)); & $alttab; Start-Sleep -Seconds 1
       "Alt+Tab back: game in front = $([W]::GetForegroundWindow() -eq $game), minimised = $([W]::IsIconic($game))"
+    } elseif ($vk -ceq 'a') {
+      # Alt+Tab away from the game only (real keys) - the game stays behind until a real click brings it back (H)
+      [W]::keybd_event(0x12, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 100; [W]::keybd_event(0x09, 0, 0, [IntPtr]::Zero)
+      Start-Sleep -Milliseconds 50; [W]::keybd_event(0x09, 0, 2, [IntPtr]::Zero); Start-Sleep -Milliseconds 300; [W]::keybd_event(0x12, 0, 2, [IntPtr]::Zero)
+      Start-Sleep -Seconds 1
+      "Alt+Tab away: game in front = $([W]::GetForegroundWindow() -eq $game)"
+    } elseif ($vk -cmatch '^([HU])(-?\d+):(-?\d+)$') {
+      # the REAL cursor (594; with -Env LOCOFIX_DET_HUMAN=1 the game follows the real mouse): U<x>:<y> moved to that
+      # point of the game's client area, H<x>:<y> moved there (R is the editor's Rename) and the left button pressed and let go (real input)
+      $pt = New-Object W+POINT; $pt.X = [int]$Matches[2]; $pt.Y = [int]$Matches[3]; [void][W]::ClientToScreen($game, [ref]$pt)
+      [void][W]::SetCursorPos($pt.X, $pt.Y); Start-Sleep -Milliseconds 300
+      if ($Matches[1] -ceq 'H') {
+        [W]::mouse_event(0x0002, 0, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 100; [W]::mouse_event(0x0004, 0, 0, 0, [IntPtr]::Zero)
+      }
+      Start-Sleep -Milliseconds 300
+      "Real cursor $(if ($Matches[1] -ceq 'H') { 'click' } else { 'move' }) at $($Matches[2]),$($Matches[3]) (screen $($pt.X),$($pt.Y)): game in front = $([W]::GetForegroundWindow() -eq $game)"
     } elseif ($vk -cmatch '^c(\d+)$') {
       [void][W]::PostMessage($game, 0x0111, [IntPtr][int]$Matches[1], [IntPtr]::Zero)
       "Command $($Matches[1])"
@@ -724,6 +837,11 @@ if ($Steps) {
       $until = (Get-Date).AddSeconds(5)
       while (-not $p.HasExited -and (Get-Date) -lt $until) { Start-Sleep -Milliseconds 300; $p.Refresh() }
       if ($p.HasExited -and -not (Follow-Restart ([int]$Matches[1]))) { return }
+    } elseif ($vk -match '^~([01])$') {
+      # ~0 / ~1: WM_ACTIVATEAPP FALSE / TRUE posted to the game - the game sent behind another window and back; FALSE
+      # reaches it only with -Env LOCOFIX_TEST_FOCUS=1 (src/LocoFix/test.cpp), and then a k / p press while it is
+      # inactive brings it back as a click into the window does (594)
+      [void][W]::PostMessage($game, 0x001C, [IntPtr][int]$Matches[1], [IntPtr]::Zero)
     } elseif ($vk -match '^([kpm])(\d+):(\d+)(?::(\d+))?$') {
       # mouse at a point of the game area: m - move only, k - left button, p - right button.
       # WM_APP+1 with the mouse message in wParam - LocoFix test mode turns it into an
@@ -798,8 +916,9 @@ foreach ($h in $wins) {
 $p.Refresh(); $run = ((Get-Date) - $p.StartTime).TotalSeconds
 "CPU time: {0:N1} s of {1:N1} s running ({2:N0}% of one core)" -f $p.TotalProcessorTime.TotalSeconds, $run, (100 * $p.TotalProcessorTime.TotalSeconds / $run)
 foreach ($h in $wins) { [void][W]::PostMessage($h, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) }
-$deadline = (Get-Date).AddSeconds(10)
+$deadline = (Get-Date).AddSeconds($CloseWait)
 do { Start-Sleep -Milliseconds 250; $p.Refresh() } while (-not $p.HasExited -and (Get-Date) -lt $deadline)
+if (-not $p.HasExited -and $HangProbe) { "Did not close in $CloseWait s - looking where it runs"; & $(if ([IO.Path]::IsPathRooted($HangProbe)) { $HangProbe } else { Join-Path $PSScriptRoot $HangProbe }) -Id $p.Id -Out $(if ($Shot) { Split-Path $Shot } else { $PWD.Path }) *>&1 | Out-String -Width 400 }
 if (-not $p.HasExited) { "Did not close by itself - killing it"; Stop-Process -Id $p.Id -Force } else { "Closed normally" }
 } finally {
   foreach ($n in $envBefore.Keys) { [Environment]::SetEnvironmentVariable($n, $envBefore[$n], "Process") }

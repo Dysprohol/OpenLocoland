@@ -206,9 +206,15 @@ int price_of[]={0};
 // RemoveCar(unit): LocoFix takes a car away as Destroy does but with the script's events off, so a car
 // of a train being made that did not couple goes unseen (restart.cpp).
 extern RemoveCar(int unit) 218;
+// ArmyVidBase (armies.lgc, ARMY_VID_BASE): a mod's locomotive is a train too; a game without it (v0.2.15-beta.4)
+// counts the game's types, as its own editor wrote.
 ArrivalTrains(int army)
 {
-  return GetVid(5,VID_COUNT0+army)+GetVid(10,VID_COUNT0+army)+GetVid(97,VID_COUNT0+army);
+#ifdef ARMY_VID_BASE
+  return ArmyVidBase(5,army)+ArmyVidBase(10,army)+ArmyVidBase(97,army);
+#else
+  return ArmyVid(5,army)+ArmyVid(10,army)+ArmyVid(97,army);
+#endif
 }
 // MissionIf(c,n): the condition c (the editor's list: 1 the player has no train, 2 fewer than n,
 // 3 fewer units than n, 4 no factory, 5 a neutral factory stands, 6 the enemy has fewer trains than
@@ -241,8 +247,13 @@ MissionIf(int c,int n)
     return GetMoney(0)>=n;
   if( c==9 )
     return ArrivalTrains(0)==0 && GetVid(102,VID_COUNT2)>0;
+#ifdef ARMY_VID_BASE
+  if( c==10 )
+    return ArmyVidBase(5,0)+ArmyVidBase(10,0)==0 && GetVid(102,VID_COUNT0)>0;
+#else
   if( c==10 )
     return GetVid(5,VID_COUNT0)+GetVid(10,VID_COUNT0)==0 && GetVid(102,VID_COUNT0)>0;
+#endif
   if( c==11 )
     return ArrivalTrains(0)>n;
   return 1;
@@ -2363,8 +2374,12 @@ main()
       // The mission goes here: change script_status, print messages.
       if( OneTimeIn5Second() )
       {
-        // the next reinforcement wave when the player's train is gone and the depot stands
+        // the next reinforcement wave when the player's train is gone and the depot stands (a mod's locomotive is a train too: ArmyVidBase)
+#ifdef ARMY_VID_BASE
+        if( (ArmyVidBase(5,0)+ArmyVidBase(10,0))==0 && GetVid(102,VID_COUNT0) )
+#else
         if( (GetVid(5,VID_COUNT0)+GetVid(10,VID_COUNT0))==0 && GetVid(102,VID_COUNT0) )
+#endif
           AddReinforcement();
         // won when the enemy had units and has none left (NoArmyUnits counts them,
         // ARMY1_NVID_ARRAY of constants.lgc: the trains, the depot, the fort's guns) and no

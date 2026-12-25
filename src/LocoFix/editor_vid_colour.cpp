@@ -44,12 +44,12 @@
 #include <cstdio>
 #include <cstring>
 #include <map>
-#include <regex>
 #include <set>
 
 void army_gamma_from_script(uint32_t v, uint32_t& darken, uint32_t& brighten);   // army_colours.cpp
 const char* object_name(int nvid);                                                 // editor_panel.cpp
 void edit_message_line(const std::string& text);                                   // editor_edit.cpp
+bool edit_shift_down();                                                             // editor_edit.cpp
 void edit_commit_colours(const UiText& what, const std::shared_ptr<const void>& before);   // editor_edit.cpp
 
 namespace {
@@ -145,14 +145,30 @@ bool colour_of(int nvid, int& key, uint32_t& value) {
     return false;
 }
 
-// Paints kind `nvid` with `value` on all four armies (0: the game's colours, as they were before the editor's).
-void paint(int nvid, uint32_t value) {
+// Paints kind `nvid` with `value` on all four armies; `line` false: the colours it had before the editor's (the game's,
+// or its mod's colour - mods_kind_colours), a map's line of 0 the bare picture.
+void paint(int nvid, uint32_t value, bool line) {
     uint8_t* v = vid_by_number(nvid);
     if (!paintable(v)) return;
     for (int a = 0; a < 4; ++a)
         if (!g_game[a].count(nvid)) g_game[a][nvid] = at<Gamma>(v, V_ARMY_GAMMA + 8 * a);
     const Gamma g = to_gamma(value | KIND_COLOUR_MARK);   // as the script's line: the light over it (army_colours.cpp)
-    for (int a = 0; a < 4; ++a) set_gamma(v, value ? g : g_game[a][nvid], a);
+    for (int a = 0; a < 4; ++a) set_gamma(v, line ? g : g_game[a][nvid], a);
+}
+
+// A mod's type's colour (591, the field colour; mods_kind_colours) as the script's value - a ready colour worked out
+// from its picture, as the row's buttons are -; false when the type has none, or its picture cannot be averaged.
+bool ready_value_at(int nvid, int ready, uint32_t& value);   // below
+uint32_t with_channel_at(uint32_t value, int c, int level);    // below
+bool mod_colour_value(int nvid, uint32_t& value) {
+    const auto& colours = mods_kind_colours();
+    const auto it = colours.find(nvid);
+    if (it == colours.end() || it->second.size() != 4) return false;
+    const std::string& raw = it->second;
+    if (raw[3]) return ready_value_at(nvid, static_cast<unsigned char>(raw[3]) - 1, value);
+    value = 0;
+    for (int c = 0; c < 3; ++c) value = with_channel_at(value, c, static_cast<signed char>(raw[c]));
+    return true;
 }
 
 // A kind that wears the armies' colours, or shares its picture with one: a VID of its ring the editor did not colour
@@ -162,6 +178,7 @@ bool wears_army_colours(int nvid, int& who) {
     uint32_t value;
     if (colour_of(nvid, key, value)) return false;
     for (int n : ring_of(nvid)) {
+        if (mods_kind_colours().count(n)) continue;   // a mod's colour of its type (591), the same on every army
         uint8_t* v = vid_by_number(n);
         for (int a = 0; v && a < 4; ++a) {
             const Gamma& g = at<Gamma>(v, V_ARMY_GAMMA + 8 * a);
@@ -177,7 +194,8 @@ bool wears_army_colours(int nvid, int& who) {
 // ---- the kind's own colour ----
 
 // The average colour of a kind's picture: the original palette (after the per-army ones) weighted by the pixels of
-// up to 16 of its frames; false when its frames do not read.
+// every (frames / 16)-th frame - all of a picture of up to 31 frames, else 16 to 24 of them; false when its frames do
+// not read.
 struct Rgb {
     double r = 0, g = 0, b = 0;
 };
@@ -185,7 +203,7 @@ std::map<int, Rgb> g_average;
 
 bool palette_rgb(uint8_t* v, int index, int& r, int& g, int& b) {
     const int size = reinterpret_cast<PaletteSize_t>(at<void**>(v, 0)[SLOT_PALETTE_SIZE])(v, nullptr);
-    const uint8_t* original = at<uint8_t*>(v, SV_DATA) + size * ((at<uint16_t>(v, V_IMAGE_FLAGS) & PER_ARMY) ? 4 : 1);
+    const uint8_t* original = at<uint8_t*>(v, SV_DATA) + size * ((at<uint16_t>(v, V_IMAGE_FLAGS) & PER_ARMY) ? 4 : 1);   // not a role: a picture's four palettes, one an army's colour
     if (size == 0x400) {   // 32-bit entries: blue, green, red, alpha
         const uint8_t* e = original + 4 * index;
         b = e[0];
@@ -310,6 +328,11 @@ bool ready_value(int nvid, const Ready& r, uint32_t& value) {
     value = with_channel(value, 2, level_to(avg.b, r.target & 0xff));
     return true;
 }
+// READY by its number (mod_fields.h COLOURS, in the same order).
+bool ready_value_at(int nvid, int ready, uint32_t& value) {
+    return ready >= 0 && ready < static_cast<int>(std::size(READY)) && ready_value(nvid, READY[ready], value);
+}
+uint32_t with_channel_at(uint32_t value, int c, int level) { return with_channel(value, c, level); }
 
 // ---- the held level's light ----
 //
@@ -353,6 +376,18 @@ int light_wanted() {
     return g_view_time ? g_view_time : mission;
 }
 
+}  // namespace
+
+// The light the held level is shown in now, as the script's SetGamma value (light_looks.cpp: the kinds a script swaps by
+// the light); false when no time's light is shown (no level held, or the map's own light put back for a save).
+bool kind_light_value(uint32_t& value) {
+    if (!g_light_held || g_light_shown <= 0 || g_light_saving) return false;
+    value = g_light_values[(g_light_shown - 1) & 3];
+    return true;
+}
+
+namespace {
+
 void show_light(int time) {
     LARGE_INTEGER began, now, freq;
     QueryPerformanceCounter(&began);
@@ -363,6 +398,188 @@ void show_light(int time) {
     patch::log("light: the held level in the light of time %d (0x%08X%s), every type painted in %.2f ms", time,
                g_light_values[(time - 1) & 3], g_view_time ? ", shown only" : "", (now.QuadPart - began.QuadPart) * 1000.0 / freq.QuadPart);
 }
+
+// ---- the script's colour lines, as the editor and the game read them ----
+//
+// A map's script is anyone's text: a line of it is read by hand, every number checked against its type, so a number too
+// big, junk, a call short of its fields or a line of thousands of characters is a line skipped (one line in the log),
+// never an exception or a deep regex in the editor's or the game's thread. The editor's and the game's readers both
+// take the calls from here (changes.md 487).
+
+bool blank(char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '\v' || c == '\f'; }
+bool name_char(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'; }
+void skip_blanks(const std::string& s, size_t& i) {
+    while (i < s.size() && blank(s[i])) ++i;
+}
+bool take(const std::string& s, size_t& i, const char* word) {
+    const size_t n = std::strlen(word);
+    if (s.compare(i, n, word) != 0) return false;
+    i += n;
+    return true;
+}
+
+// Digits of `base` from i (at least one) into `out`, at most `max`. 1 read, 0 no digit there, -1 a number too big, -2 a
+// digit not of the base.
+int digits(const std::string& s, size_t& i, unsigned base, uint32_t max, uint32_t& out) {
+    uint64_t v = 0;
+    bool any = false, over = false;
+    for (; i < s.size(); ++i) {
+        const char c = s[i];
+        unsigned d;
+        if (c >= '0' && c <= '9') d = c - '0';
+        else if (base == 16 && c >= 'a' && c <= 'f') d = c - 'a' + 10;
+        else if (base == 16 && c >= 'A' && c <= 'F') d = c - 'A' + 10;
+        else break;
+        if (d >= base) return -2;   // an octal number with an 8 or a 9: no number of the script's
+        any = true;
+        if (!over) {
+            v = v * base + d;
+            over = v > max;
+        }
+    }
+    if (!any) return 0;
+    if (over) return -1;
+    out = static_cast<uint32_t>(v);
+    return 1;
+}
+
+// A value as the script writes it: 0x and hex, 0 and octal, or decimal - 32 bits at most (stoul's base 0, as before).
+int value_at(const std::string& s, size_t& i, uint32_t& out) {
+    if (i + 1 < s.size() && s[i] == '0' && (s[i + 1] == 'x' || s[i + 1] == 'X')) {
+        i += 2;
+        return digits(s, i, 16, 0xffffffffu, out);
+    }
+    if (i + 1 < s.size() && s[i] == '0' && s[i + 1] >= '0' && s[i + 1] <= '9') return digits(s, i, 8, 0xffffffffu, out);
+    return digits(s, i, 10, 0xffffffffu, out);
+}
+
+// One call from the '(' after "SetVidData": (<number>[/*folder:name*/], VID_GAMMA[+<army>], <value>). A mod's kind
+// may be "-1/*folder:name*/", as the editor writes one whose mod is not in use.
+bool colour_call_at(const std::string& s, size_t i, ColourCall& c, const char*& why) {
+    why = "not SetVidData(<kind>, VID_GAMMA[+<army>], <value>)";
+    skip_blanks(s, i);
+    if (!take(s, i, "(")) return false;
+    skip_blanks(s, i);
+    const bool minus = take(s, i, "-");
+    uint32_t n = 0;
+    int r = digits(s, i, 10, 0x7fffffffu, n);
+    if (r < 0) why = "a kind's number too big";
+    if (r <= 0) return false;
+    skip_blanks(s, i);
+    c.mod.clear();
+    if (take(s, i, "/*")) {
+        const size_t end = s.find("*/", i);
+        if (end == std::string::npos) return false;
+        c.mod = s.substr(i, end - i);
+        if (c.mod.find('*') != std::string::npos) return false;
+        i = end + 2;
+        skip_blanks(s, i);
+    }
+    const bool by_name = c.mod.find(':') != std::string::npos;
+    if (minus && (!by_name || n != 1)) return false;   // -1 only for a mod's kind
+    c.nvid = minus ? -1 : static_cast<int>(n);
+    if (!take(s, i, ",")) return false;
+    skip_blanks(s, i);
+    if (!take(s, i, "VID_GAMMA")) return false;
+    skip_blanks(s, i);
+    uint32_t army = 0;   // not a role: VID_GAMMA's slot (+0-3, one a colour of the map), none written - the first
+    if (take(s, i, "+")) {
+        skip_blanks(s, i);
+        r = digits(s, i, 10, 0xffffffffu, army);
+        if (r <= 0 || army > 3) {
+            why = "an army not 0-3";
+            return false;
+        }
+        skip_blanks(s, i);
+    }
+    c.army = army;
+    if (!take(s, i, ",")) return false;
+    skip_blanks(s, i);
+    r = value_at(s, i, c.value);
+    if (r == -1) why = "a value too big for 32 bits";
+    if (r <= 0) return false;
+    skip_blanks(s, i);
+    return take(s, i, ")");
+}
+
+// The kind a call names here: a mod's by its name (-1: its mod not in use); false: a VID this game does not have.
+bool resolve(ColourCall& c, const char*& why) {
+    if (c.mod.find(':') != std::string::npos) {
+        c.nvid = mods_number(c.mod);
+        return true;
+    }
+    uint8_t* w = *reinterpret_cast<uint8_t**>(G_WORLD);
+    if (w && c.nvid >= at<int>(w, W_VID_COUNT)) {
+        why = "no such kind";
+        return false;
+    }
+    return true;
+}
+
+void log_skipped(const std::string& map, int line_no, const std::string& line, const char* why) {
+    std::string shown = line.substr(0, 100);
+    for (char& ch : shown)
+        if (static_cast<unsigned char>(ch) < 32) ch = ' ';
+    patch::log("kind colour: %s line %d skipped (%s): %s%s", map.c_str(), line_no, why, shown.c_str(),
+               line.size() > 100 ? " ..." : "");
+}
+
+// A map's script as the engine names it: the map's name before its last '.', then ".lgc".
+std::string script_name(const std::string& map) {
+    const size_t dot = map.find_last_of('.');
+    return dot == std::string::npos ? map : map.substr(0, dot) + ".lgc";
+}
+
+}   // namespace
+
+bool colour_calls(const std::string& line, std::vector<ColourCall>& out, const std::string& map, int line_no) {
+    const size_t comment = line.find("//");
+    const size_t code_end = comment == std::string::npos ? line.size() : comment;
+    const std::string code = line.substr(0, code_end);
+    bool good = true;
+    for (size_t at_call = code.find("SetVidData"); at_call != std::string::npos; at_call = code.find("SetVidData", at_call + 10)) {
+        if (at_call > 0 && name_char(code[at_call - 1])) continue;
+        const size_t semicolon = code.find(';', at_call);
+        if (code.substr(at_call, semicolon == std::string::npos ? std::string::npos : semicolon - at_call).find("VID_GAMMA") ==
+            std::string::npos)
+            continue;   // another field of the kind's: not a colour
+        ColourCall c;
+        const char* why = nullptr;
+        if (colour_call_at(code, at_call + 10, c, why) && resolve(c, why)) {
+            out.push_back(c);
+            continue;
+        }
+        if (good && line_no > 0) log_skipped(map, line_no, line, why);
+        good = false;
+    }
+    return good;
+}
+
+int light_define(const std::string& line, int& index, uint32_t& value, const std::string& map, int line_no) {
+    size_t i = 0;
+    skip_blanks(line, i);
+    if (!take(line, i, "#define")) return 0;
+    const size_t name = i;
+    skip_blanks(line, i);
+    if (i == name || !take(line, i, "GAMMA") || i >= line.size() || line[i] < '1' || line[i] > '4') return 0;
+    index = line[i] - '1';
+    ++i;
+    if (i < line.size() && !blank(line[i])) return 0;   // GAMMA10, GAMMA1_X: another name
+    skip_blanks(line, i);
+    const char* why = "no value";
+    const int r = i < line.size() ? value_at(line, i, value) : 0;
+    if (r == -1) why = "a value too big for 32 bits";
+    if ((r == 0 || r == -2) && i < line.size()) why = "not a number";
+    if (r > 0) {
+        skip_blanks(line, i);
+        if (i == line.size() || line.compare(i, 2, "//") == 0 || line.compare(i, 2, "/*") == 0) return 1;
+        why = "not a number";
+    }
+    log_skipped(map, line_no, line, why);
+    return -1;
+}
+
+namespace {
 
 // ---- texts ----
 
@@ -377,39 +594,46 @@ std::string kind_name(int nvid) {
     return ui_upper(name && *name ? name : ("VID " + std::to_string(nvid)));
 }
 
+// A channel's value as the row shows and types it (changes.md 589): what the engine does to the channel's palette,
+// on a scale of 256 - +N adds N (twice the level), -N darkens by N/256 (twice the level: the script's byte below 0x80);
+// -254 .. +254, even. Until 589 a darker channel showed the share it keeps ("72 %"), which no number typed could name.
+int level_value(int level) { return 2 * level; }
 std::string level_text(int level) {
     if (level == 0) return ui_text("CtxColourAsGame", "AS THE GAME'S");
-    if (level < 0) return ui_printf("%d %%", (256 + 2 * level) * 100 / 256);
-    return ui_printf("+%d", 2 * level);
+    return ui_printf("%+d", level_value(level));
 }
 
 // A change of a kind's colour: painted now, one step of the history, the map changed.
-void change(int nvid, uint32_t value, const char* what) {
+void change(int nvid, uint32_t value, const char* what, bool keep = false) {
     int key;
     uint32_t old;
     colour_of(nvid, key, old);
-    if (old == value && (value || !g_state.colours.count(key))) return;
+    keep = keep && !value;   // a line of 0: a mod's kind shown bare on this map (OWN... at 0 0 0)
+    if (old == value && (value || keep ? g_state.colours.count(key) != 0 : !g_state.colours.count(key))) return;
     const std::shared_ptr<const void> before = kind_colour_state();
     LARGE_INTEGER began, now, freq;
     QueryPerformanceCounter(&began);
-    if (value)
+    if (value || keep)
         g_state.colours[key] = value;
     else
         g_state.colours.erase(key);
-    if (value) {
+    if (value || keep) {
         const std::string id = mods_id(key);
         if (!id.empty()) g_mod_names[key] = id;
     }
-    paint(key, value);
+    paint(key, value, value || keep);
     QueryPerformanceCounter(&now);
     QueryPerformanceFrequency(&freq);
     patch::log("kind colour: VID %d (%s) 0x%06X, its four palettes painted in %.3f ms", key, what, value,
                (now.QuadPart - began.QuadPart) * 1000.0 / freq.QuadPart);
     edit_commit_colours({"OpKindColour", "the colour of a kind"}, before);
-    edit_message_line(value ? ui_printf(ui_format("MsgKindColour", "colour of this kind: %s - %s (every one on this map, every army; "
-                                                                   "saved with the map)"),
-                                        kind_name(key).c_str(), what)
-                            : ui_printf(ui_format("MsgKindColourGame", "colour of this kind: %s - the game's again"), kind_name(key).c_str()));
+    uint32_t mod_value = 0;
+    edit_message_line(value || keep ? ui_printf(ui_format("MsgKindColour", "colour of this kind: %s - %s (every one on this map, every army; "
+                                                                           "saved with the map)"),
+                                                kind_name(key).c_str(), what)
+                      : mod_colour_value(key, mod_value)
+                          ? ui_printf(ui_format("MsgKindColourMod", "colour of this kind: %s - its mod's again"), kind_name(key).c_str())
+                          : ui_printf(ui_format("MsgKindColourGame", "colour of this kind: %s - the game's again"), kind_name(key).c_str()));
 }
 
 }   // namespace
@@ -432,6 +656,9 @@ std::vector<KindColourRow> kind_colour_rows(int nvid) {
     int key;
     uint32_t value;
     const bool set = colour_of(nvid, key, value);
+    uint32_t mod_value = 0;
+    const bool mod = mod_colour_value(key, mod_value);   // a mod's colour of its type (591): the kind's own, before the map's
+    if (!set && mod) value = mod_value;                  // OWN... starts from it
     const bool save = can_save();
     auto act = [save](std::function<void()> f) { return save ? f : std::function<void()>(); };
     KindColourRow row{label, {}, {"TipKindColour", "Colour of this kind on this map: every one of every army, worked out from its own "
@@ -445,9 +672,10 @@ std::vector<KindColourRow> kind_colour_rows(int nvid) {
         auto byte = [](double c) { return static_cast<int>((std::max)(0.0, (std::min)(255.0, c + 0.5))); };
         return (byte(r) << 16) | (byte(g) << 8) | byte(b);
     };
-    row.choices.push_back({{"CtxColourGame", "GAME'S"}, !set, act([nvid] {
+    const UiText first = mod ? UiText{"CtxColourMod", "MOD'S"} : UiText{"CtxColourGame", "GAME'S"};
+    row.choices.push_back({first, !set, act([nvid, first] {
                                g_open = -1;
-                               change(nvid, 0, ui_text("CtxColourGame", "GAME'S"));
+                               change(nvid, 0, ui_text(first.key, first.english));
                            }),
                            averaged ? rgb(avg.r, avg.g, avg.b) : -1});
     bool ready_lit = false;
@@ -480,17 +708,35 @@ std::vector<KindColourRow> kind_colour_rows(int nvid) {
                         {"TipKindColourShared", "Also changes: these kinds have the same picture, so they take the same colour"}});
     }
     if (own) {
+        // changes.md 589 (paulevs on the Discord, 2026-12-22: "the lower value to +72 is +40"): - / + by 4 levels (8 on
+        // the row's scale; 16 levels until 589), with Shift by the smallest step the script holds (1 level: 2) - Shift is the
+        // finer step in every panel (the maintainer, 2026-12-22); a click on the value
+        // types it (-254 .. +254; an odd number is taken as the even one below it, toward 0, and the status line says so)
         static const UiText NAMES[3] = {{"CtxColourRed", "RED:"}, {"CtxColourGreen", "GREEN:"}, {"CtxColourBlue", "BLUE:"}};
+        static const char* const IDS[3] = {"colour red", "colour green", "colour blue"};
+        const UiText tip{"TipKindColourOwn2", "Own colour: + brightens the channel, - darkens it, by 8 a click (Shift: by 2); "
+                                              "a click on the number types one, -254 to +254 (0 the game's)"};
+        const int big = 4;   // a plain click: 4 levels (8 on the row); Shift: 1 level (2) - Shift is the finer step in every panel
         for (int c = 0; c < 3; ++c) {
             const int level = channel(value, c);
-            KindColourRow ch{NAMES[c], {}, {"TipKindColourOwn", "Own colour: - darkens the channel, + brightens it, 8 steps "
-                                                                "each way from the game's colour"}};
-            ch.choices.push_back({{nullptr, "-"}, false, act([nvid, value, c, level] {
-                                      change(nvid, with_channel(value, c, level - 16), ui_text("CtxColourOwn", "OWN..."));
+            KindColourRow ch{NAMES[c], {}, tip};
+            ch.choices.push_back({{nullptr, "-"}, false, act([nvid, value, c, level, big, mod] {
+                                      change(nvid, with_channel(value, c, level - (edit_shift_down() ? 1 : big)), ui_text("CtxColourOwn", "OWN..."), mod);
                                   })});
-            ch.choices.push_back({{nullptr, kept(level_text(level))}, true, nullptr});
-            ch.choices.push_back({{nullptr, "+"}, false, act([nvid, value, c, level] {
-                                      change(nvid, with_channel(value, c, level + 16), ui_text("CtxColourOwn", "OWN..."));
+            KindColourChoice shown{{nullptr, kept(level_text(level))}, true, nullptr};
+            if (save) shown.act = [] {};   // drawn as a choice: its click opens the input (the input comes before act)
+            if (save)
+                shown.input = NumberInput{IDS[c], level_value(level), -254, 254, false, [nvid, value, c, mod, n = NAMES[c]](int typed) {
+                                              const int level = typed / 2;   // toward 0: -57 -> -28, 57 -> 28
+                                              change(nvid, with_channel(value, c, level), ui_text("CtxColourOwn", "OWN..."), mod);
+                                              if (typed % 2)
+                                                  edit_message_line(ui_printf(ui_format("MsgColourEven", "%s %d is taken as %d - a channel "
+                                                                                                         "goes by 2"),
+                                                                              n.get(), typed, level_value(level)));
+                                          }};
+            ch.choices.push_back(shown);
+            ch.choices.push_back({{nullptr, "+"}, false, act([nvid, value, c, level, big, mod] {
+                                      change(nvid, with_channel(value, c, level + (edit_shift_down() ? 1 : big)), ui_text("CtxColourOwn", "OWN..."), mod);
                                   })});
             rows.push_back(ch);
         }
@@ -500,10 +746,11 @@ std::vector<KindColourRow> kind_colour_rows(int nvid) {
             return v;
         };
         rows.push_back({{"CtxColourAll", "ALL:"},
-                        {{{"CtxColourDarker", "DARKER"}, false, act([nvid, all] { change(nvid, all(-16), ui_text("CtxColourOwn", "OWN...")); })},
+                        {{{"CtxColourDarker", "DARKER"}, false,
+                          act([nvid, all, big, mod] { change(nvid, all(edit_shift_down() ? -1 : -big), ui_text("CtxColourOwn", "OWN..."), mod); })},
                          {{"CtxColourLighter", "LIGHTER"}, false,
-                          act([nvid, all] { change(nvid, all(16), ui_text("CtxColourOwn", "OWN...")); })}},
-                        {"TipKindColourOwn", "Own colour: - darkens the channel, + brightens it, 8 steps each way from the game's colour"}});
+                          act([nvid, all, big, mod] { change(nvid, all(edit_shift_down() ? 1 : big), ui_text("CtxColourOwn", "OWN..."), mod); })}},
+                        tip});
     }
     return rows;
 }
@@ -537,37 +784,37 @@ void kind_colour_load(const std::vector<std::string>& lines, int main_open, int 
     // editor's template and every mission define theirs)
     static const uint32_t DAYNIGHT[4] = {0x00000000, 0x00272727, 0x00505050, 0x00272727};
     std::copy(DAYNIGHT, DAYNIGHT + 4, g_light_values);
-    // SetVidData(<number>[/*folder:name*/], VID_GAMMA[+<army>], <value>)
-    static const std::regex CALL(R"(SetVidData\s*\(\s*(\d+)\s*(?:/\*([^*]*)\*/)?\s*,\s*VID_GAMMA\s*(?:\+\s*(\d+)\s*)?,\s*(0[xX][0-9a-fA-F]+|\d+)\s*\))");
-    static const std::regex LIGHT(R"(^\s*#define\s+GAMMA([1-4])\s+(0[xX][0-9a-fA-F]+|\d+))");
+    int skipped = 0;
     for (int i = 0; i < static_cast<int>(lines.size()); ++i) {
         const std::string& line = lines[i];
-        std::smatch m;
-        if (line.find("GAMMA") != std::string::npos && std::regex_search(line, m, LIGHT))
-            g_light_values[std::stoi(m[1].str()) - 1] = static_cast<uint32_t>(std::stoul(m[2].str(), nullptr, 0));
+        int light = 0;
+        uint32_t light_value = 0;
+        if (line.find("GAMMA") != std::string::npos) {
+            const int r = light_define(line, light, light_value, script_name(map), i + 1);
+            if (r > 0) g_light_values[light] = light_value;
+            if (r < 0) ++skipped;   // daynight.lgc's own value stays
+        }
         if (line.find("VID_GAMMA") == std::string::npos) continue;
-        const size_t comment = line.find("//");
-        const std::string code = comment == std::string::npos ? line : line.substr(0, comment);
         const bool in_block = main_open >= 0 && i > main_open && i < main_close;
-        for (auto it = std::sregex_iterator(code.begin(), code.end(), CALL); it != std::sregex_iterator(); ++it) {
-            const std::smatch& c = *it;
-            int nvid = std::stoi(c[1].str());
-            const std::string id = c[2].matched ? c[2].str() : std::string();
-            if (!id.empty() && id.find(':') != std::string::npos) nvid = mods_number(id);
-            if (nvid < 0) {   // a mod not in use: its line stays in the block
-                if (in_block && (!c[3].matched || c[3].str() == "0"))
-                    g_missing[id] = static_cast<uint32_t>(std::stoul(c[4].str(), nullptr, 0)) & 0xffffffu;
+        std::vector<ColourCall> calls;
+        // a bad line of the block is left out (and so not written again); the author's own lines are only counted
+        if (!colour_calls(line, calls, script_name(map), in_block ? i + 1 : 0) && in_block) ++skipped;
+        for (const ColourCall& c : calls) {
+            if (c.nvid < 0) {   // a mod not in use: its line stays in the block
+                // not a role: the block's four lines of a kind carry one value, its first slot's is read
+                if (in_block && c.army == 0) g_missing[c.mod] = c.value & 0xffffffu;   // not a role: the first of the four slots
                 continue;
             }
             if (!in_block) {
-                g_author.insert(nvid);
+                g_author.insert(c.nvid);
                 continue;
             }
-            if (c[3].matched && c[3].str() != "0") continue;   // the value of army 0 stands for the four
-            g_state.colours[nvid] = static_cast<uint32_t>(std::stoul(c[4].str(), nullptr, 0)) & 0xffffffu;   // marked or not (a block written before the mark)
-            if (!id.empty()) g_mod_names[nvid] = id;
+            if (c.army != 0) continue;   // not a role: the block writes one value to the four slots; the first slot's is read
+            g_state.colours[c.nvid] = c.value & 0xffffffu;   // marked or not (a block written before the mark)
+            if (!c.mod.empty()) g_mod_names[c.nvid] = c.mod;
         }
     }
+    if (skipped) patch::log("kind colour: %d lines of the map's script skipped, the rest read", skipped);
     if (!g_state.colours.empty() || !g_author.empty())
         patch::log("kind colour: the map gives %d kinds a colour in the editor's block, its own lines %d more", static_cast<int>(g_state.colours.size()),
                    static_cast<int>(g_author.size()));
@@ -611,7 +858,7 @@ std::vector<std::string> kind_colour_block(const std::string& indent) {
 
 void kind_colour_held() {
     for (auto& game : g_game) game.clear();
-    for (const auto& [nvid, value] : g_state.colours) paint(nvid, value);
+    for (const auto& [nvid, value] : g_state.colours) paint(nvid, value, true);
     // the level was just loaded: Graphics' light is the one its GRPH gave (Graphics_ReadMapSettings stores it even
     // when it equals the light shown before) - the map's own, written back at every save
     if (void* gr = graphics()) g_light_own = at<Gamma>(gr, G_LIGHT);
@@ -677,6 +924,112 @@ void kind_colour_restore(const std::shared_ptr<const void>& state) {
     g_state = s;
     for (int nvid : kinds) {
         auto it = g_state.colours.find(nvid);
-        paint(nvid, it == g_state.colours.end() ? 0 : it->second);
+        paint(nvid, it == g_state.colours.end() ? 0 : it->second, it != g_state.colours.end());
     }
+}
+
+// ---- in play: the decals take the block's colours before they are baked ----
+//
+// A decal (class 8: the grass, bushes, flowers and stones of the Decals strip) is painted into the ground's picture as
+// it is made (Class8's constructor, 0x41c000.c: GroundVid_BakeObject of VID 1024, SpriteVid_DrawIntoTile with the
+// palette of the moment) - while Level_Load reads the map's SPR records, before it loads the script. The block's
+// SetVidData lines run at the script's first frame: the decals were in the ground already in the game's colours, so a
+// map started from the main menu, a players' campaign, Play the map or a match showed them uncoloured (the maintainer's
+// item 461, paulevs, 2026-12-21). The editor's quick test showed them: in editor mode the decals are loaded as objects
+// (class 0, editor-objects.md) and drawn live. As the level loads (frame_limit.cpp), the lines of the map's own
+// script's block (the editor's main block, `<map>.lgc` as the engine names it) are read, and once the level before it
+// is released (level_types.cpp, after the types are put back) the decal kinds among them are given those values, each
+// line's army as the script will give it - the same values from the map's own files on every machine, palettes only.
+// The script gives them again at its start; the next release puts them back as for any change of a level's. Other
+// kinds are left to the script, as before; an author's own lines outside the block too.
+namespace {
+struct BlockColour {
+    int nvid;
+    unsigned army;
+    uint32_t value;
+};
+std::vector<BlockColour> g_before_bake;
+constexpr int V_SPRITE_CLASS = 0x10;
+}   // namespace
+
+bool editor_mode_on();   // editor.cpp
+
+void kind_colour_level_loading(const char* map) {
+    g_before_bake.clear();
+    if (!map || editor_mode_on()) return;   // the editor loads the decals as objects: the script colours them
+    const std::string lgc = script_name(map);   // Level_Load's Script_Load
+    if (lgc == map) return;
+    FILE* f = std::fopen(lgc.c_str(), "rb");
+    if (!f) return;
+    std::string text;
+    char buffer[4096];
+    for (size_t n; (n = std::fread(buffer, 1, sizeof buffer, f)) > 0;) text.append(buffer, n);
+    std::fclose(f);
+    bool in_block = false;
+    size_t start = 0;
+    for (int line_no = 1; start < text.size(); ++line_no) {
+        size_t end = text.find('\n', start);
+        if (end == std::string::npos) end = text.size();
+        std::string line = text.substr(start, end - start);
+        start = end + 1;
+        const size_t first = line.find_first_not_of(" \t");
+        if (first == std::string::npos) continue;
+        if (line.compare(first, 17, "// </editor main>") == 0) break;
+        if (line.compare(first, 16, "// <editor main>") == 0) {
+            in_block = true;
+            continue;
+        }
+        if (!in_block || line.find("VID_GAMMA") == std::string::npos) continue;
+        std::vector<ColourCall> calls;
+        colour_calls(line, calls, lgc, line_no);   // a bad line: logged and left out, as in the editor
+        for (const ColourCall& c : calls)
+            if (c.nvid >= 0) g_before_bake.push_back({c.nvid, c.army, c.value});   // -1: its mod not in use
+    }
+}
+
+// The mods' colours of their types (591, the field colour; docs/dev/mods.md "A type's colour"): once, at the first
+// release of a level - before level_types.cpp takes the types as objects.res and the mods made them -, so every level
+// starts from them and a map's line (its script runs later) wins for that map. On all four armies, marked: the map's
+// light over the colour. A type whose picture is no sprite with a palette keeps its colours, with a line.
+void kind_colour_mods_apply() {
+    static bool done = false;
+    if (done) return;
+    done = true;
+    int painted = 0;
+    for (const auto& [nvid, raw] : mods_kind_colours()) {
+        uint8_t* v = vid_by_number(nvid);
+        uint32_t value = 0;
+        if (!paintable(v)) {
+            patch::log("mods: VID %d (%s) - its picture is not a sprite with a palette: its colour (colour) is left out",
+                       nvid, mods_name_of(nvid).c_str());
+            continue;
+        }
+        if (!mod_colour_value(nvid, value)) {
+            patch::log("mods: VID %d (%s) - its picture's average colour cannot be read: its colour (colour) is left out",
+                       nvid, mods_name_of(nvid).c_str());
+            continue;
+        }
+        const Gamma g = to_gamma(value | KIND_COLOUR_MARK);
+        for (int a = 0; a < 4; ++a) set_gamma(v, g, a);
+        ++painted;
+        patch::log("mods: VID %d (%s) in its colour 0x%06X on every army", nvid, mods_name_of(nvid).c_str(), value);
+    }
+    if (painted) patch::log("mods: %d type(s) in their mods' colours", painted);
+}
+
+void kind_colour_level_released() {
+    if (g_before_bake.empty()) return;
+    std::set<int> kinds;
+    for (const BlockColour& b : g_before_bake) {
+        uint8_t* v = vid_by_number(b.nvid);
+        if (!paintable(v) || at<int>(v, V_SPRITE_CLASS) != 8) continue;
+        set_gamma(v, to_gamma(b.value), static_cast<int>(b.army));   // as SetVidData does: Gamma_FromScriptInt, slot 7
+        kinds.insert(b.nvid);
+    }
+    g_before_bake.clear();
+    if (kinds.empty()) return;
+    std::string numbers;
+    for (int n : kinds) numbers += " " + std::to_string(n);
+    patch::log("kind colour: %d decal kinds in the colours of the map's block before its objects are baked - VIDs%s",
+               static_cast<int>(kinds.size()), numbers.c_str());
 }

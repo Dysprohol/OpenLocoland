@@ -21,6 +21,7 @@
 // the drawing, the frame rate or the real clock: the start comes from the parent's state alone, as a lockstep game needs.
 // Every parent keeps its own random start, so the pairs stay out of step with each other. A map saved and loaded again,
 // "Run the level" and a part rebuilt by the repair point (Object_Action 86) all go through the same Object_CreateLinked.
+#include "car_guns.h"
 #include "patch.h"
 
 #include <cstdint>
@@ -72,9 +73,7 @@ void tell(uint8_t* parent, uint8_t* part, int offset) {
                at<int>(parent, O_ANIMATION), why.c_str());
 }
 
-void __fastcall CreateLinked_phase(uint8_t* o, void* edx) {
-    uint8_t* before = at<uint8_t*>(o, O_LINK);
-    g_create_linked(o, edx);
+void phase(uint8_t* o, uint8_t* before) {
     uint8_t* part = at<uint8_t*>(o, O_LINK);
     uint8_t* v = at<uint8_t*>(o, O_VID);
     if (!part || part == before || !v || at<uint8_t*>(part, O_VID) != at<uint8_t*>(v, V_LINK)) return;   // none made now
@@ -86,6 +85,13 @@ void __fastcall CreateLinked_phase(uint8_t* o, void* edx) {
     at<int>(part, O_FRAME) = first + offset % count;
     at<uint32_t>(part, O_UPDATE_TIME) = at<uint32_t>(o, O_UPDATE_TIME);
     tell(o, part, offset);
+}
+
+void __fastcall CreateLinked_phase(uint8_t* o, void* edx) {
+    uint8_t* before = at<uint8_t*>(o, O_LINK);
+    g_create_linked(o, edx);
+    phase(o, before);
+    car_guns_linked(o);   // a mod's car: its extra guns (car_guns.cpp)
 }
 
 }  // namespace

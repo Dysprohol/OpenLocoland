@@ -20,9 +20,13 @@
 // bytes in front of g_map happened to look like no heap block, a crash in the heap once
 // other variables moved there.)
 #include "patch.h"
+#include "custom_maps.h"
+
+#include <psapi.h>
 
 std::string editor_start_map(const std::string& map);   // editor.cpp: in editor mode the template -> a new empty map
 void test_level_loaded();   // test.cpp: LOCOFIX_TEST_FREEZE holds the game still at once
+void high_test_report(const char* when);   // high_test.cpp
 
 namespace {
 
@@ -85,6 +89,21 @@ void test_map_check(void* world) {
         static_cast<uint8_t*>(world) + WORLD_LEVEL_FILE);
     if (level && lstrcmpiA(level, g_map) == 0) {
         patch::log("test map: loaded %s", level);
+        maps_place_say_cost(level);
+        {   // what the load took: a big map's test reads it (docs/dev/large-address.md); the total is 2048 MB, or 4096
+            // MB with the exe's large-address-aware flag on 64-bit Windows
+            PROCESS_MEMORY_COUNTERS_EX pmc = {};
+            pmc.cb = sizeof pmc;
+            GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&pmc), sizeof pmc);
+            MEMORYSTATUSEX status = {};
+            status.dwLength = sizeof status;
+            GlobalMemoryStatusEx(&status);
+            const double mb = 1024.0 * 1024.0;
+            patch::log("test map: memory - private %.0f MB, peak working set %.0f MB, address space used %.0f of %.0f MB",
+                       pmc.PrivateUsage / mb, pmc.PeakWorkingSetSize / mb,
+                       (status.ullTotalVirtual - status.ullAvailVirtual) / mb, status.ullTotalVirtual / mb);
+        }
+        high_test_report("test map loaded");   // the high-memory test build only (high_test.cpp)
         test_level_loaded();
     } else
         patch::log("test map: %s did not load (the game is in '%s')", g_map, level ? level : "");

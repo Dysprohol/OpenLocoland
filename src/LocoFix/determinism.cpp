@@ -39,6 +39,7 @@
 // input state is the recorded one, whatever the mouse does. LOCOFIX_DET_HUMAN=1 (test.cpp) lets the real mouse
 // and keyboard play the game in test mode, for a recorded game played by hand.
 // Nothing of this runs outside test mode.
+#include "damage_vs.h"
 #include "game_loop.h"
 #include "patch.h"
 
@@ -305,6 +306,7 @@ uint32_t object_hash(const void* o) {
     f.add(id_of(at<const void*>(o, 0x44)));   // uplink
     f.add(id_of(at<const void*>(o, 0x6c)));   // priority target
     if (g_deep) f.add(deep_hash(o));
+    if (const uint32_t rest = damage_vs_rest(o)) f.add(rest);   // a mod's damageVs left over (damage_vs.cpp): none without one
     if (at<uint32_t>(o, 0) == 0x4759b0) {     // CivRobot: state, target, the two words after
         f.add(at<uint32_t>(o, 0xa8));
         f.add(id_of(at<const void*>(o, 0xac)));
@@ -1238,6 +1240,44 @@ int det_script_int(const char* name) {
         return (at<uint8_t>(slot, 0) & 2) ? at<int>(slot, 4) : 0;
     }
     return 0;
+}
+// An int variable of the running script by its name, for a caller that asks every frame (mods.cpp: the build mode's
+// BuildTook in every player's input): the symbol's index is looked up once per loaded script - the symbols' table and
+// their count are the key, `cache` the caller's - and the value's place is read from the stack each call. nullptr when
+// the script has no such int variable.
+struct DetScriptCache { const void* symbols; int count; int index; };   // the same in mods.cpp
+int* det_script_int_at(const char* name, DetScriptCache& cache) {
+    uint8_t* world = *reinterpret_cast<uint8_t* const*>(G_WORLD);
+    if (!world) return nullptr;
+    const int count = at<int>(world, SCRIPT_SYMBOL_COUNT);
+    const uint8_t* symbols = at<const uint8_t*>(world, SCRIPT_SYMBOLS);
+    uint8_t* stack = at<uint8_t*>(world, SCRIPT_STACK);
+    if (!symbols || !stack) return nullptr;
+    // the key (the table and its count) says when to search early; the hit is made certain by the symbol at the index:
+    // another script's table can come back at the same address with as many symbols and the name elsewhere or absent;
+    // an absent name stays absent until the key changes - wrong at worst for a new script that has it (no swallow then),
+    // never another variable read or written
+    const auto named = [&](int i) {
+        const uint8_t* sym = symbols + i * 0x18;
+        const char* n = at<const char*>(sym, 0x00);
+        return at<uint8_t>(sym, 0x04) == 1 && n && std::strcmp(n, name) == 0;
+    };
+    if (cache.symbols != symbols || cache.count != count || cache.index >= count ||
+        (cache.index >= 0 && !named(cache.index))) {
+        cache.symbols = symbols;
+        cache.count = count;
+        cache.index = -1;
+        for (int i = 0; i < count; ++i) {
+            const uint8_t* sym = symbols + i * 0x18;
+            const char* n = at<const char*>(sym, 0x00);
+            if (at<uint8_t>(sym, 0x04) == 1 && n && std::strcmp(n, name) == 0) { cache.index = i; break; }
+        }
+        patch::log("script: %s searched in a table of %d symbols at %p - %s %d", name, count, symbols,
+                   cache.index < 0 ? "absent," : "symbol", cache.index);
+    }
+    if (cache.index < 0) return nullptr;
+    uint8_t* slot = stack + at<int>(symbols + cache.index * 0x18, 0x0c) * 0xc;
+    return (slot[0] & 2) ? reinterpret_cast<int*>(slot + 4) : nullptr;
 }
 uint32_t det_last_hash() { return g_last_hash; }
 

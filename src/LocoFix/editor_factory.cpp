@@ -28,6 +28,7 @@
 #include "editor_rows.h"
 #include "mods.h"
 #include "editor_text.h"
+#include "type_list.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -41,6 +42,7 @@
 void edit_draw_picture(int nvid, int frame, float x, float y, int step);
 void edit_texts_flush();   // the queued texts of the panel, under one lock
 int edit_time_step();   // - + of a time: 10 s, with Shift 1 s
+bool edit_shift_down();
 void edit_fill(float l, float t, float r, float b, uint32_t argb);
 int edit_object_army(void* o);
 bool edit_object_gone(void* o);
@@ -90,18 +92,21 @@ constexpr int UNITS[] = {5, 10, 20, 25, 80, 85, 45, 30, 35, 82, 97, 90, 75, 62};
 const char* const KEYS[] = {"F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12", "[", "]"};
 constexpr int UNIT_COUNT = sizeof UNITS / sizeof UNITS[0];
 constexpr int MOST_COLUMNS = 9;   // the list's two rows widen from 7 to this for the mods' cars (no third row fits)
+constexpr int PAGE_CELLS = 2 * MOST_COLUMNS;   // past it the rows show a page of the list (type_list.h, 582)
 
-// What the build list offers: the game's units, then the cars of the mods in use (mods.cpp) as far as two rows of
-// MOST_COLUMNS hold - the engine lists any unit in a factory, the game's own with their keys, the others without.
+// What the build list offers: the game's units, then the cars of the mods in use (mods.cpp), all of them - two rows
+// of MOST_COLUMNS show a page of a longer list. The engine lists any unit in a factory, the game's own with their keys,
+// the others without.
 const std::vector<int>& units() {
     static const std::vector<int> all = [] {
         std::vector<int> u(std::begin(UNITS), std::end(UNITS));
-        for (int car : mods_cars())
-            if (static_cast<int>(u.size()) < 2 * MOST_COLUMNS) u.push_back(car);
+        for (int car : mods_cars()) u.push_back(car);
         return u;
     }();
     return all;
 }
+TypePages g_unit_pages;                 // the build list's page
+float g_cells[4] = {};                  // where its cells were drawn last (left, top, right, bottom): the wheel's place
 constexpr int MAX_CARS = 16;   // the AI builds and takes a train of ARR_LENGTH (16) cars (ai_events.lgc, TrainsTactFunctions.lgc)
 
 // What the panel offers - only what was seen working in play (DEVELOPERS.md, the factories).
@@ -153,7 +158,9 @@ float label(float y, const char* key, const char* english) {
     return (std::max)(put(g_px + LEFT, y, ui_text(key, english)), g_px + LEFT + LABEL);
 }
 
-float number(float x, float y, const std::string& shown, std::function<void(int)> by) { return g_rows.number(x, y, shown, std::move(by)); }
+float number(float x, float y, const std::string& shown, std::function<void(int)> by, const NumberInput& in = {}) {
+    return g_rows.number(x, y, shown, std::move(by), in);
+}
 
 std::string seconds(int s) { return ui_printf("%d:%02d", s / 60, s % 60); }
 const char* unit_name(int nvid) {
@@ -218,6 +225,7 @@ struct RowItem {
     std::function<void()> act;     // a choice
     std::function<void(int)> by;   // a number: [-] text [+]
     float extra = 0;               // the usual layout's room before it beyond put's own character
+    NumberInput input;             // a number's: typed in place (changes.md 479)
 };
 
 float item_width(const RowItem& i) {
@@ -242,7 +250,7 @@ float choices_row(float x, float tight_x, float y, const std::vector<RowItem>& i
     for (size_t k = 0; k < items.size(); ++k) {
         const RowItem& i = items[k];
         if (k) x += tight ? -g_cw / 2 : i.extra;
-        if (i.by) x = number(x, y, i.text, i.by);
+        if (i.by) x = number(x, y, i.text, i.by, i.input);
         else x = put(x, y, i.act ? fit(i.text, x, y, UI_CLICKABLE_EXTRA + keep) : fit(i.text, x, y, keep), i.current, i.act);
     }
     return x;
@@ -386,10 +394,17 @@ void draw_list() {
     int key = 0;
     const float icons = row_y(ROW_ICONS) - ROW / 2 + ICONS_GAP + ICON / 2;   // the first row's middle
     const std::vector<int>& list = units();
-    const int columns = (std::max)(7, static_cast<int>(list.size() + 1) / 2);
-    for (int i = 0; i < static_cast<int>(list.size()); ++i) {
+    const int n = static_cast<int>(list.size());
+    const int columns = (std::max)(7, ((std::min)(n, PAGE_CELLS) + 1) / 2);
+    g_unit_pages.clamp(n, PAGE_CELLS);
+    g_cells[0] = g_px + LEFT, g_cells[1] = icons - ICON / 2;
+    g_cells[2] = g_px + LEFT + columns * ICON, g_cells[3] = icons + ICON + ICON / 2;
+    // the part shown and its arrows: the band in the strip above the title, as the palette's (editor_panel.cpp, 639)
+    for (int cell = 0; cell < PAGE_CELLS; ++cell) {
+        const int i = g_unit_pages.at(cell, n, PAGE_CELLS);
+        if (i < 0) break;
         const int nvid = list[i];
-        const float x = g_px + LEFT + (i % columns) * ICON + ICON / 2, y = icons + (i / columns) * ICON;
+        const float x = g_px + LEFT + (cell % columns) * ICON + ICON / 2, y = icons + (cell / columns) * ICON;
         const bool in = std::find(items.begin(), items.end(), nvid) != items.end();
         const int later = later_of(nvid);
         palette_draw_icon(nvid, x, y, STEP - 1);
@@ -416,13 +431,18 @@ void draw_list() {
             x = label(from, "FactoryFrom", "IN THE LIST:");
             const int t = (std::max)(0, later_of(nvid));
             number(x, from, t ? ui_printf(ui_format("FactoryAfter", "AFTER %s"), seconds(t).c_str()) : ui_text("ArrAtStart", "AT THE START"),
-                   [nvid, t](int by) { set_unit(nvid, true, (std::max)(0, t + by * 30), {"OpFactoryLater", "factory unit later"}); });
+                   [nvid](int by) {   // from the number now: a typed one may have been taken by this click (479)
+                       set_unit(nvid, true, (std::max)(0, step_capped((std::max)(0, later_of(nvid)), by * edit_time_step(), ROW_SECONDS_MAX)),   // 10 s, Shift 1 (30 until 589)
+                                {"OpFactoryLater", "factory unit later"});
+                   },
+                   {"unit later", t, 0, ROW_SECONDS_MAX, true, [nvid](int v) { set_unit(nvid, true, v, {"OpFactoryLater", "factory unit later"}); }});
         }
         if (LIMIT_OFFERED) {
             x = label(most, "FactoryLimit", "AT MOST:");
             const int max = limit_of(nvid);
             number(x, most, max ? std::to_string(max) : ui_text("FactoryNoLimit", "NO LIMIT"),
-                   [nvid, max](int by) { set_limit(nvid, (std::max)(0, max + by)); });
+                   [nvid](int by) { set_limit(nvid, (std::max)(0, step_capped(limit_of(nvid), by, ROW_COUNT_MAX))); },   // from the number now (479)
+                   {"unit limit", max, 0, ROW_COUNT_MAX, false, [nvid](int v) { set_limit(nvid, v); }});
             put(g_px + LEFT, why, fit(paren(ui_text("FactoryLimitNote", "(OF THE PLAYER'S ON THE MAP, BUILT OR QUEUED)")), g_px + LEFT, why));
         }
     }
@@ -495,6 +515,7 @@ const char* const TASK_NAMES[] = {"STAYS", "ATTACKS", "THE FORTS", "GUARDS A POI
 std::string condition_words(int code, int n) {
     const Condition& c = mission_condition(code);
     std::string w = ui_text(c.key, c.english);
+    if (code == IF_LEVEL) return w + " " + level_word(n);   // 570: NORMAL, HARD
     if (c.number) w += " " + std::to_string(n);
     return w;
 }
@@ -706,7 +727,8 @@ float draw_cars(const FactoryTrain& t, float y) {
 int next_condition(int code, int by) {
     std::vector<int> codes;
     for (const Condition& c : mission_conditions())
-        if (c.code != IF_NONE && c.code != IF_CARGO_DROPPED && (c.enemy || !enemy())) codes.push_back(c.code);   // the cargo's is an arrival's alone
+        if (c.code != IF_NONE && c.code != IF_CARGO_DROPPED && c.code != IF_TRIGGER && (c.enemy || !enemy()))   // the cargo's is an
+            codes.push_back(c.code);   // arrival's alone; a trigger is not offered yet (editor-mission.md "Triggers")
     auto at = std::find(codes.begin(), codes.end(), code);
     const int i = at == codes.end() ? 0 : static_cast<int>(at - codes.begin());
     return codes[(i + by + codes.size()) % codes.size()];
@@ -725,13 +747,15 @@ float draw_when(const FactoryTrain& t, float y) {
         };
     };
     auto time = [](int by) {
-        change({"OpPlanWhen", "factory plan time"}, [by](FactoryTrain& r) { r.time = (std::max)(0, r.time + by * edit_time_step()); });
+        change({"OpPlanWhen", "factory plan time"}, [by](FactoryTrain& r) { r.time = (std::max)(0, step_capped(r.time, by * edit_time_step(), ROW_SECONDS_MAX)); });
     };
+    const NumberInput typed_time{"plan time", t.time, 0, ROW_SECONDS_MAX, true,
+                                 [](int v) { change({"OpPlanWhen", "factory plan time"}, [v](FactoryTrain& r) { r.time = v; }); }};
     float x = label(y, "ArrWhen", "WHEN:");
     if (!runs()) {
         put(x, y, ui_text("PlanWhenAt", "AT"), t.when == WHEN_AT, pick(WHEN_AT));   // the authors' queue: each entry once, at its time
         const float vx = g_px + LEFT + LABEL;
-        number(vx, y + ROW, seconds(t.time), time);
+        number(vx, y + ROW, seconds(t.time), time, typed_time);
         put(vx, y + 2 * ROW, fit(paren(ui_text("PlanMoreArrivals", "MORE IN A MAP WITH ARRIVALS")), vx, y + 2 * ROW));
         put(vx, y + 3 * ROW, fit_choice(ui_text("FactoryConvert", "CONVERT IT IN THE ARRIVALS PANEL..."), vx, y + 3 * ROW), false,
             [] { panel_open_arrivals(); });
@@ -755,22 +779,33 @@ float draw_when(const FactoryTrain& t, float y) {
                                         r.cond_n = mission_condition(r.cond).first;
                                     }); });
         y += ROW;
-        if (c.number) {
-            const int step = c.step;
+        if (c.code == IF_LEVEL) {   // 570: NORMAL or HARD, the main menu's words
+            x = put(vx, y, ui_text("PlanLevel", "LEVEL:"));
+            for (int level = 2; level <= 3; ++level)
+                x = put(x, y, level_word(level), t.cond_n == level,
+                        [level] { change({"OpPlanWhen", "factory plan time"}, [level](FactoryTrain& r) { r.cond_n = level; }); }) + g_cw;
+            y += ROW;
+        } else if (c.number) {
+            // the condition's step is its least too; THE PLAYER PAYS (50) steps by 10, any with Shift by 1 (changes.md 589)
+            const int least = c.step, step = least >= 50 ? 10 : least;
             x = put(vx, y, ui_text("PlanNumber", "N:"));
-            number(x, y, std::to_string(t.cond_n), [step](int by) {
-                change({"OpPlanWhen", "factory plan time"}, [step, by](FactoryTrain& r) { r.cond_n = (std::max)(step, r.cond_n + by * step); });
-            });
+            number(x, y, std::to_string(t.cond_n), [least, step](int by) {
+                change({"OpPlanWhen", "factory plan time"}, [least, step, by](FactoryTrain& r) {
+                    r.cond_n = (std::max)(least, step_capped(r.cond_n, by * (edit_shift_down() ? 1 : step), ROW_MONEY_MAX));
+                });
+            }, {"plan number", t.cond_n, least, ROW_MONEY_MAX, false, [](int v) {
+                    change({"OpPlanWhen", "factory plan time"}, [v](FactoryTrain& r) { r.cond_n = v; });
+                }});
             y += ROW;
         }
         x = put(vx, y, ui_text("ArrNotBefore", "NOT BEFORE"));
-        number(x, y, seconds(t.time), time);
+        number(x, y, seconds(t.time), time, typed_time);
     } else if (t.when == WHEN_AFTER) {   // the entry before it in this list
-        x = number(vx, y, seconds(t.time), time);
+        x = number(vx, y, seconds(t.time), time, typed_time);
         const int before = number_of(g_entry) - 1;
         if (before > 0) put(x, y, fit(paren(ui_printf(ui_format("PlanAfterBuilt", "AFTER TRAIN %d IS MADE"), before)), x, y));
     } else {
-        x = number(vx, y, seconds(t.time), time);
+        x = number(vx, y, seconds(t.time), time, typed_time);
         put(x, y, fit(paren(ui_text("PlanFromStart", "FROM THE START")), x, y));
     }
     return y + ROW;
@@ -785,9 +820,11 @@ float draw_repeat(const FactoryTrain& t, float y) {
                  {std::to_string(t.times >= 2 ? t.times : 3), false, nullptr,
                   [](int by) {
                       change({"OpPlanRepeat", "factory plan repeat"},
-                             [by](FactoryTrain& r) { r.times = (std::max)(2, (r.times >= 2 ? r.times : 3) + by); });
+                             [by](FactoryTrain& r) { r.times = (std::max)(2, step_capped(r.times >= 2 ? r.times : 3, by, ROW_COUNT_MAX)); });
                   },
-                  g_cw},
+                  g_cw,
+                  {"plan times", t.times >= 2 ? t.times : 3, 2, ROW_COUNT_MAX, false,
+                   [](int v) { change({"OpPlanRepeat", "factory plan repeat"}, [v](FactoryTrain& r) { r.times = v; }); }}},
                  {ui_text("ArrTimesWord", "TIMES"), t.times >= 2,
                   [] {
                       change({"OpPlanRepeat", "factory plan repeat"}, [](FactoryTrain& r) {
@@ -800,8 +837,10 @@ float draw_repeat(const FactoryTrain& t, float y) {
     if (t.times != 1) {
         x = put(g_px + LEFT + LABEL, y, ui_text("ArrEveryWord", "EVERY"));
         x = number(x, y, seconds(t.every), [](int by) {
-            change({"OpPlanRepeat", "factory plan repeat"}, [by](FactoryTrain& r) { r.every = (std::max)(10, r.every + by * edit_time_step()); });
-        });
+            change({"OpPlanRepeat", "factory plan repeat"}, [by](FactoryTrain& r) { r.every = (std::max)(10, step_capped(r.every, by * edit_time_step(), ROW_SECONDS_MAX)); });
+        }, {"plan every", t.every, 10, ROW_SECONDS_MAX, true, [](int v) {
+                change({"OpPlanRepeat", "factory plan repeat"}, [v](FactoryTrain& r) { r.every = v; });
+            }});
         put(x, y, fit(paren(ui_text("PlanEveryNote", "AFTER THE LAST")), x, y));
         y += ROW;
         if (army() != 0) {   // an AI army's: counted from the last one made, or rebuilt once it is lost
@@ -904,8 +943,8 @@ float knob_x(const char* key, const char* english) {
 }
 
 float knob_number(float y, const char* key, const char* english, const char* name, const std::string& shown, std::function<void(int)> by,
-                  const char* note_key, const char* note) {
-    number(knob_x(key, english), y, shown, std::move(by));
+                  const char* note_key, const char* note, const NumberInput& in = {}) {
+    number(knob_x(key, english), y, shown, std::move(by), in);
     return knob_rows(y, key, english, name, note_key, note);
 }
 
@@ -938,27 +977,32 @@ void draw_ai() {
     y += ROW + 4;
     if (g_ai_page == 0) {
         y = knob_number(y, "AiLimit", "ATTACK AT ONCE:", "LIMIT_ATACKERS", std::to_string(ai.limit),
-                        [](int by) { change_ai([by](AiKnobs& a) { a.limit = (std::max)(1, a.limit + by); }); }, "AiLimitNote",
-                        "THE PLAN WAITS WHILE SO MANY ATTACK");
+                        [](int by) { change_ai([by](AiKnobs& a) { a.limit = (std::max)(1, step_capped(a.limit, by, ROW_COUNT_MAX)); }); }, "AiLimitNote",
+                        "THE PLAN WAITS WHILE SO MANY ATTACK",
+                        {"ai limit", ai.limit, 1, ROW_COUNT_MAX, false, [](int v) { change_ai([v](AiKnobs& a) { a.limit = v; }); }});
         y = knob_choice(y, "AiRenew", "START TRAINS:", "START_TRAINS_RENEW",
                         {{ui_text("AiRenewYes", "BUILT AGAIN"), [] { change_ai([](AiKnobs& a) { a.renew = 1; }); }},
                          {ui_text("AiRenewNo", "ONCE"), [] { change_ai([](AiKnobs& a) { a.renew = 0; }); }}},
                         ai.renew == 1 ? 0 : ai.renew == 0 ? 1 : -1, "AiRenewNote", "A LOST ONE IS BUILT AGAIN BEFORE THE PLAN");
         y = knob_number(y, "AiRenewWait", "AGAIN AFTER:", "RENEW_TIMEOUT", seconds(ai.renew_wait),
-                        [](int by) { change_ai([by](AiKnobs& a) { a.renew_wait = (std::max)(0, a.renew_wait + by * 5); }); }, "AiRenewWaitNote",
-                        "+- HALF OF IT AT RANDOM");
+                        [](int by) { change_ai([by](AiKnobs& a) { a.renew_wait = (std::max)(0, step_capped(a.renew_wait, by * (edit_shift_down() ? 1 : 5), ROW_SECONDS_MAX)); }); }, "AiRenewWaitNote",
+                        "+- HALF OF IT AT RANDOM",
+                        {"ai renew wait", ai.renew_wait, 0, ROW_SECONDS_MAX, true, [](int v) { change_ai([v](AiKnobs& a) { a.renew_wait = v; }); }});
     } else if (g_ai_page == 1) {
         y = knob_number(y, "AiRaid", "RAIDS:", "START_TRAINS_RANDOM_TASK",
                         ai.raid > 0 ? ui_printf(ui_format("AiEvery", "EVERY %s"), seconds(ai.raid).c_str())
                                     : ai.raid == 0 ? ui_text("AiNone", "NONE") : ui_text("AiEach", "EACH ITS OWN"),
-                        [](int by) { change_ai([by](AiKnobs& a) { a.raid = (std::max)(0, (std::max)(0, a.raid) + by * 30); }); }, "AiRaidNote",
-                        "A START TRAIN LEAVES ITS TASK TO ATTACK");
+                        [](int by) { change_ai([by](AiKnobs& a) { a.raid = (std::max)(0, step_capped((std::max)(0, a.raid), by * edit_time_step(), ROW_SECONDS_MAX)); }); },
+                        "AiRaidNote", "A START TRAIN LEAVES ITS TASK TO ATTACK",   // 10 s, Shift 1, typed (30 s until 589)
+                        {"ai raids", (std::max)(0, ai.raid), 0, ROW_SECONDS_MAX, true, [](int v) { change_ai([v](AiKnobs& a) { a.raid = v; }); }});
         y = knob_number(y, "AiRaidsFrom", "RAIDS FROM:", "FIRSTATTACKTIME", seconds(ai.raids_from),
-                        [](int by) { change_ai([by](AiKnobs& a) { a.raids_from = (std::max)(0, a.raids_from + by * 10); }); }, "AiRaidsFromNote",
-                        "X2 ON EASY, X1.5 NORMAL, X1 HARD");
+                        [](int by) { change_ai([by](AiKnobs& a) { a.raids_from = (std::max)(0, step_capped(a.raids_from, by * edit_time_step(), ROW_SECONDS_MAX)); }); }, "AiRaidsFromNote",
+                        "X2 ON EASY, X1.5 NORMAL, X1 HARD",
+                        {"ai raids from", ai.raids_from, 0, ROW_SECONDS_MAX, true, [](int v) { change_ai([v](AiKnobs& a) { a.raids_from = v; }); }});
         y = knob_number(y, "AiRaidLength", "A RAID LASTS:", "FIRSTCONTACTTIME", seconds(ai.raid_length),
-                        [](int by) { change_ai([by](AiKnobs& a) { a.raid_length = (std::max)(5, a.raid_length + by * 5); }); },
-                        "AiRaidLengthNote", "THEN THE TRAIN GOES BACK TO ITS TASK");
+                        [](int by) { change_ai([by](AiKnobs& a) { a.raid_length = (std::max)(5, step_capped(a.raid_length, by * (edit_shift_down() ? 1 : 5), ROW_SECONDS_MAX)); }); },
+                        "AiRaidLengthNote", "THEN THE TRAIN GOES BACK TO ITS TASK",
+                        {"ai raid length", ai.raid_length, 5, ROW_SECONDS_MAX, true, [](int v) { change_ai([v](AiKnobs& a) { a.raid_length = v; }); }});
     } else {
         y = knob_choice(y, "AiClever", "CLEVER ATTACK:", "SETCLEVERENEMYATTACK",
                         {{ui_text("WordYes", "YES"), [] { change_ai([](AiKnobs& a) { a.clever = 1; }); }},
@@ -974,8 +1018,9 @@ void draw_ai() {
                               ai.neutral_trains == 1 ? 0 : ai.neutral_trains == 2 ? 2 : 1, runs() ? "AiNeutralNote" : "AiCleverArrivals",
                               runs() ? "THE ENEMY'S GUNS TAKE NEUTRAL TRAINS AS TARGETS" : "ONLY IN A MAP WITH ARRIVALS");
         y = knob_number(y, "AiAllAttack", "ALL ATTACK:", "STG_DESTROY_TIME", ui_printf(ui_format("AiMinutes", "%d MIN"), ai.all_attack),
-                        [](int by) { change_ai([by](AiKnobs& a) { a.all_attack = (std::max)(0, a.all_attack + by); }); }, "AiAllAttackNote",
-                        "ONLY MISSION 2 READS IT: NO EFFECT HERE");
+                        [](int by) { change_ai([by](AiKnobs& a) { a.all_attack = (std::max)(0, step_capped(a.all_attack, by, ROW_MINUTES_MAX)); }); }, "AiAllAttackNote",
+                        "ONLY MISSION 2 READS IT: NO EFFECT HERE",
+                        {"ai all attack", ai.all_attack, 0, ROW_MINUTES_MAX, false, [](int v) { change_ai([v](AiKnobs& a) { a.all_attack = v; }); }});
     }
     line_under(ROW_LINE);
     pages_at_right(&g_ai_page, AI_PAGES);
@@ -1021,6 +1066,28 @@ bool factory_has_back();   // below
 const PanelRows& factory_rows() { return g_rows; }
 
 bool factory_click(POINT m) { return g_rows.press(m) || g_rows.click(m); }
+
+// The build list's pages (582): the palette's arrows in the button bar (editor_panel.cpp draws and hits them), the
+// wheel while the pointer is over the cells.
+void factory_list_arrows(bool& previous, bool& next) {
+    const int n = static_cast<int>(units().size());
+    const bool shown = g_factory && g_screen == Screen::Builds && !edit_object_gone(g_factory);
+    previous = shown && g_unit_pages.previous(n, PAGE_CELLS);
+    next = shown && g_unit_pages.next(n, PAGE_CELLS);
+}
+std::string factory_list_mark() {
+    bool previous, next;
+    factory_list_arrows(previous, next);
+    const int n = static_cast<int>(units().size());
+    return previous || next ? type_list_mark(g_unit_pages, n, PAGE_CELLS) : std::string();
+}
+void factory_list_turn(int by) { g_unit_pages.turn(by, static_cast<int>(units().size()), PAGE_CELLS); }
+bool factory_wheel(POINT m, int by) {
+    if (g_rows.hold_wheel(m, by)) return true;   // an entry's held [+ CAR]: its strip's pages
+    if (g_screen != Screen::Builds || m.x < g_cells[0] || m.x >= g_cells[2] || m.y < g_cells[1] || m.y >= g_cells[3]) return false;
+    factory_list_turn(by);
+    return true;
+}
 bool factory_release(POINT m) { return g_rows.release(m); }   // as arrivals_release
 // The same for the hint beside the control (editor_panel.cpp panel_hint): the row's words and its band; nullptr none.
 const char* factory_hint(POINT m, float* box) { return g_rows.held() ? nullptr : g_rows.tip_at(m, box); }
@@ -1046,6 +1113,7 @@ void factory_open(void* factory) {
         g_chosen = 0;
         g_entry = -1;
         g_list_page = 0;
+        g_unit_pages = TypePages();
         g_screen = edit_object_army(factory) == 1 ? Screen::Plan : Screen::Builds;
     }
     g_factory = factory;

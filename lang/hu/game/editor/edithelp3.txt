@@ -4,7 +4,7 @@ OBJEKTUM KIJELÖLÉSE     BAL GOMB RAJTA
 MOZGATÁSA               HÚZD
 FORGATÁSA (15. OLDAL)   R / E, CTRL+GÖRGÕ
 A PANELJE               JOBB GOMB RAJTA
-TÖRLÉSE                 DEL
+TÖRLÉSE / KIVÁGÁSA      DEL / CTRL+X
 MÁSOL/BEILLESZT/MELLÉ   CTRL+C / V / D
 ÚJ OBJEKTUM LERAKÁSA    VÁLASZD, BAL GOMB
 LERAKÁS VÉGE            JOBB GOMB VAGY ESC

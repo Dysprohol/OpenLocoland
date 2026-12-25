@@ -35,6 +35,7 @@
 void live_objects_each(void (*each)(uint8_t* object, void* context), void* context);   // live_objects.cpp
 bool live_object(uint32_t value);                                                         // live_objects.cpp
 void orders_copied(uint8_t* target);                                                     // script_orders.cpp
+void view_walls_rail_point_released();                                                   // view_walls.cpp: its kept answers go
 
 namespace {
 
@@ -291,6 +292,37 @@ void __fastcall cursor_set(uint8_t* cursor, void* edx, int type) {
     g_cursor_set(cursor, edx, type);
 }
 
+// ---- act 62 (ACT_CHANGE_VID): the new VID's link ----
+
+// Object_Action's act 62 deletes the old VID's links (Object_DeleteLinkedOfVid) and makes the new VID's link
+// (Object_CreateLinked) as a new object, which is shown: a parent hidden by act 98 (ACT_SET_INVISIBLE, which hides its
+// whole link chain, Object_HideChain) got a visible link (BUGS.md F63). The new link is hidden with it, as act 98 would
+// hide it; act 98 with 0 shows the chain again as before.
+// Act 62 also sets the object's direction to 0 before it makes the link and turns it back to the old one (ebx) only
+// after: the link was made facing 0, and Object_SetDirection turns a link with the parent only when the link's VID
+// turns at once (rotateSpeed 0) - a link that turns by itself (a light, a gun: the game's rotateTime 2500) kept 0 (a
+// gun turned back by itself; a light of several directions showed another frame, so another colour: BUGS.md F64). Object_Construct turns the object first and makes
+// its link after, with its direction: the link is made so here too - the object's direction set for the call and put
+// back to 0 after it, so act 62's own turn that follows sets the object's frames as before.
+uintptr_t g_create_linked = 0x44aaf0, g_hide_chain = 0x432530, g_back_change_link = 0x447252;
+// In place of `mov ecx,esi; call Object_CreateLinked` (esi the object, ebx its direction before act 62 set it to 0)
+__declspec(naked) void change_link_stub() {
+    __asm {
+        mov [esi + 0x4c], ebx
+        mov ecx, esi
+        call dword ptr [g_create_linked]
+        mov dword ptr [esi + 0x4c], 0
+        test dword ptr [esi + 0x28], 0x8000
+        jz shown
+        mov ecx, [esi + 0x40]
+        test ecx, ecx
+        jz shown
+        call dword ptr [g_hide_chain]
+    shown:
+        jmp dword ptr [g_back_change_link]
+    }
+}
+
 // ---- the engines on and towards a rail point ----
 
 struct Engines {
@@ -355,6 +387,7 @@ void __fastcall dot_release(uint8_t* dot, void* edx) {
         g_release(dot, edx);
         return;
     }
+    view_walls_rail_point_released();
     if (!g_held.empty()) {
         std::vector<uint8_t*> held;
         held.swap(g_held);
@@ -502,6 +535,10 @@ void install_engine_acts() {
         } else {
             patch::log("skipped engine acts' class-7 footprint @ 00421107: unexpected bytes");
         }
+    }
+    {
+        static const uint8_t b[] = {0x8B, 0xCE, 0xE8, 0x9E, 0x38, 0x00, 0x00};   // mov ecx,esi; call Object_CreateLinked
+        site(0x44724b, b, sizeof b, reinterpret_cast<void*>(&change_link_stub), "act 62's new link made with its parent's direction, hidden with it");
     }
     {
         static const uint8_t start[] = {0x56, 0x8B, 0xF1, 0x57, 0x8B, 0x46, 0x70};   // push esi; mov esi,ecx; push edi; mov eax,[esi+0x70]

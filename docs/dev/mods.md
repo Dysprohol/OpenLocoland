@@ -215,14 +215,25 @@ worked example; here is the rule.
   than the reader knows (`JSON_FORMAT`) leaves the mod out with "format 2: this OpenLocoland reads format 1 - the mod
   needs a newer one". An unknown key - of a thing, of its animation, of its palette block - is a warning (the list
   `WARNINGS`, as an unknown column above): the key is left out, the mod loaded, and `logs\mods.txt` names the file and
-  the key, with the field it probably meant when only the case differs ("warning: w: objects\post.json:
-  syncwithparent: no field syncwithparent in an object type - syncWithParent? - left out"); `"note"` (anything) and
+  the key, with the field it probably meant ("warning: w: objects\post.json: syncwithparent: no field syncwithparent
+  in an object type - syncWithParent? - left out"; `like_name` in mods_merge.h and res_tool.py: the same name in other
+  capitals, else the nearest by letters changed, added, left out or swapped side by side - one for a key under 6
+  letters, two from 6 up, none under 3 - and no hint when two names are as near: a wrong hint is worse than none; a
+  table's unknown column says it the same way, "no column damageVz in objects - damageVs?"); `"note"` (anything) and
   keys starting with `x-` are skipped, and `"$schema"` at a file's top.
 - *The manifest*, `mod.json`: `format`, `id` (when given, the folder's name), `name`, `version`, `author`,
   `description`, `openlocoland` (the version it needs: a game with a lower one leaves it out, "it needs OpenLocoland 0.3
-  or newer, this is 0.2.15"; a build without a version number, `dev`, takes it), `depends` (a list: what `requires=`
+  or newer, this is 0.2.15-beta.3"; both read as the launcher's update check reads the game's own version,
+  `update_version.h` - a pre-release below the release it leads to, so `0.2.15-beta.2` loads on 0.2.15-beta.2, beta.3
+  and 0.2.15 and `0.2.15` not on a beta of it; a build after a test version's tag counts as the next test version,
+  `v0.2.15-beta.4-128-g...` as 0.2.15-beta.5, one after a release as that release, `game_release`, 560; an ask that is no such version,
+  `1`, read as version= is; a build without a version number, `dev`, takes it), `depends` (a list: what `requires=`
   is), `enabled` (`false` is `enabled=0`), `order` (below), `scripts` (the order of its script files, "A mod's script"
-  below), `note`, `x-...`. `categories` is kept for later: the report says "not supported yet - the rest of the mod
+  below), `everyMap` (`true`: its script runs on every level of play, "Which levels" below; true or false, anything
+  else is the mod's error; read since 0.2.15-beta.5, `mods_merge.h` `EVERY_MAP_SINCE` - an older game refuses the
+  whole mod.json for a key it does not know, and v0.2.15-beta.4 does so before it reads `openlocoland`: a floor there
+  does not change its message ("everyMap: no such key in a mod.json", checked on the released beta.4); a mod with
+  `true` and no `openlocoland` of at least that version gets a warning naming it, so that it says what it needs), `note`, `x-...`. `categories` is kept for later: the report says "not supported yet - the rest of the mod
   loads". A folder with `mod.ini` and `mod.json` both is
   left out ("a mod has one or the other"). Everything that read `mod.ini` reads either (`read_manifest`: the mods'
   copies and versions, `requires=`, the names the launcher and the MODS page show, the mods a map uses).
@@ -415,6 +426,256 @@ its animation as the parent's is (modulo the part's own frame count) and the par
   same as the build before, frame for frame, mission 1 also with the mod in use. Not tried: a parent shot or moving, a
   Primitive part, pictures of another frame count or frame time.
 
+**A car's role** (`carRole`; `car_roles.cpp`, `mods.cpp` `write_car_roles`, `mods_merge.h` `car_role_of` /
+`car_role_lines`, the same in `res_tool.py`). The engine knows the ammunition car and the repair car by their type's
+number alone, 45 and 85, in 22 places of 9 functions (engine.md "Repair car and arsenal"). A mod's type has a number
+of its own (1300 and up), so a copy of either was a plain wagon. `carRole` `ammo` / `repair` on a type makes each of
+those places take it for the game's car:
+- *One table.* `g_counts_as[nvid]`: a type's own number, or 45 / 85 for a type with a role. A place is a stub that
+  looks the number up and then does the engine's own comparison and jump, every other register and the flags as they
+  were. The list with the bytes is `SITES`; it is the whole of them (every comparison of `Vid.nvid` with 45 or 85 in
+  the exe).
+- *Only when a mod gives a role.* The stubs go in as the game opens the merged `objects.res`, all of them or - other
+  bytes at one - none. Without such a mod not a byte of the engine's code changes.
+- *Kept beside the record* (`OWN`, as `syncWithParent`), so `objects.res` and a map's `vids.tsv` know nothing of it. A
+  network match compares the files of `mods\.merged\`, so the roles are written there too (`roles.tsv`, only when there
+  are any): two games whose mods give other roles are refused, as with any other difference of the mods.
+- *A mistake.* Both roles at once, another word or number: the mod is left out, as with any wrong value. On a type that
+  is no `B_Engine` the report says that it does nothing. `test_mods.py` case `car-role`: both readers the same.
+- *Scripts.* `GetVid(nvid, VID_ROLE)` (130, `export.lgc`; `car_roles_extern`) gives 45, 85 or 0. The mine's script
+  (`F086_0`, `ai_default_event.lgc`) asks it instead of the number 85: the engine lets such a car drive at a mine with
+  the "take it away" cursor, and the script blew it up. The room for one more mine is the car's own type's.
+- *Left as they are.* The enemy's scripts that count repair cars (`ai_functions.lgc`, `trainstact.lgc`: a train goes
+  home to be mended or not) and the missions the editor writes ask for 85 by its number; a mod's repair car in an
+  enemy's train mends it, but the plans do not count on it.
+- *The report's help for a new type* (587 step 2; `counts_lines` and `wav_problem`, the same in both languages): a
+  new type that can be hit - spriteClass B_Unit, B_Building, B_Plane, B_Engine, B_Depo or B_Balloon (2, 3, 4, 21, 24,
+  26) with maxHp above 0 - with no `countsAs` (`base` writes it) and no `carRole`, and not a part of another type (a
+  `linkNvid`, a `nextGun`, a thrown child of an animation), gets a line in `logs\mods.txt`: it counts as nothing in the
+  missions' lists, and a car (B_Engine) as a unit of either side with no points - `armies.lgc` `ModLists`: a new type
+  whose `VID_BASE` is 0 goes into ARMY0 and ARMY1 when its class is B_ENGINE (`k=3`) and into none of SCORE and DIFF,
+  any other class into no list. A WAV a mod's sound row names that is not 22050 Hz, 16 bit, mono PCM gets a line saying
+  what it is, where the row names it; how such a file plays is not measured. A file that is no WAV at all gets
+  `warning: <mod>: <file>: <cell> <wav>: not a WAV file (RIFF WAVE)` - a sound never heard is the mod's fault. Only the
+  file's first 64 KB are read (`WAV_HEAD_READ`): a fmt chunk beyond them is not looked at, and no line; a chunk's size
+  is checked against what is left before it is stepped over (a broken size cannot stop the loop in the 32-bit DLL).
+  These lines (but "not a WAV file"), the rate of fire's below and the other lines of a mod's types (carRole, prices,
+  sizes) do not start with `warning: `: the launcher's window of the mods counts and shows only those (mods.cpp
+  `window_content`; the menu's MODS page and the launcher's Mods line show no count of warnings), so they raise no
+  count and no colour there - they are in `logs\mods.txt` and res_tool.py's output. The read files: each sound file of a mod (its head) and
+  the picture of each new car with a gun of `reloadTime` above 0 and of its guns (their first 4 KB, `VID_HEAD_READ`: the
+  HEAD is the first chunk of every picture of the game), the game's own under the game folder when a mod's type uses
+  one - each picture once a merge (`State.frame_speeds`). The stand-in set of 126 types (9 mods, no sounds): 28 more
+  files opened, about 5 ms of a merge of about 150 ms (the lowest of 48 runs each, a busy machine).
+- *What a new type counts as* (`countsAs`, 578; `car_roles.cpp` `car_base`, `mods.cpp` `write_bases`, `mods_merge.h`
+  `counts_as_of`). The game's scripts know the trains, guns and buildings by their numbers - the lists of who has won
+  or lost, the points, the hit points by difficulty (`constants.lgc`), the enemy's plans. A new type is in none of
+  them. `countsAs` (kept beside the record) is the game's type it counts as there: a JSON thing's `"base": "game:N"`
+  gives N by itself, a base of the mod's own or of a mod it depends on passes its own on, a table row writes it (only
+  a number below 1300 counts). `GetVid(nvid, VID_BASE)` (131; `#define`d with `MOD_BASES` in `mods\.merged\bases.lgc`, so only when a mod in
+  use adds a type or a role - a level without one keeps its defines' count) gives: a game's type itself; a car with a role its role
+  (the role decides, not the base); a new type its `countsAs`, but never 45 / 85 without the role (the engine does not
+  take such a car for one, so the scripts must not); else 0, a type made from nothing; -1 for a number from 1300 up that
+  no type has (a script walks the new types by it). The new types are written to
+  `mods\.merged\bases.tsv` (nvid, countsAs; every new type, only when there are any), so two games whose mods count
+  otherwise are refused. The report's values do not count it.
+  The lists take them (`armies.lgc` `ModLists`, run by InitDefault): constants.lgc's ARMY0 / ARMY1, SCORE (with its
+  weight) and DIFF lists have room for 96 under `#ifdef MOD_BASES`, and each new type goes after the game's types it
+  counts as; a car counting as nothing goes into both sides' lists (UnitStands counts every car). The room is 95
+  entries (the 96th stays 0): the game's own take 16 (ARMY0), 19 (ARMY1), 32 (SCORE), 28 (DIFF), so 79, 76, 63 and
+  67 new types fit, the first by their numbers. ModLists stops at the end - nothing is written past it - and logs
+  "NO ROOM in:" for a type left out; `logs\mods.txt` names them too ("N new type(s) left out of the game's list of
+  ...", `mod_lists.h`, whose lists `tools/test_mod_lists.py` checks against every constants.lgc patch). `MOD_BASES` is
+  defined only when a mod in use has new types: `maps\script\mod_bases.lgc` (a comment, included by constants.lgc) is
+  opened as `mods\.merged\bases.lgc` then (`mod_bases_file`, options.cpp's CreateFileA, as `mods.lgc` for the mods'
+  scripts), so every other level compiles to the bytecode it had but for ArmyVidBase (outside `#ifdef`: +54 bytes, one
+  symbol). Not summed in `GetVid(N, VID_COUNTn)`: scripts compare
+  a count with the units they then find by that number - the towers (117, the editor's lines), wholes.lgc's fountains,
+  IsNoDepo (102), the enemy's factory and repair point (102 / 104, trainstact.lgc), the planes (40 / 262 / 263,
+  fly.lgc), the mines and their repair cars (86 / 85), the robots (84 / 70), the fort's guns (162 / 165,
+  ai_functions.lgc), the money of 165 (gametact.lgc) - and a mod's type would be counted and never found.
+  The enemy's plans ask `GetVid(GetUnitVid(car), VID_BASE)` where they asked the car's number, under `#ifdef
+  MOD_BASES`: TrainHasUnitVid and TrainHasWoundedRepair (ai_functions.lgc), CountNVidInTrain and the train's handle
+  moved to its locomotive (trainstactfunctions.lgc, also in the en / pl packs' own copies: `test_mod_lists.py`), the
+  repair car's mines (trainstact.lgc), the FIRES AT A POINT order's car (OrderSalvo, editor_mission.cpp). So a mod's
+  locomotive made from 5 / 10 is a locomotive to the computer's trains and a car with a role does its car's work.
+  "Has the player a train" asks `ArmyVidBase(nvid, army)` (armies.lgc): ArmyVid's count and, under `MOD_BASES`, the
+  counts of the new types whose base is nvid (ModLists keeps them, every new type with a base: room for 748, not the
+  lists' 95; a type made from another mod's type has
+  that type's `countsAs` already, the whole chain down to the game's type, so one look is enough). The editor's
+  arrivals ask it (`ArrivalTrains`: THE PLAYER HAS NO TRAIN, fewer / more trains than n, the enemy's trains; NO
+  LOCOMOTIVE AND A FACTORY OF ITS OWN), and the template's and the sandbox's reinforcement line. ArmyVid itself stays the
+  type's own count: the lists' walkers (NoArmyUnits, PlayerUnits, PvpUnits) call it for every entry, the new types
+  among them, and would count a mod's locomotive twice. Left as they were: DESTROY ALL OF a type and the car to bring
+  (the author named that type), CAPTURE BUILDINGS and the factory questions (a mod's building - with the fort's
+  sockets, later). The game's own missions (l01-l20) and authors' maps keep their own line
+  `GetVid(5,VID_COUNT0)+GetVid(10,VID_COUNT0)==0` - a mod's locomotive is not a train there (MODDING.md says the
+  line to write instead).
+- *Mines need shells.* A mine is one of the repair car's own shells (`Engine_Action`), so a mod's car whose weapon has
+  none mends the train and lays nothing; it takes no mine either (the explosion of a full car).
+- *Checked in the game* (2026-12-22, a neutral test mod on one map, recorded): the game's own 45 and 85, a mod's copies of
+  them with the role, the copies without it, platform cars with the role. With the role the guns of the train fill a
+  shot a second and the damaged cars are mended, a mine is laid by the mouse (the car's shell 1 to 0) and an enemy's
+  mine taken away (0 to 1, the cursor is the repair car's), a click on an enemy's factory from the ammunition car gives
+  the attack cursor; without it nothing is filled or mended and the train blows up on the mine. A platform car mends and
+  fills and lays no mines. Not tried: a network match with such cars.
+
+**More guns on a car** (`nextGun` and what goes with it; `car_guns.cpp`, `mods.cpp` `car_guns_of` / `write_car_guns`,
+`mods_merge.h` `gun_chain` / `car_gun_lines`, the same in `res_tool.py`). A car's gun is the object its type links
+(`linkNvid`). The links of an object are a chain that moves, shows, changes army and goes with it, but the engine aims
+only the first of them (`Engine_UpdateAttack`) and keeps only the first at its place when the car turns
+(`Object_SetDirection`). `nextGun` on a car names one more gun, on that gun the next, up to eight; each says where it
+sits (`gunRight`, `gunAhead`, `gunUp`, px from the car's own place, the same axes as `linkOffsetX`, `linkOffsetY`,
+`linkOffsetZ`: ahead is Y), the way it faces at rest (`gunFacing`, degrees clockwise from the car's front) and how far it
+turns to either side of that (`gunArc`).
+- *Made* right after `Object_CreateLinked` (linked_phase.cpp's hook), at the end of the car's chain: a car placed, built,
+  or loaded from a save (a save holds no parts, so aim and reloading start anew, as for the car's own gun).
+- *Aimed* after the car's own step (`Engine_Action` 0x82): a target out of its range or its arc is dropped, a new one
+  looked for with the engine's `Object_FindTarget`, the shot is the engine's `Object_UpdateAttack`. It fires on its own only
+  when the car's gun would (`beh_aggressive` of the car; on a car that links no gun, of the extra gun's own weapon), and at the target the train is ordered to attack first when it
+  can. The arc is asked in `may_target` (factions.cpp), so a gun picks the best target of its own side. No `rand()`:
+  a gun without a target looks for one in its own quarter of every half second.
+- *Its shells* come from the car's store, as the engine has it for any part of the chain. `shotsPerShell` makes one shell
+  of the store that many of its shots.
+- *Damage* goes to the car's own gun while it stands, then to the car: an extra gun is not hit and needs no hit points.
+  When the car's own gun is shot off the others stay (`car_guns_dying`: the engine would delete what is linked behind
+  it) and a gun made again by a repair goes in front of them. A car's death is passed on to them, and the glow of the
+  player's train and of the car under the cursor.
+- *Fires.* The fire of a damaged car or gun (VID 300, a Linker) is hung at the end of the chain, so behind the extra guns:
+  it is put back on what it burns on after each turn, and the car's own gun takes its fire along when it goes (the fire
+  reads its place from the gun).
+- *Only when a mod asks.* The four hooks go in as the game opens the merged `objects.res`. The fields are kept beside the
+  record; `mods\.merged\guns.tsv` holds them for a network match, as `roles.tsv` the roles.
+- *A car is no gun.* A list ends at a type of class B_Engine, so nothing of that type is made: it would be made with guns
+  of its own, and two cars that name each other would make one another until the game ends.
+- *Another type for the car* (`ACT_CHANGE_VID`): the engine takes only the old type's own link off, so the extra guns are
+  taken off before it and the new type's made with its link.
+- *The report* names a car's extra guns in order, a list that comes back to itself or names a car (it ends there) and a gun
+  no car's list leads to. `test_mods.py` case `car-guns`: both readers the same.
+
+**A train that rams holds its fire** (`ramHoldFire`: 1 on a car; `car_guns.cpp` `held`, asked by `may_target`). A train
+ordered to ram (`COM_ENGINE_CLASH`) fires on its way like any other. With guns that reach far it often destroys the car it
+was sent at before it gets there: the order loses its goal and the train stops short. With such a car in the train no gun
+of it picks a car of the train to be rammed until the two stand against each other, and one it was firing at already is
+taken from it (the engine asks nobody about a target a gun has). Other enemies are fired at as
+always, and a train without such a car does what the original's does.
+
+**Guns that share out their targets** (`spreadFire`: 1 on a gun, the car's own or an extra one; `car_guns.cpp`
+`Object_FindTarget_spread`). `Object_FindTarget` takes the nearest of the best targets, and a gun keeps what it has until
+that is gone or out of reach, so guns side by side often have the same one. A gun with the field asks twice: first
+without what the other guns of its train are shooting at (`may_target` leaves those out), then, when that gives nothing
+in its reach, as always - so it helps rather than waits. A target counts as another gun's while it stands and is in that
+gun's reach, whether that gun has the field or not. An ordered target never comes from `Object_FindTarget`, so on an
+order all the train's guns fire at it. The one hook goes in only when a mod asks; the value is in `guns.tsv`. The game's
+own `P_RandomTarget` (a weapon's flag 0x8: while it goes through the candidates, each better one is taken at once with one
+chance in three) spreads less and picks farther targets.
+
+**Guns that take only fliers and high things** (`minTargetHeight`: px, on a type that fires; `car_guns.cpp`
+`car_guns_high_enough`, asked by `may_target` and by `Object_CanAttack`). A weapon's `kind` is tested against the target's
+spriteType alone, and a fort's gun (115, 117, 110) is `U_Unit` as a train, a robot and Charybdis's guns are. For a candidate
+of a shooter whose type has the field: a flier (`U_Avia`) passes; a train's car or what rides on one (`carrier_car`'s
+walk up the uplinks, any army) does not; anything else passes when its z minus the GRID's ground under its x, y (the cell
+`GetGroundZ` 0x420ec0 reads, kept inside the grid) is at least the value. It only narrows `kind`. The same for the car's
+own gun, a gun of `nextGun` and a type that fires standing alone: the value is kept by type number (`CarGun.min_height`,
+`guns.tsv` column `height`, which a network match compares), and one flag (`g_height_any`) is the only test while no
+mod asks. The GRID is the map's heights with the buildings' pictures written into it (`SpriteVid_MarkGroundHeight`), so a
+gun on a fort on a slope reads less, and over water it is the bed: the water is not taken as ground (it would part
+Charybdis's own guns, and costs a walk over every water tile per candidate). Measured in play (the rig, 2026-12-22,
+missions 4, 6, 13, 15, 18 and the try-out map; z - ground): fort or gate gun 115 85-99, citadel 117 112-114, 110 on a mine
+or fort 89-94 and 69-70 on the try-out map's ridge fort (its GRID 105 under the gun, the fort at 81), the pirates' tower
+gun 140 (uplink 148) 67-76, Charybdis 258 76-79 / 260 60 / eye 256 71 over l06's bed (its swamp tiles at 17), trains 3-7 on
+the ground and 35-76 over water and bridges, robots 0, the golem 3, buildings -16 to 0, a detonator 27, fliers 91-175 in
+the air and the zeppelin on its cart 16. No value separates the pirates' tower and Charybdis from the ridge fort.
+An order: the player's attack (ACT 0x20, `Engine_SetTrainCommand`) and `Engine_UpdateAttack`'s ordered branch ask
+`Object_CanAttack` (kind only), not `may_target`, and the cursor asks neither, so a target of the wrong kind gets the
+attack cursor, the train takes the order, and its guns do not fire at it. With the field `Object_CanAttack` is hooked
+(only when a type has the field; the first 7 bytes checked) and says no for the gun whose kind lets the target through
+when the height does not: an order at a ground thing is refused as one of another kind is. An extra gun's ordered target
+asks the same (`ordered_here`).
+
+In the test rig (2026-12-22), a private mod's engine with a cab gun and a turret on each side: each turret aims and fires at
+its own side only, stops and turns home when its target is gone, and keeps its place on curves. The cab gun shot off, the
+turrets stay and go on; made again by a repair, it stands in front of them. The engine destroyed takes them along. A fire on
+the cab gun or on the engine keeps its place on a curve, and the gun's goes with the gun. An enemy's engine has them in its
+army's colour. With `ramHoldFire` the train sent at a tank wagon and at an enemy's train of five cars fired at neither before
+it reached them, then rammed and fired. Missions 1 and 8 without a mod: no frame differs from main's build at a fixed step
+(4109 and 4033 frames), nor with the mod in use and none of its cars on the map. Not tried: a network match, more than three guns on a car.
+
+**Lamps at night** (`nightLight`; `mod_looks.cpp`). The map's light darkens the ground and every picture without its own
+colours before anything else is drawn (Graphics +0xba0: a channel times (256 - darken) / 256), and a light multiplies what is
+on the screen by 1 + itself, two at most (`P_DblLight` doubles the light before it is cut off at 1, so it is two in the middle too). The template's night leaves an eighth of the red, so a
+light over dark ground hardly shows. A colour box with `nightLight` is drawn by the engine's own `ColorVid_Draw` as many times
+as it takes (six at most) for its middle to reach `1 + (256 / (256 - darken) - 1) * colour` in each channel: white is the day
+again. A `P_DblLight` light's
+passes are counted as three times each, as before 585, though the light is cut off at 1 before the doubling counts in its
+middle: there it stays short of the day (left so: the lamps made on it, the example `night-lights` among them, keep their look). With 1 that is all, drawn exactly as before 585: nothing until the street lamps
+are lit (the scripts' limit, below), then the whole of it, the levels rounded to the nearest. With 2 the engine's ordinary pass is drawn first, as without the field, and each
+channel then gets the rest up to the more of the two - the ordinary light (`1 + colour * (256 - darken) / 256`, two with
+`P_DblLight`) or what the night took: by day the ordinary light alone, by night the night's, with no step at dusk; its levels
+are rounded down, so together the passes never give more than the night took. A rainy day (`RAIN_GAMMA1`, not 0 on the
+shipped maps) is a little dark, so a 2 gives a little back there. Lights over each other multiply: the engine's layer has no
+MIN / MAX blend (the D3D11 layer could have, the dgVoodoo / DX7 path has none). The glow of the chosen train and of the car
+under the cursor (`Object_SetGamma`) passes a lamp by: it would turn the light green and several times stronger. The hook
+goes in whenever a mod has a lamp (`car_guns_lamps`, 614), not only with extra guns or held fire as before. A picture
+with `nightLight` 1 - a sprite (`SpriteVid_Draw`) or a texture picture (`GroundVid_Draw`, the star 583) - is left out while the
+street lamps are out (the scripts' limit, `ChangeFonarState`: the squares of the three halved channels added, 10000; lit or
+not, as the game's 157 / 158), and its shadow with it (`shadow_visible`, view_culling.cpp); with 2 it is always drawn. Another
+value: `logs\mods.txt` names it, and the type is drawn as without the field. In the drawing alone: the simulation has the
+thing by day too.
+**A damaged look** (`damagedPicture`; `mod_looks.cpp`). `SpriteVid_Draw` gets the other type's VID while the thing has half its
+life or less, the engine's own limit for `WOUND` and the fire (`Object_SetHp` 0x44a840). Drawn alone: size, hits, shadow and
+`nvid` stay the thing's own. A picture of another class or frame count is not used. The look is kept only for a number above 0, and the
+hook tests it so (619): a number below 0 passed `< VID count` and read the world's count itself (+0x290) as a picture. The
+merge refuses a number below 0 or above 2147483647 in every reference cell (`reference_number_ok`, `weaponIndex`,
+`linkNvid`, `nextGun`, `damagedPicture`, `sfx`) but `childNvid`, where the game's own animations have numbers below 0 (a
+child made at a spread, `Object_SpawnChildren` 0x44a1a0); a negative `weaponIndex` passed the engine's own signed
+`< weaponCount` (`ReloadVid` 0x421630) and pointed the type's weapon before the table.
+They sit in three draw slots of the engine's tables (the colour box's, the sprite's after mirrored.cpp's, the texture
+picture's), taken as the game opens the merged `objects.res` and only when a mod asks. Neither goes into a file for a network match: they change no state. `freeShots` does (`guns.tsv`, column `free`).
+In the test rig (2026-12-22), a private mod's train: by night the lamps' glasses and lights show, in the evening and by day
+nothing of them; every car and turret takes its damaged picture at half life and burns; the chosen train's light keeps its colour; rifles on a car without a gun fire at
+both sides, its store empty. Missions 1 and 8 without a mod: the same as the build before at every tick (4162 and 4124). A map
+with the mod played twice: the same at every tick (3908). Not tried: a network match, the frame rate with many lamps in sight.
+
+**When a unit's bars are drawn** (`bars`, 676; `unit_bars.h` `unit_bars_drawn`, `unit_info.cpp`, `mod_looks.cpp`
+`mod_look_bars`). Unit_Draw asks `unit_info_drawn` only while the engine would draw the info (the key I, or the unit under
+the local player's cursor; armies.md "What a player sees"). The field is a set of `mod_fields.py` (`BARS`: always 1, cursor
+2, never 4; the merge takes one of them or 0, `always|never` or 3 leave the mod out). always: drawn, also for a type the
+game's rule gives none (the NO_BAR VIDs, class 25, class 20 by the key); cursor: only when it is the object under the
+cursor; never: not at all. The hidden rule stays above it (`army_sees_hidden`), so always never shows an enemy's mine.
+Without the field `unit_bars_drawn` runs the old tests in the old order and asks the cursor and the side where they asked
+them (`tools/test_army_roles.cpp` checks it against a copy of the old function for every class and the game's no-bar
+VIDs). The value rides in `ModLook` with the lamps' and the damaged looks' but needs no draw hook: `mod_looks_use` takes
+the draw slots only for those two. Nothing of the simulation reads it and no file of `mods\.merged\` holds it, so a
+network match neither compares nor needs it, as `nightLight`.
+
+**Damage by target** (`damageVs`, 587; `damage_vs.cpp`, `mods_merge.h` `damage_vs_bytes` / `damage_vs_text`, the same in
+`res_tool.py`; `factions.cpp`'s two hooks). An explosion (`Object_Action` 15) gives every object in its reach `ACT_DAMAGE`
+85 with the damage of the exploding object's type (its VID's +0x48, the record's `damage`; reduced with the distance
+when the type has `P_RadialDamage`): the call at 0x447e9c (with the radius) or 0x447eb0 (whole). Those two calls already
+go through `factions.cpp` (`note_hit`, the grudges); after it, `damage_vs_scaled(target, projectile, damage)` gives the
+damage to push in its place. So a shell, a rocket, a bomb and a thing whose own explosion hurts take it; ramming
+(`crashSpeed`), the script's `ACT_DAMAGE`, lava and water do not (not explosions); a mine not checked. The field is on the exploding type: `damageVs` a list of targets and multipliers - `class:<class>` (a name of
+the classes' list or a number), `game:<n>` or a number (a type), a name of the mod or `mod:name` (resolved as any cell
+that names an object) - each `x` a number 0 to 100 with three decimals at most (per mille 0 to 100000); 32 targets at
+most, none twice. A JSON object (`{"class:B_Unit": 1.5}`) is the same cell. Its bytes (OWN, beside the record) are pairs
+of int32: the target (a type's number; a class c as -1000 - c) and the per mille, in the order written; a copy made
+from the type keeps them (its target types then by number). Which entry counts for a target: its own type, else the
+game's type it counts as (`countsAs`, 578), else its class; with none the damage is as it came. A mod may give it to a
+game's type too (`changes: game:307`, or a table row of that number).
+The sum is whole numbers only, so a match's two machines count alike: `damage * per mille + left`, the whole
+thousands the hit's damage, the rest kept with the target (`g_rest`, by object) for its next hit - 1.5 on a damage
+of 1 does 1, 2, 1, 2; 0.25 on 10 does 2, 3, 2, 3. What is kept goes with the object (`script_refs.cpp`
+object_destruct) and with the level (`frame_limit.cpp`'s Level_Load), and determinism.cpp's step hash takes it with
+the object in the objects' own order (`object_hash`: added only when not 0, so a game without it hashes as before).
+`mods\.merged\damage.tsv` (`nvid`, the list as text) is written only when a type has it, so a network match with
+different multipliers is refused at the handshake ("mods"), as `bases.tsv`. Without any: no file, the table empty, the
+hook gives the damage back as it came - the game as before. A hit made 0 is the engine's hit of 0: `ACT_DAMAGE`
+(0x447430) gives `Object_SetHp` the same hit points (nothing for a thing alive) and returns before the hit's animation
+(7), the script's event and the sound - no path takes 0 as "no damage given" or as a kill; `note_hit` runs before the
+multiplier, so a grudge (an army that answers only whoever attacks it) is taken for such a hit too. v0.2.15-beta.4 leaves the field out with a warning
+("no field damageVs in an object type - left out", its tables "no column damageVs") and loads the rest.
+
 **A type's script events** (`events.tsv`, LocoFix only: `mods.cpp`). What the game does when one of its objects is
 born, fires, is hit or dies is partly in the scripts: a level binds the functions `F<nvid>_<ANI>` and
 `F<nvid>_DESTROY` of its script by the type's number (engine.md "Calls from the engine"), and no script knows a mod's
@@ -445,6 +706,16 @@ key (F1 ... ], `Player_SetPanel` picks the label by number). The price is the bu
 factory takes it from the money (`Player_CanAfford`, `Depo_AddToQueue`). The editor's factory panel offers the cars of
 the mods in use after the game's units (its two rows widen up to nine icons, so four of them fit), without a key.
 The test mod's car costs 40 (its gun's weapon is built in 40 s), the game's mortar car 30.
+
+A type may have a price apart from that time: `price` in `objects.tsv` or its JSON, 0 or more, on the car itself (not
+its gun), a mod's or one of the game's. It is kept beside the record like `syncWithParent` (`Object::own`); `mods.cpp`
+`mods_price` gives it and `factory_price.cpp` puts it in place of the build time in the nine calls of
+`Vid_GetBuildTimeSec` that ask for money - the check and the payment of `Depo_AddToQueue`, both sides of
+`Depo_ReplaceInQueue`, the refund of `Depo_RemoveFromQueue`, `Player_CanAfford`, the number under the icon - and
+`vid_price` in our own panels, the queue's refund of a destroyed factory and a match's check of a replacement. The calls
+that ask for time are the engine's, so how long it builds and the progress bar do not change. A value below 0 is told in
+the report and the build time stays the price. In a match both sides must have the same prices: they are written to
+`mods\.merged\prices.tsv` (only when a mod gives one), which is compared with the other merged files.
 
 A car without a gun that takes the game's weapon 3 - the platforms' weapon, as the game's plain platform VID 15 does -
 has a build time of 0: the game never builds such a car, and the engine, given one, built it at once and for nothing,
@@ -526,6 +797,21 @@ of the atlas's type (frame x 256 / nDir) and back, so the atlas types' `nDir` gr
 game, the frames it reaches), and up to 128 frames that comes back as the same frame: 74 icons for all the mods in
 use, after which a type keeps its weapon's icon. With mods off, or an atlas that cannot be read, nothing changes.
 
+Only a type the editor's palette offers takes one of the 74 (`g_palette`: not one `palette.tsv` or `"palette": false`
+leaves out with `-`, not a part written in place, not one with P_SkipMapEd and no row; the factories' lists are taken
+from the palette too, `mods_cars`). A type left out shows the frame of the first type of its own mod, in the mods'
+order, that takes one and leads to it by `linkNvid`, `nextGun`, `damagedPicture` or an animation's `childNvid`, at any
+depth: its weapon (its link's, when that has one) is set to that frame, a copy of it when the weapon is the game's or
+shows another frame - a car's extra gun, its damaged look, its wreck. Places and copies are two things: a copy is the
+weapon's bytes with only `iconFrame` changed, so a gun fires the same with or without one; a type with weapon 0 (a
+light, a star) gets none. A type nothing offered leads to (`lamp_lit` of the example night-lamps, which only its script
+makes) keeps the icon of the weapon it took from its base. `logs\LocoFix.log` says "... shows the icon of ..." for each.
+Until 579 every new type with a sprite took a place - each gun, damaged look and wreck of a car as well as the car;
+`tools\test_mod_icons.cpp` prints both lists. The damaged look is only a picture
+drawn (`mod_looks.cpp`): a damaged car is still its own type. Below half its life, though, the train's panel shows
+the icon of the car's own weapon instead of its gun's (seen on a copy of the game's mortar car: the bare platform,
+VID 25's weapon 3, frame 13), so a car that shows its gun's icon gets the same frame on its own weapon too (a copy).
+
 The game's own Vehicles all have an icon of the game's atlas (the Bogie, VID 15, its frame 13, the flat
 platform). Two share one there, as in the game: the Anti-air Gun (30) shows the icon of 27 (frame 19), and the
 Explosive Tank (56) the Passenger Car's (31) - in the palette 56 shows its own picture instead
@@ -548,7 +834,7 @@ VIDs that use one picture file share it. So:
   too (`mods_colour_followers`, from `mods.cpp` `plan_colours`), the player's side swap (editor-mission.md "The
   player's side") included; the map's light (night, rain) changes it as any picture. By default it follows the
   locomotive (VID 5: every unit of the scripts' lists wears its colours) when its class is one the game colours
-  (UNIT, AVIA, CANNON, ENGINE, BALLOON) or it is linked on a type of such a class (a car's gun, class OBJECT as the
+  (UNIT, AVIA, CANNON, ENGINE, BALLOON) or it is linked on a type of such a class (a car's gun - the ones `nextGun` adds too -, class OBJECT as the
   game's gun 26, which the scripts colour with its car), else nothing. Only a sprite with a palette (imageFlags 8, as the example's
   `to_vid.py` writes it) can take a colour; another picture keeps its own, said once in `LocoFix.log`;
 - `colours.tsv` chooses per type, by the mod's name of it:
@@ -572,16 +858,130 @@ A modder who wants a part of a car to keep its colours therefore makes it a type
 The icons follow the game's own: the state bar's and the factory panel's (VID 455, with the mods' icons in it)
 are tinted by the scripts per army (the bar's colours), the editor's palette atlas (VID 944) is drawn as it is.
 
+**A type's colour** (`colour`, 591; `mod_fields.py` kind g, `mods_merge.h` `colour_bytes` / `colour_lines`, the same in
+`res_tool.py`; `editor_vid_colour.cpp` `kind_colour_mods_apply`). One colour in every army, written as one of the
+editor's ready colours (`COLOURS`: dark stone, ash, sand, rust, moss - targets, worked out for each picture from its
+mean colour, editor_vid_colour.cpp READY) or as three levels -127..127 (the editor's OWN... rows). Kept beside the
+record (OWN), 4 bytes: the three levels as signed bytes, then the ready colour's number from 1 (0: the levels). The
+merge keeps it only on a type a mod adds, of a class no army colours (UNIT, AVIA, CANNON, ENGINE, BALLOON, or linked on
+one) unless `colours.tsv` says `own`; else the field is erased and a warning says why ("warning: <mod>: <type>: colour
+... - left out: ..."). A coloured type's picture is spelled apart in the merged objects.res (`picture_apart`, 640:
+eight parts `.` before the file's name, part i ending in `/` when bit i of the copy's number is set, else in `\`; the
+engine keeps a picture by its name's bytes - World_LoadVid 0x4219eb, a strcmp, no case or separator folded - so each
+is a copy of its own, 16 letters over the plain name; none is colours.tsv's `own`, one `.\`; until 640 `.\` copy + 2
+times; `picture_plain` drops every part `.` and undoes both), one spelling for each picture and colour, so the engine
+loads a copy that no other type shares and no script's colour reaches. A copy counts its file's size against
+`APART_MOST` (32 MB, all mods), by where its file is: every copy of a file of the game's (a game's type shows it or
+not), and of a mod's own picture (`State::own_pictures`, its file in the mod's folder, sized by `file_size` without
+reading it) every copy after its first (636; until then a mod's own picture, and a game's picture a table wrote with
+`/`, counted nothing). One picture takes `COLOURS_MOST` (256, what the eight parts spell) colours, all mods. Until 640
+it was 16: each spelling was two letters longer than the last, and past MAX_PATH the engine could not open it - in the
+rig (636) the 104th colour of `vid\151.vid` was "Couldn't open" in error.log, that type had no picture and could not
+be placed; the game did not end. Past either the colour is left out with a warning and the type keeps the picture's
+own colours; `mods.txt` says "coloured pictures: n MB of 32 (...; 256 colours of one picture at most)"
+(`mods_limits.h`). A table's cell naming the game's file (not one of the mod's folder) is spelled with `\` as a JSON
+file's is (636), so `vid/944palx3.vid` is the game's `vid\944palx3.vid` to the count, to the copies' key
+(`apart_copies`), to `picture_plain` (a base copied from it, 621's check) and to the shadows' reader; the engine opens
+either. A coloured type of the mod's own picture that `colours.tsv` gives a game VID's number follows that VID's army
+colours in play (mods.cpp `plan_colours`): a warning, the colour kept (636). The merged
+`mods\.merged\kind_colours.tsv` lists the kept colours (nvid, then the levels or the name); it is written at every
+start beside roles.tsv and the others, not by the making the key covers (mods_key.h, 593), and a match's handshake
+compares it with the merged files (a side with other levels: "different mods\.merged\kind_colours.tsv"). The picture's
+spelling is in objects.res, which the handshake compares too. Applied once a game, by `kind_colour_mods_apply()` in
+level_types.cpp `release_level` before it takes the types' picture: the colour becomes the type's own (SetGamma, the
+map's light on it as for any VID), a map's KIND'S COLOUR line or its script's VID_GAMMA runs later and wins on that
+map, and level_types puts it back after each level. The editor's row offers MOD'S as its first choice for such a type
+(no line in the map), and OWN... starts from the mod's levels; `wears_army_colours` does not take the mod's colour for
+an army's. A base copied from a coloured type (`"base": "a:statue"`) reads the picture plainly (`picture_plain`) - a
+file cell may hold no `.` part (621) - and gets a spelling of its own when it has a colour. The palette's cell (not a
+car's, which is its state bar icon) is made in the type's colour (641, `mod_icons.h` `colour_own`): the engine's shift
+- the levels as the script's value, Gamma_FromScriptInt, c x (256 - darken) / 256 + brighten - on the first picture's
+pixels before the cell is made, each linked part by its own colour; a ready colour by the picture's average of every
+(frames / 16)-th frame - all of up to 31, else 16 to 24 (editor_vid_colour.cpp `ready_value`). Integers only, from the
+file's bytes (its PAL, not the screen's 16-bit format): the atlases are among the files a match compares
+(mp_files.cpp), so every machine makes them alike; the editor averages the loaded picture, so a ready colour's cell
+may be a step or two off the play's. The colour is in the key of the made pictures (`made_of_hash`: every own value),
+so a changed colour makes the atlases again. A kind a map colours (its KIND'S COLOUR line or script) keeps the
+picture's own colours in the palette: the atlas is made once, at the start.
+
 **The cheat keys.** With the launcher's Cheats on, the developers' build mode (Shift+B, then a letter: a vehicle at
-the pointer) makes the mods' vehicles too. They have a box of their own to the right of the game's list (which stays
-as it is), in its style: a line each - its digit, its number, its name - in the order of the mods and of their
-palette.tsv, 26 to a page, as many pages as there are vehicles. A click on a line makes that vehicle where the
-pointer was when Shift+B was pressed; the digits 1-9 make the page's first nine at the pointer, as the letters do;
-Page Up and Page Down, or a click on the left or right half of the box's last line (`< PgUp  1/3  PgDn >`, there
-when there is more than one page), turn the pages. Esc, a letter or a vehicle made closes both boxes. A mod puts a
-vehicle there by giving it a vehicles' group in its palette.tsv. The box's pages are `maps\shiftb_mods<page>.txt`,
-which LocoFix writes as the game opens them (`mods\.merged\shiftb_mods<page>.txt`; the title from the chosen
-language's `build_mode_mods`, in the list font's letters: the names without diacritics, as the game's list has them,
+the pointer) makes the mods' things of the kinds its list has too. They have a box of their own to the right of the
+game's list (which stays as it is), in its style: a line each - its digit, its number, its name - 24 to a page (26
+before 576), as many pages as there are things: first the mods' vehicles (the types their palette.tsv puts into a vehicles' group), then
+their mines (a type that takes 086 Mine's script events, events.tsv, in whatever group), then the rest of their
+GroupUnits (robots, creatures, fliers), each in the order of the mods and of their palette.tsv (`mods_build_things`).
+A click on a line (before 576: made that thing where the pointer was when Shift+B was pressed; the digits 1-9 the
+page's first nine at the pointer, as the letters do - since 576 both start placing, below); Page Up and Page Down, or a click on the left or right half of the box's
+last line (`< PgUp  1/3  PgDn >`, there when there is more than one page), turn the pages. Esc, a letter or a thing
+made closes both boxes. Each is made as the game's list makes its kind (`mods_build_kind`, the letters' lines of
+dokeys.lgc): a mine the player's, as `t` makes 086 (the script sets army 0; before 574 it took the type's own army,
+the enemy's for a copy of 086); a flier (spriteType U_Avia) 140 px up, as `y` makes 040 Zeppelin; a thing of the
+ground (U_Terrain) on the ground, as `z` makes 545 Pumpkin; the rest 10 px up at the pointer, as the vehicles and the
+robots, in the type's own army. The script asks that as `ModVehicle(-n)` (0, 1 mine, 2 flier, 3 on the ground): every
+number a script function could take is in use (`tools\test_script_externs.py`).
+
+**The developer tool (576).** The box grew into the tool the maintainer asked for (22.12, "in the style of those
+popups", not the editor's): the same box and font, a **group line** under the title - `< VEHICLES   2/6 >`, a click on
+its left half a group back, on its right half on - then the side line, then the group's lines, 24 to a page in every
+screen size. The groups: FUNCTIONS; VEHICLES (the editor's GroupTrain...); UNITS AND CREATURES (GroupUnits, the mods'
+mines too); FLAGS AND CRATES (GroupFlags); EFFECTS (GroupEffects); WRECKS (GroupWrecks) - in each the game's own kinds
+from the game's `editor\palette.tsv` (each type once, the editor's order; not 099, the invisible railway killer, or
+the regions 751 / 752, which only the editor's tools use), named as the editor's palette names them (`object_name`:
+strings.ini's `[Units]` in the chosen language, else the palette row's key through the language pack - the effects',
+the creatures' -, else the palette's English), then the mods' (as above for the first two groups; their palette.tsv's group for the
+others), `(MOD)` after a mod's name. The land, city and industry groups stay out (forts, bridges and rails need the
+editor's rules). **Placing:** a click on a thing's line, or its digit, closes the boxes and shows a placing box in
+their place - `PLACING: <name>`, the side, `CLICK - PLACE, RIGHT OR ESC - END` - and every left click on the map
+then makes one at the pointer, in the side chosen, made as above (`BuildMake`: a mine 10 px up and the player's, a
+flier 140 px up, a unit 10 px up, the rest - its `VID_SPRITETYPE` neither U_UNIT nor U_AVIA - on the ground); a right
+click or Esc ends it, Shift+B ends it and opens the box again. The clicks of placing are the build mode's own as the
+boxes' are (`BuildTook`, below): the selected train keeps its selection and is not sent. **FUNCTIONS:** eight lines
+that do what a cheat key does, the key shown after each - money (Shift+M), repair the selected (h), an explosion (x),
+win the level (Shift+W, a won level as the key's), damage the enemies (Shift+K), the selected to the other side
+(Shift+A), the big train (Shift+3, #), the AI debug text (Shift+D); a click or the digit does it and closes the box,
+the explosion and the big train at the point Shift+B was pressed at. The keys and the lines call the same script
+functions (`Cheat*` in dokeys.lgc) - but the explosion: the key x is the game's own `Explode()` at the pointer, the
+line `CheatExplodeAt` at the Shift+B point. The group and page are held with the side for the level (`BuildGroup`,
+`BuildModPage`; the first Shift+B opens on VEHICLES). The script asks LocoFix for a group's things through the same
+function: `ModVehicle(g*10000+k)` the k-th thing of group g, `ModVehicle(g*10000)` how many, `ModVehicle(-(g*10000+k))`
+1 for a mine. The pages are `maps\shiftb_mods<page>s<side>g<group>.txt`, the placing box
+`maps\shiftb_place<k>g<group>s<side>.txt`, written by LocoFix as the game opens them (`build_mode_page`,
+`build_mode_place`); the texts `build_mode_title`, `build_mode_g_*`, `build_mode_f_*`, `build_mode_placing`,
+`build_mode_place_keys`, `build_mode_of_mod` of the six packs. None of it in a network match: `DoKeys` returns under
+`PVP`, and each of the tool's entry points (`BuildOpen`, `BuildPick`, `BuildMake`, `BuildFunction`, `BuildModClick`,
+`BuildPlacing`) returns at once there too, whoever calls it.
+
+**The side (575).** The mods' box's second line, under its title, is `0 SIDE: AS LISTED`: key `0` or a click on the
+line turns it AS LISTED -> OURS -> ENEMY -> NEUTRAL -> PIRATES -> AS LISTED, and whatever the build mode makes after -
+a letter of the game's list, a digit or a click in the mods' box - is put in that army (0 the player, 1 the computer's
+enemy, 2 the neutrals, 3 the pirates; armies.md) with `act_setarmy`; AS LISTED leaves it as the letter makes it (a
+vehicle or a robot the type's own army, `t` the player's mine). `T` (Enemy Mine) stays the enemy's whatever the line
+says. The side is the script's variable `BuildSide` (dokeys.lgc): it holds while the level is played, through every
+Shift+B, and a new level, a restart or a new start of the game begin at AS LISTED, as the script does. It is passed to
+LocoFix in the page's name (`maps\shiftb_mods<page>s<side>.txt`; the side line's words from the language's
+`build_mode_side*`), so the box is there with no mods' things too (until 576 its title then said MODS: NONE; since
+576 the game's own kinds are in it). A thing put among the pirates on a map where the pirates are the player's friends (the factions,
+`FACTIONS_PEACEFUL`) is not shot at, as the map says. In a network match the build mode
+is not there at all (`DoKeys` returns under `PVP`).
+
+**The line under the pointer** of the box is drawn lighter, as a menu's item is: its rows and its group, side page lines (`mods.cpp` `mods_build_hover` finds the line from the script's `BuildMode` / `BuildGroup` /
+`BuildModPage` and the pointer's place; `zoom_view.cpp` `draw_box_hover` brightens it with the game's
+`Graphics_BrightenRect`, also at interface x2). The game's own list beside it is not lit. The pages and placing LocoFix writes in `mods\.merged` (`shiftb_mods*`, `shiftb_place*`) are not among the merged files a compares (`mp_files.cpp` `mp_mods_group`): one player has them only after a single game's Shift+B.
+
+**Its clicks are its own.** A frame runs the level script (`World_CallScript`, where `DoKeys` reads the click and
+the key) before the players' input (`Player_HandleInput`, `GameWorld_Run`), and until 574 / 575 the input took the
+same click again: a click on a line of the boxes, or on the map while they were up, also selected, deselected or gave
+the selected train an order, a right click sent the train (both seen on the laptop, 2026-12-22), and a digit also
+chose a bar slot (`Player_HandleHotkey` reads 1-9 so - from the code, not seen).
+`dokeys.lgc` sets `BuildTook` in every frame the build mode had when it began or has (the click that closes it too);
+LocoFix's wrapper of the Player's `HandleInput` (`mods.cpp` `HandleInput_build`) then clears the left and right click
+with the game's own `Mouse_ClearLeftButton` / `Mouse_ClearRightButton` - as `Menu_Update` does after a menu item took
+a click - and the frame's key, and sets `BuildTook` back to 0, so a level that stops calling
+`DoKeys` leaves no input held. The game selects by `INPUT_FIRST` (`Mouse.buttons` 0x4000), which stays set while the
+button is held, so the clearing goes on (the release bits 0x08 / 0x10 too) until neither button is held - else the
+click that closes the boxes would select what lies under the box in the frames after it. `BuildTook` is searched for by name once per loaded script (`determinism.cpp` `det_script_int_at`: the symbols' table and count say when to search again), not in every frame; each frame the symbol at the kept index is checked by its type and name, and searched for again when it is another, since a new script's table can come back at the same address with as many symbols (`LocoFix.log`: "script: BuildTook searched ..."); a script without it is passed through untouched. The state bar, the camera and the menu go on as ever; not in a network match. The box's pages are `maps\shiftb_mods<page>s<side>g<group>.txt`,
+which LocoFix writes as the game opens them (`mods\.merged\...`; the texts from the chosen language's `build_mode_*`,
+in the list font's letters: the names without diacritics, as the game's list has them,
 Cyrillic in Russian). The script (`game/maps/script/dokeys.lgc.patch`) asks LocoFix for the vehicles' numbers, as
 numbers differ between computers - `ModVehicle(n)` (220) the n-th, `ModVehicles()` (221) how many - and for the
 pointer on the screen, `MouseScreenX()` and `MouseScreenY()` (222, 223: the engine's `Mouse` + 0x10 and + 0x14,
@@ -592,7 +992,15 @@ which still fit right of the middle on an 800 pixels wide screen); a longer name
 its width in pixels, `ModBoxWidth()` (227), for the clicks.
 
 **Several mods together.** The mods are applied in the order of their folders' names, each after the mods
-its `requires=` names. New objects, weapons and sounds never collide. Changes can: when a mod sets a value
+its `requires=` names. New objects, weapons and sounds never collide: two mods' new things of the same name are both
+in the game, each named by its mod (`a:car`, `b:car`; a mod's own script's `GetModVid("car")` is its own). Only a
+map's script's `GetModVid("car")` without the mod's name finds neither (0, below), so the later mod gets a warning
+for each earlier one, naming both and the names ("warning: b: car (an object type), boom (a sound) - the mod a has
+the same names: both mods' things are in the game, each named by its mod (a:car and b:car); a map's script's
+GetModVid("car") without the mod's name finds neither (0) - write GetModVid("a:car") or GetModVid("b:car")"), and the
+launcher's Mods line counts them after the mods' names, in its own colour, not in the red note of the mods not
+loaded - nothing is wrong or doubled ("pairs of mods with a shared type name: 1", one for each warning; left out
+of the line first when the line is short). Changes can: when a mod sets a value
 another mod set to something else - a field of one of the game's objects, or of another mod's - and that
 mod is not in its `requires=`, that is a conflict: the later mod is left out whole - not half applied -, and
 so is every mod that requires it. The same happens to a mod with a mistake in it (a column that does not
@@ -645,6 +1053,48 @@ mean moving the table out of World: some 190 places in the exe read `World.vids`
 `Objects_Load` 12, `Unit_Draw` 10, the script's calls, the factories' queues ...), each would have to be
 patched to the new table, and the 0x7ff checks raised - possible in LocoFix, a larger job of its own.
 
+**The plain numbering** (606; `mods_merge.h` `plain_numbering`, `mods.cpp` `mods_numbering_plain`, `mp_files.h`
+`numbering_case`). Since a name keeps its number, two games with the same mods can number them differently: one that
+had other mods first, or these mods in another order, or a mod since switched off whose names took the lower numbers.
+Their merged `objects.res` then differ and a network match refuses them, though their mods are the same. At every merge
+the game checks whether the mods in use carry the numbers a fresh merge of the same mods gives them - each applied
+mod in turn, its new names in the order they are met, from 1300 on, the game's own numbers skipped - and LocoFix.log
+says "the numbering of the mods in use is the plain one" or "is not the plain one - <the first name off>, fresh
+<its number there>". A switched-off mod's old numbers count only where they push a mod in use off its plain number. A
+match whose mod lists agree but whose merged files differ then says on the MULTIPLAYER page, on the game whose
+numbering is not the plain one: close the game, delete `numbers.tsv` in `mods\.merged`, join again, and that bare
+numbers in its maps' scripts then mean other objects (the editor's question of 605 puts them right); on the game whose
+numbering is plain, with the other side's merged `objects.res` different: merged differently, and if the other player's
+page says to delete `numbers.tsv` that is the cause, beside the earlier what-to-do - a hint, not a promise: an icon
+atlas one side could not read (`plan_icons`) changes `objects.res` too, and a difference in the game's own
+`objects.res` is said first by its own group's words;
+otherwise the words stay "merged their mods differently". Each game decides from its own numbering and the list of
+files the other side sends already; nothing new is sent, and a game of another version is refused for that before any
+file is compared. A renumbered copy of a map's script that the numbering no longer needs is removed when the script
+is opened; since 633 the copies lie in `mods\.merged\.renumbered\`, which no match compares at all. The page's words
+name the file as "numbers.tsv in mods\.merged": in a pack's text a backslash and n is a new line.
+
+**The limits all mods share, and where each is said** (change 599; measured in the test rig with generated mods
+on 2026-12-22: twelve mods of 25 types each, then a set past each limit). M = `logs\mods.txt`, F = `LocoFix.log`,
+L = the launcher's window of the mods, S = on the screen. Modders' version: MODDING.md "Limits all mods share".
+
+| Limit | Value | Shared | When full | Said |
+|---|---|---|---|---|
+| object numbers | 748 (`mods_merge.h` POOL_FIRST..POOL_LAST) | all mods, and kept for ever (`numbers.tsv` never frees a number) | the mod with a new name is not loaded | M + F "object numbers: n of 748 taken, m of them held by mods not in use" at every start with mods (`mods_limits::numbers_line`); L above the rows past nine tenths (`nearly_full`); the refusal "no free object number for ..." as before |
+| icon places | 74 (`mod_icons.h` MOST_FRAMES 128 - the game's 54) | all mods, in the apply order; only the palette's types (579) | the type keeps its weapon's icon (state bar, factories); the palette gives it a cell of its own | M + F "icon places: n of 74 taken - a, b and n more keep their weapon's icon" (`plan_icons`' `over`, 20 named at most); M under each mod "icons: k of its n offered types"; L on the mod's row (warning tone); M "palette icon n: x (no icon place left)" or "(linked on m:y, ...)" |
+| guns of one car | 8 (`car_guns.cpp`, `gun_chain`) | per car | the 9th and later get no place | M the car's guns line "; the list ends at eight - x is left out" (`guns_past_eight`, res_tool.py the same) |
+| files of one sound | 8 (SOUND_FILES) | per sound | the mod is refused | M + F "Wave has at most 8 files, not 9" |
+| ground textures | 64 pictures / 4 M px all mods, 16 / 1 M px one mod, 32 / 4 M px `mods\textures` (`editor_ground.cpp`) | as named | the picture is left out | F + M "left out: ...", S the Paint row's LEFT OUT |
+| joined script code | 1,048,576 bytes, the map's script and the mods' together (`script_buffer.cpp`) | the map and all mods | the mod's script that does not fit is left out on that map | M "X's script is left out on this map - with it the map's script does not compile: ... 1048576 bytes of code at most" |
+| script work in one step | 1,000,000 jumps back and calls (`mods_scripts_guard.cpp` LIMIT) | all the mods' scripts together per step | the mod running at the passing is stopped on the level | M + F, the line says the count is of all of them together (599) |
+| match: scripts compared | 400 a level (`mp_files.cpp` MAX_SCRIPTS) | the level's includes | the rest not compared (unchanged) | F once a map + the MULTIPLAYER page + a system line in the match's chat (`LanScriptsCut`, 599); the mods' joined scripts have their own hash |
+| match: files of one mod hashed | 4000 (`mp_files.cpp`) | per mod | past it not hashed for the words (the merged hash still compares) | - |
+| zips | 100 MB, 200 MB unpacked, 64 MB a file, 4000 files, depth 8 (`mods_zips.h`) | per zip | the zip waits | M, L Zips |
+| editor factory list | 4 mods' cars beside the game's 14 (stage) | all mods | the rest not offered - silent | pages from 582 |
+| the game's strip of a train / factory | no cap: wraps and grows up the screen | all mods | - silent | from 582 |
+| mission script lists ARMY0/ARMY1/SCORE/DIFF | 95 entries each: room for 79/76/63/67 new types | all mods | the type is in no list: an enemy holding only such types counts as beaten | from 578: M "N new type(s) left out of the game's list of ...", the script log "NO ROOM in:" |
+| weapons, sounds, objects on a map | no cap found in the merge; the engine's own table sizes not determined | - | - | - |
+
 **Maps with mods' objects.** A map stores its objects' numbers (SPR: id, nvid, place ... 28 bytes each; a
 unit's build list in SPRD: shorts). So every map the game saves gets `<map>.mods` beside it - the editor's
 Save, Run the level's copy; the export and Rename take every file of the map's name along - with the numbers
@@ -660,7 +1110,9 @@ mod's name of it in a comment right after: `1300/*gear-car:platform*/` (`vid_ref
 such a number back by the name, `to_int`). When the game opens a script (any `.lgc`: the map's and what it
 includes - the same file hook), every number followed by such a comment is put right (`script_copy`, `mods.cpp`):
 the number that name has now, `-1` when its mod is not in use (the car to bring then rests: `DELIVERY_NVID>0`). A
-script that changes so opens as a copy, `mods\.merged\scripts\<its path>`; `logs\mods.txt` says how many numbers
+script that changes so opens as a copy, `mods\.merged\.renumbered\<its path>` (633: before, `mods\.merged\scripts\`,
+the joined scripts' folder a match compares whole, so a copy of any map once opened refused later matches; a start
+removes such leftovers there but `level.lgc`, `check.lgc` and the mods' folders); `logs\mods.txt` says how many numbers
 it named and which it put right ("maps\x\x.lgc: 1 mods' numbers by name, put right: gear-car:platform 1300 ->
 1304"). An author's own code may write a mod's type the same way. Still not put right: a plain number of a map
 saved before the names were written (when the map opens renumbered and its editor blocks hold one of the old
@@ -706,6 +1158,39 @@ game's missions and their includes, OpenLocoland's and players' maps): only the 
 number - 11 lines, every one a type; in other places of the same scripts the pool's numbers are coordinates (`SetPushLine(1966,
 1476, ...)`, `#define ATA_STAND0_X 1882`) and are not taken. A comparison `GetUnitVid(u) == 1307` is not taken either
 (the same reason: an `==` against a coordinate looks alike).
+
+**A plain number written by name** (605; `mods_merge.h` `name_plain_numbers`, `mods.cpp` `mods_name_plain`, `editor.cpp`
+`ask_plain_names` / `plain_open_line`; `tools/test_mods.py` "name-plain"). The editor's save asks, before it writes
+anything, when the map open has a `.mods` and its script has a plain number (as above) that the `.mods` names: "The
+map's script writes N mods' types as plain numbers (line L: X meant mod:name) ... Write them by name in the script now,
+so that every game finds them?", with the count of the plain numbers the `.mods` does not name, which stay. The `.mods`
+is read before the save rewrites it, so the names are the ones the numbers had when the map was last saved - also when
+it is opened renumbered. A map opened renumbered keeps, for the session (and over Save under a new name), the `.mods`
+it was opened with: its first save rewrites the `.mods` with this game's numbers, and a plain number that save left (one
+the old `.mods` did not name, typed in the old game) would then read as another type of this game - a second Ctrl+S
+offered 1605 as `zz-f:car6`, a type of this game the number never meant, in the test rig before this was so. The table
+is kept for the session only and never written: the map opened again in the same session (its `.mods` now this game's,
+so it does not open renumbered) is still asked about by the old table - meant, the numbers left plain were written in
+the old game; a number typed in after that in this game is then read by the old table, and the lines shown are there to
+catch it. The known limit: after the editor starts again the old table is gone, and a number left plain is asked
+about again by the map's new list - the guess above, one session later (the box then reads "line 2799: 1605 meant
+zz-f:car6", as in the rig's second save before the table was kept). Check the line before saying Yes; No keeps it. Run the
+level's copy of such a map (`maps\_run`, its `.mods` written with this game's numbers) has its plain numbers read by
+that `.mods` too (`mods_map_reads_by`): `logs\mods.txt` said "1605 ... the map's .mods: zz-f:car6 when it was saved"
+before. Yes: after the save has written the script (`mission_save`), each such number becomes
+`<its name's number here>/*mod:name*/` (a mod not in use: the number stays, the name after it), in the map's own
+`.lgc` only - never a file it includes; the editor's blocks, comments, texts, numbers outside a type's place and numbers
+already named are left alone. The status line and the SAVED box get "script: N mods' numbers written by name[, M left
+as they were]". No: nothing changes, and the map is not asked about again in that session. Nothing is guessed: a
+number the `.mods` does not name stays plain. The change is not a step of the editor's history - Ctrl+Z after such a
+save takes back the map's last change as before and the script stays written by name (the next save reads the script
+from the disk). A map with no such number saves as before: nothing asked, nothing written. In test mode the question is
+asked only with `LOCOFIX_TEST_ASK=1` (else the numbers stay, said in `LocoFix.log`). When a map opens renumbered (a
+number of its `.mods` stands for another name here), the status line says once "the map's script writes N mods' types as
+plain numbers that are other types here (line L: X meant mod:name) - saving offers to write them by name", and
+`LocoFix.log` a line each; a map opened as numbered when saved gets no such line. `logs\mods.txt` then no longer offers
+a number the `.mods` does not name as this game's type: it says whose it is here and that this may not be the type
+meant.
 
 **A mod's script** (`mod_scripts.h` the reading and the renaming, `res_tool.py` `prepare_mod_scripts` the same rule;
 `mods_scripts.cpp` the checks and the level's file, `mods_scripts_guard.cpp` the guard; the design:
@@ -768,7 +1253,18 @@ carry `scripts\*.lgc`: ordinary script text with two optional entry functions of
   on (`<id>::`), closed over - a library mod with scripts and no objects comes with the mod that needs it. A mod the map
   uses that is not in use (switched off, gone, not loaded) and has a `scripts` folder gets a line ("uses x, which is
   not in use - its script does not run"). An original mission uses no mod (no `.mods`, no tags in its scripts), so
-  nothing is joined and its bytecode is what it was.
+  nothing is joined and its bytecode is what it was. A mod in use with `"everyMap": true` (changes.md 554) joins
+  every level of play as if its map used it - the custom maps, the game's 20 missions and the campaigns, the editor's
+  Run the level, a network match - with what it depends on; not the intro and the main menu (`scene`), and a level the
+  editor holds runs no script as before (`mod_scripts.h` `level_mods`' `play`; `res_tool.py` `level_mods`). Its script
+  goes through the same check 2 with each map's script, so one that does not compile there is left out of that level
+  only. `mods.txt` says it: "mods' scripts: lights (on every map: lights)"; the launcher's and the MODS page's details
+  say "It runs on every map" (`modlist_scripts_every`). A game without such a mod joins exactly what it did - an
+  original mission's bytecode is what it was -, and a mission with one in use compiles with its script, as a custom
+  map does. A network match compares the joined scripts as before (the Hello's `mods_scripts`, the tree of
+  `mods\.merged\scripts\`, since 228): two games whose levels join different scripts do not start, and the files that
+  differ are listed by mod. There are no saved games of play: a level is always loaded from its `.map`, its script and
+  the mods' with it started anew (`MapInit` at its first step).
 - *Read again when changed* (`mods_scripts.cpp` `read_again`, `scripts_now`). At every level load each mod's scripts
   as they are on the disk now - its manifest's `"scripts"` list and every `scripts\*.lgc`, name and bytes - are compared
   with what was read; when any differ, every mod's scripts are read, renamed and checked again (check 1 below) and
@@ -871,7 +1367,9 @@ it; the main menu's IMPORT MAP asks too and starts it again at the main menu): o
 mods would be left out - and lost at its next save. Until that start the custom maps page does not open it, to play
 or to edit (`CustomMapProblem`: "This map brings mods that the game takes in at its next start", with the offer of a new
 start; `mods.cpp` `mods_map_waits` - a mod of `maps\<map>\mods\` that the next start would take and this one did not), and
-HOST GAME does not offer it; a map without mods, or one whose copy of a mod is left for another (`mods\`'s, as new or
+HOST GAME does not offer it. The question comes once a click: the briefing's start asks `CustomMapProblem` twice in a
+row, so the same map is not asked again within 500 ms of the question's answer (`editor.cpp` `menu_map_waits`; it was
+3 s, and a second click soon after NO only showed the line under the list); a map without mods, or one whose copy of a mod is left for another (`mods\`'s, as new or
 newer), opens as before. Rename and copy
 of a map take its `mods\` folder along.
 
@@ -949,8 +1447,10 @@ starts, before the mods are merged, every `*.zip` lying in `mods\` or in `maps\`
 - **Only what the game reads, nothing that runs.** A zip is another player's data. Only the kinds of file the game
   reads from a mod are unpacked (`.ini .tsv .json .txt .lgc .vid .png .bmp .jpg .jpeg .wav`, for a map also `.map .mods
   .lst .lakes`); the rest (a `.bat`, an `.exe`, a mod's sources such as `model\*.blend` or `*.py`) stays in the zip and the log
-  names it. A file's name with a part that is empty (an absolute path), only dots (`..`), holds a `:` (a drive) or
-  names a device of Windows (`con`, `nul`, `com1` ...) makes the whole zip refused - no honest zip has one; a name
+  names it. A folder in a file's name is written with `/` (the zip format's) or with `\` (Windows PowerShell 5.1's
+  `Compress-Archive` writes its zips so), both alike (`mods_zips::slashed`; before 557 a map or mod in a folder
+  written with `\` was not found: "there is no .map in it"). A file's name with a part that is empty (an absolute
+  path), only dots (`..`), holds a `:` (a drive) or names a device of Windows (`con`, `nul`, `com1` ...) makes the whole zip refused - no honest zip has one; a name
   Windows would change or cannot hold, or one not in ASCII, leaves that file in the zip. Not taken at all: a zip over
   100 MB, of more than 4000 files, unpacking to more than 200 MB, or with a file over 64 MB (a map's own ground is
   12 MB). A mod is written into `mods\.zips\.unpacking\` first and moved into `mods\` whole, so a write that fails
@@ -1129,6 +1629,32 @@ blast, the explosions, the white flash over the screen and the ground's sound - 
 made icon on the state bar among the train's cars; `logs\mods.txt`: 4 types, "icon 54: gear-car:platform, made
 from its picture and its link's", "gear-car:burst takes the script events of VID 345".
 
+**How often a car's gun fires** (587 step 2; `fire_lines` in mods_merge.h and res_tool.py; from Steam.exe). After a
+shot `Object_UpdateAttack` (0x44b4f0) sets the gun's counter (object +0x50) to `reloadTime` + 5000 and fires again only
+when it is 5000 or less and the gun's `FIGHT` has played out (busy while the animation is FIGHT and its frame not past
+the last). The counter goes down only in `Object_Update` (0x446700), on the steps of the gun's own picture (each time
+the game's time passes a multiple of its VID's `frameSpeed`), by the time since the last. And the gun is asked only on
+its car's steps: `Engine_UpdateAttack` (0x408040) calls `Object_UpdateAttack` on the car, which goes on to the linked
+gun. So a shot comes every `max(reloadTime` rounded up to the gun's step`, FIGHT frames x the gun's step)`, rounded up
+to the car's step - the gatling-car example: `max(100 -> 120, 4 x 30)` = 120, so 142 ms on the game's wheels' 71 ms
+(its author measured about 150 ms in the game: the game's own steps of 16 ms come on top). `logs\mods.txt` says it for
+a mod's new car whose gun (linked, nextGun's, or the car's own weapon when nothing linked has one) comes out more than a
+tenth slower than its `reloadTime`: "gatling-car:gatling_car: its gun gatling_gun fires about every 142 ms - ready
+after 120 ms (reloadTime 100, FIGHT 4 frames, its picture's step 30 ms), then on the car's next picture step (every
+71 ms)". A picture that cannot be read (a gun of a required mod's own picture) gives no line. A tower or a unit (no
+car) is not said. Measured in the rig (2026-12-23, a stand-in mod: four cars of the game's 20 with a gun of 21, FIGHT 4
+frames, the pictures 021.vid and 015wheel.vid with only their frameSpeed changed; each against a target that never
+fires back, the shots counted from the recorder's ammunition every second over 48 s):
+
+| gun's step | car's step | reloadTime | the line | measured |
+| --- | --- | --- | --- | --- |
+| 30 ms | 71 ms | 100 | 142 ms | 145 ms a shot |
+| 71 ms | 71 ms | 100 | 284 ms | 285 ms |
+| 30 ms | 40 ms | 100 | 120 ms | 124 ms |
+| 30 ms | 71 ms | 2000 | no line | 2008 ms |
+
+The few ms more are the game's own steps of about 16 ms (a shot waits for the first one past the car's step).
+
 **A mod's gun car in a fight** (2026-12-03; the maintainer: "the modded gun does not go on shelling when it is
 given an order by hand"). What a car and its gun do in a fight is the engine's, by the types' data alone: the order
 of the player's mouse (`Player_HandleMouse` 0x4313c0: ACT_ATTACK on a unit, ACT_COOR_ATTACK on a point) becomes the
@@ -1165,9 +1691,14 @@ the mod's cars counts by its engine; the example's standing mortar alone is no u
 types of `DIFF_NVID_ARRAY` their hit points by the difficulty (`SetHpCoeff`), so a mod's car keeps its own at every
 difficulty; `SCORE_NVID_ARRAY` gives the points of a kill; ai_events.lgc weighs the AI's guns by `GetVid(20, 25, 30,
 35, 80, VID_COUNT0)`; the armies' colours of setarmygamma.lgc and armyside.lgc are LocoFix's to give ("The armies'
-colours" above). None of them is about firing. Making a mod's type count as the game's type it is built on in these
-lists would be a rule of LocoFix's beside events.tsv (the script's `GetVid(nvid, VID_COUNTn)` and `SetHpCoeff` of a
-game's type taking its mods' types with it) - not built.
+colours" above). None of them is about firing. A mod's type counts as the game's type it is built on in these lists
+since 578 ("What a new type counts as": `countsAs`, `ModLists`); the gun weights of ai_events.lgc are commented out.
+Except the difficulty's list for a type of too many hit points (608): `Vid_SetHpCoeff` (0x44e4c0) sets maxHpArmy =
+maxHp * percent / 100 and rescales the hit points of the objects already there (the map's) as hp * maxHpArmy (new) *
+16 / maxHpArmy (old) in one signed 32-bit number (imul, shl 4, idiv). A match rescales twice (InitDefault's
+difficulty, then PvpInit's hard). ModLists leaves a type out of `DIFF_NVID_ARRAY` when either rescale would pass 2^31
+with constants.lgc's largest percents (`ModHpRescaleFits`; mod_lists.h `hp_fits` the same, its `hp_last` 8191 with
+the game's 200 / 150 / 100): it keeps its own hit points; `logs\mods.txt` names it, error.log's `MODS:` line too.
 
 **A mod's own sound** is a WAV in the mod's `wav\` folder (22050 Hz, 16 bit, mono, as the game's), a row of
 `sounds.tsv` with a name (`gun_shot	50	wav\my_shot.wav`; the second column is the game's unidentified byte, 50 as
@@ -1203,9 +1734,20 @@ python tools\map_tool.py pack <sprite folder> examples\mods\mortar-test\vid\mort
 
 **A picture of one's own.** A new type needs a sprite `.vid` ([formats.md](formats.md) "objects.res": the
 `HEAD`, the frames, the shadow points). What the game's sprites are, measured on them: renders of 3D models in
-an orthographic camera pitched about 40.5 degrees, looking north; 1 px of height on the screen is 1 unit of
-height, and the depth picture holds `1024 + 8 x height` for every drawn pixel; a shadow point is an outline
-pixel stored as (x, y + z, z) with z = depth / 8 - 128, about every third pixel of the outline; the light from
+an orthographic camera pitched 45 degrees above the ground, looking north (in Blender: Rotation X 45, the
+camera's location with y = -z, as `render_mortar_gun.py` sets it). How the 45 is known, for anyone to check: a
+diagonal step of the game's rails, as far east as north on the ground, is 71 px across and 50 px down the screen,
+and 50 / 71 = sin 44.8 degrees; and the middle of a turning sprite's upper part, put down to the ground (its screen
+y plus its height), goes through the 32 directions round an ellipse whose height over its width is the sine of
+the pitch - 45.8 degrees, the median of the 15 of the game's 32-direction sprites with a clean track (they scatter
+from 39 to 49, and the measure reads about 2 degrees low on pictures of a known camera, so it says "about 45",
+the rails more closely). The example's first pictures used 40.5 degrees, a figure written without its method.
+1 px of height on the screen is 1 unit of height, and the depth picture holds `1024 + 8 x height` for every drawn
+pixel; a shadow point is an outline pixel stored as (x, y + z, z) with z = depth / 8 - 128, about every third
+pixel of the outline (the second value the ground under the point, shared by a vertical edge's points; the game draws a volume from the outline
+they make, so a tall object's go round it in order - up the left side, over the back half of the top, down the
+right side, round the front half of the foot - about 20-25 for a mast; points on every outline pixel or rings at a
+few heights cast a thin line or floating blobs: proven in the game on two generated masts, 24 and 22 points); the light from
 the left, the viewer's side and above; direction 0 is north and the next ones turn clockwise seen from above;
 the object's place is the middle of the frame. A type's row says what frames it needs: `nDir` directions, and
 per direction the frames of each animation it names - in the file ordered by animation, then direction,
@@ -1307,9 +1849,9 @@ first animation with frames, after the `STAND 1` above), each around the object'
 box:
 
 - `sizeX` the drawn pixels' width,
-- `sizeY` two thirds of `sizeX`: the ground under a round thing seen at the game's camera pitch (about 40 degrees, "A
-  picture of one's own") is about that much shallower on the screen than wide, and the authors gave most of their types
-  so (the median of their sizeY / sizeX is 0.71),
+- `sizeY` two thirds of `sizeX`: the ground under a round thing seen at the game's camera pitch (45 degrees, "A
+  picture of one's own": sin 45 = 0.71) is about that much shallower on the screen than wide, and the authors gave
+  most of their types so (the median of their sizeY / sizeX is 0.71),
 - `sizeZ` the tallest pixel's height (depth / 8 - 128, imageFlags 1 | 4 | 8); without heights (`0x9`) how far the drawn
   rows reach above the middle of the box - right for a picture with the foot in the middle, half the thing for a cropped
   one,

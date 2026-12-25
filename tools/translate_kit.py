@@ -10,7 +10,7 @@ For a volunteer who does not know git: `export` writes the texts of pack `code` 
 (game/briefings/l02/brief.txt, game/menus/menu41.txt, game/editor/edithelp6.txt,
 game/strings.override.ini, language.ini) and installer.txt for Setup's window texts (TEXTS of
 tools/installer.py) -, beside each page its English source as <name>.en.txt (the game's texts from
-captured/en, ours from the English at the root: game/maps/edithelp*.txt, game/maps.new/<map>/*.txt),
+captured/en, ours from the English at the root: game/maps/editor_help/edithelp*.txt, game/maps.new/<map>/*.txt),
 and in the key files (strings.override.ini, language.ini, installer.txt) the English value of each
 key on a line `;EN> ...` above it. The help pages' font switches (ESC and a font's number) are
 written `{F7}` (the lit font, VID 7) and `{F2}` (the plain one). A text the pack does not have yet,
@@ -20,7 +20,7 @@ English, files without a letter outside ASCII, keys of ours the pack lacks, valu
 English). `--zip` also writes <folder>.zip.
 
 Scope: `--ours` = what we add to the game - the editor's help pages, our keys of
-strings.override.ini (the keys lang/en/game/strings.override.ini defines), POLIGON's (sandbox) and
+strings.override.ini (the keys lang/en/game/strings.override.ini defines), SANDBOX's and
 the template's texts, the launcher's labels and the note of the own textures' folder (language.ini)
 and Setup's (installer.txt); `--game` =
 the game's own texts - the missions' briefings, the menu pages, the other keys of strings.ini;
@@ -74,13 +74,13 @@ SCOPES = ("ours", "game", "all")
 # the sections of language.ini a translator translates: the launcher's labels and the note build.py writes
 # into mods\textures (OWN_README)
 LAUNCHER_SECTIONS = ("launcher", "textures_readme")
-OURS_MAPS = ("sandbox", "template")   # our maps' texts (game/maps.new/<map>/)
+OURS_MAPS = ("SANDBOX", "template")   # our maps' texts (game/maps.new/<map>/)
 MAP_TEXT = re.compile(r"(brief\d*|win|loose|objectives|script\d+)\.txt", re.I)   # a map's texts
 WIDTHS = [("objectives.txt", 40, "objectives.txt (the mission's goals)"),
           ("script", 54, "script*.txt (the tutorial's messages, mission 1)"),
           ("", 44, "brief*.txt, win.txt, loose.txt (briefings), menu*.txt (menu pages), edithelp*.txt (help pages)")]
 HELP_LINES = 14   # the lines of a help page (docs/TRANSLATING.md)
-GROUPS = {"briefings": "mission briefings", "ourmaps": "POLIGON's and the template's texts",
+GROUPS = {"briefings": "mission briefings", "ourmaps": "SANDBOX's and the template's texts",
           "menus": "menu pages", "editor": "editor help pages", "strings": "strings.ini",
           "launcher": "launcher labels", "installer": "Setup's window texts"}
 
@@ -395,7 +395,7 @@ class Kit:
 
     def pages_ours(self):
         out = []
-        root = os.path.join(REPO, "game", "maps")
+        root = os.path.join(REPO, "game", "maps", "editor_help")
         english = {f for f in os.listdir(root) if re.fullmatch(r"edithelp\d+\.txt", f.lower())}
         for name in sorted(english | self.pack_pages("editor"), key=natural):
             target = os.path.join(root, name) if self.code == "en" else os.path.join(self.pack, "game", "editor", name)
@@ -635,11 +635,11 @@ def write_kit(kit, entries, folder, scope):
                 f.write(e.english)
     name = english_name(kit.code)
     what = {"ours": "the texts we add to the game (the map editor's help pages and labels, the "
-                    "launcher, Setup, the POLIGON map)",
+                    "launcher, Setup, the SANDBOX map)",
             "game": "the game's own texts (the missions' briefings, the menu pages, strings.ini)",
             "all": "the game's own texts (the missions' briefings, the menu pages, strings.ini) and the "
                    "texts we add to it (the map editor's help pages and labels, the launcher, Setup, "
-                   "the POLIGON map)"}[scope]
+                   "the SANDBOX map)"}[scope]
     widths = "\n".join(textwrap.fill(label, 96, initial_indent=f"     {limit} characters  ", subsequent_indent=" " * 20)
                        for _, limit, label in WIDTHS)
     intro = textwrap.fill(f"This folder holds the texts of the {name} language pack of OpenLocoland, the revival "

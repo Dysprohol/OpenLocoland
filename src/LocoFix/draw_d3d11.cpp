@@ -209,6 +209,8 @@ private:
     std::map<uint32_t, ID3D11SamplerState*> samplers_;
 
     Scratch upload_depth_, pixels_;
+    Scratch depth_dynamic_;        // upload_depth's own: written whole each time (645)
+    int depth_fallbacks_ = 0;      // frames whose depth went the old way (the first one logged)
     GpuImage* before_ = nullptr;   // the write-back's copy of the picture before
     std::map<uint64_t, Scratch> staging_;   // readbacks by size and format
 
@@ -246,7 +248,7 @@ void D3D11Backend::release_objects() {
     samplers_.clear();
     for (auto& e : staging_) release(e.second.texture);
     staging_.clear();
-    for (Scratch* s : {&upload_depth_, &pixels_}) {
+    for (Scratch* s : {&upload_depth_, &pixels_, &depth_dynamic_}) {
         release(s->view);
         release(s->texture);
         s->w = s->h = 0;
@@ -646,13 +648,33 @@ void D3D11Backend::quad(ID3D11RenderTargetView* target, ID3D11DepthStencilView* 
 void D3D11Backend::upload_depth(GpuImage* depth, const RECT& r, const uint16_t* values, int pitch) {
     if (!depth || !depth->depth || r.right <= r.left || r.bottom <= r.top) return;
     const int w = r.right - r.left, h = r.bottom - r.top;
+    // The engine's depth goes up every frame (the ground's heights, "depth blits"). Written with UpdateSubresource into
+    // a part of a texture the card was still reading, a graphics driver (Intel Iris Xe, 32.0.101.7088) kept a copy of
+    // every such part in the game's memory and freed none of them while a zoom's view was drawn: 3 MB a frame, the 4 GB
+    // full in 18 s, then no surface could be made (645). So the values go into a texture of their own, written whole
+    // through Map(WRITE_DISCARD) - a fresh piece of memory each time, the driver's to recycle - at its top-left corner;
+    // only when that cannot be made or mapped (little memory left) the frame goes the old way, said in the log.
+    if (make_scratch(depth_dynamic_, w, h, DXGI_FORMAT_R16_UNORM, D3D11_USAGE_DYNAMIC, D3D11_BIND_SHADER_RESOURCE,
+                     D3D11_CPU_ACCESS_WRITE)) {
+        D3D11_MAPPED_SUBRESOURCE m;
+        if (SUCCEEDED(context_->Map(depth_dynamic_.texture, 0, D3D11_MAP_WRITE_DISCARD, 0, &m))) {
+            for (int y = 0; y < h; ++y)
+                std::memcpy(static_cast<uint8_t*>(m.pData) + static_cast<size_t>(y) * m.RowPitch,
+                            reinterpret_cast<const uint8_t*>(values) + static_cast<size_t>(y) * pitch, static_cast<size_t>(w) * 2);
+            context_->Unmap(depth_dynamic_.texture, 0);
+            const RECT from = {0, 0, w, h};
+            quad(nullptr, depth->depth, depth->w, depth->h, r, depth_dynamic_.view, depth_dynamic_.w, depth_dynamic_.h, from,
+                 ps_depth_, nullptr, depth_always_, false);
+            return;
+        }
+    }
+    if (depth_fallbacks_++ == 0)
+        patch::log("LocoFixDraw: the depth's %dx%d texture could not be made or written - this frame's depth goes the old way", w, h);
     if (!make_scratch(upload_depth_, depth->w, depth->h, DXGI_FORMAT_R16_UNORM, D3D11_USAGE_DEFAULT, D3D11_BIND_SHADER_RESOURCE, 0))
         return;
     const D3D11_BOX box = {static_cast<UINT>(r.left), static_cast<UINT>(r.top), 0, static_cast<UINT>(r.right),
                            static_cast<UINT>(r.bottom), 1};
     context_->UpdateSubresource(upload_depth_.texture, 0, &box, values, pitch, 0);
-    (void)w;
-    (void)h;
     quad(nullptr, depth->depth, depth->w, depth->h, r, upload_depth_.view, upload_depth_.w, upload_depth_.h, r, ps_depth_, nullptr,
          depth_always_, false);
 }

@@ -49,8 +49,9 @@ constexpr char REG_KEY[] = "SOFTWARE\\Gromada\\Locoland";
 constexpr double REPORT_SECONDS = 2.0;
 
 const char* const NAMES[PARTS] = {"ground", "sprites", "d3d", "scene-rest", "ed-flush", "ed-frame", "ed-heights",
-                                  "ed-marks", "ed-regions", "ed-lines", "ed-trains", "ed-arrivals", "ed-tool", "ed-bar", "ed-minimap", "ed-rows", "ed-status", "ed-panels", "present", "wait"};
-const char* const COUNTER_NAMES[COUNTERS] = {"listed2-4", "drawn2-4", "below2-4", "listed", "drawn", "ed-iterated", "locks", "lights", "puts"};
+                                  "ed-marks", "ed-ranges", "ed-regions", "ed-lines", "ed-trains", "ed-arrivals", "ed-tool", "ed-bar", "ed-minimap", "ed-rows", "ed-status", "ed-panels", "present", "wait"};
+const char* const COUNTER_NAMES[COUNTERS] = {"listed2-4", "drawn2-4", "below2-4", "listed", "drawn", "ed-iterated", "locks", "lights", "puts", "cache-hits",
+                                                "cache-misses", "cache-kb", "ranges-armed", "ranges-rings", "ranges-calls"};
 
 int64_t g_frequency = 1;
 int64_t g_frame[PARTS] = {};       // this frame
@@ -77,7 +78,7 @@ LockCaller g_lock_callers[16];
 int64_t g_light_frame = 0, g_light_sum = 0;   // the time in Graphics_DrawLight (part of d3d)
 int64_t g_zcopy_frame = 0, g_zcopy_sum = 0;   // the time in Graphics_CopyDepthToZBuffer (part of scene-rest)
 int64_t g_stage_sum[PUT_STAGES] = {};   // the overlay's stages since the last report (add_put_stage)
-const char* const STAGE_NAMES[PUT_STAGES] = {"draw2", "collect", "scan", "box", "rects", "cut", "back", "key", "clear", "mm-put", "mm-all"};
+const char* const STAGE_NAMES[PUT_STAGES] = {"draw2", "collect", "scan", "box", "rects", "cut", "back", "key", "clear", "mm-put", "mm-all", "cache"};
 
 // Every lock of the back and the depth buffer (surface_lock / surface_unlock), since the last report.
 constexpr size_t G_DEPTH_BUFFER = 0xbf8, G_BACK_BUFFER = 0xc04;
@@ -211,6 +212,10 @@ void report(int64_t t) {
             c.count = c.ticks = 0;
         }
     g_bb = g_z = {};
+    MEMORYSTATUSEX memory = {sizeof memory};   // the exe's address space (2 GB) in use: what the caches hold shows here
+    if (GlobalMemoryStatusEx(&memory))
+        at += std::snprintf(line + at, sizeof line - at, "; address space %.0f MB used",
+                            static_cast<double>(memory.ullTotalVirtual - memory.ullAvailVirtual) / (1 << 20));
     patch::log("%s", line);
     for (int p = 0; p < PARTS; ++p) g_part_locks[p] = g_part_puts[p] = 0;
     for (int p = 0; p < PARTS; ++p) g_sum[p] = g_max[p] = 0;

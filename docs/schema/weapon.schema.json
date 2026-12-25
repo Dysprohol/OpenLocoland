@@ -224,7 +224,7 @@
             "number",
             "string"
           ],
-          "description": "milliseconds a factory takes; the price is that in seconds"
+          "description": "milliseconds a factory takes; the price is that in seconds, unless the type has a price of its own"
         },
         {
           "type": "null",
@@ -557,7 +557,7 @@
             "number",
             "string"
           ],
-          "description": "milliseconds a factory takes; the price is that in seconds"
+          "description": "milliseconds a factory takes; the price is that in seconds, unless the type has a price of its own"
         },
         {
           "type": "null",

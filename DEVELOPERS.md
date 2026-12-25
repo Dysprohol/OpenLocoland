@@ -67,6 +67,12 @@ Sections: "How the game is built".
 
 Paragraphs: Engine; Graphics and dgVoodoo; Configuration; Game logic in scripts; Data; Texts; Developer mode; Languages; Czech; The Czech letters; The Czech edition; Logs.
 
+### [large-address.md](docs/dev/large-address.md) (~15 KB)
+
+Sections: "4 GB of memory: the large-address-aware exe"; "How the flag is set"; "Is it safe: the audit"; "The test build"; "The tests"; "What to do with it".
+
+Paragraphs: Why; Where; The switch; A network match; The exe; The scripts; LocoFix; The libraries.
+
 ### [czech-edition.md](docs/dev/czech-edition.md) (~7 KB)
 
 Sections: "The Czech edition of the game"; "What it is"; "The same as Steam"; "What differs"; "Slips in the edition's texts"; "What OpenLocoland does with it".
@@ -76,6 +82,10 @@ Sections: "The Czech edition of the game"; "What it is"; "The same as Steam"; "W
 Sections: "Data formats".
 
 Paragraphs: Container; objects.res; Editing objects.res; Map; Demo; Editing maps and images; New maps; A map to play; The custom maps page; The OPENLOCOLAND page; Campaigns; Campaigns at the old place; How long a campaign's names may be; A ground on a campaign mission's ground; Map files; Rename or delete; The ground of a map; A picture painted as the editor paints; Editing a map.
+
+### [maps-folders.md](docs/dev/maps-folders.md) (~44 KB)
+
+Sections: "Maps folder" (a design, being built in stages): the maintainer's decisions; what `maps\` holds today and every place that builds a path under it; the tree; every way a file under `maps\` is reached (the exe, the editions, LocoFix, Setup and the tools); the move, the notice, retiring POLIGON, the match maps, the help pages; folder names of other letters and their helper; two faults of ours; stages; the move at the update; the work; the proof; the questions.
 
 ### [mods.md](docs/dev/mods.md) (~23 KB)
 
@@ -87,7 +97,7 @@ Paragraphs: What a mod may carry; What a mod cannot do yet; A mod's folder; The 
 
 Sections: "Rendering"; "Script machine"; "Support library"; "Pictures and animations"; "Trains and rails"; "Player and the state bar".
 
-Paragraphs: Locks under dgVoodoo; Lost surfaces; The fog buffer; The rain; Random numbers; What the game's logic may touch; The FPU's control word; The lights; Shadows; LocoFixDraw, our own drawing layer; The gateway of the drawing layers; Adding dgVoodoo2 from the launcher; Loading; The code buffer; Common files a level may be given; Language; Values and variables; Calls from the engine; Command stacks and the forms of an object; Bytecode; LocoFix's own script functions; What a map's script may do; A level's changes to the types; String; The error log; CRC32; `File`; The ini file and the registry; `Picture`; `PictureImpl`; Three ways to animate; Linked parts and their frames; Frozen animations; Screenshots; The VID converter; A run of no pixels; Compressed frames; The coder; The model; Shared pictures and the armies' colours; The rail network; A train; Commands; Driving; How the cars follow; Repair car and arsenal; The repair point a train goes to; Factories; The balloon; One Player per army; The flagman; The state bar; The minimap; The interface's size; Zoom; Panels; The factory panels; Messages.
+Paragraphs: Locks under dgVoodoo; Lost surfaces; The fog buffer; The rain; Random numbers; What the game's logic may touch; The FPU's control word; The lights; Shadows; LocoFixDraw, our own drawing layer; The gateway of the drawing layers; Adding dgVoodoo2 from the launcher; Loading; The code buffer; Common files a level may be given; Language; Values and variables; Calls from the engine; Command stacks and the forms of an object; Bytecode; LocoFix's own script functions; What a map's script may do; A level's changes to the types; String; The error log; CRC32; `File`; The ini file and the registry; `Picture`; `PictureImpl`; Three ways to animate; Linked parts and their frames; Frozen animations; Screenshots; The VID converter; A run of no pixels; Compressed frames; The coder; The model; Shared pictures and the armies' colours; The rail network; A train; Commands; Driving; How the cars follow; Repair car and arsenal; The repair point a train goes to; A missile's steering and target; Factories; The balloon; One Player per army; The flagman; The state bar; The minimap; The interface's size; Zoom; Panels; The factory panels; Messages.
 
 ### [editor.md](docs/dev/editor.md) (~24 KB)
 
@@ -105,7 +115,7 @@ Paragraphs: Editing objects; Placing over objects, the track as a help; The trac
 
 Sections: "Editor mode" (continued).
 
-Paragraphs: Mission settings and push lines; The window's pages; The two columns and the parts; The player's side; Rising water; The track under the water; A car to bring; Out through an exit; The cargo left on the track; The ways to win and to lose; Survive; Destroy all; The targets; Capture buildings; Pumpkins; A building's line; The author's own script; The enemy's trains of the script; Train arrivals; Capturing; The AI and the trains of an editor map - the review of 2026-11-05; The trains' orders; A train placed on a light's line did nothing; A target and a start; The targets in play; Every army the same orders; guarding an area; AREA watches from where the train stands; A patrol at an enemy; A captured train loses its order; The armies' fight rules; The money crate is no side in a fight; The pirates for the player; What a row does, and click-and-hold; The templates; The panel; A new arrival; Attacks, guards and targets of the arrivals; The arrival's screen when it is crowded; The player's order wins; A factory's build options; The panel's rows; A factory's plan; The data; The script; Rebuilt when lost; The AI's knobs.
+Paragraphs: Mission settings and push lines; The window's pages; The two columns and the parts; The player's side; The water's depth; Rising water; The track under the water; A car to bring; Out through an exit; The cargo left on the track; The ways to win and to lose; Survive; Destroy all; The targets; Capture buildings; Triggers: a thing appears or goes when a train comes; The game's levels: from a level up; Pumpkins; A building's line; The author's own script; The enemy's trains of the script; Train arrivals; Capturing; The AI and the trains of an editor map - the review of 2026-11-05; The trains' orders; A train placed on a light's line did nothing; A target and a start; The targets in play; Every army the same orders; guarding an area; AREA watches from where the train stands; A patrol at an enemy; A train's route and plan - the design; A captured train loses its order; The armies' fight rules; The money crate is no side in a fight; The pirates for the player; What a row does, and click-and-hold; A number typed into a row; The templates; The panel; A new arrival; Attacks, guards and targets of the arrivals; The arrival's screen when it is crowded; The player's order wins; A train of the map too; A factory's build options; The panel's rows; A factory's plan; The data; The script; Rebuilt when lost; The AI's knobs.
 
 ### [editor-ground.md](docs/dev/editor-ground.md) (~95 KB)
 
@@ -118,6 +128,10 @@ Paragraphs: Ground, gravel bed, decals; The relief and the heights of objects; A
 Sections: "Editor mode" (continued).
 
 Paragraphs: Map exchange; The texts of the editor; Clickable texts; The Help and Menu buttons; The help's search; The search's socket in every window; The frame's sockets; The bar's tools and the army placed; A window ends placing; The bar's Bridges; The bar's upper row and its markers; The minimap in the editor; The height tag; Ctrl+R; No window menu; Full screen, 1920 x 1080; The interface's size in the editor; Zoom in the editor; The wheel the other way round; The frame and the profiler.
+
+### [tryout-map.md](docs/dev/tryout-map.md) (~11 KB)
+
+Sections: "The try-out map"; "What it is for"; "What the study of the existing maps gave"; "The size and what it costs"; "The network"; "The places to try things"; "The enemy sleeps until started"; "The script that makes it"; "The name"; "Where it ships"; "Proof".
 
 ### [determinism-rules.md](docs/dev/determinism-rules.md) (~14 KB)
 

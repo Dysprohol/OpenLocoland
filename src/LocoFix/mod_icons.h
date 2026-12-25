@@ -14,6 +14,7 @@
 
 #include <cmath>
 #include <functional>
+#include <map>
 #include <tuple>
 
 namespace mod_icons {
@@ -109,13 +110,18 @@ inline uint16_t to_565(uint32_t c) {
 // ---- a sprite .vid's frame (formats.md "objects.res": the image) ----
 
 // Frame `frame` of a sprite picture file's bytes; false and `why` when it is not one this reads (a texture picture,
-// compressed frames, a short record).
+// compressed frames, a short record). The second form takes the file's chunks read once (642: a picture's average reads
+// many frames of one file).
+inline bool sprite_frame(const std::vector<Chunk>& chunks, int frame, Picture& out, std::string& why);
 inline bool sprite_frame(const std::string& data, int frame, Picture& out, std::string& why) {
     std::vector<Chunk> chunks;
     if (!read_chunks(data, "VID ", chunks)) {
         why = "not a picture file";
         return false;
     }
+    return sprite_frame(chunks, frame, out, why);
+}
+inline bool sprite_frame(const std::vector<Chunk>& chunks, int frame, Picture& out, std::string& why) {
     const Chunk* head = find(chunks, "HEAD");
     const Chunk* frames = find(chunks, "DATA");
     if (!head || head->records.empty() || head->records[0].size() < 10 || !frames) {
@@ -578,18 +584,167 @@ inline bool icon_layers(const mods_merge::Res& res, int nvid, const std::functio
         Layer top;
         std::string gun_why;
         if (sprite_frame(data, icon_frame_of(*gun, gun_direction), top.picture, gun_why)) {
-            // the link's place on the type: forward, side, up (linkOffsetX/Y/Z), turned with it and seen from the
-            // game's camera - forward and side shortened to three quarters on the screen's height
+            // the link's place on the type: aside to its right, ahead, up (linkOffsetX/Y/Z), turned with it (direction
+            // 0 up the screen, 64 to the right) and seen from the game's camera - the screen's height shortened to
+            // three quarters. Until 579 ahead was taken the other way round: a gun linked ahead of the middle was drawn
+            // behind it (checked against the editor's drawing of a car with its gun 25 px ahead and one 25 px aside)
             float lx, ly, lz;
             std::memcpy(&lx, &ob->fixed[0x40], 4);
             std::memcpy(&ly, &ob->fixed[0x44], 4);
             std::memcpy(&lz, &ob->fixed[0x48], 4);
             const float a = direction * 6.2831853f / 256;
-            top.dx = lx * std::cos(a) - ly * std::sin(a);
-            top.dy = (lx * std::sin(a) + ly * std::cos(a)) * 0.75f - lz;
+            top.dx = lx * std::cos(a) + ly * std::sin(a);
+            top.dy = (lx * std::sin(a) - ly * std::cos(a)) * 0.75f - lz;
             layers.push_back(std::move(top));
         }
     }
+    return true;
+}
+
+// ---- a type's colour of its own on its palette cell (641) ----
+//
+// A type a mod gives a colour (591, the field colour; the merge keeps it as 4 bytes in its own "colour": the levels of
+// red, green and blue, or a ready colour's number + 1 in the fourth) is painted in play by the engine's shift - the
+// script's value (editor_vid_colour.cpp with_channel: a level's byte) through Gamma_FromScriptInt (0x442300, as
+// army_colours.cpp army_gamma_from_script) and per channel c x (256 - darken) / 256 + brighten (Color_ApplyGamma).
+// Its palette cell gets the same shift on the picture's own pixels before the cell is made, so two types of one
+// picture in two colours look apart there. Integers only, from the picture file's bytes (its PAL, not the screen's
+// 16-bit format): the atlases are among the files a match compares (mp_files.cpp), so every machine makes the same.
+// A ready colour is the levels that bring the picture's average to the colour's target (editor_vid_colour.cpp
+// ready_value: the pixels of every (frames / 16)-th frame - all of a picture of up to 31 frames, else 16 to 24 of
+// them); the editor averages the loaded picture's 16-bit palette, so the cell may be a step or two off the play's
+// colour, never another colour. While the atlases are made (ColourCache, 642) the file is read once for a picture and colour:
+// every later type of that picture and colour, and every later atlas, takes the value found.
+constexpr uint32_t READY_TARGETS[] = {0x5A5C64, 0x8E8E8A, 0xC8A878, 0x8C4A2C, 0x5E6E3E};   // mod_fields.h COLOURS' order
+
+// A level -127 .. 127 as the script's byte (editor_vid_colour.cpp byte_of).
+inline uint32_t colour_level_byte(int level) {
+    level = (std::max)(-127, (std::min)(127, level));
+    return level == 0 ? 0u : level < 0 ? static_cast<uint32_t>(-level) : static_cast<uint32_t>(255 - level);
+}
+
+// The level from a channel's average `from` to `to` (editor_vid_colour.cpp level_to, its rounding in integers).
+inline int colour_level_to(int from, int to) {
+    if (from < 1) from = 1;
+    if (to < from) return -((256 * (from - to) + from) / (2 * from));
+    return (to - from + 1) / 2;
+}
+
+// The script's value's darkening and brightening (Gamma_FromScriptInt, army_colours.cpp army_gamma_from_script).
+inline void colour_gamma(uint32_t v, uint32_t& darken, uint32_t& brighten) {
+    static const uint32_t MASK[4] = {0x7f, 0x7f80, 0x7f8000, 0xff800000};
+    darken = brighten = 0;
+    for (int k = 0; k < 4; ++k) {
+        if (v & (0x80u << (8 * k))) brighten |= (~v & MASK[k]) << 1;
+        else darken |= (v & MASK[k]) << 1;
+    }
+}
+
+// One pixel (0xAARRGGBB) through the shift, its alpha kept (Color_ApplyGamma).
+inline uint32_t colour_pixel(uint32_t c, uint32_t darken, uint32_t brighten) {
+    uint32_t out = c & 0xff000000u;
+    for (int shift = 0; shift < 24; shift += 8) {
+        const uint32_t v = (c >> shift) & 0xff, d = (darken >> shift) & 0xff, b = (brighten >> shift) & 0xff;
+        out |= (std::min)(255u, v * (256 - d) / 256 + b) << shift;
+    }
+    return out;
+}
+
+// The average colour (0xRRGGBB) of a sprite picture's drawn pixels, of every (frames / 16)-th frame, from its chunks read
+// once; false when none reads.
+inline bool picture_average(const std::vector<Chunk>& chunks, uint32_t& rgb) {
+    const Chunk* frames = find(chunks, "DATA");
+    if (!frames || frames->records.empty()) return false;
+    const int n = static_cast<int>(frames->records.size()), step = (std::max)(1, n / 16);
+    uint64_t sum[3] = {}, total = 0;
+    for (int f = 0; f < n; f += step) {
+        Picture p;
+        std::string why;
+        if (!sprite_frame(chunks, f, p, why)) continue;
+        for (const uint32_t c : p.px)
+            if (c >> 24) {
+                sum[0] += (c >> 16) & 255, sum[1] += (c >> 8) & 255, sum[2] += c & 255;
+                ++total;
+            }
+    }
+    if (!total) return false;
+    rgb = static_cast<uint32_t>(sum[0] / total) << 16 | static_cast<uint32_t>(sum[1] / total) << 8 | static_cast<uint32_t>(sum[2] / total);
+    return true;
+}
+inline bool picture_average(const std::string& data, uint32_t& rgb) {
+    std::vector<Chunk> chunks;
+    return read_chunks(data, "VID ", chunks) && picture_average(chunks, rgb);
+}
+
+// The script's value of the colour `raw` (4 bytes, as the merge keeps it) on the picture of chunks `chunks`; false when
+// it is none, or a ready colour of a picture that does not average.
+inline bool colour_value(const std::string& raw, const std::vector<Chunk>& chunks, uint32_t& value) {
+    if (raw.size() != 4) return false;
+    int level[3];
+    if (const int ready = static_cast<unsigned char>(raw[3])) {
+        uint32_t avg = 0;
+        if (ready > static_cast<int>(std::size(READY_TARGETS)) || !picture_average(chunks, avg)) return false;
+        for (int c = 0; c < 3; ++c)
+            level[c] = colour_level_to(static_cast<int>((avg >> (16 - 8 * c)) & 255),
+                                       static_cast<int>((READY_TARGETS[ready - 1] >> (16 - 8 * c)) & 255));
+    } else {
+        for (int c = 0; c < 3; ++c) level[c] = static_cast<signed char>(raw[c]);
+    }
+    value = 0;
+    for (int c = 0; c < 3; ++c) value |= colour_level_byte(level[c]) << (16 - 8 * c);
+    return true;
+}
+
+// The values found while the atlases are made (642): a picture's name in objects.res and the colour's 4 bytes -> whether
+// it is painted, and the script's value. One ColourCache::Scope (mods.cpp, around the making) holds it; outside one
+// nothing is kept (the tests paint other bytes under one empty name).
+struct ColourCache {
+    std::map<std::pair<std::string, std::string>, std::pair<bool, uint32_t>> found;
+    static ColourCache*& now() {
+        static ColourCache* c = nullptr;
+        return c;
+    }
+    struct Scope;
+};
+struct ColourCache::Scope {
+    ColourCache cache;
+    ColourCache* before;
+    Scope() : before(now()) {
+        if (!before) now() = &cache;
+    }
+    ~Scope() {
+        if (now() == &cache) now() = before;
+    }
+    Scope(const Scope&) = delete;
+    Scope& operator=(const Scope&) = delete;
+};
+
+// Picture `p` (read from `data`, the picture of type `ob`) in `ob`'s colour of its own, when it has one the merge kept
+// and the picture has a palette (the engine paints only those). True when it was painted.
+inline bool colour_own(const mods_merge::Object& ob, const std::string& data, Picture& p) {
+    const auto raw = ob.own.find("colour");
+    if (raw == ob.own.end() || raw->second.size() != 4) return false;
+    ColourCache* cache = ColourCache::now();
+    const auto key = std::make_pair(ob.image, raw->second);
+    std::pair<bool, uint32_t> found{false, 0};
+    bool kept = false;
+    if (cache) {
+        const auto had = cache->found.find(key);
+        kept = had != cache->found.end();
+        if (kept) found = had->second;
+    }
+    if (!kept) {
+        std::vector<Chunk> chunks;
+        const Chunk* head = read_chunks(data, "VID ", chunks) ? find(chunks, "HEAD") : nullptr;
+        found.first = head && !head->records.empty() && head->records[0].size() >= 2 && (s16(head->records[0], 0) & 8) &&
+                      colour_value(raw->second, chunks, found.second);
+        if (cache) cache->found[key] = found;
+    }
+    if (!found.first) return false;
+    uint32_t darken = 0, brighten = 0;
+    colour_gamma(found.second, darken, brighten);
+    for (uint32_t& c : p.px)
+        if (c >> 24) c = colour_pixel(c, darken, brighten);
     return true;
 }
 
@@ -608,6 +763,7 @@ inline bool palette_layers(const mods_merge::Res& res, int nvid, const std::func
     Layer base;
     if (!read(ob->image, data)) return why = ob->image + " cannot be read", false;
     if (!sprite_frame(data, 0, base.picture, why)) return why = ob->image + ": " + why, false;
+    colour_own(*ob, data, base.picture);   // its colour of its own (641), each linked one's below too
     layers.push_back(std::move(base));
     float dx = 0, dy = 0;
     for (int depth = 0; depth < 4; ++depth) {
@@ -624,6 +780,7 @@ inline bool palette_layers(const mods_merge::Res& res, int nvid, const std::func
         Layer top;
         std::string skipped;
         if (!(fixed_int(*ob, 0x08) & 0x400) && read(ob->image, data) && sprite_frame(data, 0, top.picture, skipped)) {
+            colour_own(*ob, data, top.picture);
             top.dx = dx;
             top.dy = dy;
             if (ly > 0) layers.insert(layers.begin(), std::move(top));   // behind: under what is drawn already
@@ -642,10 +799,18 @@ inline bool palette_layers(const mods_merge::Res& res, int nvid, const std::func
 // shows that gun's icon). `exists` says whether a file (relative to the game folder) is there: a mod's own icon is
 // icons\<name>.png in its folder. `readable` says whether the made icon's picture can be read (a picture this reads
 // - a type whose picture is not gets no icon of its own, unless the mod gives one). At most `most` types get one.
+// `offered` (when given) says whether the editor's palette offers a type (the factory's lists are taken from it): only
+// such a type takes a frame. One it leaves out (a car's extra gun, its damaged look, its wreck, a lamp's lit form) shows
+// the frame of the first of its mod's types that takes one and leads to it - by linkNvid, nextGun, damagedPicture or an
+// animation's childNvid, at any depth - through its weapon set to that frame (a copy, as above); those go to `shared`.
+// One no such type leads to keeps the icon of the weapon it has. `over` (when given) gets the types that would have
+// taken a frame but found all `most` taken (599: said in logs\mods.txt and the launcher's window), frame -1.
 inline std::vector<IconPlan> plan_icons(mods_merge::Res& res, size_t game_weapons,
                                         const std::vector<std::tuple<std::string, std::string, int>>& added, int first,
                                         int most, const std::function<bool(const std::string&)>& exists,
-                                        const std::function<bool(int)>& readable) {
+                                        const std::function<bool(int)>& readable,
+                                        const std::function<bool(int)>& offered = nullptr, std::vector<IconPlan>* shared = nullptr,
+                                        std::vector<IconPlan>* over = nullptr) {
     std::vector<IconPlan> plans;
     std::vector<int> links;   // the types linked on the mods' types
     for (const auto& [folder, id, nvid] : added) {
@@ -655,7 +820,9 @@ inline std::vector<IconPlan> plan_icons(mods_merge::Res& res, size_t game_weapon
     std::map<int, int> weapon_frame;   // a weapon index -> the frame given to it
     for (const auto& [folder, id, nvid] : added) {
         mods_merge::Object* ob = object_of(res, nvid);
-        if (!ob || std::find(links.begin(), links.end(), nvid) != links.end() || static_cast<int>(plans.size()) >= most) continue;
+        const bool full = static_cast<int>(plans.size()) >= most;
+        if (!ob || std::find(links.begin(), links.end(), nvid) != links.end() || (full && !over)) continue;
+        if (offered && !offered(nvid)) continue;
         mods_merge::Object* holder = ob;   // the type whose weapon carries the icon
         const int link = fixed_int(*ob, 0x4c);
         mods_merge::Object* gun = link > 0 ? object_of(res, link) : nullptr;
@@ -675,15 +842,92 @@ inline std::vector<IconPlan> plan_icons(mods_merge::Res& res, size_t game_weapon
         const std::string own = "mods\\" + folder + "\\icons\\" + id + ".png";
         if (exists(own)) p.own = own;
         if (p.own.empty() && !readable(nvid)) continue;
-        if (static_cast<size_t>(weapon) < game_weapons || weapon_frame.count(weapon)) {
-            if (!holder_is_mods) continue;   // the game's gun on a mod's car: its icon stays
+        const bool copy = static_cast<size_t>(weapon) < game_weapons || weapon_frame.count(weapon);
+        if (copy && !holder_is_mods) continue;   // the game's gun on a mod's car: its icon stays
+        if (full) {   // it would have one: the places are all taken
+            p.frame = -1;
+            over->push_back(p);
+            continue;
+        }
+        if (copy) {
             res.weapons.push_back(res.weapons[weapon]);
             weapon = static_cast<int>(res.weapons.size()) - 1;
             set_fixed_int(*holder, 0x34, weapon);
         }
         mods_merge::put32(res.weapons[weapon], 0x38, static_cast<uint32_t>(p.frame));
         weapon_frame[weapon] = p.frame;
+        // a car that shows its gun's icon shows its own weapon's below half its life (579: the game's platform, VID
+        // 25's weapon 3, on a damaged mod car), so that one gets the frame too - a copy, the same bytes
+        if (offered && holder != ob) {
+            int own_weapon = fixed_int(*ob, 0x34);
+            const auto had = weapon_frame.find(own_weapon);
+            if (own_weapon > 0 && own_weapon < static_cast<int>(res.weapons.size()) && (had == weapon_frame.end() || had->second != p.frame)) {
+                if (static_cast<size_t>(own_weapon) < game_weapons || had != weapon_frame.end()) {
+                    res.weapons.push_back(res.weapons[own_weapon]);
+                    own_weapon = static_cast<int>(res.weapons.size()) - 1;
+                    set_fixed_int(*ob, 0x34, own_weapon);
+                }
+                mods_merge::put32(res.weapons[own_weapon], 0x38, static_cast<uint32_t>(p.frame));
+                weapon_frame[own_weapon] = p.frame;
+            }
+        }
         plans.push_back(p);
+    }
+    if (!offered) return plans;
+    // the types left out, each to the first type with a frame (in the mods' order) of its own mod that leads to it
+    std::map<int, const IconPlan*> owner;
+    for (const IconPlan& p : plans) {
+        std::vector<int> todo{p.nvid};
+        for (size_t k = 0; k < todo.size() && k < 256; ++k) {
+            const mods_merge::Object* ob = object_of(res, todo[k]);
+            if (!ob) continue;
+            std::vector<int> next{fixed_int(*ob, 0x4c), static_cast<int>(mods_merge::own_u32(*ob, "nextGun")),
+                                  static_cast<int>(mods_merge::own_u32(*ob, "damagedPicture"))};
+            for (int a = 0; a < 17 && ob->fixed.size() >= mods_merge::OBJ_ANIMS + (5 * 17 + 17) * 4; ++a)
+                next.push_back(static_cast<int>(mods_merge::u32(ob->fixed, mods_merge::OBJ_ANIMS + (5 * 17 + a) * 4)));   // childNvid
+            for (int n : next) {
+                bool same_mod = false;
+                for (const auto& a : added) same_mod = same_mod || (std::get<2>(a) == n && std::get<0>(a) == p.folder);
+                if (n <= 0 || !same_mod || owner.count(n) || std::find(todo.begin(), todo.end(), n) != todo.end()) continue;
+                todo.push_back(n);
+                if (!offered(n)) owner[n] = &p;
+            }
+        }
+    }
+    for (const auto& [folder, id, nvid] : added) {
+        const auto o = owner.find(nvid);
+        mods_merge::Object* ob = object_of(res, nvid);
+        if (o == owner.end() || !ob || offered(nvid)) continue;
+        mods_merge::Object* holder = ob;
+        const int link = fixed_int(*ob, 0x4c);
+        mods_merge::Object* gun = link > 0 ? object_of(res, link) : nullptr;
+        if (gun && fixed_int(*gun, 0x34) > 0 && fixed_int(*gun, 0x34) < static_cast<int>(res.weapons.size())) holder = gun;
+        int weapon = fixed_int(*holder, 0x34);
+        if (weapon <= 0 || weapon >= static_cast<int>(res.weapons.size())) continue;   // 0: none to show (a light, a star)
+        const int frame = o->second->frame;
+        const auto had = weapon_frame.find(weapon);
+        if (had == weapon_frame.end() || had->second != frame) {
+            bool holder_is_mods = false;
+            for (const auto& a : added) holder_is_mods = holder_is_mods || std::get<2>(a) == holder->nvid;
+            // the game's gun, or a gun another type shows the icon of (changing its weapon would change that one's)
+            if (!holder_is_mods || (holder != ob && had != weapon_frame.end())) continue;
+            if (static_cast<size_t>(weapon) < game_weapons || had != weapon_frame.end()) {
+                res.weapons.push_back(res.weapons[weapon]);
+                weapon = static_cast<int>(res.weapons.size()) - 1;
+                set_fixed_int(*holder, 0x34, weapon);
+            }
+            mods_merge::put32(res.weapons[weapon], 0x38, static_cast<uint32_t>(frame));
+            weapon_frame[weapon] = frame;
+        }
+        if (shared) {
+            IconPlan s;
+            s.nvid = nvid;
+            s.folder = folder;
+            s.id = id;
+            s.frame = frame;
+            s.own = o->second->folder + ":" + o->second->id;   // here: whose frame it shows
+            shared->push_back(s);
+        }
     }
     return plans;
 }
@@ -728,13 +972,23 @@ constexpr int OWN_MIN = 8, OWN_MAX = 1024;   // the sides an own icon picture ma
 
 // A picture file (PNG with its alpha, BMP...: whatever Windows' WIC reads; its first frame), through `wic` (the caller
 // has COM started). False with `why`; the size is checked before the pixels are decoded.
-inline bool load_picture(IWICImagingFactory* wic, const std::wstring& path, Picture& out, std::string& why) {
+// `bytes`: the file's bytes, read by the caller (so a key of what the pictures are made of sees the read: mods_key.h);
+// `path` when there are none.
+inline bool load_picture(IWICImagingFactory* wic, const std::wstring& path, Picture& out, std::string& why,
+                         const std::string* bytes = nullptr) {
     IWICBitmapDecoder* decoder = nullptr;
     IWICBitmapFrameDecode* frame = nullptr;
     IWICFormatConverter* converter = nullptr;
+    IWICStream* stream = nullptr;
     UINT w = 0, h = 0;
     bool ok = false;
-    if (!wic || FAILED(wic->CreateDecoderFromFilename(path.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, &decoder)))
+    const bool opened =
+        wic && (bytes ? !bytes->empty() && SUCCEEDED(wic->CreateStream(&stream)) &&
+                            SUCCEEDED(stream->InitializeFromMemory(reinterpret_cast<BYTE*>(const_cast<char*>(bytes->data())),
+                                                                   static_cast<DWORD>(bytes->size()))) &&
+                            SUCCEEDED(wic->CreateDecoderFromStream(stream, nullptr, WICDecodeMetadataCacheOnDemand, &decoder))
+                      : SUCCEEDED(wic->CreateDecoderFromFilename(path.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, &decoder)));
+    if (!opened)
         why = "not a picture Windows can read";
     else if (FAILED(decoder->GetFrame(0, &frame)) || FAILED(frame->GetSize(&w, &h)))
         why = "no picture in it";
@@ -751,6 +1005,7 @@ inline bool load_picture(IWICImagingFactory* wic, const std::wstring& path, Pict
     if (converter) converter->Release();
     if (frame) frame->Release();
     if (decoder) decoder->Release();
+    if (stream) stream->Release();
     return ok;
 }
 

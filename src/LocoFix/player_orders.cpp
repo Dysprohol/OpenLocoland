@@ -2,8 +2,9 @@
 // "The player's order wins"): has a player given the train of car `unit` an order of their own since the runner gave it
 // its own? A train of an arrival that guards, attacks or attacks a target gets its orders from the runner once a second;
 // without this the runner took a train of the player's back from whatever the player had sent it to (the hunt attacks
-// the next hostile train, the guard drives back to its point). reset 1: the runner gives the train its order now - the
-// car is watched from here on and 0 is returned; reset 0: 1 when a player's order came since.
+// the next hostile train, the guard drives back to its point). The same for a train of the map with an editor's order
+// (OrderPlayer of the runner, since change 499: the order ends at the player's own). reset 1: the runner gives the
+// train its order now - the car is watched from here on and 0 is returned; reset 0: 1 when a player's order came since.
 //
 // Where a player's order comes from, and nowhere else:
 // - A single game: Player_HandleInput (0x431cc0, Player vtable slot 6) - the mouse and the keys of the player whose

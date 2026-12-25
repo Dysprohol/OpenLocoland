@@ -7,6 +7,7 @@
 #include "profile.h"
 #include <ddraw.h>
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 #include <emmintrin.h>
 
@@ -26,6 +27,9 @@ namespace {
 
 
 constexpr uint16_t FILL[2] = {0x0000, 0xFFFF};
+// Fix 106's mask: its pixels of the blocks are its own key, the two rounds' keys outside them.
+constexpr uint16_t THROUGH = 0x0001;
+constexpr uint16_t KEYS[2] = {0xF81F, 0x07E0};
 
 // A locked surface big enough for w x h 16-bit pixels from its top left. Fix 106's mask once came out lower than its
 // two rounds (cut to the screen's height): a box taller than half the screen - the cheats' Shift+B list in a
@@ -93,6 +97,7 @@ bool Overlay::make(int w, int h) {
     const size_t bytes = static_cast<size_t>(w) * h * 2;
     if (!pass_[0].make(bytes, FILL[0]) || !pass_[1].make(bytes, FILL[1])) return false;
     if (w_ != w || h_ != h) {
+        if (w_) cache_.release("the overlay's size changed");   // its boxes and depths are of the old picture
         w_ = w;
         h_ = h;
         set_.assign(static_cast<size_t>(w) * h, 0);
@@ -122,6 +127,8 @@ bool Overlay::collect() {
             for (size_t y = first / w; y <= last / w; ++y) rows_[y] = 1;
         }
     }
+    // a picture drawn twice writes the same offsets in both passes: a page of pass 0 alone is someone else's write
+    foreign_ = pages[0] != pages[1];
     uint16_t* a = pass_[0].bits;
     uint16_t* b = pass_[1].bits;
     const bool groups = !perf::off(104);
@@ -142,6 +149,7 @@ bool Overlay::collect() {
                 for (int i = x; i < x + 8; ++i) {
                     const bool drawn = a[r + i] != FILL[0] || b[r + i] != FILL[1];
                     if (!drawn) continue;
+                    foreign_ = foreign_ || a[r + i] != b[r + i];   // drawn twice: the same value in both
                     set_[r + i] = 1;
                     if (a[r + i] == FILL[0]) a[r + i] = b[r + i];   // the first pass wrote FILL[0] itself
                     used_[a[r + i] >> 3] |= static_cast<uint8_t>(1 << (a[r + i] & 7));
@@ -156,6 +164,7 @@ bool Overlay::collect() {
             const bool drawn = a[r + x] != FILL[0] || b[r + x] != FILL[1];
             set_[r + x] = drawn;
             if (!drawn) continue;
+            foreign_ = foreign_ || a[r + x] != b[r + x];
             if (a[r + x] == FILL[0]) a[r + x] = b[r + x];   // the first pass wrote FILL[0] itself
             used_[a[r + x] >> 3] |= static_cast<uint8_t>(1 << (a[r + x] & 7));
             left_ = (std::min)(left_, x);
@@ -165,6 +174,16 @@ bool Overlay::collect() {
         }
     }
     return right_ >= left_;
+}
+
+bool Overlay::passes_written() {
+    static void* address[1];
+    for (Watched& p : pass_) {
+        ULONG_PTR n = 1;
+        DWORD page = 0;
+        if (GetWriteWatch(0, p.bits, p.size, address, &n, &page) != 0 || n) return true;   // no reset: collect still reads them
+    }
+    return false;
 }
 
 bool Overlay::make_surface(void* ddraw, IDirectDrawSurface7* back, IDirectDrawSurface7*& s, int w, int h, DWORD caps) {
@@ -238,6 +257,7 @@ IDirectDrawSurface7* Overlay::box_surface(IDirectDrawSurface7* back, int w, int 
 }
 
 bool Overlay::put(uint8_t* g, IDirectDrawSurface7* back) {
+    last_whole_ = false;
     if (!ensure_surfaces(back)) return false;
     Stage stage;
     prof::count(prof::PUTS, 1);
@@ -293,6 +313,11 @@ bool Overlay::put(uint8_t* g, IDirectDrawSurface7* back) {
         const bool ok = SUCCEEDED(back->Blt(&drawn, box, &from, DDBLT_KEYSRC | DDBLT_WAIT, nullptr));
         device_scene(g, 5);
         stage.to(prof::PS_KEY);
+        last_.drawn = drawn;
+        last_.area = {bl, bt, br, bb};
+        last_.key = key;
+        last_.box = box;
+        last_whole_ = ok && !perf::off(60);   // a box of the screen's size (fix 60 off) is not kept
         return ok;
     }
     // the blocks: a drawn pixel (x, y) marks (x - 1 .. x, y - 1 .. y); rows of runs, a run that goes on from
@@ -371,8 +396,6 @@ bool Overlay::put(uint8_t* g, IDirectDrawSurface7* back) {
 // first left out has the first key's colour, which is not the second's - after both every block is cut, the rest
 // untouched, the same pixels as the clip list's. Called inside the device's scene ended (left so).
 bool Overlay::blocks_by_keys(uint8_t* g, IDirectDrawSurface7* back, int bl, int bt, int br, int bb, Stage& stage) {
-    constexpr uint16_t THROUGH = 0x0001;                 // the mask's pixels of the blocks: its own key
-    constexpr uint16_t KEYS[2] = {0xF81F, 0x07E0};       // the two rounds' keys outside them
     const int aw = br - bl, ah = bb - bt;
     IDirectDrawSurface7* mask = box_surface(back, aw, 2 * ah, masks_, true);
     DDSURFACEDESC2 d = {};
@@ -423,11 +446,18 @@ bool Overlay::blocks_by_keys(uint8_t* g, IDirectDrawSurface7* back, int bl, int 
         }
     }
     mask->Unlock(nullptr);
+    last_.mask = mask;
+    stage.to(prof::PS_RECTS);
+    return cut_blocks(g, back, mask, {bl, bt, br, bb}, stage);
+}
+
+// Fix 106's two rounds with a mask made: the area through the 16-bit texture, the mask's key over it, back on the picture.
+bool Overlay::cut_blocks(uint8_t* g, IDirectDrawSurface7* back, IDirectDrawSurface7* mask, const RECT& area_in, Stage& stage) {
     DDCOLORKEY through = {THROUGH, THROUGH};
     if (FAILED(mask->SetColorKey(DDCKEY_SRCBLT, &through))) return false;
-    stage.to(prof::PS_RECTS);
+    RECT area = area_in;
+    const int aw = area.right - area.left, ah = area.bottom - area.top;
     device_scene(g, 6);
-    RECT area = {bl, bt, br, bb};
     for (int round = 0; round < 2; ++round) {
         RECT part = {0, round * ah, aw, round * ah + ah};
         DDCOLORKEY key = {KEYS[round], KEYS[round]};
@@ -446,6 +476,64 @@ bool Overlay::blocks_by_keys(uint8_t* g, IDirectDrawSurface7* back, int bl, int 
         }
     }
     return true;
+}
+
+bool Overlay::take_put(Put& out) {
+    if (!last_whole_ || !last_.box || !last_.mask) return false;
+    auto find = [](std::vector<Box>& boxes, IDirectDrawSurface7* s) {
+        return std::find_if(boxes.begin(), boxes.end(), [s](const Box& b) { return b.s == s; });
+    };
+    const auto box = find(boxes_, last_.box);
+    const auto mask = find(masks_, last_.mask);
+    if (box == boxes_.end() || mask == masks_.end()) return false;
+    boxes_.erase(box);   // not released: the cache holds them now
+    masks_.erase(mask);
+    out = last_;
+    last_whole_ = false;
+    last_ = {};
+    return true;
+}
+
+bool Overlay::put_kept(uint8_t* g, IDirectDrawSurface7* back, const Put& kept) {
+    if (!ensure_surfaces(back)) return false;
+    Stage stage;
+    prof::count(prof::PUTS, 1);
+    DDCOLORKEY ck = {kept.key, kept.key};
+    if (FAILED(kept.box->SetColorKey(DDCKEY_SRCBLT, &ck))) return false;
+    if (!cut_blocks(g, back, kept.mask, kept.area, stage)) return false;
+    RECT drawn = kept.drawn;
+    RECT from = {0, 0, drawn.right - drawn.left, drawn.bottom - drawn.top};
+    const bool ok = SUCCEEDED(back->Blt(&drawn, kept.box, &from, DDBLT_KEYSRC | DDBLT_WAIT, nullptr));
+    device_scene(g, 5);
+    stage.to(prof::PS_KEY);
+    return ok;
+}
+
+bool Overlay::same_as(const Put& kept) {
+    const RECT d = drawn();
+    check_note_[0] = 0;
+    if (right_ < left_ || std::memcmp(&d, &kept.drawn, sizeof d) != 0) {
+        std::snprintf(check_note_, sizeof check_note_, "box %ld,%ld-%ld,%ld kept %ld,%ld-%ld,%ld", d.left, d.top, d.right, d.bottom,
+                      kept.drawn.left, kept.drawn.top, kept.drawn.right, kept.drawn.bottom);
+        return false;
+    }
+    DDSURFACEDESC2 desc = {};
+    desc.dwSize = sizeof desc;
+    if (FAILED(kept.box->Lock(nullptr, &desc, DDLOCK_WAIT | DDLOCK_READONLY, nullptr))) return false;
+    bool same = true;
+    for (int y = top_; same && y <= bottom_; ++y) {
+        const auto* row = reinterpret_cast<const uint16_t*>(static_cast<const uint8_t*>(desc.lpSurface) + (y - top_) * desc.lPitch);
+        const size_t r = static_cast<size_t>(y) * w_;
+        for (int x = left_; x <= right_; ++x)
+            if (row[x - left_] != (set_[r + x] ? pass_[0].bits[r + x] : kept.key)) {
+                std::snprintf(check_note_, sizeof check_note_, "pixel %d,%d kept %04X drawn %04X (%s, key %04X)", x, y, row[x - left_],
+                              pass_[0].bits[r + x], set_[r + x] ? "drawn" : "not drawn", kept.key);
+                same = false;
+                break;
+            }
+    }
+    kept.box->Unlock(nullptr);
+    return same;
 }
 
 void Overlay::write_into(uint16_t* bits, int pitch) const {

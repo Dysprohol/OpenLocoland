@@ -28,7 +28,7 @@
 // characters a line (the briefing's width), CRLF: objectives.txt, win.txt, loose.txt and the
 // briefing pages brief.txt, brief2.txt ... listed in brief.lst (with the high scores page,
 // hiscores.txt, last when the list had it - the game writes that one); a text the language pack
-// has a copy of (the sandbox's, lang\<code>\maps\sandbox) is written to that copy. A map saved as
+// has a copy of (SANDBOX's, lang\<code>\maps\SANDBOX) is written to that copy. A map saved as
 // maps\<folder>\<folder>.map is on the custom maps page of the menu by itself (custom_maps.cpp),
 // with its name as its title: the "// title:" line and BRIEF_HEADER are written as the name in
 // capitals on every save (one name; Mission settings shows them read-only).
@@ -38,14 +38,18 @@
 // (apply_fields - the test file of test step M too); each change is a step of the editor's history.
 #include "patch.h"
 #include "editor_mission.h"
+#include "train_types.h"
 #include "editor_text.h"
 #include "custom_maps.h"
 #include "zip_read.h"
 #include "mods.h"
 #include "editor_vid_colour.h"
 #include "target_mark.h"
+#include "trigger_mark.h"
 #include "water_layers.h"
 #include "army_roles.h"
+#include "view_walls.h"
+#include "map_columns.h"
 
 #include <algorithm>
 #include <cctype>
@@ -63,10 +67,12 @@
 std::vector<TrainPatrol> edit_train_patrols();   // editor_edit.cpp: the trains' patrols of the held level
 void edit_message_text(const char* key, const char* english);   // editor_edit.cpp: a message of the status line
 void edit_message_line(const std::string& text);                // editor_edit.cpp: a line of the status line
+void edit_message_built(const std::function<std::string()>& build);   // editor_edit.cpp: in the pack's language, the log's in English
 std::string match_map_switch_note(const std::string& map);       // lan.cpp: MATCH MAP switched on - HOST GAME and the name
 bool editor_unsaved_map(const std::string& map);   // editor.cpp: the editor's new map, not saved yet
 std::vector<UnitUnlock> edit_place_unlocks(std::vector<UnitUnlock>& unlocks);   // editor_edit.cpp: the factories' places now, the units to write
 std::string language_file(const std::string& path);   // language.cpp: the pack's copy of a file
+std::string template_read(const std::string& path);   // template_restore.cpp: a template's file, or the copy compiled in
 std::vector<int> edit_place_plans(std::vector<FactoryTrain>& plans);   // editor_edit.cpp: the plans' factories now, their armies
 std::vector<std::pair<POINT, POINT>> edit_arrival_ways(const std::vector<Arrival>& list);
 bool edit_arrival_home(const Arrival& a, int& x, int& y, int& z);   // an attack from the entry: where it waits, off the entry
@@ -76,6 +82,7 @@ int unit_price(int nvid);   // depot_rows.cpp: a unit's price in a factory
 const char* object_name(int nvid);   // editor_panel.cpp: the palette's (the game's) name of an object
 
 int map_water_z();   // editor_edit.cpp: the level of the map's water for WATER_Z, -1 none
+unsigned map_drowning_units();   // editor_edit.cpp: the units below the water over them (the preview F)
 int map_water_level(int nvid);   // editor_edit.cpp: the level of the map's sheet of a kind (its tiles' VID), -1 none
 int map_flood_region(int nvid);  // editor_edit.cpp: the VID of a kind's splash region (752 or 751)
 bool map_flood_refuge(int& x, int& y);   // editor_edit.cpp: where the enemy's trains run from the rising water
@@ -127,10 +134,15 @@ const char* const OWN[] = {"CUSTOM_MAP", "MONEY", "START_DAYNIGHT", "RAIN", "NUK
                            "PLAYER_REINFORCEMENT", "LIMIT_ATACKERS", "ARRIVALS", "UNLOCKS", "UNIT_LIMITS", "ORDERS",
                            "PLANS", "CLEVER_ATTACK", "PRICES", "FACTIONS", "PASS_RED_LIGHTS", "NEUTRAL_TRAINS", "NEUTRAL_TRAINS_NEVER", "FACTIONS_PEACEFUL",
                            "PUSH_LINES",
+                           // the routes' points (493): only with a route - off the list a second save of it (or an older
+                           // editor's, which keeps it as the author's) had it twice
+                           "WAYS",
+                           // a train's plan (494): only with a plan, the same reason
+                           "STEPS",
                            // written only when set (the weather, the water's level): not on this list they stayed from the
                            // map's last save as "the author's own" and the editor wrote them again - twice in the script, the
                            // old value first (paulevs, Discord 2026-11-27)
-                           "RAIN_TYPE", "WATER_Z", "PLAYER_SIDE",
+                           "RAIN_TYPE", "WATER_Z", "WATER_Z_LOCAL", "PLAYER_SIDE",
                            // the rising water (Mission settings; l15's names and ours)
                            "FLOOD", "FLOOD_FROM", "FLOOD_TO", "FLOOD_START", "FLOOD_TIME", "FLOOD_REPEAT", "FLOOD_RAIN",
                            "FLOOD_NVID", "FLOOD_REGION_NVID", "FLOOD_REGION_Z", "FLOOD_WARNING", "FLOOD_SAVE_X", "FLOOD_SAVE_Y",
@@ -146,7 +158,16 @@ const char* const OWN[] = {"CUSTOM_MAP", "MONEY", "START_DAYNIGHT", "RAIN", "NUK
                            // the pumpkins' limit (Mission settings; 0: they do not spread)
                            "TYKVA_COUNT",
                             // a match map (Mission settings' MULTIPLAYER; written only when on)
-                            "PVP_MAP", "PVP_MONEY"};
+                            "PVP_MAP", "PVP_MONEY",
+                            // written only when on (a match map's units, the pumpkins sown, an arrival's fights) - off this
+                            // list a reload kept the old line as the author's own, written after the editor's: the old
+                            // value won (635)
+                            "PVP_UNITS", "PUMPKINS_SOW", "FIGHTS",
+                            // where the view starts (Mission settings' START VIEW; written only when chosen)
+                            "START_VIEW_X", "START_VIEW_Y",
+                            // the day's parts and the light's change (WORLD's EACH LASTS, CHANGE OF LIGHT; written only
+                            // when not the game's)
+                            "TIME1", "TIME2", "TIME3", "TIME4", "TIME_CHANGE"};
 constexpr int POSTS = 10;               // ATA_STAND0 ... ATA_STAND9
 
 // the train types of TrainsTactDeclares.lgc (ATT_<size>_<kind>)
@@ -170,6 +191,10 @@ struct Mission {
     FactoryState factories;   // the enemy's queue (level_queue_*), the units that come later, the unit limits
     std::wstring objectives, win, lose;
     std::vector<std::wstring> brief;
+    // the files the texts were read from (the script's OBJECTIVES_FILE ... BRIEF_LIST, else the map folder's): a
+    // custom map whose script has no editor blocks gets its texts written back there (texts_into_own_files)
+    std::string objectives_file, win_file, lose_file;
+    std::vector<std::string> brief_files;
     bool scores_page = false;   // brief.lst ends with the high scores page (hiscores.txt)
     std::map<std::string, std::string> settings;   // SETTINGS as read
     // the level's music: the files of music\ (mus08.ogg ...) it plays in turn, from the first; none: silence
@@ -185,6 +210,16 @@ struct Mission {
     bool pumpkins = false;
     int pumpkin_limit = PUMPKINS_DEFAULT;
     Pvp pvp;   // a match map (editor_mission.h): the settings block and the script's match blocks carry it only when on
+    // where the view starts (START VIEW): the map maker's point, the middle of the first view (map pixels, y as the
+    // camera's); none - the HEAD's camera, where the view stood at the save, as every map before had it
+    bool view = false;
+    int view_x = 0, view_y = 0;
+    // the day's four parts (daynight.lgc's TIME1-TIME4) and the light's change (TIME_CHANGE): the script's values (ms)
+    // as written, "" the game's (5 minutes, 30 s) - editor_mission.h DAY_PART_MS
+    std::string day_part[4], day_fade;
+    // set in the script's own code, outside the editor's block (an author's #define above it or after header.lgc):
+    // the rows show those values and change nothing, the block writes no line of them (it would be a second #define)
+    bool day_own = false;
 };
 
 Mission g_mission;
@@ -193,6 +228,8 @@ bool g_pvp_loaded_valid = false;   // editor blocks writes them into the author'
 std::vector<int> g_pvp_baked;   // the hit factories' lists of an author's match map (mission_pvp_bake)
 bool g_pvp_baked_valid = false;
 std::vector<PushLine> g_lines, g_script_lines;
+std::vector<WallPoints> g_walls, g_script_walls;   // view walls: the editor block's, the script's own (shown)
+std::vector<long> g_script_wall_numbers;           // the script's own walls' numbers: the editor's are written past them
 std::vector<TrainPatrol> g_patrols;   // read from main()'s block; written from the held level's trains
 bool g_managed = false;
 std::string g_map;   // the map the mission was read from or saved with
@@ -314,7 +351,7 @@ std::wstring upper(std::wstring w) {
 }
 
 // A file of the game in the pack's code page as the text of an edit box (CRLF lines, no trailing line
-// end): the pack's copy when it has one, as the game reads it (the sandbox's texts in lang\<code>\maps).
+// end): the pack's copy when it has one, as the game reads it (SANDBOX's texts in lang\<code>\maps).
 std::wstring read_text(const std::string& path) {
     std::wstring out;
     for (const std::string& line : split_lines(read_file(language_file(path)))) out += from_pack(line) + L"\r\n";
@@ -355,19 +392,24 @@ std::string text_file(const std::wstring& text) {
 // every language pack (the custom maps page lists the maps of every language). Polish, German
 // and Hungarian letters lose their marks, Cyrillic is written in Latin letters.
 std::string ascii_upper(const std::wstring& text, size_t length) {
-    static const wchar_t FROM[] = L"Ä„Ä†ÄĹĹĂ“ĹšĹąĹ»"   // Polish
-                                  L"Ă„Ă–ĂśĂĂ‰ĂŤĂšĹĹ°";  // German, Hungarian
+    // the letters by their code points, so that no editor or tool can encode them twice again (632: from 4cb9d8da up
+    // to v0.2.15-beta.4 this table and the letters below were text passed through cp1250 twice)
+    static const wchar_t FROM[] = L"\u0104\u0106\u0118\u0141\u0143\u00D3\u015A\u0179\u017B"   // Polish
+                                  L"\u00C4\u00D6\u00DC\u00C1\u00C9\u00CD\u00DA\u0150\u0170"   // German, Hungarian
+                                  L"\u010C\u010E\u011A\u0147\u0158\u0160\u0164\u016E\u00DD\u017D";  // Czech
     static const char* const TO[] = {"A", "C", "E", "L", "N", "O", "S", "Z", "Z",
-                                     "AE", "OE", "UE", "A", "E", "I", "U", "O", "U"};
+                                     "AE", "OE", "UE", "A", "E", "I", "U", "O", "U",
+                                     "C", "D", "E", "N", "R", "S", "T", "U", "Y", "Z"};
+    static_assert(sizeof FROM / sizeof FROM[0] - 1 == sizeof TO / sizeof TO[0], "a name for every letter of FROM");
     static const char* const CYRILLIC[] = {"A", "B", "V", "G", "D", "E", "ZH", "Z", "I", "Y", "K", "L", "M", "N", "O", "P",
                                            "R", "S", "T", "U", "F", "KH", "TS", "CH", "SH", "SHCH", "", "Y", "", "E",
                                            "YU", "YA"};   // U+0410 ... U+042F
     std::string out;
     for (wchar_t c : upper(text)) {
         const wchar_t* p = std::wcschr(FROM, c);
-        if (c == L'Ăź') out += "SS";
-        else if (c == L'Đ') out += "YO";
-        else if (c >= L'Đ' && c <= L'ĐŻ') out += CYRILLIC[c - L'Đ'];
+        if (c == L'\u00DF') out += "SS";
+        else if (c == L'\u0401') out += "YO";
+        else if (c >= L'\u0410' && c <= L'\u042F') out += CYRILLIC[c - L'\u0410'];
         else if (p && c) out += TO[p - FROM];
         else if (c >= 32 && c < 127 && c != L'"' && c != L'\\') out += static_cast<char>(c);
         if (out.size() >= length) break;
@@ -447,7 +489,17 @@ std::string vid_ref(int nvid) {
     return std::to_string(nvid) + (id.empty() ? "" : "/*" + id + "*/");
 }
 
-int to_int(const std::string& s, int fallback = 0) {
+int to_int(const std::string& s, int fallback = 0);
+
+// A day's part or the light's change in whole seconds: the script's ms, the game's for none (or one not a number).
+int day_seconds(const std::string& ms, int game_ms) {
+    const int v = to_int(ms, -1);
+    return (v > 0 ? v : game_ms) / 1000;
+}
+// ... and written: "" (no line) when it is the game's.
+std::string day_ms_of(int seconds, int game_ms) { return seconds * 1000 == game_ms ? std::string() : std::to_string(seconds * 1000); }
+
+int to_int(const std::string& s, int fallback) {
     std::string t = trim(s);
     if (t.empty()) return fallback;
     const size_t c = t.find("/*");   // a mod's type by name (vid_ref): the number it has here
@@ -519,10 +571,33 @@ bool parse_push_line(const std::string& raw, PushLine& out) {
     return true;
 }
 
+// A line `#define VIEW_WALL<n> "x,y;..."` read as view_walls.cpp reads it as the level loads (the same rules: a
+// wall the game leaves out the editor does not show either).
+bool parse_view_wall(const std::string& raw, long& index, WallPoints& out) {
+    const std::string code = trim(code_of(raw));
+    if (!starts_with(code, "#define")) return false;
+    const std::string rest = trim(code.substr(7));
+    const size_t space = rest.find_first_of(" \t");
+    if (space == std::string::npos || !view_walls::wall_define(rest.substr(0, space), index)) return false;
+    view_walls::Wall wall;
+    std::string why;
+    if (!view_walls::read_wall(trim(rest.substr(space)), wall, why)) {
+        patch::log("mission: %s not shown - %s", rest.substr(0, space).c_str(), why.c_str());
+        return false;
+    }
+    out.clear();
+    for (const view_walls::Point& q : view_walls::wall_points(wall)) out.push_back({q.x, q.y});
+    return true;
+}
+
 struct Blocks {
     int open = -1, close = -1, main_open = -1, main_close = -1;
     int arrivals_open = -1, arrivals_close = -1, tact_open = -1, tact_close = -1;
     int goals_open = -1, goals_close = -1;   // how the mission ends (goals_block), when not as before
+    int triggers_open = -1, triggers_close = -1;   // the triggers (triggers_block), on a map with one
+    // the script's own match branch (sandbox's #ifdef PVP: PvpTact(); ... return;), which never reaches the editor's tact:
+    // its PvpTact(); line outside the editor's match block, and the triggers' call after it (TRIGGERS_PVP_OPEN)
+    int own_pvp_tact = -1, pvp_trig_open = -1, pvp_trig_close = -1;
     int pvp_open = -1, pvp_close = -1, pvp_tact_open = -1, pvp_tact_close = -1;  // a match map (MULTIPLAYER)
     int menu_end = -1;   // the first if( !MenuEnd() ) after the editor main block: the match branch goes before it
     int header = -1, trains_tact = -1;   // #include "maps\script\header.lgc", the first TrainsTact(); after it
@@ -532,8 +607,14 @@ struct Blocks {
 
 Blocks find_blocks(const std::vector<std::string>& lines) {
     Blocks b;
+    bool in_pvp = false;   // inside the editor's match block (pvp_runner: a PvpTact(); of its own)
     for (int i = 0; i < static_cast<int>(lines.size()); ++i) {
         const std::string t = trim(lines[i]);
+        if (starts_with(t, "// <editor pvp triggers>")) b.pvp_trig_open = i;
+        else if (starts_with(t, "// </editor pvp triggers>")) b.pvp_trig_close = i;
+        else if (starts_with(t, "// <editor pvp>")) in_pvp = true;
+        else if (starts_with(t, "// </editor pvp>")) in_pvp = false;
+        if (!in_pvp && b.own_pvp_tact < 0 && trim(code_of(t)) == "PvpTact();") b.own_pvp_tact = i;
         if (starts_with(t, "// <editor>")) b.open = i;
         else if (starts_with(t, "// </editor>")) b.close = i;
         else if (starts_with(t, "// <editor main>")) b.main_open = i;
@@ -544,6 +625,8 @@ Blocks find_blocks(const std::vector<std::string>& lines) {
         else if (starts_with(t, "// </editor tact>")) b.tact_close = i;
         else if (starts_with(t, "// <editor goals>")) b.goals_open = i;
         else if (starts_with(t, "// </editor goals>")) b.goals_close = i;
+        else if (starts_with(t, "// <editor triggers>")) b.triggers_open = i;
+        else if (starts_with(t, "// </editor triggers>")) b.triggers_close = i;
         else if (starts_with(t, "// <editor pvp tact>")) b.pvp_tact_open = i;
         else if (starts_with(t, "// </editor pvp tact>")) b.pvp_tact_close = i;
         else if (starts_with(t, "// <editor pvp>")) b.pvp_open = i;
@@ -670,7 +753,16 @@ void read_trains(const Parsed& p, Mission& m) {
 // a line only the other maps get - the one a FIGHT line stands in for.
 #define FIGHT "\x02"
 #define NOFIGHT "\x03"
+#define TRIGGER "\x04"   // TRIGGER: a line only a map with triggers gets (triggers_block has TriggerDone)
+#define WAY "\x08"       // WAY: a line only a map with a train's route gets (routes_on); NOWAY: the line one stands in for
+#define NOWAY "\x0e"
+#define PLAN "\x0f"       // PLAN: a line only a map with a train's plan of two steps or more gets (plans_on, 494); NOPLAN:
+#define NOPLAN "\x10"     // the line one stands in for
+#define LEVEL "\x07"     // LEVEL: a line only a map whose arrival or factory plan asks the game's level gets (570)
 #define CARGO ""
+#define FIRES "\x05"     // a line only a map with a train firing at a point gets (498)
+#define NOFIRES "\x06"   // a line only the other maps get - the one a FIRES line stands in for
+#define FIRES_NOPLAN "\x11"   // a line only a map with a fire at a point and no plan gets (637: PlanSay for the fire lines)
 const char* const ARRIVALS_RUNNER[] = {
     "// ArrivalsTact() brings the trains of the arrays arrival_*[] (the settings' block above), once a",
     "// second: a wave comes when its time is there (the first after arrival_first s, the next ones",
@@ -692,17 +784,23 @@ const char* const ARRIVALS_RUNNER[] = {
     "// EntryTrain(x,y,reach): LocoFix walks the rails from the entry's point (x, y: screen) both ways as far as",
     "// reach px of track and gives the first car standing there, 1+VID*4+army, or 0 when the way is free.",
     "extern EntryTrain(int x,int y,int reach) 150;",
-    FIGHT "// PlayerOrder(unit,reset): 1 when a player has given the train of car `unit` an order of their own since the runner",
-    FIGHT "// gave it its own (reset 1: from now on, 0 returned). LocoFix reads it from the players' input and a network match's",
-    FIGHT "// commands alone (player_orders.cpp), so the engine's own moves and the runner's orders never count.",
-    FIGHT "extern PlayerOrder(int unit,int reset) 180;",
+    "// PlayerOrder(unit,reset): 1 when a player has given the train of car `unit` an order of their own since the runner",
+    "// gave it its own (reset 1: from now on, 0 returned). LocoFix reads it from the players' input and a network match's",
+    "// commands alone (player_orders.cpp), so the engine's own moves and the runner's orders never count.",
+    "extern PlayerOrder(int unit,int reset) 180;",
     CARGO "// The cargo of the car to bring (the TRANSPORT page's WHEN DESTROYED: IT LIES; the block \"// <editor tact>\"",
     CARGO "// keeps them): cargo_lies while it lies on the track at cargo_x, cargo_y, cargo_z (map point, as Create takes",
     CARGO "// it), cargo_drops the times it was dropped.",
     CARGO "int cargo_lies=0,cargo_x=0,cargo_y=0,cargo_z=0,cargo_drops=0;",
+    "// ArmyVidBase (armies.lgc, ARMY_VID_BASE): a mod's locomotive is a train too; a game without it (v0.2.15-beta.4)",
+    "// counts the game's types, as its own editor wrote.",
     "ArrivalTrains(int army)",
     "{",
+    "#ifdef ARMY_VID_BASE",
+    "  return ArmyVidBase(5,army)+ArmyVidBase(10,army)+ArmyVidBase(97,army);",
+    "#else",
     "  return ArmyVid(5,army)+ArmyVid(10,army)+ArmyVid(97,army);",
+    "#endif",
     "}",
     "// \"The player\" is the first player's army, \"the enemy\" its enemies, \"neutral\" an army nobody controls",
     "// (armies.lgc: the map's roles).",
@@ -724,7 +822,13 @@ const char* const ARRIVALS_RUNNER[] = {
     "  if( c==5 )",
     "    return NobodysVid(102)>0;",
     "  if( c==6 )",
-    "    return FoesVid(5)+FoesVid(10)+FoesVid(97)<n;",
+    "  {",
+    "    m=0;",
+    "    for( k=0; k<ARMIES; k++ )",
+    "      if( ArmyIsFoe(PlayerArmy(0),k) )",
+    "        m=m+ArrivalTrains(k);",
+    "    return m<n;",
+    "  }",
     "  if( c==7 )",
     "  {",
     "    m=0;",
@@ -737,10 +841,19 @@ const char* const ARRIVALS_RUNNER[] = {
     "    return GetMoney(PlayerArmy(0))>=n;   // the first player (armies.lgc); an arrival asks ArrivalPayer",
     "  if( c==9 )",
     "    return ArrivalTrains(PlayerArmy(0))==0 && NobodysVid(102)>0;",
+    "#ifdef ARMY_VID_BASE",
+    "  if( c==10 )",
+    "    return ArmyVidBase(5,PlayerArmy(0))+ArmyVidBase(10,PlayerArmy(0))==0 && PlayerVid(102)>0;",
+    "#else",
     "  if( c==10 )",
     "    return PlayerVid(5)+PlayerVid(10)==0 && PlayerVid(102)>0;",
+    "#endif",
     "  if( c==11 )",
     "    return ArrivalTrains(PlayerArmy(0))>n;",
+    TRIGGER "  if( c==13 )   // trigger n has happened (the triggers' block above)",
+    TRIGGER "    return TriggerDone(n);",
+    LEVEL "  if( c==14 )   // the game's level is at least n: 2 NORMAL, 3 HARD (GetDifficulty(): NORMAL in a match)",
+    LEVEL "    return GetDifficulty()>=n;",
     "  return 1;",
     "}",
     "// ArrivalPayer(i): who pays for arrival i (8, THE PLAYER PAYS): its own army when that is a player's (a match:",
@@ -884,9 +997,10 @@ const char* const ARRIVALS_RUNNER[] = {
     "  }",
     "  return Action(u,ACT_GET_ARMY);",
     "}",
-    "MissionDrop(int u)",
+    "// MissionFree(u): the AI's slot of the train of u freed, its command left as it is (its player's order).",
+    "MissionFree(int u)",
     "{",
-    "  int k,c;",
+    "  int k;",
     "  for( k=0; k<ARR_LENGTH; k++ )",
     "    if( ai_trains[k] && ai_trains_type[k]<ATT_DEPO_CREATED )",
     "      if( UnitInTrain(u,ai_trains[k]) )",
@@ -901,6 +1015,11 @@ const char* const ARRIVALS_RUNNER[] = {
     "        ai_trains_random_task[k]=0;",
     "        ai_trains_task_backup[k]=ATA_NONE;",
     "      }",
+    "}",
+    "MissionDrop(int u)",
+    "{",
+    "  int c;",
+    "  MissionFree(u);",
     "  c=Action(u,ACT_GET_COMMAND);",
     "  if( c==COM_ENGINE_MOVE || c==COM_ENGINE_PATROL || c==COM_ENGINE_ATTACK || c==COM_ENGINE_ONEATTACK )",
     "    Action(u,ACT_STOP);",
@@ -1276,18 +1395,25 @@ const char* const ARRIVALS_RUNNER[] = {
     "  o=plan_order[i]-1;",
     "  if( o<0 || o>=ORDERS )",
     "    return 0;",
-    "  if( order_task[o]>=0 )   // the AI's own task: the AI has it",
+    NOPLAN "  if( order_task[o]>=0 )   // the AI's own task: the AI has it",
+    PLAN "  if( order_task[o]>=0 && order_steps[o]<2 )   // the AI's own task: the AI has it (a plan's: the runner's, from step 1)",
     "    return 0;",
     "  k=plan_slot[i];",
     "  if( !plan_fx[i] && !plan_fy[i] && k>=0 )",
     "    if( ai_trains[k] )",
     "      ai_trains[k]=0;",
     "  order_unit[o]=u;",
+    "  PlayerOrder(u,1);",
     "  order_state[o]=1;",
     "  order_army[o]=plan_army[i];",
     "  order_from_x[o]=0;",
     "  order_from_y[o]=0;",
     "  order_wait[o]=0;",
+    PLAN "  if( order_steps[o]>1 )   // a plan: from step 1 (OrderTry, StepCopy), out of the AI's slot it was built for",
+    PLAN "  {",
+    PLAN "    MissionFree(u);",
+    PLAN "    order_cur[o]=-1;",
+    PLAN "  }",
     "  return 1;",
     "}",
     "PlanMade(int i,int u,int t)",
@@ -1830,6 +1956,8 @@ const char* const ARRIVALS_RUNNER[] = {
     "    order_unit[i]=FindNearestSprite(GETSPRITE_VID+order_vid[i],order_x[i],order_y[i],20);",
     "    order_state[i]=1;",
     "    order_army[i]=Action(order_unit[i],ACT_GET_ARMY);",
+    "    if( order_unit[i] )   // a player's own order from now on ends the order (OrderPlayer)",
+    "      PlayerOrder(order_unit[i],1);",
     "    if( !order_unit[i] )",
     "    {",
     "      order_state[i]=2;",
@@ -1837,6 +1965,297 @@ const char* const ARRIVALS_RUNNER[] = {
     "    }",
     "  }",
     "}",
+    WAY "// The routes (editor-mission.md \"A train's route and plan - the design\"): a DRIVE TO or a PATROL through way points",
+    WAY "// (way_x/y/z[] from order_way[i]-1, order_ways[i] of them). order_leg[i] is the leg it drives: 1 back to where its",
+    WAY "// route began (order_home, a patrol's way back), 2.. the way points, order_ways+2 the order's point; 0 not on its",
+    WAY "// route. WaysTact, at every call (not once a second: a leg given late finds the train braking), gives the next leg",
+    WAY "// once the engine has ended the leg's move with the train within WAY_NEAR px of its point - a new move to a moving",
+    WAY "// train keeps its speed (measured in the rig, 2026-12-22). WayCheck, once a second: a train standing short of its",
+    WAY "// leg's point gets the move again every WAY_RETRY s and after WAY_GIVE_UP s goes on to the next leg (a drive's own",
+    WAY "// point: it stands there, as today's drive).",
+    WAY "#define WAY_NEAR 200",
+    WAY "#define WAY_RETRY 5",
+    WAY "#define WAY_GIVE_UP 30",
+    WAY "int way_gx;",
+    WAY "int way_gy;",
+    PLAN "// PlanSay(i): whether a line of order i's plan is written - a plan's train writes at most PLAN_SAID of them, then one",
+    PLAN "// line that says so (637: the script's Log reaches logs\\error<date>.log in every game, and a REPEAT of steps that end",
+    PLAN "// at once wrote two lines a second for a whole match). An order of one step is not counted. On a map without a plan",
+    PLAN "// but with a fire at a point it is the FIRES_NOPLAN one below, every line written, so the fire lines ask it on any map.",
+    FIRES_NOPLAN "PlanSay(int i)   // (637: no plan here - every line is written)",
+    FIRES_NOPLAN "{",
+    FIRES_NOPLAN "  return 1;",
+    FIRES_NOPLAN "}",
+    PLAN "#define PLAN_SAID 200",
+    PLAN "int plan_said[256];",
+    PLAN "PlanSay(int i)",
+    PLAN "{",
+    PLAN "  if( i<0 || i>=256 )",
+    PLAN "    return 1;",
+    PLAN "  if( order_steps[i]<2 )",
+    PLAN "    return 1;",
+    PLAN "  if( plan_said[i]>PLAN_SAID )",
+    PLAN "    return 0;",
+    PLAN "  plan_said[i]++;",
+    PLAN "  if( plan_said[i]<=PLAN_SAID )",
+    PLAN "    return 1;",
+    PLAN "  Log(\"ORDER \"+itoa(i+1)+\" plan: \"+itoa(PLAN_SAID)+\" lines written - its further lines are left out\");",
+    PLAN "  return 0;",
+    PLAN "}",
+    WAY "// WayGoal(i): way_gx, way_gy the point of order i's leg.",
+    WAY "WayGoal(int i)",
+    WAY "{",
+    WAY "  int k;",
+    WAY "  k=order_leg[i];",
+    WAY "  if( k<=1 )",
+    WAY "  {",
+    WAY "    way_gx=order_home_x[i];",
+    WAY "    way_gy=order_home_y[i];",
+    WAY "    return 0;",
+    WAY "  }",
+    WAY "  if( k>order_ways[i]+1 )",
+    WAY "  {",
+    WAY "    way_gx=order_to_x[i];",
+    WAY "    way_gy=order_to_y[i]+order_to_z[i];",
+    WAY "    return 0;",
+    WAY "  }",
+    WAY "  k=order_way[i]-3+k;",
+    WAY "  way_gx=way_x[k];",
+    WAY "  way_gy=way_y[k]+way_z[k];",
+    WAY "  return 0;",
+    WAY "}",
+    WAY "// WayNear(u,x,y): a car of the train of u within WAY_NEAR px of x,y.",
+    WAY "WayNear(int u,int x,int y)",
+    WAY "{",
+    WAY "  MissionCars(u);",
+    WAY "  return SizeTo(u,x,y)<=WAY_NEAR+48*mission_count;",
+    WAY "}",
+    WAY "// WayNext(i,t): order i's train on to its next leg - a drive's after the order's point ends its route (order_leg",
+    WAY "// 0, the train stands there as today's), a patrol's turns at either end.",
+    WAY "WayNext(int i,int t)",
+    WAY "{",
+    WAY "  int u,n;",
+    WAY "  u=order_unit[i];",
+    WAY "  n=order_ways[i];",
+    WAY "  if( order_task[i]==-2 )",
+    WAY "  {",
+    WAY "    if( order_leg[i]>=n+2 )",
+    WAY "    {",
+    WAY "      order_leg[i]=0;",
+    PLAN "      if( PlanSay(i) )   // 637",
+    WAY "      Log(\"ORDER \"+itoa(i+1)+\" route: at its point at \"+itoa(t)+\" s at \"+itoa(GetX(u))+\",\"+itoa(GetY(u)));",
+    WAY "      return 0;",
+    WAY "    }",
+    WAY "    order_leg[i]=order_leg[i]+1;",
+    WAY "  }",
+    WAY "  else",
+    WAY "  {",
+    WAY "    if( order_leg[i]>=n+2 )",
+    WAY "      order_dir[i]=-1;",
+    WAY "    if( order_leg[i]<=1 )",
+    WAY "      order_dir[i]=1;",
+    WAY "    order_leg[i]=order_leg[i]+order_dir[i];",
+    WAY "  }",
+    WAY "  WayGoal(i);",
+    WAY "  Action(u,ACT_MOVE,way_gx,way_gy);",
+    WAY "  order_still[i]=t;",
+    WAY "  order_best[i]=100000;",
+    PLAN "  if( PlanSay(i) )   // 637",
+    WAY "  Log(\"ORDER \"+itoa(i+1)+\" route: leg \"+itoa(order_leg[i])+\" to \"+itoa(way_gx)+\",\"+itoa(way_gy)+\" at \"+itoa(t)+\" s at \"+itoa(GetX(u))+\",\"+itoa(GetY(u))+\", speed \"+itoa(Action(u,ACT_GET_SPEED)));",
+    WAY "  return 1;",
+    WAY "}",
+    WAY "// WayStart(i,t): order i's route begins where the train stands (order_home), to its first way point.",
+    WAY "WayStart(int i,int t)",
+    WAY "{",
+    WAY "  int u;",
+    WAY "  u=order_unit[i];",
+    WAY "  order_home_x[i]=GetX(u);",
+    WAY "  order_home_y[i]=GetY(u);",
+    WAY "  order_leg[i]=1;",
+    WAY "  order_dir[i]=1;",
+    WAY "  order_target[i]=0;",
+    WAY "  order_state[i]=2;",
+    WAY "  if( order_task[i]==-3 && (order_chase[i]==1 || order_chase[i]==2) )   // it leaves its route for a hostile train (OrderPatrol)",
+    WAY "    order_state[i]=7;",
+    PLAN "  if( PlanSay(i) )   // 637",
+    WAY "  Log(\"ORDER \"+itoa(i+1)+\" task \"+itoa(order_task[i])+\" train 1 route of \"+itoa(order_ways[i])+\" points from \"+itoa(GetX(u))+\",\"+itoa(GetY(u))+\" at \"+itoa(t)+\" s\");",
+    WAY "  return WayNext(i,t);",
+    WAY "}",
+    WAY "// WaysTact(): at every call of ArrivalsTact, the trains on their routes whose leg's move has ended near its point",
+    WAY "// on to the next (not one its player has given an order: OrderPlayer drops the order within the second).",
+    WAY "WaysTact()",
+    WAY "{",
+    WAY "  int i,u,t;",
+    WAY "  t=(GetTime()-time_game_total)/1000;",
+    WAY "  for( i=0; i<ORDERS; i++ )",
+    WAY "    if( order_leg[i] && (order_state[i]==2 || order_state[i]==7) )",
+    WAY "    {",
+    WAY "      u=order_unit[i];",
+    WAY "      if( GetUnitVid(u) )",
+    WAY "        if( Action(u,ACT_GET_COMMAND)!=COM_ENGINE_MOVE && !PlayerOrder(u,0) )",
+    WAY "        {",
+    WAY "          WayGoal(i);",
+    WAY "          if( WayNear(u,way_gx,way_gy) )",
+    WAY "            if( order_task[i]==-2 || (order_leg[i]>1 && order_leg[i]<order_ways[i]+2) || !Action(u,ACT_GET_SPEED) )",
+    WAY "              WayNext(i,t);   // a patrol turns at either end once it stands there (the move ends as it brakes)",
+    WAY "        }",
+    WAY "    }",
+    WAY "}",
+    WAY "// WayCheck(i,t): once a second - a train of a route that gets no nearer to its leg's point: the closest it has been",
+    WAY "// (order_best) not bettered by 16 px for WAY_GIVE_UP s gives the leg up for the next (a drive's own point: its route",
+    WAY "// ends there, short of it). Waiting - speed 0 with the engine's move still on: a red light, a train ahead - starts the",
+    WAY "// count again, so a train held there never skips its point; standing with the move ended, it gets the move again",
+    WAY "// every WAY_RETRY s. (Before, 30 s standing: a train shuttling short of a point it cannot reach never gave up.)",
+    WAY "WayCheck(int i,int t)",
+    WAY "{",
+    WAY "  int u,wd,ws,wc;",
+    WAY "  u=order_unit[i];",
+    WAY "  if( !GetUnitVid(u) )",
+    WAY "    return 0;",
+    WAY "  WayGoal(i);",
+    WAY "  wd=SizeTo(u,way_gx,way_gy);",
+    WAY "  ws=Action(u,ACT_GET_SPEED);",
+    WAY "  wc=Action(u,ACT_GET_COMMAND);",
+    WAY "  if( wd<order_best[i]-16 || (!ws && wc==COM_ENGINE_MOVE) )",
+    WAY "  {",
+    WAY "    if( wd<order_best[i] )",
+    WAY "      order_best[i]=wd;",
+    WAY "    order_still[i]=t;",
+    WAY "    return 0;",
+    WAY "  }",
+    WAY "  if( t-order_still[i]>=WAY_GIVE_UP )",
+    WAY "  {",
+    PLAN "    if( PlanSay(i) )   // 637",
+    WAY "    Log(\"ORDER \"+itoa(i+1)+\" route: leg \"+itoa(order_leg[i])+\" to \"+itoa(way_gx)+\",\"+itoa(way_gy)+\" not reached - no nearer than \"+itoa(order_best[i])+\" px for \"+itoa(WAY_GIVE_UP)+\" s, at \"+itoa(GetX(u))+\",\"+itoa(GetY(u))+\" - on to the next\");",
+    WAY "    return WayNext(i,t);",
+    WAY "  }",
+    WAY "  if( !ws && wc!=COM_ENGINE_MOVE && (t-order_still[i])/WAY_RETRY*WAY_RETRY==t-order_still[i] && t>order_still[i] )",
+    WAY "    Action(u,ACT_MOVE,way_gx,way_gy);",
+    WAY "  return 0;",
+    WAY "}",
+    FIRES "// OrderSalvo(u,stay,x,y): one ACT_COOR_ATTACK at the point x,y as the screen shows it (y less the ground's",
+    FIRES "// height; the engine aims at the ground drawn there). stay 0: to the train's locomotive (VID 5, 10; else its first",
+    FIRES "// car without a gun, else its first car - never a repair car, 85 or a mod's car with that role (VID_ROLE), nor a",
+    FIRES "// brander, 97, which would lay a mine or ram there): every gun that reaches the point fires once, and out of range",
+    FIRES "// the train drives until one does (a mod's locomotive made from 5 or 10 counts as one, VID_BASE). stay 1:",
+    FIRES "// to each car's gun: a gun out of its range does nothing, the train never moves. Returns the orders given.",
+    FIRES "OrderSalvo(int u,int stay,int x,int y,int i)   // i: the order, for its log line (PlanSay)",
+    FIRES "{",
+    FIRES "  int c,g,n,v,r,best,other;",
+    FIRES "  n=0;",
+    FIRES "  if( !Action(u,ACT_FIRST_ENGINE) )   // no train: a unit standing alone fires itself",
+    FIRES "  {",
+    FIRES "    Action(u,ACT_COOR_ATTACK,x,y);",
+    FIRES "    return 1;",
+    FIRES "  }",
+    FIRES "  if( stay )",
+    FIRES "  {",
+    FIRES "    for( c=Action(u,ACT_FIRST_ENGINE); c; c=Action(c,ACT_NEXT_ENGINE) )",
+    FIRES "    {",
+    FIRES "      g=Action(c,ACT_GET_LINK);",
+    FIRES "      if( g )",
+    FIRES "      {",
+    FIRES "        Action(g,ACT_COOR_ATTACK,x,y);",
+    FIRES "        n++;",
+    FIRES "      }",
+    FIRES "    }",
+    FIRES "    return n;",
+    FIRES "  }",
+    FIRES "  best=0;",
+    FIRES "  other=0;",
+    FIRES "  for( c=Action(u,ACT_FIRST_ENGINE); c; c=Action(c,ACT_NEXT_ENGINE) )",
+    FIRES "  {",
+    FIRES "    v=GetUnitVid(c);",
+    FIRES "#ifdef MOD_BASES",
+    FIRES "    r=GetVid(v,VID_BASE);   // 85: a repair car, a mod's too; 5, 10: a mod's locomotive made from one (578)",
+    FIRES "    if( r==5 || r==10 )",
+    FIRES "      v=r;",
+    FIRES "#else",
+    FIRES "#ifdef VID_ROLE",
+    FIRES "    r=GetVid(v,VID_ROLE);   // 85: a repair car, a mod's too",
+    FIRES "#else",
+    FIRES "    r=v;",
+    FIRES "#endif",
+    FIRES "#endif",
+    FIRES "    if( r==85 )",
+    FIRES "      v=85;",
+    FIRES "    if( !best && (v==5 || v==10) )",
+    FIRES "      best=c;",
+    FIRES "    if( !other && v!=85 && v!=97 && !Action(c,ACT_GET_LINK) )",
+    FIRES "      other=c;",
+    FIRES "    if( !n && v!=85 && v!=97 )",
+    FIRES "      n=c;",
+    FIRES "  }",
+    FIRES "  if( !best )",
+    FIRES "    best=other;",
+    FIRES "  if( !best )",
+    FIRES "    best=n;",
+    FIRES "  if( !best )",
+    FIRES "    return 0;",
+    FIRES "  Action(best,ACT_COOR_ATTACK,x,y);",
+    FIRES "  if( PlanSay(i) )",
+    FIRES "  Log(\"ORDER fires: the order to the car of VID \"+itoa(GetUnitVid(best)));",
+    FIRES "  return 1;",
+    FIRES "}",
+    FIRES "// OrderShoot(i,t): a train firing at a point (order_state 10): a salvo when t reaches order_home_x[i], again every",
+    FIRES "// order_radius[i] s, order_chase[i] times (0: for as long as the order stands), counted in order_target[i]; after",
+    FIRES "// the last one the order is done (order_state 2: the train stands).",
+    FIRES "OrderShoot(int i,int t)",
+    FIRES "{",
+    FIRES "  int u,k;",
+    FIRES "  u=order_unit[i];",
+    FIRES "  if( !GetUnitVid(u) )",
+    FIRES "  {",
+    FIRES "    order_state[i]=2;",
+    FIRES "    Log(\"ORDER \"+itoa(i+1)+\" fires: the train is lost at \"+itoa(t)+\" s\");",
+    FIRES "    return 0;",
+    FIRES "  }",
+    FIRES "  if( t<order_home_x[i] )",
+    FIRES "    return 0;",
+    FIRES "  k=OrderSalvo(u,order_task[i]==-11,order_to_x[i],order_to_y[i],i);",
+    FIRES "  order_target[i]++;",
+    FIRES "  order_home_x[i]=t+order_radius[i];",
+    FIRES "  if( order_radius[i]<1 )",
+    FIRES "    order_home_x[i]=t+1;",
+    FIRES "  if( PlanSay(i) )",
+    FIRES "  Log(\"ORDER \"+itoa(i+1)+\" fires at \"+itoa(order_to_x[i])+\",\"+itoa(order_to_y[i])+\": salvo \"+itoa(order_target[i])+\" at \"+itoa(t)+\" s, \"+itoa(k)+\" order(s), ammo \"+itoa(TrainProperty(u,PROP_AMMO_NO))+\", the train at \"+itoa(GetX(u))+\",\"+itoa(GetY(u)));",
+    FIRES "  if( order_chase[i]>0 && order_target[i]>=order_chase[i] )",
+    FIRES "  {",
+    FIRES "    order_state[i]=2;",
+    FIRES "    if( PlanSay(i) )",
+    FIRES "    Log(\"ORDER \"+itoa(i+1)+\" fires: done after \"+itoa(order_target[i])+\" salvo(s) at \"+itoa(t)+\" s\");",
+    FIRES "  }",
+    FIRES "  return 1;",
+    FIRES "}",
+    PLAN "// The plans (494; editor-mission.md \"A train's route and plan - the design\"): an order of two steps or more has them",
+    PLAN "// in step_*[] from order_step[i]-1, order_steps[i] of them, the first the order itself. StepCopy(i,k): step k into the",
+    PLAN "// order's columns, to be given anew (order_state 1, OrderTry) - its place, target and route's state cleared, no STARTS",
+    PLAN "// AFTER (order_wait 0) nor start line (order_from); order_cur[i] the step, order_since[i] -1 until it has begun.",
+    PLAN "StepCopy(int i,int k)",
+    PLAN "{",
+    PLAN "  int s;",
+    PLAN "  s=order_step[i]-1+k;",
+    PLAN "  order_cur[i]=k;",
+    PLAN "  order_task[i]=step_task[s];",
+    PLAN "  order_to_x[i]=step_to_x[s];",
+    PLAN "  order_to_y[i]=step_to_y[s];",
+    PLAN "  order_to_z[i]=step_to_z[s];",
+    PLAN "  order_tvid[i]=step_tvid[s];",
+    PLAN "  order_radius[i]=step_radius[s];",
+    PLAN "  order_chase[i]=step_chase[s];",
+    PLAN "  order_type[i]=step_type[s];",
+    PLAN "  order_way[i]=step_way[s];",
+    PLAN "  order_ways[i]=step_ways[s];",
+    PLAN "  order_home_x[i]=0;",
+    PLAN "  order_home_y[i]=0;",
+    PLAN "  order_target[i]=0;",
+    PLAN "  order_leg[i]=0;",
+    PLAN "  order_from_x[i]=0;",
+    PLAN "  order_from_y[i]=0;",
+    PLAN "  order_wait[i]=0;",
+    PLAN "  order_since[i]=-1;",
+    PLAN "  order_state[i]=1;",
+    PLAN "}",
     "OrderTry(int i,int t)",
     "{",
     "  int u,k;",
@@ -1848,6 +2267,8 @@ const char* const ARRIVALS_RUNNER[] = {
     "    Log(\"ORDER \"+itoa(i+1)+\" task \"+itoa(order_task[i])+\": the train was lost before its order\");",
     "    return 0;",
     "  }",
+    PLAN "  if( order_cur[i]<0 )   // built again (PlanReorder): its plan from step 1",
+    PLAN "    StepCopy(i,0);",
     "  if( t<order_wait[i] )   // it starts later",
     "    return 0;",
     "  if( (order_from_x[i] || order_from_y[i]) && t<30+order_wait[i] )   // pushed along a line first: stopped past its end",
@@ -1856,6 +2277,23 @@ const char* const ARRIVALS_RUNNER[] = {
     "    if( SizeTo(u,order_from_x[i],order_from_y[i]+order_from_z[i])>=40+48*mission_count || Action(u,ACT_GET_SPEED) )",
     "      return 0;",
     "  }",
+    FIRES "  if( order_task[i]==-10 || order_task[i]==-11 )   // fires at a point: drives into range (-10) or stays (-11)",
+    FIRES "  {",
+    FIRES "    order_state[i]=10;",
+    FIRES "    order_target[i]=0;",
+    FIRES "    order_home_x[i]=t;",
+    FIRES "    if( PlanSay(i) )   // 637",
+    FIRES "    Log(\"ORDER \"+itoa(i+1)+\" task \"+itoa(order_task[i])+\" train 1 fires at \"+itoa(order_to_x[i])+\",\"+itoa(order_to_y[i])+\" every \"+itoa(order_radius[i])+\" s, \"+itoa(order_chase[i])+\" time(s) (0 without end) at \"+itoa(t)+\" s\");",
+    FIRES "    return OrderShoot(i,t);",
+    FIRES "  }",
+    PLAN "  if( order_task[i]==-12 )   // a plan's WAIT: it stands for the step's time (StepTact)",
+    PLAN "  {",
+    PLAN "    Action(u,ACT_STOP);",
+    PLAN "    order_state[i]=2;",
+    PLAN "    if( PlanSay(i) )   // 637",
+    PLAN "    Log(\"ORDER \"+itoa(i+1)+\" plan: waits \"+itoa(step_for[order_step[i]-1+order_cur[i]])+\" s at \"+itoa(t)+\" s at \"+itoa(GetX(u))+\",\"+itoa(GetY(u)));",
+    PLAN "    return 1;",
+    PLAN "  }",
     "  if( order_task[i]<=-5 && order_task[i]>=-7 )   // watches an area (-5), hunts (-6), guards its point (-7)",
     "  {",
     "    k=0;",
@@ -1884,6 +2322,7 @@ const char* const ARRIVALS_RUNNER[] = {
     "      s=\" (built again at \"+itoa(GetX(u))+\",\"+itoa(GetY(u))+\", drives there)\";",
     "    order_state[i]=4;",
     "    order_target[i]=0;",
+    PLAN "    if( PlanSay(i) )   // 637",
     "    Log(\"ORDER \"+itoa(i+1)+\" task \"+itoa(order_task[i])+\" train 1 watches \"+itoa(order_to_x[i])+\",\"+itoa(order_to_y[i])+\" radius \"+itoa(order_radius[i])+\" chase \"+itoa(order_chase[i])+\" from its place \"+itoa(order_home_x[i])+\",\"+itoa(order_home_y[i])+s+\" at \"+itoa(t)+\" s\");",
     "    return 1;",
     "  }",
@@ -1893,14 +2332,20 @@ const char* const ARRIVALS_RUNNER[] = {
     "    order_state[i]=2;",
     "    if( !order_target[i] )",
     "    {",
+    PLAN "      if( PlanSay(i) )   // 637",
     "      Log(\"ORDER \"+itoa(i+1)+\" task -4: no VID \"+itoa(order_tvid[i])+\" at \"+itoa(order_to_x[i])+\",\"+itoa(order_to_y[i]));",
     "      return 0;",
     "    }",
     "    Action(u,ACT_ATTACK,order_target[i]);",
     "    order_state[i]=3;",
+    PLAN "    if( PlanSay(i) )   // 637",
     "    Log(\"ORDER \"+itoa(i+1)+\" task -4 train 1 attacks VID \"+itoa(order_tvid[i])+\" at \"+itoa(t)+\" s at \"+itoa(GetX(u))+\",\"+itoa(GetY(u)));",
     "    return 1;",
     "  }",
+    WAY "  if( order_ways[i] && (order_task[i]==-2 || order_task[i]==-3) )   // through way points (WayStart)",
+    WAY "    return WayStart(i,t);",
+    PLAN "  if( order_steps[i]>1 && order_task[i]==-2 )   // a plan's drive: its end and give-up are a route's (WayStart, WayCheck)",
+    PLAN "    return WayStart(i,t);",
     "  k=-1;",
     "  if( order_task[i]==-2 )",
     "    Action(u,ACT_MOVE,order_to_x[i],order_to_y[i]+order_to_z[i]);",
@@ -1913,6 +2358,7 @@ const char* const ARRIVALS_RUNNER[] = {
     "      order_home_y[i]=GetY(u);",
     "      order_state[i]=7;",
     "      order_target[i]=0;",
+    PLAN "      if( PlanSay(i) )   // 637",
     "      Log(\"ORDER \"+itoa(i+1)+\" task -3 train 1 patrols \"+itoa(GetX(u))+\",\"+itoa(GetY(u))+\" - \"+itoa(order_to_x[i])+\",\"+itoa(order_to_y[i])+\" radius \"+itoa(order_radius[i])+\" chase \"+itoa(order_chase[i])+\" at \"+itoa(t)+\" s\");",
     "      return 1;",
     "    }",
@@ -1932,7 +2378,20 @@ const char* const ARRIVALS_RUNNER[] = {
     "      ai_trains_random_task[k]=0;",
     "    }",
     "  }",
+    PLAN "  if( k<0 && order_task[i]>=0 && order_steps[i]>1 )   // a plan's step of the AI with no slot free: again in a second,",
+    PLAN "  {                                                     // logged once (order_target -1 then), NEXT AFTER from this try",
+    PLAN "    if( !order_target[i] )",
+    PLAN "      if( PlanSay(i) )   // 637",
+    PLAN "      Log(\"ORDER \"+itoa(i+1)+\" plan: step \"+itoa(order_cur[i]+1)+\" of \"+itoa(order_steps[i])+\", task \"+itoa(order_task[i])+\": no free AI slot at \"+itoa(t)+\" s - it tries again every second\");",
+    PLAN "    order_target[i]=-1;",
+    PLAN "    if( order_since[i]<0 )",
+    PLAN "      order_since[i]=t;",
+    PLAN "    return 0;",
+    PLAN "  }",
+    PLAN "  if( order_target[i]<0 )",
+    PLAN "    order_target[i]=0;",
     "  order_state[i]=2;",
+    PLAN "  if( PlanSay(i) )   // 637",
     "  Log(\"ORDER \"+itoa(i+1)+\" task \"+itoa(order_task[i])+\" train 1 slot \"+itoa(k)+\" at \"+itoa(t)+\" s at \"+itoa(GetX(u))+\",\"+itoa(GetY(u)));",
     "  return 1;",
     "}",
@@ -1952,6 +2411,12 @@ const char* const ARRIVALS_RUNNER[] = {
     "      return 0;",
     "  order_state[i]=2;",
     "  k=-1;",
+    PLAN "  if( order_steps[i]>1 && (order_cur[i]<order_steps[i]-1 || order_end[i]) )   // a plan: its next step (StepTact),",
+    PLAN "  {                                                   // not the AI - the last step kept (KEEP THE LAST) as a single order",
+    PLAN "    if( PlanSay(i) )   // 637",
+    PLAN "    Log(\"ORDER \"+itoa(i+1)+\" target gone at \"+itoa(t)+\" s\");",
+    PLAN "    return 1;",
+    PLAN "  }",
     "  if( Action(u,ACT_GET_ARMY)==1 )",
     "  {",
     "    k=find_num();",
@@ -1967,6 +2432,7 @@ const char* const ARRIVALS_RUNNER[] = {
     "      ai_trains_random_task[k]=0;",
     "    }",
     "  }",
+    PLAN "  if( PlanSay(i) )   // 637",
     "  Log(\"ORDER \"+itoa(i+1)+\" target gone at \"+itoa(t)+\" s, AI slot \"+itoa(k));",
     "  return 1;",
     "}",
@@ -2133,6 +2599,12 @@ const char* const ARRIVALS_RUNNER[] = {
     "    }",
     "    order_state[i]=9;",
     "    order_target[i]=0;",
+    WAY "    if( order_leg[i] )   // a route: back to the point of the leg it left",
+    WAY "    {",
+    WAY "      WayGoal(i);",
+    WAY "      Action(u,ACT_MOVE,way_gx,way_gy);",
+    WAY "    }",
+    WAY "    else",
     "    if( SizeTo(u,hx,hy)<=SizeTo(u,ex,ey) )",
     "      Action(u,ACT_MOVE,hx,hy);",
     "    else",
@@ -2159,6 +2631,19 @@ const char* const ARRIVALS_RUNNER[] = {
     "  }",
     "  if( order_state[i]!=9 )",
     "    return 0;",
+    WAY "  if( order_leg[i] )   // a route: on it again near the leg's point, its next leg from there (WayNext)",
+    WAY "  {",
+    WAY "    WayGoal(i);",
+    WAY "    if( !WayNear(u,way_gx,way_gy) || Action(u,ACT_GET_COMMAND)==COM_ENGINE_MOVE )",
+    WAY "    {",
+    WAY "      if( !Action(u,ACT_GET_SPEED) && Action(u,ACT_GET_COMMAND)!=COM_ENGINE_MOVE )   // stopped short of it: on again",
+    WAY "        Action(u,ACT_MOVE,way_gx,way_gy);",
+    WAY "      return 0;",
+    WAY "    }",
+    WAY "    order_state[i]=7;",
+    WAY "    Log(\"ORDER \"+itoa(i+1)+\" patrol: on its route again at \"+itoa(t)+\" s at \"+itoa(GetX(u))+\",\"+itoa(GetY(u)));",
+    WAY "    return WayNext(i,t);",
+    WAY "  }",
     "  if( MissionAt(u,hx,hy) )   // at an end: the patrol again, to the other end",
     "    PatrolEngine(u,order_to_x[i],order_to_y[i]);",
     "  else if( MissionAt(u,ex,ey) )",
@@ -2198,21 +2683,106 @@ const char* const ARRIVALS_RUNNER[] = {
     "  Log(\"ORDER \"+itoa(i+1)+\" task \"+itoa(order_task[i])+\": the train is now army \"+itoa(a)+\"'s - order dropped at \"+itoa(t)+\" s at \"+itoa(GetX(u))+\",\"+itoa(GetY(u))+\", its command \"+itoa(c));",
     "  return 0;",
     "}",
+    "// OrderPlayer(i,t): its player has given the train of order i an order of their own (PlayerOrder: the input of a",
+    "// single game, a match's commands of either side) - the player's order wins, as an arrival's fight's: the editor's",
+    "// order is dropped for good (order_state 6, as OrderKept), at any state - before it began too -, the AI's slot freed",
+    "// (MissionFree) and the player's command left as it is. 1 when dropped.",
+    "OrderPlayer(int i,int t)",
+    "{",
+    "  int u;",
+    "  u=order_unit[i];",
+    "  if( !GetUnitVid(u) )",
+    "    return 0;",
+    "  if( !PlayerOrder(u,0) )",
+    "    return 0;",
+    "  MissionFree(u);",
+    "  order_state[i]=6;",
+    "  order_target[i]=0;",
+    "  Log(\"ORDER \"+itoa(i+1)+\" task \"+itoa(order_task[i])+\": its player gave the train an order - order dropped at \"+itoa(t)+\" s at \"+itoa(GetX(u))+\",\"+itoa(GetY(u))+\", its command \"+itoa(Action(u,ACT_GET_COMMAND)));",
+    "  return 1;",
+    "}",
+    PLAN "// StepTact(i,t): once a second, order i's plan - its step ends: WAIT after its time (step_for), a drive when its route",
+    PLAN "// has ended at its point or given it up (order_leg 0: WayNext), a target when it is gone, a fire at a point after its",
+    PLAN "// salvos, and any after NEXT AFTER (step_for; 0: never for the lasting kinds - patrol, area, hunt, guard, the AI's).",
+    PLAN "// Then the train's command is taken back and its AI slot freed (MissionDrop), and the next step is copied (StepCopy)",
+    PLAN "// and given at once (OrderTry). After the last: KEEP THE LAST (order_end 0) never ends it, STOP (1) leaves the train",
+    PLAN "// standing out of the AI's slot (order_cur past the last), REPEAT (2) from step 1 without STARTS AFTER.",
+    PLAN "StepTact(int i,int t)",
+    PLAN "{",
+    PLAN "  int u,k,f,d;",
+    PLAN "  u=order_unit[i];",
+    PLAN "  if( (order_state[i]==1 && order_since[i]<0) || order_cur[i]<0 || order_cur[i]>=order_steps[i] )   // still to begin;",
+    PLAN "    return 0;                                                  // an AI step waiting for a slot counts its NEXT AFTER",
+    PLAN "  if( !GetUnitVid(u) )",
+    PLAN "    return 0;",
+    PLAN "  k=order_cur[i];",
+    PLAN "  if( order_since[i]<0 )",
+    PLAN "  {",
+    PLAN "    if( !k )   // the plan's start (a step StepTact gives has its time from there, logged there)",
+    PLAN "      Log(\"ORDER \"+itoa(i+1)+\" plan: step 1 of \"+itoa(order_steps[i])+\", task \"+itoa(order_task[i])+\" at \"+itoa(t)+\" s\");",
+    PLAN "    order_since[i]=t;",
+    PLAN "  }",
+    PLAN "  if( k==order_steps[i]-1 && !order_end[i] )   // KEEP THE LAST: the last step goes on",
+    PLAN "    return 0;",
+    PLAN "  f=step_for[order_step[i]-1+k];",
+    PLAN "  d=0;",
+    PLAN "  if( order_task[i]==-12 )",
+    PLAN "  {",
+    PLAN "    if( t-order_since[i]>=f )",
+    PLAN "      d=1;",
+    PLAN "  }",
+    PLAN "  else if( order_task[i]==-2 || order_task[i]==-4 || order_task[i]==-10 || order_task[i]==-11 )",
+    PLAN "  {",
+    PLAN "    if( order_state[i]==2 && !order_leg[i] )",
+    PLAN "      d=1;",
+    PLAN "  }",
+    PLAN "  if( f>0 && t-order_since[i]>=f )   // NEXT AFTER",
+    PLAN "    d=1;",
+    PLAN "  if( !d )",
+    PLAN "    return 0;",
+    PLAN "  MissionDrop(u);",
+    PLAN "  k++;",
+    PLAN "  if( k>=order_steps[i] )",
+    PLAN "  {",
+    PLAN "    if( order_end[i]!=2 )   // STOP",
+    PLAN "    {",
+    PLAN "      order_cur[i]=order_steps[i];",
+    PLAN "      order_state[i]=2;",
+    PLAN "      order_leg[i]=0;",
+    PLAN "      Log(\"ORDER \"+itoa(i+1)+\" plan: done - it stops at \"+itoa(t)+\" s at \"+itoa(GetX(u))+\",\"+itoa(GetY(u)));",
+    PLAN "      return 1;",
+    PLAN "    }",
+    PLAN "    k=0;   // REPEAT",
+    PLAN "  }",
+    PLAN "  if( PlanSay(i) )   // 637",
+    PLAN "  Log(\"ORDER \"+itoa(i+1)+\" plan: step \"+itoa(k+1)+\" of \"+itoa(order_steps[i])+\", task \"+itoa(step_task[order_step[i]-1+k])+\" at \"+itoa(t)+\" s at \"+itoa(GetX(u))+\",\"+itoa(GetY(u)));",
+    PLAN "  StepCopy(i,k);",
+    PLAN "  order_since[i]=t;   // its time from now: WAIT 10 given at T ends at T+10",
+    PLAN "  return OrderTry(i,t);",
+    PLAN "}",
     "OrdersTact(int t)",
     "{",
     "  int i;",
     "  for( i=0; i<ORDERS; i++ )",
-    "    if( order_state[i]>=1 && order_state[i]<=9 && order_state[i]!=6 )   // 6: dropped",
+    FIRES "    if( order_state[i]>=1 && order_state[i]<=10 && order_state[i]!=6 )   // 6: dropped",
+    NOFIRES "    if( order_state[i]>=1 && order_state[i]<=9 && order_state[i]!=6 )   // 6: dropped",
     "      if( OrderKept(i,t) )",
+    "      if( !OrderPlayer(i,t) )",
     "      {",
     "        if( order_state[i]==1 )",
     "          OrderTry(i,t);",
+    FIRES "        else if( order_state[i]==10 )",
+    FIRES "          OrderShoot(i,t);",
     "        else if( order_state[i]==3 )",
     "          OrderTarget(i,t);",
     "        else if( order_state[i]==4 || order_state[i]==5 )",
     "          OrderArea(i,t);",
     "        else if( order_state[i]>=7 )",
     "          OrderPatrol(i,t);",
+    WAY "        if( order_leg[i] && (order_state[i]==2 || order_state[i]==7) )   // on a route (WayCheck)",
+    WAY "          WayCheck(i,t);",
+    PLAN "        if( order_steps[i]>1 )   // a plan: its next step",
+    PLAN "          StepTact(i,t);",
     "      }",
     "}",
     "// ArrivalOnPoint(i): a train of a patrol (-3) that reached its point (MissionAt: either end there)",
@@ -3206,6 +3776,7 @@ const char* const ARRIVALS_RUNNER[] = {
     "    SetEnemyCanAttackNeutralTrains(1);",
     "#endif",
     "  }",
+    WAY "  WaysTact();   // the routes' next legs, at every call",
     "  if( !OneTimeInSecond() )",
     "    return 0;",
     "  t=(GetTime()-time_game_total)/1000;",
@@ -3226,18 +3797,78 @@ const char* const ARRIVALS_RUNNER[] = {
 #undef CARGO
 #undef FIGHT
 #undef NOFIGHT
+#undef TRIGGER
+#undef LEVEL
+#undef WAY
+#undef NOWAY
+#undef PLAN
+#undef NOPLAN
+
+// Whether a train of the map has a plan of two steps or more (494): only then the plan's columns and the runner's PLAN
+// lines are written.
+bool plans_on() {
+    for (const TrainPatrol& o : edit_train_patrols())
+        if (!o.plan.steps.empty()) return true;
+    return false;
+}
+
+// Whether a train of the map has a route (the ROUTE row's way points of a DRIVE TO or PATROL) or a plan (whose drives
+// are the runner's legs, WayStart): only then the order's WAY columns and the runner's WAY lines are written, so every
+// other map saves the script it saved before.
+bool routes_on() {
+    for (const TrainPatrol& o : edit_train_patrols())
+        if ((o.task == TASK_DRIVE || o.task == TASK_PATROL) && !o.way.empty()) return true;
+    return plans_on();
+}
+
+#undef FIRES
+#undef NOFIRES
+#undef FIRES_NOPLAN
+
+// A train of the map fires at a point (TASK_POINT), in its order or a step of its plan (637): the runner's FIRES lines.
+bool orders_fire() {
+    for (const TrainPatrol& p : edit_train_patrols()) {
+        if (p.task == TASK_POINT) return true;
+        for (const PlanStep& s : p.plan.steps)
+            if (s.task == TASK_POINT) return true;
+    }
+    return false;
+}
 
 // The runner's lines for a map: the cargo's (marked CARGO) only when the map's car to bring leaves it (Delivery::drop),
-// the fights' (FIGHT) only when an arrival has one of them (arrival_fight_task), NOFIGHT's in their place otherwise.
-std::vector<std::string> arrivals_runner(bool cargo, bool fight) {
+// the fights' (FIGHT) only when an arrival has one of them (arrival_fight_task), NOFIGHT's in their place otherwise,
+// the triggers' (TRIGGER) only on a map with triggers (triggers_block); a fire at a point's (FIRES, 498) only when a
+// train of the map has that order, NOFIRES' in their place otherwise; the level's (LEVEL, 570) only on a map whose
+// arrival or plan asks it (IF_LEVEL); the routes' (WAY, 493) only on a map with a
+// train's route (routes_on), NOWAY's in their place otherwise; the plans' (PLAN, 494) only on a map with a train's
+// plan (plans_on), NOPLAN's in their place otherwise; FIRES_NOPLAN's (637) only on a map with a fire at a point and no plan.
+std::vector<std::string> arrivals_runner(bool cargo, bool fight, bool trigger, bool point, bool level, bool way, bool plan) {
     std::vector<std::string> out;
     for (const char* line : ARRIVALS_RUNNER)
-        if (line[0] == '\x01') {
+        if (line[0] == '\x0f') {
+            if (plan) out.push_back(line + 1);
+        } else if (line[0] == '\x10') {
+            if (!plan) out.push_back(line + 1);
+        } else if (line[0] == '\x08') {
+            if (way) out.push_back(line + 1);
+        } else if (line[0] == '\x0e') {
+            if (!way) out.push_back(line + 1);
+        } else if (line[0] == '\x01') {
             if (cargo) out.push_back(line + 1);
         } else if (line[0] == '\x02') {
             if (fight) out.push_back(line + 1);
         } else if (line[0] == '\x03') {
             if (!fight) out.push_back(line + 1);
+        } else if (line[0] == '\x04') {
+            if (trigger) out.push_back(line + 1);
+        } else if (line[0] == '\x05') {
+            if (point) out.push_back(line + 1);
+        } else if (line[0] == '\x06') {
+            if (!point) out.push_back(line + 1);
+        } else if (line[0] == '\x11') {
+            if (point && !plan) out.push_back(line + 1);
+        } else if (line[0] == '\x07') {
+            if (level) out.push_back(line + 1);
         } else {
             out.push_back(line);
         }
@@ -3265,7 +3896,8 @@ const char PVP_TACT_CLOSE[] = "// </editor pvp tact>";
 // there), 0 otherwise; outside a match the body is compiled out. ArrivalsTact (the arrivals' block, which comes
 // before this one: a function is known to the script only below its body) is called only when the script has the arrivals'
 // runner (arrivals.on: every map the editor writes has it, with or without arrivals to bring).
-std::vector<std::string> pvp_runner(bool arrivals) {
+// TriggersTact (the triggers' block, above both) before it on a map with triggers.
+std::vector<std::string> pvp_runner(bool arrivals, bool triggers) {
     std::vector<std::string> lines = {
         "int pvp_added[]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};",
         "// The match map's one match function (Mission settings, MULTIPLAYER), called from the single line of main()'s pvp tact block.",
@@ -3317,7 +3949,9 @@ std::vector<std::string> pvp_runner(bool arrivals) {
         "  return 0;",
         "}",
     };
-    if (!arrivals) lines.erase(std::find(lines.begin(), lines.end(), std::string("  ArrivalsTact();")));
+    auto at = std::find(lines.begin(), lines.end(), std::string("  ArrivalsTact();"));
+    if (triggers) at = lines.insert(at, "  TriggersTact();") + 1;
+    if (!arrivals) lines.erase(at);
     return lines;
 }
 
@@ -3577,21 +4211,8 @@ std::vector<int> declared_cars(int type) {
     }
 }
 
-// The tens of a train's type: the kind the AI treats it as (its cars' weapons, most of them).
-int kind_of(const std::vector<int>& cars) {
-    std::map<int, int> count;
-    for (int c : cars) {
-        const int kind = c == 25 ? 1 : c == 80 ? 2 : c == 35 ? 3 : c == 90 ? 5 : c == 82 ? 6 : c == 75 || c == 62 ? 7 : c == 20 ? 0 : -1;
-        if (kind >= 0) ++count[kind];
-    }
-    int best = 0, most = 0;
-    for (const auto& k : count)
-        if (k.second > most) {
-            most = k.second;
-            best = k.first;
-        }
-    return best;
-}
+// The tens of a train's type: the kind the AI treats it as (its cars' weapons, most of them; train_types.h).
+int kind_of(const std::vector<int>& cars) { return train_types::kind_of(cars); }
 
 // The task of the script's arrays: ATA_FIGHT, ATA_FIGHT_FORT, ATA_STANDn, ATA_PATROLn or a number.
 int task_number(const std::string& token) {
@@ -3606,9 +4227,12 @@ int task_number(const std::string& token) {
 
 // The enemy's queue (level_queue_*), the units the factories get later and the unit limits.
 void read_factories(const Parsed& p, FactoryState& f) {
-    auto array = [&](const char* name) {
+    // a column by reference, not a copy (634): `column` below was a whole copy of its array for every value it read,
+    // some 15 a plan entry - a stranger's map of 50,000 plan entries was minutes of copying before it opened
+    static const std::vector<std::string> none;
+    auto array = [&](const char* name) -> const std::vector<std::string>& {
         auto it = p.arrays.find(name);
-        return it == p.arrays.end() ? std::vector<std::string>() : it->second;
+        return it == p.arrays.end() ? none : it->second;
     };
     auto define_int = [&](const std::string& name) {
         auto it = p.defines.find(name);
@@ -3617,13 +4241,16 @@ void read_factories(const Parsed& p, FactoryState& f) {
     // the plan of a map that runs it (PLANS, plan_*[]), else the authors' queue: each entry once, at its time
     const bool plans = p.defines.count("PLANS") != 0;
     const int count = define_int("PLANS");
-    const auto times = array(plans ? "plan_first" : "level_queue_times"), trains = array(plans ? "plan_type" : "level_queue_trains"),
-               tasks = array(plans ? "plan_task" : "level_queue_task");
+    const auto& times = array(plans ? "plan_first" : "level_queue_times");
+    const auto& trains = array(plans ? "plan_type" : "level_queue_trains");
+    const auto& tasks = array(plans ? "plan_task" : "level_queue_task");
     auto column = [&](const char* name, size_t i) {
-        const auto v = array(name);
+        const auto& v = array(name);
         return i < v.size() ? to_int(v[i]) : 0;
     };
-    for (size_t i = 0; i < times.size() && i < trains.size() && (plans ? static_cast<int>(i) < count : to_int(times[i]) > 0 && to_int(trains[i], 0) != -1); ++i) {
+    // a plan's entries held to the places plan_first[] and plan_type[] have (map_columns.h, as 611's readers)
+    const int entries = map_columns::count(count, static_cast<int>((std::min)(times.size(), trains.size())));
+    for (size_t i = 0; i < times.size() && i < trains.size() && (plans ? static_cast<int>(i) < entries : to_int(times[i]) > 0 && to_int(trains[i], 0) != -1); ++i) {
         FactoryTrain t;
         t.time = to_int(times[i]);
         t.type = type_number_of(trains[i]);
@@ -3666,10 +4293,10 @@ void read_factories(const Parsed& p, FactoryState& f) {
         }
         f.queue.push_back(t);
     }
-    const auto ux = array("unlock_x"), uy = array("unlock_y"), uv = array("unlock_vid"), ut = array("unlock_time");
+    const auto &ux = array("unlock_x"), &uy = array("unlock_y"), &uv = array("unlock_vid"), &ut = array("unlock_time");
     for (int i = 0; i < define_int("UNLOCKS") && i < static_cast<int>((std::min)({ux.size(), uy.size(), uv.size(), ut.size()})); ++i)
         f.unlocks.push_back({to_int(ux[i]), to_int(uy[i]), to_int(uv[i]), to_int(ut[i]), nullptr});
-    const auto la = array("limit_army"), lv = array("limit_vid"), lm = array("limit_max");
+    const auto &la = array("limit_army"), &lv = array("limit_vid"), &lm = array("limit_max");
     for (int i = 0; i < define_int("UNIT_LIMITS") && i < static_cast<int>((std::min)({la.size(), lv.size(), lm.size()})); ++i)
         f.limits.push_back({to_int(la[i]), to_int(lv[i]), to_int(lm[i])});
 }
@@ -3678,19 +4305,17 @@ void read_factories(const Parsed& p, FactoryState& f) {
 void read_orders(const Parsed& p, std::vector<TrainPatrol>& out) {
     auto define = p.defines.find("ORDERS");
     const int n = define == p.defines.end() ? 0 : to_int(define->second);
-    auto column = [&](const char* name, int i) -> std::string {
-        auto it = p.arrays.find(name);
-        return it == p.arrays.end() || i >= static_cast<int>(it->second.size()) ? "0" : it->second[i];
-    };
+    auto column = [&](const char* name, int i) { return map_columns::at(p.arrays, name, i); };   // held: map_columns.h
     auto define_int = [&](const std::string& name) {
         auto it = p.defines.find(name);
         return it == p.defines.end() ? 0 : to_int(it->second);
     };
+    const int plans = map_columns::count(define_int("PLANS"), map_columns::size(p.arrays, "plan_when"));
     for (int i = 0; i < n && i < 256; ++i) {
         TrainPatrol t{to_int(column("order_vid", i)), to_int(column("order_x", i)), to_int(column("order_y", i)),
                       to_int(column("order_to_x", i)), to_int(column("order_to_y", i))};
         t.to_z = to_int(column("order_to_z", i));
-        for (int k = 0; k < define_int("PLANS"); ++k)   // built again when lost: a plan entry of plan_when 3 names the order
+        for (int k = 0; k < plans; ++k)   // built again when lost: a plan entry of plan_when 3 names the order
             if (to_int(column("plan_when", k)) == WHEN_LOST_TRAIN && to_int(column("plan_order", k)) == i + 1) {
                 const int times = to_int(column("plan_times", k));
                 t.rebuild = times ? (std::max)(1, times - 1) : -1;
@@ -3699,31 +4324,65 @@ void read_orders(const Parsed& p, std::vector<TrainPatrol>& out) {
         const int task = task_number(column("order_task", i));
         t.army = task >= 0 ? 1 : 0;
         t.wait = to_int(column("order_wait", i));
-        if (task == -4) {
-            t.task = TASK_TARGET;
-            t.target = to_int(column("order_tvid", i));
-        } else if (task == -5) {
-            t.task = TASK_AREA;
-            t.radius = to_int(column("order_radius", i));
-            t.chase = to_int(column("order_chase", i));
-        } else if (task == -6) t.task = TASK_ATTACK;
-        else if (task == -7) t.task = TASK_GUARD;
-        else if (task == -2) t.task = TASK_DRIVE;
-        else if (task == -3) {
-            t.task = TASK_PATROL;
-            t.chase = to_int(column("order_chase", i));
-            if (t.chase) t.radius = to_int(column("order_radius", i));
-        } else if (task == 10 || task == 11) t.task = TASK_ATTACK;
-        else if (task >= 0 && task < POSTS) {
-            t.task = TASK_GUARD;
-            t.to_x = define_int("ATA_STAND" + std::to_string(task) + "_X");
-            t.to_y = define_int("ATA_STAND" + std::to_string(task) + "_Y");
-        } else if (task >= 20 && task < 20 + PATROLS) {
-            t.task = TASK_PATROL;
-            t.to_x = define_int("ATA_PATROL" + std::to_string(task - 20) + "_X2");
-            t.to_y = define_int("ATA_PATROL" + std::to_string(task - 20) + "_Y2");
-        } else {
-            continue;
+        // the kind of an order (pre "order_") or of a plan's step ("step_"), row j, into t (its to_x, to_y set before)
+        auto decode = [&](int task, const std::string& pre, int j, TrainPatrol& t) {
+            auto col = [&](const char* name) { return to_int(column((pre + name).c_str(), j)); };
+            if (task == -4) {
+                t.task = TASK_TARGET;
+                t.target = col("tvid");
+            } else if (task == -5) {
+                t.task = TASK_AREA;
+                t.radius = col("radius");
+                t.chase = col("chase");
+            } else if (task == -10 || task == -11) {   // fires at a point: every n s (radius), k times (chase, 0 without end)
+                t.task = TASK_POINT;
+                t.stays = task == -11;
+                t.radius = col("radius");
+                t.chase = col("chase");
+            } else if (task == -6) t.task = TASK_ATTACK;
+            else if (task == -7) t.task = TASK_GUARD;
+            else if (task == -2) t.task = TASK_DRIVE;
+            else if (task == -3) {
+                t.task = TASK_PATROL;
+                t.chase = col("chase");
+                if (t.chase) t.radius = col("radius");
+            } else if (task == -12) t.task = TASK_WAIT;   // a plan's WAIT (494)
+            else if (task == 10 || task == 11) t.task = TASK_ATTACK;
+            else if (task >= 0 && task < POSTS) {
+                t.task = TASK_GUARD;
+                t.to_x = define_int("ATA_STAND" + std::to_string(task) + "_X");
+                t.to_y = define_int("ATA_STAND" + std::to_string(task) + "_Y");
+            } else if (task >= 20 && task < 20 + PATROLS) {
+                t.task = TASK_PATROL;
+                t.to_x = define_int("ATA_PATROL" + std::to_string(task - 20) + "_X2");
+                t.to_y = define_int("ATA_PATROL" + std::to_string(task - 20) + "_Y2");
+            } else {
+                return false;
+            }
+            if (task == -2 || task == -3) {   // the route's way points (WAY columns: way_x/y/z[] from order_way - 1)
+                const map_columns::Range r = map_columns::ways(col("way"), col("ways"), map_columns::size(p.arrays, "way_x"),
+                                                               static_cast<int>(ROUTE_POINTS));
+                for (int k = r.from; k < r.to; ++k)
+                    t.way.push_back({to_int(column("way_x", k)), to_int(column("way_y", k)), to_int(column("way_z", k))});
+            }
+            return true;
+        };
+        if (!decode(task, "order_", i, t)) continue;
+        // its plan (494): step 1 is the order itself. Its rows are held as a route's way points are (map_columns.h): only
+        // inside step_task[] (order_step past it or below 1: no plan), at most PLAN_STEPS of them
+        const map_columns::Range r = map_columns::ways(to_int(column("order_step", i)), to_int(column("order_steps", i)),
+                                                       map_columns::size(p.arrays, "step_task"), static_cast<int>(PLAN_STEPS));
+        if (r.to - r.from >= 2) {
+            t.plan.next = (std::max)(0, to_int(column("step_for", r.from)));
+            const int end = to_int(column("order_end", i));
+            t.plan.end = end == PLAN_STOP || end == PLAN_REPEAT ? static_cast<PlanEnd>(end) : PLAN_KEEP;   // another number: KEEP
+            for (int j = r.from + 1; j < r.to; ++j) {
+                TrainPatrol s{t.nvid, t.x, t.y, to_int(column("step_to_x", j)), to_int(column("step_to_y", j))};
+                s.to_z = to_int(column("step_to_z", j));
+                if (!decode(task_number(column("step_task", j)), "step_", j, s)) continue;
+                t.plan.steps.push_back({s.task, s.to_x, s.to_y, s.to_z, s.target, s.radius, s.chase, s.stays, s.way,
+                                        (std::max)(0, to_int(column("step_for", j)))});
+            }
         }
         out.push_back(t);
     }
@@ -3732,11 +4391,10 @@ void read_orders(const Parsed& p, std::vector<TrainPatrol>& out) {
 void read_arrivals(const Parsed& p, ArrivalsState& s) {
     s.list.clear();
     auto define = p.defines.find("ARRIVALS");
-    const int n = define == p.defines.end() ? 0 : to_int(define->second);
-    auto column = [&](const char* name, int i) -> std::string {
-        auto it = p.arrays.find(name);
-        return it == p.arrays.end() || i >= static_cast<int>(it->second.size()) ? "0" : it->second[i];
-    };
+    // held to the arrivals' places written (arrival_x[], in every map with arrivals): ARRIVALS of 2147483647 was
+    // that many arrivals made of "0"s
+    const int n = map_columns::count(define == p.defines.end() ? 0 : to_int(define->second), map_columns::size(p.arrays, "arrival_x"));
+    auto column = [&](const char* name, int i) { return map_columns::at(p.arrays, name, i); };
     auto value = [&](const char* name, int i) { return to_int(column(name, i)); };
     auto define_int = [&](const std::string& name) {
         auto it = p.defines.find(name);
@@ -3847,6 +4505,16 @@ Mission read_mission(const Parsed& p, bool block, const std::string& map) {
     m.weather = (std::max)(0, (std::min)(4, to_int(get("RAIN_TYPE", "0"))));
     m.nuke = to_int(get("NUKE", "1"), 1) != 0;   // daynight.lgc: lightning unless NUKE is 0
     m.side = (std::max)(0, (std::min)(3, to_int(get("PLAYER_SIDE", "0"))));
+    if (p.defines.count("START_VIEW_X") && p.defines.count("START_VIEW_Y")) {   // the view's start, the map maker's
+        m.view = true;
+        m.view_x = (std::max)(0, to_int(get("START_VIEW_X", "0")));
+        m.view_y = (std::max)(0, to_int(get("START_VIEW_Y", "0")));
+    }
+    {   // the day's parts and the light's change, as the block has them (none: the game's)
+        const char* const parts[4] = {"TIME1", "TIME2", "TIME3", "TIME4"};
+        for (int i = 0; i < 4; ++i) m.day_part[i] = trim(get(parts[i], ""));
+        m.day_fade = trim(get("TIME_CHANGE", ""));
+    }
     // the rising water: the editor's defines, or mission 15's (FLOOD_Z1 ... FLOOD_TIME: it waits FLOOD_TIME s,
     // rises over as long and falls again, with rain) - a campaign map saved under a new name keeps its flood
     if (to_int(get("FLOOD", "0")) != 0) {
@@ -3968,6 +4636,8 @@ Mission read_mission(const Parsed& p, bool block, const std::string& map) {
         for (const std::string& name : p.define_order) {
             bool known = std::find(std::begin(OWN), std::end(OWN), name) != std::end(OWN) || starts_with(name, "ATA_PATROL") ||
                          starts_with(name, "ATA_STAND") || starts_with(name, "MUSIC_FILE") || name == "music0" || name == "music1";
+            long wall = 0;
+            known = known || view_walls::wall_define(name, wall);   // the view walls: g_walls, written from there
             for (const auto& s : SETTINGS) known = known || name == s[0];
             if (!known) m.extra.push_back({name, p.defines.at(name)});
         }
@@ -3977,9 +4647,12 @@ Mission read_mission(const Parsed& p, bool block, const std::string& map) {
         auto it = p.defines.find(name);
         return it != p.defines.end() ? unquote(it->second) : folder + "\\" + own;
     };
-    m.objectives = read_text(file("OBJECTIVES_FILE", "objectives.txt"));
-    m.win = read_text(file("WIN_FILE", "win.txt"));
-    m.lose = read_text(file("LOOSE_FILE", "loose.txt"));
+    m.objectives_file = file("OBJECTIVES_FILE", "objectives.txt");
+    m.win_file = file("WIN_FILE", "win.txt");
+    m.lose_file = file("LOOSE_FILE", "loose.txt");
+    m.objectives = read_text(m.objectives_file);
+    m.win = read_text(m.win_file);
+    m.lose = read_text(m.lose_file);
     for (const std::string& page : split_lines(read_file(file("BRIEF_LIST", "brief.lst")))) {
         const std::string name = trim(page);
         if (name.empty()) continue;
@@ -3988,6 +4661,7 @@ Mission read_mission(const Parsed& p, bool block, const std::string& map) {
             continue;
         }
         m.brief.push_back(read_text(name));
+        m.brief_files.push_back(name);
     }
     std::string title = p.title;
     if (title.empty()) title = upper(folder_name(map));
@@ -4012,7 +4686,39 @@ int arrivals_fight_slots(const ArrivalsState& s) {
     return (std::max)(1, (std::min)(64, n));
 }
 
-std::vector<std::string> settings_block(const Mission& m, const ArrivalsState& arrivals, const std::string& map) {
+// The train types a script declares itself (int this_trainNN[]={...,0}; uncommented, outside the editor's settings block -
+// above "// <editor>", kuro74's, kuro81's): their numbers and cars, the first line of a number (580). In a script with no
+// editor blocks every line is its own. Not a type the game declares or a template's: the sandbox's own cars of 0, 1, 10, 11
+// (TrainsTactDeclares.lgc takes them instead of its own) stay the game's types, read and written as before.
+std::map<int, std::vector<int>> author_types(const std::vector<std::string>& lines, const Blocks& b) {
+    std::map<int, std::vector<int>> out;
+    for (int i = 0; i < static_cast<int>(lines.size()); ++i) {
+        if ((b.found() && i > b.open && i < b.close) || !starts_with(trim(lines[i]), "int this_train")) continue;
+        Parsed own;
+        parse_line(lines[i], own);
+        for (const auto& a : own.arrays) {
+            const std::string n = a.first.substr(10);
+            if (n.empty() || n.size() > 2 || n.find_first_not_of("0123456789") != std::string::npos) continue;
+            const int type = std::stoi(n);
+            if (!declared_cars(type).empty() ||
+                std::any_of(templates().begin(), templates().end(), [&](const TrainTemplate& tp) { return tp.type == type; }))
+                continue;
+            std::vector<int> cars;
+            for (const std::string& v : a.second) {
+                if (to_int(v) <= 0) break;
+                cars.push_back(to_int(v));
+            }
+            out.emplace(type, cars);
+        }
+    }
+    return out;
+}
+
+// `authors`: the types the script declares itself (author_types) - a train of the same cars keeps that number and
+// none is given again. `full`: the trains no number was left for (all 28 of the editor's taken), named for the save's
+// refusal - "ARRIVALS 3, 5", "FACTORY PLAN 7", "VID 25" (a train's order).
+std::vector<std::string> settings_block(const Mission& m, const ArrivalsState& arrivals, const std::string& map,
+                                        const std::map<int, std::vector<int>>& authors, std::vector<std::string>& full) {
     std::vector<std::string> out;
     const std::string folder = folder_of(map);
     auto define = [&](const std::string& name, const std::string& value) { out.push_back("#define " + name + " " + value); };
@@ -4030,6 +4736,26 @@ std::vector<std::string> settings_block(const Mission& m, const ArrivalsState& a
     if (m.weather) define("RAIN_TYPE", std::to_string(m.weather));   // rain is daynight.lgc's default
     define("NUKE", m.nuke ? "1" : "0");
     if (m.side) define("PLAYER_SIDE", std::to_string(m.side));   // the game's green is no line
+    if (m.view) {   // where the view starts: push_block's SetPosition reads them (none: the HEAD's camera, no line)
+        define("START_VIEW_X", std::to_string(m.view_x));
+        define("START_VIEW_Y", std::to_string(m.view_y));
+    }
+    {   // the day's parts and the light's change: only what is not the game's, before header.lgc as daynight.lgc's
+        // #ifndef needs (561) - a map that keeps the game's 5 minutes and 30 s has no line, as before
+        const char* const parts[4] = {"TIME1", "TIME2", "TIME3", "TIME4"};
+        bool any = !m.day_own && !m.day_fade.empty();
+        for (int i = 0; i < 4 && !m.day_own; ++i)
+            if (!m.day_part[i].empty()) {
+                define(parts[i], m.day_part[i]);
+                any = true;
+            }
+        if (!m.day_own && !m.day_fade.empty()) define("TIME_CHANGE", m.day_fade);
+        const auto ms = [](const std::string& v) { return v.empty() ? std::string("- (the game's)") : v; };
+        if (any)
+            patch::log("mission: the day's length written - TIME1 %s, TIME2 %s, TIME3 %s, TIME4 %s, TIME_CHANGE %s ms",
+                       ms(m.day_part[0]).c_str(), ms(m.day_part[1]).c_str(), ms(m.day_part[2]).c_str(), ms(m.day_part[3]).c_str(),
+                       ms(m.day_fade).c_str());
+    }
     if (m.pvp.on) {   // a match map (MULTIPLAYER): the money, and the units and limits of a match
         define("PVP_MAP", "1");
         define("PVP_MONEY", std::to_string(m.pvp.money));
@@ -4105,8 +4831,12 @@ std::vector<std::string> settings_block(const Mission& m, const ArrivalsState& a
         patch::log("mission: rising water - VID %d from level %d to %d, %d s after the start, over %d s%s%s; the enemy's refuge %d,%d",
                    f.nvid, f.from, f.to, f.start, f.time, f.repeat ? ", again and again" : "", f.rain ? ", with rain" : "", rx, ry);
     } else if (const int wz = map_water_z(); wz >= 0) {   // the water drowns units, as the missions' does
+        // WATER_Z, the map's highest water, turns the rule on (the pumpkins and other scripts read it too); WATER_Z_LOCAL
+        // makes gametact.lgc.patch measure a unit's depth from the water over the unit itself (GetUnitWaterZ,
+        // water_depth.cpp) - only the editor writes it, so the missions and hand-written scripts keep the whole-map rule
         define("WATER_Z", std::to_string(wz));
-        patch::log("mission: WATER_Z %d - a unit below the water takes damage every second (gametact.lgc)", wz);
+        define("WATER_Z_LOCAL", "1");
+        patch::log("mission: WATER_Z %d - the map's highest water; a unit below the water over it takes damage every second (gametact.lgc, WATER_Z_LOCAL); %u units stand below it now (F shows them)", wz, map_drowning_units());
     }
     if (delivery_placed(m.delivery)) {
         // a car to bring: delivery_tact in the block "// <editor tact>" reads these and keeps its state in the variables
@@ -4242,23 +4972,24 @@ std::vector<std::string> settings_block(const Mission& m, const ArrivalsState& a
         define(n + "_Y2", std::to_string(t.y2));
         return n;
     };
-    // the trains' types: a template's as it is, else a type of the map's own (int this_trainNN[])
+    // the trains' types: a template's as it is, else one the script declares itself of the same cars (580: its number,
+    // nothing written), else a type of the map's own (int this_trainNN[]) - never a number the script declares already
     std::map<std::vector<int>, int> own;
     std::set<int> used;
-    auto type_of = [&](const std::vector<int>& cars) -> std::string {
+    for (const auto& a : authors) used.insert(a.first);
+    auto type_of = [&](const std::vector<int>& cars, const std::string& who) -> std::string {
         for (const TrainTemplate& t : templates())
             if (t.cars == cars) return type_token_of(t.type);
+        for (const auto& a : authors)
+            if (!cars.empty() && a.second == cars) return std::to_string(a.first);
         if (own.count(cars)) return std::to_string(own[cars]);
-        int type = -1;
-        const int tens = kind_of(cars);
-        for (int k = 0; k < 10 && type < 0; ++k)   // its kind first, then the others'
-            for (int ones : {4, 6, 7, 8}) {
-                const int t = ((tens + k) % 10) * 10 + ones;
-                if ((tens + k) % 10 == 4 || used.count(t)) continue;   // 4x: the AI's helpers
-                type = t;
-                break;
-            }
-        if (type < 0) type = 0;
+        // its kind first, then the others' - never 4x (the AI's helpers) nor a number kept for the authors (580,
+        // train_types.h)
+        int type = train_types::editor_type(kind_of(cars), used);
+        if (type < 0) {   // all 28 taken: mission_save writes no script (a second this_train0 would not compile)
+            if (std::find(full.begin(), full.end(), who) == full.end()) full.push_back(who);
+            return "0";
+        }
         used.insert(type);
         own[cars] = type;
         std::vector<std::string> list;
@@ -4267,13 +4998,26 @@ std::vector<std::string> settings_block(const Mission& m, const ArrivalsState& a
         array("this_train" + std::to_string(type), list);
         return std::to_string(type);
     };
-    // the enemy's posts, numbered over the queue and the arrivals
+    // the enemy's posts, numbered over the queue, the arrivals and the trains' orders and their plans' steps (`who`: an
+    // order's or a step's). An order's or a step's point already a post is that post again (637: GUARD here, GUARD
+    // there, REPEAT took a post a step; the queue and the arrivals number theirs as before). Past the tenth the queue's
+    // and an arrival's attack (MsgOrderOver, ArrWarnAi say so); an order's or a step's is the runner's guard of its point
+    // (-7, 150 px round it), read back as GUARD with its point, and logged
     int posts = 0;
-    auto post = [&](int x, int y) -> std::string {
-        if (posts >= POSTS) return "ATA_FIGHT";
+    std::map<std::pair<int, int>, std::string> post_at;
+    auto post = [&](int x, int y, const std::string& who = {}) -> std::string {
+        const auto known = post_at.find({x, y});
+        if (!who.empty() && known != post_at.end()) return known->second;
+        if (posts >= POSTS) {
+            if (who.empty()) return "ATA_FIGHT";
+            patch::log("mission: %s guards %d,%d - the AI's %d posts are taken, so the runner's guard keeps it (150 px round "
+                       "it), not the AI's post", who.c_str(), x, y, POSTS);
+            return "-7";
+        }
         const std::string n = "ATA_STAND" + std::to_string(posts++);
         define(n + "_X", std::to_string(x));
         define(n + "_Y", std::to_string(y));
+        post_at.emplace(std::make_pair(x, y), n);
         return n;
     };
     auto patrol = [&](int x1, int y1, int x2, int y2) {
@@ -4305,10 +5049,10 @@ std::vector<std::string> settings_block(const Mission& m, const ArrivalsState& a
     for (size_t i = 0; i < q.size(); ++i) {
         const FactoryTrain& t = q[i];
         if (!t.factory && !(t.fx || t.fy)) {
-            plan_types.push_back(type_of(declared_order(t.cars)));
+            plan_types.push_back(type_of(declared_order(t.cars), "P" + std::to_string(i + 1)));
             plan_tasks.push_back(t.task == TASK_PATROL ? patrol(t.tx, t.ty, t.tx2, t.ty2) : t.task == TASK_GUARD ? post(t.tx, t.ty) : "ATA_FIGHT");
         } else {
-            plan_types.push_back(type_of(t.cars));
+            plan_types.push_back(type_of(t.cars, "P" + std::to_string(i + 1)));
             plan_tasks.push_back(t.task == TASK_DRIVE && (t.tx || t.ty)                        ? "-2"
                                  : t.task == TASK_PATROL && (t.tx || t.ty) && (t.tx2 || t.ty2) ? "-3"
                                                                                                 : "-1");
@@ -4333,13 +5077,15 @@ std::vector<std::string> settings_block(const Mission& m, const ArrivalsState& a
     struct Ordered {
         TrainPatrol order;
         std::string task, type;
+        int next = 0;                 // a plan's step: NEXT AFTER, WAIT's time (step_for)
+        std::vector<Ordered> steps;   // a plan of two steps or more (494): each, the order the first
     };
     std::vector<Ordered> orders;
     if (arrivals.on) {
         define("ARRIVALS", std::to_string(arrivals.list.size()));
         if (arrivals_fight(arrivals)) define("FIGHTS", std::to_string(arrivals_fight_slots(arrivals)));   // the fights' slots
         for (const Arrival& a : arrivals.list) {
-            a_type.push_back(type_of(a.cars));
+            a_type.push_back(type_of(a.cars, "A" + std::to_string(&a - arrivals.list.data() + 1)));
             if (a.task == TASK_TAKE && delivery_placed(m.delivery) && m.delivery.drop)   // for the dropped cargo (ArrivalCargo), any army
                 a_task.push_back("-8");                                    // (none lying: the enemy attacks, the others stay)
             else if (arrival_fight_task(a))   // the runner's fights: a target, an attack, a guard, the enemy's drive
@@ -4353,21 +5099,46 @@ std::vector<std::string> settings_block(const Mission& m, const ArrivalsState& a
             else a_task.push_back(a.task == TASK_FORTS ? "ATA_FIGHT_FORT" : "ATA_FIGHT");
         }
         // the trains' orders (OrdersTact of the runner)
+        // the enemy's attack, post and patrol are its AI's tasks; the others' (and the enemy's drive, area,
+        // target) the runner's: -2 drive, -3 patrol, -4 target, -5 area, -6 hunt (attack), -7 guard a point, -12 a
+        // plan's WAIT; the enemy's patrol of a plan's later step the runner's too (from where the train stands)
+        auto task_of = [&](const TrainPatrol& o, bool first, int step = 1) -> std::string {
+            if (ai_army(o.army) && o.task == TASK_ATTACK) return "ATA_FIGHT";
+            if (ai_army(o.army) && o.task == TASK_GUARD)
+                return post(o.to_x, o.to_y, "the train of VID " + std::to_string(o.nvid) + " at " + std::to_string(o.x) + "," +
+                                                std::to_string(o.y) + ", step " + std::to_string(step) + ",");
+            if (first && ai_army(o.army) && o.task == TASK_PATROL && !o.chase && o.way.empty())   // RETURNS, a route: the runner's
+                return patrol(o.from_x, o.from_y, o.to_x, o.to_y);
+            if (o.task == TASK_DRIVE) return "-2";
+            if (o.task == TASK_PATROL) return "-3";
+            if (o.task == TASK_TARGET && o.target) return "-4";
+            if (o.task == TASK_AREA) return "-5";
+            if (o.task == TASK_ATTACK) return "-6";
+            if (o.task == TASK_GUARD) return "-7";
+            if (o.task == TASK_POINT) return o.stays ? "-11" : "-10";   // fires at a point: DRIVES INTO RANGE / STAYS
+            if (o.task == TASK_WAIT) return "-12";
+            return "";
+        };
         for (const TrainPatrol& o : edit_train_patrols()) {
-            std::string task;
-            // the enemy's attack, post and patrol are its AI's tasks; the others' (and the enemy's drive, area,
-            // target) the runner's: -2 drive, -3 patrol, -4 target, -5 area, -6 hunt (attack), -7 guard a point
-            if (ai_army(o.army) && o.task == TASK_ATTACK) task = "ATA_FIGHT";
-            else if (ai_army(o.army) && o.task == TASK_GUARD) task = post(o.to_x, o.to_y);
-            else if (ai_army(o.army) && o.task == TASK_PATROL && !o.chase) task = patrol(o.from_x, o.from_y, o.to_x, o.to_y);   // RETURNS: its AI's
-            else if (o.task == TASK_DRIVE) task = "-2";
-            else if (o.task == TASK_PATROL) task = "-3";
-            else if (o.task == TASK_TARGET && o.target) task = "-4";
-            else if (o.task == TASK_AREA) task = "-5";
-            else if (o.task == TASK_ATTACK) task = "-6";
-            else if (o.task == TASK_GUARD) task = "-7";
-            else continue;   // an order of another army (the train's army changed since)
-            orders.push_back({o, task, ai_army(o.army) ? type_of(o.cars) : "0"});
+            const std::string task = task_of(o, true);
+            if (task.empty()) continue;   // an order of another army (the train's army changed since)
+            TrainPatrol kept = o;
+            if (task == "-3" && ai_army(o.army) && !o.chase) kept.chase = 2;   // the enemy's with a route: RETURNS, the runner's
+            orders.push_back({kept, task, ai_army(o.army) ? type_of(o.cars, "V" + std::to_string(o.nvid)) : "0"});
+            if (!o.plan.steps.empty()) {   // a plan: its steps, the order the first (step_*[], StepCopy)
+                Ordered& made = orders.back();
+                made.steps.push_back({kept, task, made.type, o.plan.next});
+                for (const PlanStep& st : o.plan.steps) {
+                    TrainPatrol p = o;
+                    p.task = st.task, p.to_x = st.x, p.to_y = st.y, p.to_z = st.z, p.target = st.target;
+                    p.radius = st.radius, p.chase = st.chase, p.stays = st.stays, p.way = st.way, p.plan = {};
+                    const std::string k = task_of(p, false, static_cast<int>(&st - o.plan.steps.data()) + 2);
+                    if (k.empty()) continue;   // a target with no object
+                    if (k == "-3" && ai_army(o.army) && !p.chase) p.chase = 2;
+                    made.steps.push_back({p, k, made.type, st.next});
+                }
+                if (made.steps.size() < 2) made.steps.clear();
+            }
             if (o.rebuild && (ai_army(o.army) || o.fx || o.fy)) {   // built again when lost (any order: PlanReorder gives it again)
                 FactoryTrain t;
                 t.when = WHEN_LOST_TRAIN;
@@ -4379,7 +5150,7 @@ std::vector<std::string> settings_block(const Mission& m, const ArrivalsState& a
                 t.fx = ai_army(o.army) ? 0 : o.fx;
                 t.fy = ai_army(o.army) ? 0 : o.fy;
                 if (ai_army(o.army)) {   // through the AI's queue: its own task, else attacking until the order takes it
-                    plan_types.push_back(type_of(declared_order(o.cars)));
+                    plan_types.push_back(type_of(declared_order(o.cars), "V" + std::to_string(o.nvid)));
                     plan_tasks.push_back(task[0] == '-' ? "ATA_FIGHT" : task);
                     if (arrivals.on) {
                         times.push_back("0");
@@ -4388,7 +5159,7 @@ std::vector<std::string> settings_block(const Mission& m, const ArrivalsState& a
                     }
                 } else {   // car by car in its army's factory, then its order again (PlanReorder)
                     t.task = TASK_NONE;
-                    plan_types.push_back(type_of(t.cars));
+                    plan_types.push_back(type_of(t.cars, "V" + std::to_string(o.nvid)));
                     plan_tasks.push_back("-1");
                 }
                 q.push_back(t);
@@ -4420,6 +5191,13 @@ std::vector<std::string> settings_block(const Mission& m, const ArrivalsState& a
     if (m.factories.ai.red_lights)   // the armies whose trains pass the red lights, read as the level loads (red_lights.cpp)
         define("PASS_RED_LIGHTS", std::to_string(m.factories.ai.red_lights));
     for (const auto& e : m.extra) define(e.first, e.second);
+    // the view walls (view_walls.cpp reads them as the level loads; an older version leaves them unused)
+    // (numbered past the script's own walls: two defines of one number keep one wall in play)
+    std::vector<const WallPoints*> written;
+    for (const WallPoints& w : g_walls)
+        if (w.size() >= 2) written.push_back(&w);
+    const std::vector<long> numbers = view_walls::editor_wall_numbers(written.size(), g_script_wall_numbers);
+    for (size_t i = 0; i < written.size(); ++i) define("VIEW_WALL" + std::to_string(numbers[i]), view_wall_value(*written[i]));
     out.push_back("#include \"maps\\script\\TrainsTactDeclares.lgc\"");
     types.push_back("-1");
     for (auto* v : {&tasks, &xs, &ys, &renew, &random, &times, &queue_tasks}) v->push_back("0");
@@ -4549,15 +5327,21 @@ std::vector<std::string> settings_block(const Mission& m, const ArrivalsState& a
         // the area's radius and chase: TASK_AREA's own; the others' hunt the whole map and chase, guard 150 px; a patrol's
         // (OrderPatrol): 0 keeps to its route as every patrol before 2026-12-10, 1 chases, 2 returns, 3 keeps to its
         // route though it is the enemy's (whose patrol with 0 is its AI's)
-        texts("order_radius", [](const Ordered& o) {
-            return std::to_string(o.task == "-5" || (o.task == "-3" && o.order.chase) ? o.order.radius
-                                  : o.task == "-6"                                 ? 30000
-                                  : o.task == "-7"                                 ? 150
-                                                                                   : 0);
-        });
-        texts("order_chase", [](const Ordered& o) {
-            return o.task == "-3" ? std::to_string(o.order.chase) : std::string(o.task == "-6" || (o.task == "-5" && o.order.chase) ? "1" : "0");
-        });
+        // fires at a point (-10, -11): the seconds between salvos in order_radius, the times in order_chase (0 without end)
+        auto fires = [](const Ordered& o) { return o.task == "-10" || o.task == "-11"; };
+        auto radius_of = [fires](const Ordered& o) {
+            return std::to_string(o.task == "-5" || (o.task == "-3" && o.order.chase) || fires(o) ? o.order.radius
+                                  : o.task == "-6"                                             ? 30000
+                                  : o.task == "-7"                                             ? 150
+                                                                                               : 0);
+        };
+        auto chase_of = [fires](const Ordered& o) {
+            return o.task == "-3" || fires(o) ? std::to_string(o.order.chase)
+                                              : std::string(o.task == "-6" || (o.task == "-5" && o.order.chase) ? "1" : "0");
+        };
+        auto tvid_of = [](const Ordered& o) { return o.order.task == TASK_TARGET ? vid_ref(o.order.target) : std::string("0"); };
+        texts("order_radius", radius_of);
+        texts("order_chase", chase_of);
         // the train's own place, which it goes back to (the runner's: where it stands when it gets the order)
         texts("order_home_x", [](const Ordered&) { return std::string("0"); });
         texts("order_home_y", [](const Ordered&) { return std::string("0"); });
@@ -4567,6 +5351,87 @@ std::vector<std::string> settings_block(const Mission& m, const ArrivalsState& a
         texts("order_state", [](const Ordered&) { return std::string("0"); });
         // the train's army when the runner finds it: a train another army takes later loses its order
         texts("order_army", [](const Ordered&) { return std::string("0"); });
+        if (routes_on()) {   // the routes (WAY lines of the runner), only on a map with one: way_x/y/z[] every
+            // order's points together, an order's from order_way - 1 (0: none), order_ways of them; the runner's state
+            // order_leg[] (the leg it drives, as WayGoal reads it: 1 back to where its route began, 2 .. ways + 1 the
+            // points, ways + 2 the order's point; 0 not on its route - a drive's ended there), order_dir[] (a patrol's way: 1 out, -1 back), order_still[] (since when it gets no nearer), order_best[] (the closest it has been)
+            std::vector<WayPoint> all;
+            std::vector<std::string> first, count;
+            for (const Ordered& o : orders) {
+                const bool on = o.task == "-2" || o.task == "-3";
+                first.push_back(std::to_string(on && !o.order.way.empty() ? all.size() + 1 : 0));
+                count.push_back(std::to_string(on ? o.order.way.size() : 0));
+                if (on) all.insert(all.end(), o.order.way.begin(), o.order.way.end());
+            }
+            first.push_back("0");
+            count.push_back("0");
+            // the plans' later steps' routes after them (494): step_way / step_ways (the first step's are the order's)
+            std::vector<std::string> s_way, s_ways;
+            for (size_t i = 0; i < orders.size(); ++i)
+                for (size_t k = 0; k < orders[i].steps.size(); ++k) {
+                    const Ordered& st = orders[i].steps[k];
+                    const bool on = st.task == "-2" || st.task == "-3";
+                    if (k == 0) {
+                        s_way.push_back(first[i]);
+                        s_ways.push_back(count[i]);
+                        continue;
+                    }
+                    s_way.push_back(std::to_string(on && !st.order.way.empty() ? all.size() + 1 : 0));
+                    s_ways.push_back(std::to_string(on ? st.order.way.size() : 0));
+                    if (on) all.insert(all.end(), st.order.way.begin(), st.order.way.end());
+                }
+            define("WAYS", std::to_string(all.size()));
+            for (int k = 0; k < 3; ++k) {
+                std::vector<std::string> items;
+                for (const WayPoint& w : all) items.push_back(std::to_string(k == 0 ? w.x : k == 1 ? w.y : w.z));
+                items.push_back("0");
+                array(k == 0 ? "way_x" : k == 1 ? "way_y" : "way_z", items);
+            }
+            array("order_way", first);
+            array("order_ways", count);
+            texts("order_leg", [](const Ordered&) { return std::string("0"); });
+            texts("order_dir", [](const Ordered&) { return std::string("0"); });
+            texts("order_still", [](const Ordered&) { return std::string("0"); });
+            texts("order_best", [](const Ordered&) { return std::string("0"); });
+            if (plans_on()) {   // the plans (494, PLAN lines): every step of an order of two steps or more, the order the
+                // first, its steps together from order_step - 1 (0: none), order_steps of them; order_end AT THE END (0
+                // KEEP THE LAST, 1 STOP, 2 REPEAT); the runner's order_cur[] (the step), order_since[] (when it began, -1 not yet)
+                std::vector<std::string> o_step, o_steps;
+                std::vector<const Ordered*> steps;
+                for (const Ordered& o : orders) {
+                    o_step.push_back(std::to_string(o.steps.empty() ? 0 : steps.size() + 1));
+                    o_steps.push_back(std::to_string(o.steps.size()));
+                    for (const Ordered& st : o.steps) steps.push_back(&st);
+                }
+                o_step.push_back("0");
+                o_steps.push_back("0");
+                define("STEPS", std::to_string(steps.size()));
+                auto step_column = [&](const char* name, const std::function<std::string(size_t)>& of) {
+                    std::vector<std::string> items;
+                    for (size_t k = 0; k < steps.size(); ++k) items.push_back(of(k));
+                    items.push_back("0");
+                    array(name, items);
+                };
+                step_column("step_task", [&](size_t k) { return steps[k]->task; });
+                step_column("step_to_x", [&](size_t k) { return std::to_string(steps[k]->order.to_x); });
+                step_column("step_to_y", [&](size_t k) { return std::to_string(steps[k]->order.to_y); });
+                step_column("step_to_z", [&](size_t k) { return std::to_string(steps[k]->order.to_z); });
+                step_column("step_tvid", [&](size_t k) { return tvid_of(*steps[k]); });
+                step_column("step_radius", [&](size_t k) { return radius_of(*steps[k]); });
+                step_column("step_chase", [&](size_t k) { return chase_of(*steps[k]); });
+                step_column("step_type", [&](size_t k) { return steps[k]->type; });
+                step_column("step_for", [&](size_t k) { return std::to_string(steps[k]->next); });
+                step_column("step_if", [&](size_t) { return std::string("0"); });     // WAIT UNTIL's hook: not offered
+                step_column("step_if_n", [&](size_t) { return std::string("0"); });
+                step_column("step_way", [&](size_t k) { return s_way[k]; });
+                step_column("step_ways", [&](size_t k) { return s_ways[k]; });
+                array("order_step", o_step);
+                array("order_steps", o_steps);
+                texts("order_end", [](const Ordered& o) { return std::to_string(o.steps.empty() ? 0 : o.order.plan.end); });
+                texts("order_cur", [](const Ordered&) { return std::string("0"); });
+                texts("order_since", [](const Ordered&) { return std::string("-1"); });
+            }
+        }
         const FactoryState& f = m.factories;
         auto columns = [&](const char* name, size_t n, const std::function<int(size_t)>& of) {
             std::vector<std::string> items;
@@ -4638,13 +5503,13 @@ std::vector<std::string> settings_block(const Mission& m, const ArrivalsState& a
 // any), so the editor's mine is a mine, its chance its direction: 0 always (not rolled), 128 one time in three as
 // TrainsTact's !Random(2), 1-100 the percent's rest (it stays when Random(99) - 0 to 99 - is that much or more).
 // Destroy takes a mine away quietly - the repair car's way (F086_0): no explosion, only F086_DESTROY, which opens its
-// rail point (SetSemaphore 0); the rail network's semaphore is the mines' alone (MAP_RULES.md 7), so that matters
-// only for a mine that stays on the same point and was armed already: such points are closed again for their army.
+// rail point (SetSemaphore 0). A mine closes no point any more (it does not go off under its own army's trains,
+// changes.md 463), so nothing is closed again after the rolls.
 // Each roll and the count of each army's mines after them go to the log (error.log: "MINE ...", "MINES ...").
 std::vector<std::string> mine_block(const std::string& indent) {
     static const char* const LINES[] = {
         "// the mines' chances (a mine's panel: CHANCE) - each mine rolls once and goes when it loses (its direction:",
-        "// 128 one time in three, 1-100 a chance of 100 less it in a hundred); a point left open is closed again",
+        "// 128 one time in three, 1-100 a chance of 100 less it in a hundred)",
         "{",
         "  int ed_mine,ed_mine_d,ed_mine_gone,ed_mine_rolled,ed_mine_left;",
         "  ed_mine_rolled=0;",
@@ -4676,10 +5541,6 @@ std::vector<std::string> mine_block(const std::string& indent) {
         "        }",
         "      }",
         "    }",
-        "  for( ed_mine=FirstUnit(U_UNIT); ed_mine; ed_mine=NextUnit() )",
-        "    if( ED_IS_MINE )",
-        "      if( Action(ed_mine,ACT_GET_BEHAVE)&BEH_AGGRESSIVE )",
-        "        SetSemaphore(GetX(ed_mine),GetY(ed_mine)-GetZ(ed_mine),Action(ed_mine,ACT_GET_ARMY)+4,0);",
         "  Log(\"MINES \"+itoa(ed_mine_left)+\" of \"+itoa(ed_mine_rolled)+\" rolled stay; the armies' mines: \"+itoa(GetVid(86,VID_COUNT0))+\" \"+itoa(GetVid(86,VID_COUNT1))+\" \"+itoa(GetVid(86,VID_COUNT2))+\" \"+itoa(GetVid(86,VID_COUNT3)));",
         "}",
     };
@@ -4705,8 +5566,19 @@ std::vector<std::string> mine_block(const std::string& indent) {
     return out;
 }
 
-std::vector<std::string> push_block(const std::string& indent) {
+// ON LEVELS (569, trigger_mark.h): on the script's first frame, after InitDefault, the objects of a higher level than
+// the game's go - TriggerFire(-level) (the triggers' block declares it), the level GetDifficulty()'s: the player's, TEST
+// AT's in a run inside the editor, NORMAL in a match on both machines (basefunctions.lgc). Written only on a map with
+// such an object: every other map's block stays as it was.
+const char LEVELS_LINE[] =
+    "Log(\"LEVEL \"+itoa(GetDifficulty())+\": \"+itoa(TriggerFire(-GetDifficulty()))+\" objects of a higher level gone (ON LEVELS)\");";
+
+std::vector<std::string> push_block(const std::string& indent, bool levels) {
     std::vector<std::string> out;
+    if (levels) {
+        out.push_back(indent + "// the objects there only from a level up (their panels' ON LEVELS) go on a lower one - NORMAL in a match");
+        out.push_back(indent + LEVELS_LINE);
+    }
     // the player's side after InitDefault (its SetArmyGamma gives the game's colours): armyside.lgc, which defines
     // SIDE_COLOURS - a game without it (0.2.13 and older) skips the call and runs the map in the game's colours
     if (g_mission.side) {
@@ -4716,6 +5588,11 @@ std::vector<std::string> push_block(const std::string& indent) {
                       ", its colours and the player's green swapped");
         out.push_back(indent + "#endif");
     }
+    // where the view starts (START VIEW): its middle there on the first frame, before the map's own code after the
+    // block - a SetPosition of the map's own (POLIGON's, a mission's) comes later and wins, as it always did; the
+    // engine keeps the view inside the map. The camera is this machine's alone (only shown): no part of a match's state.
+    if (g_mission.view)
+        out.push_back(indent + "SetPosition(START_VIEW_X, START_VIEW_Y);   // where the view starts (Mission settings: START VIEW)");
     for (const PushLine& l : g_lines) {
         char line[96];
         std::snprintf(line, sizeof line, "SetPushLine(%d, %d, %d, %d, %d);", l.bx, l.by, l.ex, l.ey, l.flag);
@@ -5013,7 +5890,7 @@ std::vector<std::string> delivery_exit_tact(const std::string& indent) {
 // then the car made for whoever takes it, of any army; its place kept. Destroyed, the cargo lies there - DELIVERY_CARGO
 // made on that point (the golden gear 835 and its halo, a map object no train stops at) - and cargo_drops counts it,
 // which the arrivals' WHEN THE CARGO IS DROPPED reads (a wave a drop). While it lies, a standing train with a car
-// within 40 px of it and a repair car (85) with a mine in it takes it as the repair car lays a mine (Engine_Action
+// within 40 px of it and a repair car (85, or a mod's car with that role) with a mine in it takes it as the repair car lays a mine (Engine_Action
 // 0x406cb0, its action 0x56): the welding smoke 588 at the repair car every step while it stands (the block after
 // the half-second one; a train that moves starts again), after the mine's laying time - Options.mineLayTime, CNST 17,
 // 2000 ms - the laying's effect 595 on the cargo, and the mine is spent (ACT_ADD_AMMO -1), a new car of DELIVERY_NVID
@@ -5071,7 +5948,11 @@ std::vector<std::string> cargo_tact() {
         "        if( cargo_f )",
         "          if( !Action(cargo_f,ACT_GET_SPEED) )",
         "            for( cargo_n=cargo_f; cargo_n; cargo_n=Action(cargo_n,ACT_NEXT_ENGINE) )",
+        "#ifdef VID_ROLE",   // a mod's car that works as the repair car takes it too (car_roles.cpp)
+        "              if( GetVid(GetUnitVid(cargo_n),VID_ROLE)==85 && GetAnimation(cargo_n)<ANI_DEATH )",
+        "#else",
         "              if( GetUnitVid(cargo_n)==85 && GetAnimation(cargo_n)<ANI_DEATH )",
+        "#endif",
         "              {",
         "                if( cargo_n==cargo_by )",
         "                  cargo_keep=1;",
@@ -5190,12 +6071,13 @@ std::vector<std::string> delivery_tact(const std::string& indent, bool exit, boo
     // every step while a repair car takes it: the welding smoke the engine makes at a repair car laying a mine (VID
     // 588); a train that moves stops it, and the time starts again when it stands
     for (const char* l : {"// the repair car taking the cargo lays it as a mine: its smoke every step - written by the map editor",
-                          "if( DELIVERY_NVID>0 && cargo_t )", "  if( GetUnitVid(cargo_by)==85 )", "  {",
+                          "if( DELIVERY_NVID>0 && cargo_t )", "#ifdef VID_ROLE", "  if( GetVid(GetUnitVid(cargo_by),VID_ROLE)==85 )", "#else",
+                          "  if( GetUnitVid(cargo_by)==85 )", "#endif", "  {",
                           "    if( GetAnimation(cargo_by)<ANI_DEATH && !Action(Action(cargo_by,ACT_FIRST_ENGINE),ACT_GET_SPEED) )",
                           "      Create(588,GetX(cargo_by),GetY(cargo_by),GetZ(cargo_by));", "    else", "    {",
                           "      Log(\"CARGO: the train of the repair car \"+itoa(cargo_by)+\" moved - the laying starts again\");",
                           "      cargo_t=0;", "      cargo_wait=0;", "    }", "  }", "  else", "    cargo_t=0;"})
-        lines.push_back(indent + l);
+        lines.push_back(l[0] == '#' ? l : indent + l);
     return lines;
 }
 
@@ -5263,6 +6145,155 @@ std::string goal_sentence(const Mission& m, int kind) {
     for (char& c : t)
         if (c == '"' || c == '\\' || c == '\r' || c == '\n') c = ' ';
     return ui_upper(t);
+}
+
+// The triggers (trigger_mark.h; editor-mission.md "Triggers"): the block "// <editor triggers>" after header.lgc's line,
+// above the arrivals' block (the runner's MissionIf asks TriggerDone), only on a map with a region or crate that is a
+// trigger. Each tact TriggersTact() looks at every trigger not yet happened: a region's - a car of its army whose foot
+// (x, y - z) is inside the rectangle; a crate's - found by its VID within 24 px of its place by the first tact, then gone
+// with the last goal it had (its taker, F169_8) of its army; a crate never seen with a goal (taken within a step of
+// getting it) by the nearest engine within trigger_mark::CRATE_NEAR px of where it lay, the old test. Then the trigger
+// has happened, for good, and TriggerFire(t) makes its objects appear or go (LocoFix, trigger_mark.cpp).
+// Two sources of one number (a pasted one keeps its number) are two places of the same trigger: either sets it off.
+// A region's objects change after the walk over its box (FirstInBox / NextInBox), not in the middle of it.
+const char TRIGGERS_OPEN[] = "// <editor triggers> what appears or goes when a train comes (the IN PLAY of objects) - written by the map editor when the map is saved";
+const char TRIGGERS_CLOSE[] = "// </editor triggers>";
+constexpr int TRIG_ANYONE = -1;   // trig_army[]'s ANYONE: whoever's train (trigger_mark::Mark::anyone)
+// the extern's line as 480 wrote it (a map with triggers saved again keeps its block); TriggerFire(-n) is ON LEVELS' too
+const char TRIGGER_FIRE_EXTERN[] = "extern TriggerFire(int t) 181;   // LocoFix: the objects of trigger t appear or go (trigger_mark.cpp)";
+
+std::vector<std::string> triggers_block(const std::vector<trigger_mark::Source>& list) {
+    std::string num, kind, army, xs, ys, ws, hs;
+    for (const trigger_mark::Source& s : list) {
+        const bool region = s.mark.kind == trigger_mark::AREA;
+        auto add = [](std::string& to, int v) { to += (to.empty() ? "" : ",") + std::to_string(v); };
+        add(num, s.mark.trigger);
+        add(kind, region ? 1 : 2);
+        add(army, s.mark.anyone ? TRIG_ANYONE : s.mark.army);
+        add(xs, static_cast<int>(std::lround(s.x)));
+        add(ys, static_cast<int>(std::lround(region ? s.y - s.z : s.y)));
+        add(ws, region ? static_cast<int>(std::lround(s.w / 2)) : s.nvid);
+        add(hs, region ? static_cast<int>(std::lround(s.h / 2)) : 0);
+    }
+    const std::string n = std::to_string(list.size()), reach = std::to_string(trigger_mark::CRATE_NEAR);
+    return {
+        TRIGGER_FIRE_EXTERN,
+        "#define TRIGGERS " + n,
+        "// a trigger: its number, 1 a region a train enters / 2 a crate a train takes, whose train (army; -1 anyone's); a region's middle",
+        "// on the screen (x, y - z) and half its width and height, a crate's place and its VID (in trig_w)",
+        "int trig_num[]={" + num + ",0};",
+        "int trig_kind[]={" + kind + ",0};",
+        "int trig_army[]={" + army + ",0};",
+        "int trig_x[]={" + xs + ",0};",
+        "int trig_y[]={" + ys + ",0};",
+        "int trig_w[]={" + ws + ",0};",
+        "int trig_h[]={" + hs + ",0};",
+        "// one each a trigger, as many as TRIGGERS (a pasted region or crate keeps its number: two of one number are",
+        "// two places of the same trigger, either sets it off)",
+        "int trig_u[" + n + "];",
+        "int trig_f[" + n + "];",
+        "int trig_s[" + n + "];   // a crate's: 1 once it had a goal (the train its weapon picked: the one that takes it, F169_8)",
+        "int trig_t[" + n + "];   // ... and that goal's army, the last seen while the crate lay there",
+        "int trig_done[" + n + "];",
+        "int trig_on=0;",
+        "// TriggerDone(t): 1 once trigger number t has happened (MissionIf 13)",
+        "TriggerDone(int t)",
+        "{",
+        "  int i;",
+        "  for( i=0; i<TRIGGERS; i++ )",
+        "    if( trig_num[i]==t )",
+        "      return trig_done[i];",
+        "  return 0;",
+        "}",
+        "TrigHit(int i)",
+        "{",
+        "  int k;",
+        "  for( k=0; k<TRIGGERS; k++ )   // every place of this number: it has happened",
+        "    if( trig_num[k]==trig_num[i] )",
+        "      trig_done[k]=1;",
+        "  k=TriggerFire(trig_num[i]);",
+        "  Log(\"TRIGGER \"+itoa(trig_num[i])+\" happened at \"+itoa(GetTime()/1000)+\" s - \"+itoa(k)+\" objects changed\");",
+        "}",
+        "TriggersTact()",
+        "{",
+        "  int i,u,x,y,h;",
+        "  if( !trig_on )",
+        "  {",
+        "    trig_on=1;",
+        "    for( i=0; i<TRIGGERS; i++ )",
+        "      if( trig_kind[i]==2 )",
+        "      {",
+        "        for( u=FirstInBox(trig_x[i]-24,trig_y[i]-24,trig_x[i]+24,trig_y[i]+24); u; u=NextInBox() )",
+        "          if( GetUnitVid(u)==trig_w[i] )",
+        "            if( !trig_u[i] )",
+        "              trig_u[i]=u;",
+        "        if( trig_u[i] )",
+        "          trig_f[i]=1;",
+        "        else",
+        "          Log(\"TRIGGER \"+itoa(trig_num[i])+\": no crate at \"+itoa(trig_x[i])+\",\"+itoa(trig_y[i])+\" - it never happens\");",
+        "      }",
+        "  }",
+        "  for( i=0; i<TRIGGERS; i++ )",
+        "    if( !trig_done[i] )",
+        "    {",
+        "      if( trig_kind[i]==1 )   // h: a car is inside; the objects change after the walk over the box, not in it",
+        "      {",
+        "        h=0;",
+        "        for( u=FirstInBox(trig_x[i]-trig_w[i],trig_y[i]-trig_h[i],trig_x[i]+trig_w[i],trig_y[i]+trig_h[i]+400); u; u=NextInBox() )",
+        "          if( !h )",
+        "            if( GetVid(GetUnitVid(u),VID_CLASS)==B_ENGINE )",
+        "              if( (trig_army[i]<0 || Action(u,ACT_GET_ARMY)==trig_army[i]) && GetAnimation(u)<ANI_DEATH )   // <0: ANYONE's",
+        "              {",
+        "                x=GetX(u);",
+        "                y=GetY(u)-GetZ(u);",
+        "                if( x>=trig_x[i]-trig_w[i] && x<=trig_x[i]+trig_w[i] && y>=trig_y[i]-trig_h[i] && y<=trig_y[i]+trig_h[i] )",
+        "                  h=1;",
+        "              }",
+        "        if( h )",
+        "          TrigHit(i);",
+        "      }",
+        "      else if( trig_f[i] )",
+        "      {",
+        "        u=trig_u[i];",
+        "        if( u )",
+        "          if( GetUnitVid(u)!=trig_w[i] )",
+        "            u=0;",
+        "        if( u )   // still there: whose train its weapon has picked (the taker is the crate's goal, F169_8)",
+        "        {",
+        "          x=Action(u,ACT_GET_GOAL);",
+        "          if( x )",
+        "          {",
+        "            trig_s[i]=1;",
+        "            trig_t[i]=Action(x,ACT_GET_ARMY);",
+        "          }",
+        "        }",
+        "        else   // the crate is gone: taken by the train its weapon last picked, or never seen with one - it never happens",
+        "        {",
+        "          trig_f[i]=0;",
+        "          if( trig_s[i] )",
+        "          {",
+        "            Log(\"TRIGGER \"+itoa(trig_num[i])+\": its crate gone - taken by a train of army \"+itoa(trig_t[i])+\" (its goal)\");",
+        "            if( trig_army[i]<0 || trig_t[i]==trig_army[i] )   // <0: ANYONE's",
+        "              TrigHit(i);",
+        "            else",
+        "              Log(\"TRIGGER \"+itoa(trig_num[i])+\": not by army \"+itoa(trig_army[i])+\" - it never happens\");",
+        "          }",
+        "          else   // never seen with a goal (taken within a step of getting it?): the nearest engine where it lay",
+        "          {",
+        "            u=FindNearestSprite(GETSPRITE_CLASS+B_ENGINE,trig_x[i],trig_y[i]," + reach + ");",
+        "            x=-1;",
+        "            if( u )",
+        "              x=Action(u,ACT_GET_ARMY);",
+        "            Log(\"TRIGGER \"+itoa(trig_num[i])+\": its crate gone, never seen with a goal - the nearest car within " + reach + " px is of army \"+itoa(x));",
+        "            if( u )",
+        "              if( trig_army[i]<0 || x==trig_army[i] )   // <0: ANYONE's",
+        "                TrigHit(i);",
+        "          }",
+        "        }",
+        "      }",
+        "    }",
+        "}",
+    };
 }
 
 std::vector<std::string> goals_block(const Mission& m, bool roles, bool arrivals_left) {
@@ -5535,7 +6566,8 @@ enum : int {
     IDC_END_TARGETS = MS_END_TARGETS, IDC_GOAL_TARGETS = MS_GOAL_TARGETS, IDC_END_DEFEND = MS_END_DEFEND, IDC_GOAL_DEFEND = MS_GOAL_DEFEND,
     IDC_END_CAPTURE = MS_END_CAPTURE, IDC_GOAL_CAPTURE = MS_GOAL_CAPTURE,
     IDC_PVP = MS_PVP, IDC_PVP_MONEY = MS_PVP_MONEY, IDC_PVP_UNIT = MS_PVP_UNIT, IDC_PVP_LIMIT = MS_PVP_LIMIT,
-    IDC_PVP_DELAY = MS_PVP_DELAY
+    IDC_PVP_DELAY = MS_PVP_DELAY, IDC_VIEW = MS_VIEW, IDC_VIEW_X = MS_VIEW_X, IDC_VIEW_Y = MS_VIEW_Y,
+    IDC_DAY_PART = MS_DAY_PART, IDC_DAY_FADE = MS_DAY_FADE
 };
 // The rising water's kinds of liquid: the sheets the editor lays, water_layers.h KINDS.
 using FloodKind = water::Kind;
@@ -5907,6 +6939,37 @@ std::string apply_fields(const Fields& f, Mission& n) {
             n.pvp.chosen = true;
         }
     }
+    if (f.count(IDC_VIEW)) {   // where the view starts: none, or the map maker's point (a point of the map)
+        n.view = get(IDC_VIEW) == L"1";
+        int x = n.view_x, y = n.view_y;
+        if (n.view && (!number(IDC_VIEW_X, x) || !number(IDC_VIEW_Y, y) || x < 0 || y < 0) && error.empty())
+            error = ui_text("ErrView", "Start view: a point of the map");
+        n.view_x = x;
+        n.view_y = y;
+    }
+    {   // EACH LASTS sets the four parts (unchanged, a script's own four stay as they are) and CHANGE OF LIGHT the light's
+        // change, each within its range (no refusal); once either changed, the light's change is at most half a part
+        bool changed = false;
+        int part = 0, fade = 0;
+        const bool asked = (f.count(IDC_DAY_PART) && number(IDC_DAY_PART, part) && part != day_seconds(n.day_part[0], DAY_PART_MS)) ||
+                           (f.count(IDC_DAY_FADE) && number(IDC_DAY_FADE, fade) && fade != day_seconds(n.day_fade, DAY_FADE_MS));
+        if (n.day_own && asked && error.empty())
+            error = ui_text("ErrDayOwn", "The day's length is set in the map's own script code: change it there");
+        if (!n.day_own && f.count(IDC_DAY_PART) && number(IDC_DAY_PART, part) && part != day_seconds(n.day_part[0], DAY_PART_MS)) {
+            part = (std::max)(DAY_PART_MIN, (std::min)(DAY_PART_MAX, part));
+            for (std::string& d : n.day_part) d = day_ms_of(part, DAY_PART_MS);
+            changed = true;
+        }
+        if (!n.day_own && f.count(IDC_DAY_FADE) && number(IDC_DAY_FADE, fade) && fade != day_seconds(n.day_fade, DAY_FADE_MS)) {
+            n.day_fade = day_ms_of((std::max)(DAY_FADE_MIN, (std::min)(DAY_FADE_MAX, fade)), DAY_FADE_MS);
+            changed = true;
+        }
+        if (changed) {
+            int shortest = DAY_PART_MAX;
+            for (const std::string& d : n.day_part) shortest = (std::min)(shortest, day_seconds(d, DAY_PART_MS));
+            if (day_seconds(n.day_fade, DAY_FADE_MS) * 2 > shortest) n.day_fade = day_ms_of(shortest / 2, DAY_FADE_MS);
+        }
+    }
     if (!number(IDC_LIMIT, n.factories.ai.limit) && error.empty()) error = ui_text("ErrAttackers", "Enemy attackers at once: a number");
     if (f.count(IDC_WAVES)) {   // a map whose arrivals the editor runs has the Arrivals panel instead
         if (!number(IDC_WAVES, n.reinforcements) && error.empty()) error = ui_text("ErrWaves", "Reinforcement waves: a number");
@@ -6036,14 +7099,36 @@ Fields current_fields() {
         f[IDC_PVP_LIMIT + i] = std::to_wstring(s.pvp.limits[i]);
         f[IDC_PVP_DELAY + i] = std::to_wstring(s.pvp.delays[i]);
     }
+    f[IDC_VIEW] = s.view ? L"1" : L"0";   // where the view starts
+    f[IDC_VIEW_X] = std::to_wstring(s.view_x);
+    f[IDC_VIEW_Y] = std::to_wstring(s.view_y);
+    f[IDC_DAY_PART] = std::to_wstring(day_seconds(s.day_part[0], DAY_PART_MS));   // the day's parts (the first's)
+    f[IDC_DAY_FADE] = std::to_wstring(day_seconds(s.day_fade, DAY_FADE_MS));
     return f;
 }
 
 }  // namespace
 
+bool mission_start_view(int& x, int& y) {
+    x = g_mission.view_x;
+    y = g_mission.view_y;
+    return g_mission.view;
+}
+
 // ---- Mission settings: the in-game window (editor_mission_panel.cpp) ----
 
 MissionValues mission_values() { return current_fields(); }
+
+std::string mission_day_parts_shown() {
+    const auto shown = [](const std::string& ms) {
+        if (!ms.empty() && to_int(ms, -1) <= 0) return std::string("?");
+        const int s = day_seconds(ms, DAY_PART_MS);
+        return ui_printf("%d:%02d", s / 60, s % 60);
+    };
+    const std::string* d = g_mission.day_part;
+    if (d[1] == d[0] && d[2] == d[0] && d[3] == d[0]) return shown(d[0]);
+    return shown(d[0]) + "/" + shown(d[1]) + "/" + shown(d[2]) + "/" + shown(d[3]);
+}
 
 // The loaded level held (editor_level_loaded, after hold_level): an author's own match map's units are its
 // factories' of army 0 (taken once, as the first YES takes them); the settings as loaded are kept for the
@@ -6146,6 +7231,14 @@ std::vector<int> mission_type_cars(const std::string& type) { return template_ca
 std::vector<PushLine>& mission_push_lines() { return g_lines; }
 const std::vector<TrainPatrol>& mission_patrols() { return g_patrols; }
 const std::vector<PushLine>& mission_script_push_lines() { return g_script_lines; }
+std::vector<WallPoints>& mission_view_walls() { return g_walls; }
+const std::vector<WallPoints>& mission_script_view_walls() { return g_script_walls; }
+std::string view_wall_value(const WallPoints& wall) {
+    std::string s = "\"";
+    for (size_t i = 0; i < wall.size(); ++i)
+        s += (i ? ";" : "") + std::to_string(wall[i].x) + "," + std::to_string(wall[i].y);
+    return s + "\"";
+}
 // The settings and push lines are written on a save: the script has the blocks and is not the author's own.
 bool mission_managed() { return g_managed && !g_own_script; }
 bool mission_own_script() { return g_own_script; }
@@ -6159,10 +7252,38 @@ std::vector<EnemyTrainMark> mission_enemy_trains() {
     return out;
 }
 
+// The first line of the map's own scripts (every .lgc of its folder) whose code names the number 750 - a script that finds
+// or changes a 750 region by its VID -, "file:line", empty none (changes.md 546: TO TILES's question says it, a 750 made
+// tiles is no 750 for such a script). The game's shared scripts are not the map's: daynight.lgc's rain treats a 750 and a
+// 752 the same.
+std::string mission_script_names_750() {
+    if (g_map.empty()) return {};
+    const std::string dir = folder_of(g_map);
+    WIN32_FIND_DATAA fd;
+    HANDLE h = FindFirstFileA((dir.empty() ? std::string("*.lgc") : dir + "\\*.lgc").c_str(), &fd);
+    if (h == INVALID_HANDLE_VALUE) return {};
+    auto word = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '.'; };
+    std::string found;
+    do {
+        const std::vector<std::string> lines = split_lines(read_file(dir.empty() ? fd.cFileName : dir + "\\" + fd.cFileName));
+        for (size_t i = 0; i < lines.size() && found.empty(); ++i) {
+            const std::string code = lines[i].substr(0, lines[i].find("//"));
+            for (size_t p = code.find("750"); p != std::string::npos && found.empty(); p = code.find("750", p + 1))
+                if (!(p > 0 && word(code[p - 1])) && !(p + 3 < code.size() && word(code[p + 3])))
+                    found = std::string(fd.cFileName) + ":" + std::to_string(i + 1);
+        }
+    } while (found.empty() && FindNextFileA(h, &fd));
+    FindClose(h);
+    return found;
+}
+
 void mission_load(const std::string& map) {
     g_mission = Mission();
     g_lines.clear();
     g_script_lines.clear();
+    g_walls.clear();
+    g_script_walls.clear();
+    g_script_wall_numbers.clear();
     g_patrols.clear();
     g_map = map;
     const std::string text = read_file(script_of(map));
@@ -6170,18 +7291,57 @@ void mission_load(const std::string& map) {
     const Blocks b = find_blocks(lines);
     g_managed = b.found();
     g_own_script = std::any_of(lines.begin(), lines.end(), own_mark);
-    Parsed p;
+    Parsed p, outside;   // outside: the defines out of the editor's block (the day's length set by hand there)
+    std::map<long, WallPoints> walls, script_walls;   // by the define's number, as view_walls.cpp orders them
     for (int i = 0; i < static_cast<int>(lines.size()); ++i) {
         const bool in_block = i > b.open && i < b.close, in_main = i > b.main_open && i < b.main_close;
         if (!g_managed || in_block) parse_line(lines[i], p);
+        else parse_line(lines[i], outside);
+        long wall_index = 0;
+        WallPoints wall;
+        if (parse_view_wall(lines[i], wall_index, wall)) (g_managed && in_block ? walls : script_walls)[wall_index] = wall;
         PushLine l;
         if (trim(lines[i]).rfind("//", 0) != 0 && parse_push_line(lines[i], l))
             (g_managed && in_main ? g_lines : g_script_lines).push_back(l);
         TrainPatrol t;
         if (g_managed && in_main && trim(lines[i]).rfind("//", 0) != 0 && parse_patrol(lines[i], t)) g_patrols.push_back(t);
     }
+    for (auto& w : walls) g_walls.push_back(std::move(w.second));
+    for (auto& w : script_walls) {
+        g_script_wall_numbers.push_back(w.first);
+        g_script_walls.push_back(std::move(w.second));
+    }
+    if (!g_walls.empty() || !g_script_walls.empty())
+        patch::log("mission: %u view walls of the editor, %u of the script", static_cast<unsigned>(g_walls.size()),
+                   static_cast<unsigned>(g_script_walls.size()));
     kind_colour_load(lines, g_managed ? b.main_open : -1, g_managed ? b.main_close : -1, map);
+    // a type of the script's own outside the block (an author's above "// <editor>", author_types): there before the
+    // mission is read, so a plan or an arrival of that type has its cars - read after it, the plan had a lone
+    // locomotive and the next save gave it a number of the editor's (580, kuro81)
+    const std::map<int, std::vector<int>> authors = author_types(lines, b);
+    for (const std::string& line : lines)
+        if (starts_with(trim(line), "int this_train")) {
+            Parsed own;
+            parse_line(line, own);
+            for (const auto& a : own.arrays)
+                if (!p.arrays.count(a.first) && authors.count(to_int(a.first.substr(10)))) p.arrays[a.first] = a.second;
+        }
     g_mission = read_mission(p, g_managed, map);
+    {   // the day's length set in the script's own code, out of the editor's block: shown, never written again
+        const char* const names[5] = {"TIME1", "TIME2", "TIME3", "TIME4", "TIME_CHANGE"};
+        std::string own;
+        for (const char* name : names)
+            if (g_managed && outside.defines.count(name)) {
+                const std::string v = trim(outside.defines.at(name));
+                if (name[4] == '_') g_mission.day_fade = v;
+                else g_mission.day_part[name[4] - '1'] = v;
+                own += std::string(own.empty() ? "" : ", ") + name + " " + v;
+            }
+        g_mission.day_own = !own.empty();
+        if (g_mission.day_own)
+            patch::log("mission: the day's length is the script's own (%s) - EACH LASTS and CHANGE OF LIGHT show it and write nothing",
+                       own.c_str());
+    }
     g_pvp_loaded_valid = false;   // taken by mission_pvp_defaults once the level is held
     g_pvp_baked_valid = false;
     if (g_own_script && !p.defines.count("TYKVA_COUNT")) g_mission.pumpkins = true;   // the author's own script: the game's 20
@@ -6214,6 +7374,7 @@ void mission_load(const std::string& map) {
         patch::log("mission: a car to bring read - VID %d to %d,%d within %d px%s%s", g_mission.delivery.nvid, g_mission.delivery.x,
                    g_mission.delivery.y, g_mission.delivery.radius, g_mission.delivery.lose ? ", lost with the last of them" : "",
                    g_mission.delivery.show ? ", shown" : "");
+    if (g_mission.view) patch::log("mission: the view starts at %d,%d (its middle)", g_mission.view_x, g_mission.view_y);
     patch::log("mission: %s (%s) - %s%s, %u push lines of the editor, %u of the script, %u start trains, %u in the queue, %s",
                script_of(map).c_str(), file_stamp(text).c_str(), g_managed ? "an editor mission" : "no editor blocks",
                g_own_script ? " - the author's own script, the editor writes nothing into it" : "",
@@ -6221,6 +7382,48 @@ void mission_load(const std::string& map) {
                static_cast<unsigned>(g_mission.start.size()), static_cast<unsigned>(g_mission.factories.queue.size()),
                g_arrivals.on ? ui_printf("%u arrivals", static_cast<unsigned>(g_arrivals.list.size())).c_str()
                              : "the authors' reinforcement");
+}
+
+// Check the track (editor_edit.cpp, 580): a train type the map's script declares twice - its own line and the editor's
+// block, as an editor before 580 saved kuro74 (the game does not start such a script) - and a list of the script's own
+// with a number the editor gives (this editor leaves it alone, an older one's save declares it again). The first said in
+// the status line, all in LocoFix.log; how many.
+int mission_check_types() {
+    if (g_map.empty()) return 0;
+    const std::vector<std::string> lines = split_lines(read_file(script_of(g_map)));
+    const Blocks b = find_blocks(lines);
+    if (!b.found()) return 0;
+    Parsed block;
+    for (int i = b.open + 1; i < b.close; ++i) parse_line(lines[i], block);
+    int twice = -1, editors = -1, n = 0;
+    for (const auto& a : author_types(lines, b)) {
+        if (block.arrays.count("this_train" + std::to_string(a.first))) {
+            patch::log("edit: check the track: the script declares this_train%d twice - its own line and the editor's", a.first);
+            if (twice < 0) twice = a.first;
+        } else if (train_types::editor_gives(a.first)) {
+            patch::log("edit: check the track: the script's own this_train%d is a number the editor gives - an older editor's save "
+                       "declares it again", a.first);
+            if (editors < 0) editors = a.first;
+        } else {
+            continue;
+        }
+        ++n;
+    }
+    if (twice >= 0)
+        edit_message_built([&] {
+            return ui_printf(ui_format("MsgCheckTypeTwice", "check the track: the script declares this_train%d twice (its own line and an "
+                                                            "older editor's) - the map does not start; save it: the editor's train "
+                                                            "gets another number"),
+                             twice);
+        });
+    else if (editors >= 0)
+        edit_message_built([&] {
+            return ui_printf(ui_format("MsgCheckTypeEditors", "check the track: the script's own this_train%d has a number the editor "
+                                                              "gives its trains - an older editor's save declares it twice; the authors' "
+                                                              "numbers are 81-84, 86-88, 91-94, 96-98"),
+                             editors);
+        });
+    return n;
 }
 
 ArrivalsState& mission_arrivals() { return g_arrivals; }
@@ -6249,8 +7452,8 @@ std::string mission_arrivals_refusal() {
     if (g_own_script && !g_arrivals.on)   // CONVERT would take the point locomotives away and write no arrivals
         return ui_text("ArrOwnScript", "THE EDITOR DOES NOT WRITE THIS MAP'S SCRIPT (MISSION SETTINGS)");
     if (g_arrivals.on || !g_arrivals_refusal) return "";
-    return g_arrivals_refusal == 1 ? ui_text("ArrNoBlocks", "THIS MAP'S SCRIPT HAS NO EDITOR BLOCKS (A CAMPAIGN MISSION, THE "
-                                                            "SANDBOX): SAVE THE MAP UNDER A NEW NAME FIRST")
+    return g_arrivals_refusal == 1 ? ui_text("ArrNoBlocks", "THIS MAP'S SCRIPT HAS NO EDITOR BLOCKS (A CAMPAIGN MISSION): SAVE "
+                                                            "THE MAP UNDER A NEW NAME FIRST")
                                    : ui_text("ArrNoTact", "THIS SCRIPT'S MAIN() HAS NO LINE TRAINSTACT(); TO CALL THE ARRIVALS "
                                                           "FROM");
 }
@@ -6346,25 +7549,35 @@ std::string mission_author_train_name(const AuthorTrain& t) {
     return ui_printf(ui_format("TplMission", "%s (MISSION %d)"), name.c_str(), t.mission);
 }
 
-void mission_ai_use(int& patrols, int& posts, int& start_trains, int& queue_trains) {
+void mission_ai_use(int& patrols, int& posts, int& start_trains, int& queue_trains, int* order_posts) {
     patrols = posts = 0;
+    std::set<std::pair<int, int>> taken;   // the queue's and the arrivals' posts' points
     for (const EnemyTrain& t : g_mission.start) patrols += t.patrol;
     for (const FactoryTrain& t : g_mission.factories.queue)
         if (!t.factory && !(t.fx || t.fy)) {   // the enemy's plan
             patrols += t.task == TASK_PATROL;
             posts += t.task == TASK_GUARD;
+            if (t.task == TASK_GUARD) taken.insert({t.tx, t.ty});
         }
     for (const Arrival& a : g_arrivals.list)
         if (ai_army(a.army)) {
             patrols += a.task == TASK_PATROL;
             posts += a.task == TASK_GUARD;
+            if (a.task == TASK_GUARD) taken.insert({a.tx, a.ty});
         }
-    if (g_arrivals.on)   // the enemy trains' orders (OrdersTact)
+    // the enemy trains' orders (OrdersTact) and their plans' steps (637): a point already a post takes none more, and one
+    // past the tenth is the runner's guard (settings_block's post), so they are counted apart - `posts` stays the ones
+    // that attack past the tenth
+    std::set<std::pair<int, int>> own;
+    if (g_arrivals.on)
         for (const TrainPatrol& o : edit_train_patrols())
             if (ai_army(o.army)) {
                 patrols += o.task == TASK_PATROL;
-                posts += o.task == TASK_GUARD;
+                if (o.task == TASK_GUARD && !taken.count({o.to_x, o.to_y})) own.insert({o.to_x, o.to_y});
+                for (const PlanStep& s : o.plan.steps)
+                    if (s.task == TASK_GUARD && !taken.count({s.x, s.y})) own.insert({s.x, s.y});
             }
+    if (order_posts) *order_posts = static_cast<int>(own.size());
     start_trains = static_cast<int>(g_mission.start.size());
     queue_trains = 0;   // a wave each, an entry without end as many as the AI leads
     for (const FactoryTrain& t : g_mission.factories.queue)
@@ -6387,8 +7600,14 @@ const std::vector<Condition>& mission_conditions() {
         {IF_CAMPAIGN, "ArrIfCampaign", "NO TRAIN, A NEUTRAL FACTORY", false, 0, 0, true},
         {IF_OWN_FACTORY, "ArrIfOwnFactory", "NO TRAIN, A FACTORY OF ITS OWN", false, 0, 0, false},
         {IF_CARGO_DROPPED, "ArrIfCargoDropped", "THE CARGO IS DROPPED", false, 0, 0, false},
+        {IF_TRIGGER, "ArrIfTrigger", "TRIGGER", true, 1, 1, true},
+        {IF_LEVEL, "ArrIfLevel", "THE LEVEL IS AT LEAST", true, 2, 1, true},
     };
     return list;
+}
+
+std::string level_word(int level) {
+    return level <= 1 ? ui_text("LevelEasy", "EASY") : level == 2 ? ui_text("LevelNormal", "NORMAL") : ui_text("LevelHard", "HARD");
 }
 
 // By its code (the list is in the panels' order: a later code may stand beside its kin); an unknown
@@ -6448,7 +7667,43 @@ static void own_script_save(const std::string& map, const std::string& from) {
 }
 
 static std::string g_save_note;   // mission_save_note
+// A message of mission_save: the status line's (a Run's copy keeps it), and the save's own line (editor.cpp's
+// "saved as ..." and the SAVED box), which is written after mission_save and took the status line's place - such a
+// message was never seen (the stage's check of 569, 2026-12-22).
+void save_message(const char* key, const char* english) {
+    edit_message_text(key, english);
+    g_save_note += std::string(g_save_note.empty() ? "" : " - ") + ui_text(key, english);
+}
 std::string mission_save_note() { return g_save_note; }
+
+// A custom map whose script has no editor blocks (an author's own game, as LocoSnake): the script and its settings
+// stay the author's, but Mission settings' texts - OBJECTIVES, WIN, LOSS and the briefing's pages - are files of
+// their own, and a save writes those that changed into the files the script names (as they were read), when they
+// lie in the map's folder. Before, they were dropped and the map opened again with the old ones.
+void texts_into_own_files(const std::string& map) {
+    if (own_name(map).empty()) return;   // the campaign, POLIGON, the template, the editor's scratch: as before
+    const std::string folder = folder_of(map) + "\\";
+    int written = 0;
+    auto put = [&](const std::string& path, const std::wstring& text, const char* what) {
+        if (path.empty() || read_text(path) == text) return;
+        if (path.size() <= folder.size() || _strnicmp(path.c_str(), folder.c_str(), folder.size()) != 0 ||
+            path.find("..") != std::string::npos) {
+            patch::log("mission: %s is not in the map's folder - its %s not written", path.c_str(), what);
+            return;
+        }
+        if (write_file(language_file(path), text_file(text))) ++written;
+    };
+    put(g_mission.objectives_file, g_mission.objectives, "objectives");
+    put(g_mission.win_file, g_mission.win, "win text");
+    put(g_mission.lose_file, g_mission.lose, "loss text");
+    if (g_mission.brief.size() == g_mission.brief_files.size()) {
+        for (size_t i = 0; i < g_mission.brief.size(); ++i) put(g_mission.brief_files[i], g_mission.brief[i], "briefing page");
+    } else {
+        patch::log("mission: %s - the briefing has %u pages, its list %u files: the briefing is not written", map.c_str(),
+                   static_cast<unsigned>(g_mission.brief.size()), static_cast<unsigned>(g_mission.brief_files.size()));
+    }
+    if (written) patch::log("mission: %s has no editor blocks - %d of its texts written", script_of(map).c_str(), written);
+}
 
 void mission_save(const std::string& map, const std::string& from) {
     g_save_note.clear();
@@ -6457,9 +7712,17 @@ void mission_save(const std::string& map, const std::string& from) {
     auto mines_not_written = [&](const char* why) {
         if (const int n = map_mine_chances(); n > 0) {
             patch::log("mission: %s - the chances of %d mines are not written", why, n);
-            edit_message_text("MsgMinesNotWritten",
+            save_message("MsgMinesNotWritten",
                               "saved without the mines' chances: the editor does not write this map's script - its mines are always there");
         }
+    };
+    // the triggers are the editor's block of the script too (triggers_block): on a script it does not write nothing
+    // sets them off - what waits for one stays as it is in play (one that appears never comes), which is said
+    auto triggers_not_written = [&](const char* why) {
+        if (trigger_mark::sources().empty() && trigger_mark::changes(0).empty()) return;
+        patch::log("mission: %s - its triggers are not written", why);
+        save_message("MsgTriggersOwnScript", "saved without the triggers: the editor does not write this map's script - what waits for "
+                                                  "one stays as it is (one that appears never comes)");
     };
     // the wholes (citadel, Charybdis, fly nest, crusher, Scylla) work on any map - maps\script\wholes.lgc runs them
     // where the map's script does not (wholes.cpp), beside l04's and l18's citadels and crushers too -, but a kind
@@ -6476,11 +7739,20 @@ void mission_save(const std::string& map, const std::string& from) {
         }
         if (names.empty()) return;
         patch::log("mission: %s works its own %s - the editor's rules of those are not run", script.c_str(), names.c_str());
-        g_save_note = edit_wholes_line(names);
+        g_save_note += std::string(g_save_note.empty() ? "" : " - ") + edit_wholes_line(names);
+    };
+    // ON LEVELS is the editor's line of main() (push_block): on a script it does not write those objects are there on
+    // every level, which is said
+    auto levels_not_written = [&](const char* why) {
+        if (trigger_mark::leveled().empty()) return;
+        patch::log("mission: %s - its ON LEVELS are not written", why);
+        save_message("MsgLevelsOwnScript", "saved without ON LEVELS: the editor does not write this map's script - those objects are there on every level");
     };
     if (g_own_script) {
         own_script_save(map, from);
         mines_not_written("the author's own script");
+        triggers_not_written("the author's own script");
+        levels_not_written("the author's own script");
         wholes_left_to_script(script_of(map));
         return;
     }
@@ -6488,10 +7760,10 @@ void mission_save(const std::string& map, const std::string& from) {
     if (!exists(script)) {
         // a new map: the script of the map it comes from when that is an editor mission, else
         // the template's, which gets the old script's settings and push lines
-        std::string base;
+        std::string base, origin = script_of(g_map);
         if (g_managed) base = read_file(script_of(g_map));
-        if (base.empty()) base = read_file(TEMPLATE_SCRIPT);
-        if (base.empty()) base = read_file(script_of(g_map));
+        if (base.empty()) base = template_read(origin = TEMPLATE_SCRIPT);
+        if (base.empty()) base = read_file(origin = script_of(g_map));
         if (base.empty() || !write_file(script, base)) {
             patch::log("mission: no script for %s", map.c_str());
             return;
@@ -6500,9 +7772,11 @@ void mission_save(const std::string& map, const std::string& from) {
             for (const PushLine& l : g_script_lines)
                 if (std::find(g_lines.begin(), g_lines.end(), l) == g_lines.end()) g_lines.push_back(l);
             g_script_lines.clear();
+            for (const WallPoints& w : g_script_walls) g_walls.push_back(w);   // the view walls the same way
+            g_script_walls.clear();
+            g_script_wall_numbers.clear();
         }
-        patch::log("mission: %s made from %s", script.c_str(),
-                   g_managed ? script_of(g_map).c_str() : (exists(TEMPLATE_SCRIPT) ? TEMPLATE_SCRIPT : "the map's script"));
+        patch::log("mission: %s made from %s", script.c_str(), origin.c_str());
     }
     // the box ticked again: the mark goes, the rest as before
     const std::string disk = read_file(script), text = without_own_mark(disk);
@@ -6511,7 +7785,10 @@ void mission_save(const std::string& map, const std::string& from) {
     const Blocks b = find_blocks(lines);
     if (!b.found()) {
         mines_not_written("no editor blocks");
+        triggers_not_written("no editor blocks");
+        levels_not_written("no editor blocks");
         wholes_left_to_script(script);
+        texts_into_own_files(map);   // its texts are files of their own: those changed are written
         // only its title and header lines follow the map's name - and, when its match settings changed, they
         // are written into the author's script in place (pvp_into_own_script: the money define and the limits lines)
         std::string result = own_name(map).empty() ? text : custom_map_retitled(text, own_name(map));
@@ -6524,7 +7801,7 @@ void mission_save(const std::string& map, const std::string& from) {
                 pvp_applied = true;
             } else {
                 patch::log("mission: %s has no editor blocks, its match settings are not written", script.c_str());
-                edit_message_text("MsgPvpNotWritten", "saved without the match rules: the script has no header.lgc include, or no MenuEnd line - see the editor log");
+                save_message("MsgPvpNotWritten", "saved without the match rules: the script has no header.lgc include, or no MenuEnd line - see the editor log");
             }
         }
         if (!pvp_changed) patch::log("mission: %s has no editor blocks, its settings are not written", script.c_str());
@@ -6554,7 +7831,7 @@ void mission_save(const std::string& map, const std::string& from) {
     ArrivalsState arrivals = g_arrivals;
     if (arrivals.on && !b.arrivals() && !(b.header >= 0 && b.trains_tact > b.header)) {
         patch::log("mission: %s has no TrainsTact(); after header.lgc - its arrivals are not written", script.c_str());
-        edit_message_text("MsgArrivalsNotWritten", "saved without the arrivals, limits and later units: the script has no TrainsTact();");
+        save_message("MsgArrivalsNotWritten", "saved without the arrivals, limits and later units: the script has no TrainsTact();");
         arrivals.on = false;
     }
     struct Splice {
@@ -6573,14 +7850,74 @@ void mission_save(const std::string& map, const std::string& from) {
                 written.plan_armies.push_back(armies[i]);
             }
     }
-    std::vector<Splice> splices = {{b.open, b.close, settings_block(written, arrivals, map)},
-                                   {b.main_open, b.main_close, push_block(indent_of(b.main_open))}};
+    // ON LEVELS: the call in main()'s block, the extern's line in the triggers' block (after header.lgc's line)
+    const size_t leveled = trigger_mark::leveled().size();
+    const bool levels = leveled > 0 && b.header >= 0;
+    if (leveled && !levels) {
+        patch::log("mission: %s has no header.lgc line - its ON LEVELS are not written", script.c_str());
+        save_message("MsgLevelsNotWritten", "saved without ON LEVELS: the script has no header.lgc line - those objects are there on every level");
+    } else if (levels) {
+        patch::log("mission: %u object(s) there only from a level up (ON LEVELS) written", static_cast<unsigned>(leveled));
+    }
+    std::vector<std::string> full;   // the trains no type number was left for (settings_block)
+    std::vector<Splice> splices = {{b.open, b.close, settings_block(written, arrivals, map, author_types(lines, b), full)},
+                                   {b.main_open, b.main_close, push_block(indent_of(b.main_open), levels)}};
     // main()'s block after TrainsTact(): the arrivals' call and the rising water (flood_tact); a map that runs no
     // arrivals gets the block for the water alone, and keeps it (emptied) when the water is taken away
     const bool tact_block = b.tact_open >= 0 && b.tact_close > b.tact_open;
     const bool delivery = delivery_placed(g_mission.delivery);   // a car to bring, with its place
     const bool can_tact = tact_block || (b.header >= 0 && b.trains_tact > b.header);
     const bool pumpkins = g_mission.pumpkins;   // their sowing at the start (pumpkins_tact)
+    // the triggers (triggers_block): their block after header.lgc's line - first among the splices there, so it stays
+    // above an arrivals' block put in at the same line -, emptied (its markers kept) when the map has none left; a map
+    // that never had one gets nothing
+    const std::vector<trigger_mark::Source> trig_list = trigger_mark::sources();
+    const bool triggers = !trig_list.empty() && can_tact && b.header >= 0;
+    const bool triggers_there = b.triggers_open >= 0 && b.triggers_close > b.triggers_open;
+    // a map with ON LEVELS and no trigger: the block has the extern's line alone
+    const std::vector<std::string> levels_only = {TRIGGER_FIRE_EXTERN};
+    if (triggers_there)
+        splices.push_back({b.triggers_open, b.triggers_close, triggers ? triggers_block(trig_list) : levels ? levels_only : std::vector<std::string>{}});
+    else if (triggers || levels) {
+        std::vector<std::string> block{TRIGGERS_OPEN};
+        const std::vector<std::string> body = triggers ? triggers_block(trig_list) : levels_only;
+        block.insert(block.end(), body.begin(), body.end());
+        block.push_back(TRIGGERS_CLOSE);
+        splices.push_back({b.header, b.header + 1, block});
+    }
+    if (!trig_list.empty() && !triggers) {
+        patch::log("mission: %s has no TrainsTact(); after header.lgc - its triggers are not written", script.c_str());
+        save_message("MsgTriggersNotWritten", "saved without the triggers: the script has no TrainsTact(); after header.lgc");
+    } else if (triggers) {
+        patch::log("mission: %u trigger(s) written, %u object(s) wait for one", static_cast<unsigned>(trig_list.size()),
+                   static_cast<unsigned>(trigger_mark::changes(0).size()));
+    }
+    // a match on a script with its own match branch (sandbox's #ifdef PVP: PvpTact(); MenuEnd(); ... return;) never
+    // reaches the tact's block above: the triggers' call goes right after that branch's PvpTact() as well, in its
+    // markers (emptied when the map has no trigger left); the editor's own match function has it already (pvp_runner),
+    // and returns before the script's branch, so no tact runs it twice
+    if (b.pvp_trig_open >= 0 && b.pvp_trig_close > b.pvp_trig_open) {
+        splices.push_back({b.pvp_trig_open, b.pvp_trig_close,
+                           triggers ? std::vector<std::string>{indent_of(b.pvp_trig_open) + "TriggersTact();   // the triggers in a match"}
+                                    : std::vector<std::string>{}});
+    } else if (triggers && b.own_pvp_tact >= 0) {
+        const std::string ind = indent_of(b.own_pvp_tact);
+        splices.push_back({b.own_pvp_tact, b.own_pvp_tact + 1,
+                           {ind + "// <editor pvp triggers> - written by the map editor when the map is saved",
+                            ind + "TriggersTact();   // the triggers in a match", ind + "// </editor pvp triggers>"}});
+    }
+    {   // an object waiting for a trigger the map does not have: it stays as it is in play (one that appears never comes)
+        int orphans = 0;
+        for (uint8_t* o : trigger_mark::changes(0)) {
+            const int t = trigger_mark::get(o).trigger;
+            if (std::none_of(trig_list.begin(), trig_list.end(), [t](const trigger_mark::Source& s) { return s.mark.trigger == t; }))
+                ++orphans;
+        }
+        if (orphans) {
+            patch::log("mission: %d object(s) wait for a trigger the map does not have", orphans);
+            save_message("MsgTriggerOrphans", "saved: an object waits for a trigger the map does not have - in play it stays as it is (one that appears never comes)");
+        }
+    }
     // how the mission ends (goals_block): when not as the game always had it, and always on a map with a table of
     // the armies - there the script's own two questions are answered by the roles
     // A map of the editor's fight rules (FACTIONS: every map the editor saved) or with a table of its own: "the
@@ -6594,6 +7931,7 @@ void mission_save(const std::string& map, const std::string& from) {
     auto tact = [&](const std::string& indent) {
         std::vector<std::string> lines;
         if (goals) lines.push_back(indent + "GoalsTact();   // how the mission ends - first: the conditions opened");
+        if (triggers) lines.push_back(indent + "TriggersTact();   // the triggers (the <editor triggers> block)");
         if (arrivals.on) lines.push_back(indent + "ArrivalsTact();");
         if (g_mission.flood.on) {
             const std::vector<std::string> water = flood_tact(indent);
@@ -6612,10 +7950,10 @@ void mission_save(const std::string& map, const std::string& from) {
     };
     if (delivery && !can_tact) {
         patch::log("mission: %s has no TrainsTact(); after header.lgc - its car to bring is not written", script.c_str());
-        edit_message_text("MsgDeliveryNotWritten", "saved without the car to bring: the script has no TrainsTact();");
+        save_message("MsgDeliveryNotWritten", "saved without the car to bring: the script has no TrainsTact();");
     } else if (g_mission.delivery.on && !delivery) {
         patch::log("mission: the car to bring has no place yet - not written");
-        edit_message_text("MsgDeliveryNoPlace", "saved without the car to bring: pick its place first (Mission settings, TRANSPORT)");
+        save_message("MsgDeliveryNoPlace", "saved without the car to bring: pick its place first (Mission settings, TRANSPORT)");
     }
     for (const auto& [on, kind, key, english] :   // a targets' condition with no target marked: never met / never happens
          {std::make_tuple(g_mission.end.targets != 0, target_mark::DESTROY, "MsgTargetsNone",
@@ -6624,21 +7962,21 @@ void mission_save(const std::string& map, const std::string& from) {
                           "saved: THE TARGETS LOST has no target marked - it never happens (WIN CONDITIONS: TAKE THE SELECTED)")})
         if (on && target_mark::list(kind).empty()) {
             patch::log("mission: %s", english);
-            edit_message_text(key, english);
+            save_message(key, english);
         }
     if (end_rules_written(g_mission.end) && !can_tact) {
         patch::log("mission: %s has no TrainsTact(); after header.lgc - its win conditions are not written", script.c_str());
-        edit_message_text("MsgGoalsNotWritten", "saved without the win conditions: the script has no TrainsTact();");
+        save_message("MsgGoalsNotWritten", "saved without the win conditions: the script has no TrainsTact();");
     }
     if (pumpkins && !can_tact)
         patch::log("mission: %s has no TrainsTact(); after header.lgc - no pumpkins are sown on it", script.c_str());
     if (g_mission.flood.on && !can_tact) {
         patch::log("mission: %s has no TrainsTact(); after header.lgc - its rising water is not written", script.c_str());
-        edit_message_text("MsgFloodNotWritten", "saved without the rising water: the script has no TrainsTact();");
+        save_message("MsgFloodNotWritten", "saved without the rising water: the script has no TrainsTact();");
     }
     if (const int ways = edit_push_lines_no_way()) {
         patch::log("mission: %d push line(s) with no way between their ends - the game leaves them out", ways);
-        edit_message_text("MsgPushNoWay", "saved: a push line with no way along the track is left out by the game - see Check the track");
+        save_message("MsgPushNoWay", "saved: a push line with no way along the track is left out by the game - see Check the track");
     }
     if (arrivals.on) {
         int left = 0;
@@ -6649,22 +7987,29 @@ void mission_save(const std::string& map, const std::string& from) {
                            arrivals.list[i].y);
             }
         if (left)
-            edit_message_text("MsgArrivalNoTrack", "saved: an arrival whose entry has no track is left out - see Train arrivals (NO TRACK)");
+            save_message("MsgArrivalNoTrack", "saved: an arrival whose entry has no track is left out - see Train arrivals (NO TRACK)");
     }
+    // the runner's line of the game's level (570): only when an arrival or a factory plan asks it
+    const bool level_asked =
+        std::any_of(arrivals.list.begin(), arrivals.list.end(), [](const Arrival& a) { return a.cond == IF_LEVEL; }) ||
+        std::any_of(written.factories.queue.begin(), written.factories.queue.end(),
+                    [](const FactoryTrain& q) { return q.when == WHEN_IF && q.cond == IF_LEVEL; });
     if (arrivals.on && !b.arrivals()) {
-        const std::vector<std::string> runner = arrivals_runner(delivery_placed(g_mission.delivery) && g_mission.delivery.drop, arrivals_fight(arrivals));
+        const std::vector<std::string> runner = arrivals_runner(delivery_placed(g_mission.delivery) && g_mission.delivery.drop, arrivals_fight(arrivals), triggers, orders_fire(), level_asked, routes_on(), plans_on());
         std::vector<std::string> block{ARRIVALS_OPEN};
         block.insert(block.end(), runner.begin(), runner.end());
         block.push_back(ARRIVALS_CLOSE);
-        splices.push_back({b.header, b.header + 1, block});
+        // below a triggers' block already there (the runner's MissionIf asks its TriggerDone)
+        const int after = triggers_there && b.triggers_open > b.header ? b.triggers_close : b.header;
+        splices.push_back({after, after + 1, block});
         patch::log("mission: %s converted to arrivals", script.c_str());
     } else if (arrivals.on) {
-        const std::vector<std::string> runner = arrivals_runner(delivery_placed(g_mission.delivery) && g_mission.delivery.drop, arrivals_fight(arrivals));
+        const std::vector<std::string> runner = arrivals_runner(delivery_placed(g_mission.delivery) && g_mission.delivery.drop, arrivals_fight(arrivals), triggers, orders_fire(), level_asked, routes_on(), plans_on());
         splices.push_back({b.arrivals_open, b.arrivals_close, runner});
     }
     if (tact_block) {
         splices.push_back({b.tact_open, b.tact_close, tact(indent_of(b.tact_open))});
-    } else if (can_tact && (arrivals.on || g_mission.flood.on || delivery || pumpkins || goals)) {
+    } else if (can_tact && (arrivals.on || g_mission.flood.on || delivery || pumpkins || goals || triggers)) {
         const std::string indent = indent_of(b.trains_tact);
         std::vector<std::string> block{indent + TACT_OPEN};
         const std::vector<std::string> body = tact(indent);
@@ -6703,17 +8048,24 @@ void mission_save(const std::string& map, const std::string& from) {
         // the block below the arrivals' one, whose ArrivalsTact it calls (a new arrivals' block goes in after header.lgc's
         // line, pushed before this one); a block an earlier save put above the arrivals' block is moved below it
         const bool arrivals_block = b.arrivals();
-        const int below = arrivals_block ? b.arrivals_close : b.header;
-        const bool above_arrivals = arrivals_block && b.pvp_open >= 0 && b.pvp_close > b.pvp_open && b.pvp_close < b.arrivals_open;
-        if (b.pvp_open >= 0 && b.pvp_close > b.pvp_open && !(on && arrivals.on && above_arrivals)) {
-            splices.push_back({b.pvp_open, b.pvp_close, on ? pvp_runner(arrivals.on) : std::vector<std::string>{}});
+        // and below the triggers' block, whose TriggersTact it calls (616: a map with no arrivals' block got the match
+        // block right after header.lgc's line, above the triggers' block - in a match the script did not compile,
+        // "Undeclared identifier 'TriggersTact'"); one an earlier save put above it is moved below it the same way
+        const bool triggers_block = b.triggers_open >= 0 && b.triggers_close > b.triggers_open;
+        const int below = (std::max)(arrivals_block ? b.arrivals_close : b.header, triggers_block ? b.triggers_close : -1);
+        const bool pvp_block = b.pvp_open >= 0 && b.pvp_close > b.pvp_open;
+        const bool above_arrivals = arrivals_block && pvp_block && b.pvp_close < b.arrivals_open;
+        const bool above_triggers = triggers_block && pvp_block && b.pvp_close < b.triggers_open;
+        if (pvp_block && !(on && ((arrivals.on && above_arrivals) || (triggers && above_triggers)))) {
+            splices.push_back({b.pvp_open, b.pvp_close, on ? pvp_runner(arrivals.on, triggers) : std::vector<std::string>{}});
         } else if (on && b.header >= 0) {
             if (b.pvp_open >= 0 && b.pvp_close > b.pvp_open) {
                 splices.push_back({b.pvp_open - 1, b.pvp_close + 1, {}});
-                patch::log("mission: %s - the match block moved below the arrivals' block", script.c_str());
+                patch::log("mission: %s - the match block moved below the %s block", script.c_str(),
+                           triggers && above_triggers ? "triggers'" : "arrivals'");
             }
             std::vector<std::string> block{PVP_OPEN};
-            const std::vector<std::string> body = pvp_runner(arrivals.on);
+            const std::vector<std::string> body = pvp_runner(arrivals.on, triggers);
             block.insert(block.end(), body.begin(), body.end());
             block.push_back(PVP_CLOSE);
             splices.push_back({below, below + 1, block});
@@ -6735,7 +8087,7 @@ void mission_save(const std::string& map, const std::string& from) {
         }
         if (missing) {
             patch::log("mission: %s has no header.lgc include or no MenuEnd line - its match rules are not written", script.c_str());
-            edit_message_text("MsgPvpNotWritten", "saved without the match rules: the script has no header.lgc include, or no MenuEnd line - see the editor log");
+            save_message("MsgPvpNotWritten", "saved without the match rules: the script has no header.lgc include, or no MenuEnd line - see the editor log");
         }
     }
     std::stable_sort(splices.begin(), splices.end(), [](const Splice& a, const Splice& c) { return a.after < c.after; });
@@ -6750,10 +8102,39 @@ void mission_save(const std::string& map, const std::string& from) {
     const char* eol = text.find("\r\n") != std::string::npos ? "\r\n" : "\n";
     std::string data;
     for (size_t i = 0; i < out.size(); ++i) data += out[i] + (i + 1 < out.size() ? eol : "");
-    if (!write_file(script, data)) return;
+    if (!full.empty()) {
+        // 580: a train no type number is left for (the editor's 28 taken - by its own trains and the script's) would be a
+        // second this_train0, which the game declares itself: the script stays as it was, the trains are named
+        auto named = [&] {
+            std::string arr, plan, vid, out;
+            for (const std::string& w : full) {
+                std::string& s = w[0] == 'A' ? arr : w[0] == 'P' ? plan : vid;
+                s += (s.empty() ? "" : ", ") + w.substr(1);
+            }
+            auto add = [&](const std::string& name, const std::string& nums) {
+                if (!nums.empty()) out += (out.empty() ? "" : "; ") + name + " " + nums;
+            };
+            add(ui_text("MwArrivals", "ARRIVALS"), arr);
+            add(ui_text("MwPlan", "FACTORY PLAN"), plan);
+            add("VID", vid);
+            return out;
+        };
+        auto full_text = [&] {
+            return ui_printf(ui_format("MsgTrainTypesFull", "the map saved, its script not: no type number is left for a train of its "
+                                                            "own (the editor has 28) - %s; the script stays as it was: give some trains "
+                                                            "the same cars"),
+                             named().c_str());
+        };
+        patch::log("mission: %s - %u train(s) with no type number left, the script not written", script.c_str(),
+                   static_cast<unsigned>(full.size()));
+        edit_message_built(full_text);
+        g_save_note += std::string(g_save_note.empty() ? "" : " - ") + full_text();
+    } else if (!write_file(script, data)) {
+        return;
+    }
     g_managed = true;
     g_map = map;
-    // the texts - into the pack's copy when the map has one (the sandbox's, lang\<code>\maps\...),
+    // the texts - into the pack's copy when the map has one (SANDBOX's, lang\<code>\maps\...),
     // which the game reads instead of the root's
     const std::string folder = folder_of(map);
     auto write_text = [](const std::string& path, const std::string& data) { write_file(language_file(path), data); };
@@ -6903,7 +8284,8 @@ static bool plan_of_line(const std::string& text, FactoryTrain& t) {
 // the goal an exit, delivery_x, delivery_y then its line's end on the map), delivery_lx, delivery_ly (the line's end past
 // the edge), delivery_show (0/1: the place shown in the game) and delivery_drop (0/1: destroyed, it leaves its cargo on
 // the track), the pumpkins'
-// pumpkins (0/1: they spread or not) and pumpkins_limit (1-999),
+// pumpkins (0/1: they spread or not) and pumpkins_limit (1-999), view (0/1: the start view the map maker's) with
+// view_x, view_y (its middle, map pixels),
 // music (the files of music\ the level plays in turn, separated by commas, e.g. mus05.ogg, mus07.ogg;
 // empty: none), limit,
 // waves, train, start and queue (a line per train), objectives, win, lose and brief ("\n" in a
@@ -6934,7 +8316,9 @@ bool mission_settings_from_file(const std::string& path) {
         {"end_targets", IDC_END_TARGETS}, {"goal_targets", IDC_GOAL_TARGETS}, {"end_defend", IDC_END_DEFEND}, {"goal_defend", IDC_GOAL_DEFEND},
         {"end_capture", IDC_END_CAPTURE}, {"goal_capture", IDC_GOAL_CAPTURE},
         {"pumpkins", IDC_PUMPKINS}, {"pumpkins_limit", IDC_PUMPKIN_LIMIT},
-        {"pvp", IDC_PVP}, {"pvp_money", IDC_PVP_MONEY}};   // MATCH MAP (1 / 0) and its START MONEY
+        {"pvp", IDC_PVP}, {"pvp_money", IDC_PVP_MONEY},   // MATCH MAP (1 / 0) and its START MONEY
+        {"view", IDC_VIEW}, {"view_x", IDC_VIEW_X}, {"view_y", IDC_VIEW_Y},   // START VIEW (1 / 0) and its middle
+        {"day_part", IDC_DAY_PART}, {"day_fade", IDC_DAY_FADE}};   // EACH LASTS and CHANGE OF LIGHT (seconds)
     Fields fields = current_fields();
     std::map<int, bool> cleared;
     ArrivalsState arrivals = g_arrivals;
@@ -6952,12 +8336,58 @@ bool mission_settings_from_file(const std::string& path) {
         const size_t colon = line.find(':');
         if (colon == std::string::npos) continue;
         const std::string name = trim(line.substr(0, colon));
-        if (name == "order") {   // order: vid x y drive|patrol|attack|guard|target [to_x to_y to_z [target vid]] [rebuild=n] [wait=s] [start=s] (a car of the map)
+        // via=x:y:z/x:y:z... a route's way points (screen, height)
+        auto via = [](const std::string& k, std::vector<WayPoint>& way) {
+            for (size_t at = 4; at < k.size() && way.size() < ROUTE_POINTS;) {
+                const size_t end = (std::min)(k.find('/', at), k.size());
+                const std::string p = k.substr(at, end - at);
+                const size_t c1 = p.find(':'), c2 = c1 == std::string::npos ? c1 : p.find(':', c1 + 1);
+                if (c1 != std::string::npos)
+                    way.push_back({to_int(p.substr(0, c1)), to_int(p.substr(c1 + 1, c2 == std::string::npos ? c2 : c2 - c1 - 1)),
+                                   c2 == std::string::npos ? 0 : to_int(p.substr(c2 + 1))});
+                at = end + 1;
+            }
+        };
+        static const char* const TASKS[] = {"", "attack", "", "guard", "patrol", "drive", "target", "area", "", "point", "wait"};
+        auto task_word = [](const std::string& word) {
+            for (int k = 1; k < 11; ++k)
+                if (word == TASKS[k] && *TASKS[k]) return k;
+            return 0;
+        };
+        if (name == "step") {   // step: drive|patrol|attack|guard|target|area|point|wait [x y z [target vid]] [radius=] [chase=] [stays=1]
+                                // [via=...] [next=s] - a step more of the plan of the order: line before it (494)
             const std::vector<std::string> w = words_of(line.substr(colon + 1));
-            static const char* const TASKS[] = {"", "attack", "", "guard", "patrol", "drive", "target", "area"};
-            int task = 0;
-            for (int k = 1; k < 8; ++k)
-                if (w.size() > 3 && w[3] == TASKS[k] && *TASKS[k]) task = k;
+            PlanStep st;
+            st.task = w.empty() ? 0 : task_word(w[0]);
+            if (!st.task || g_patrols.empty() || !orders_given || g_patrols.back().plan.steps.size() + 1 >= PLAN_STEPS) {
+                patch::log("mission test: a wrong step line (or no order: line before it): %s", line.c_str());
+                return false;
+            }
+            auto number = [&](size_t k) { return w.size() > k && w[k].find('=') == std::string::npos ? to_int(w[k]) : 0; };
+            st.x = number(1), st.y = number(2), st.z = number(3);
+            if (st.task == TASK_TARGET) st.target = number(4);
+            for (const std::string& k : w)
+                if (k.rfind("radius=", 0) == 0) st.radius = to_int(k.substr(7));
+                else if (k.rfind("chase=", 0) == 0) st.chase = to_int(k.substr(6));
+                else if (k.rfind("stays=", 0) == 0) st.stays = to_int(k.substr(6)) != 0;
+                else if (k.rfind("next=", 0) == 0) st.next = to_int(k.substr(5));
+                else if (k.rfind("via=", 0) == 0) via(k, st.way);
+            g_patrols.back().plan.steps.push_back(st);
+            continue;
+        }
+        if (name == "plan_end") {   // plan_end: keep|stop|repeat - the plan of the order: line before it (494)
+            const std::string v = trim(line.substr(colon + 1));
+            if (g_patrols.empty() || !orders_given || (v != "keep" && v != "stop" && v != "repeat")) {
+                patch::log("mission test: a wrong plan_end line: %s", line.c_str());
+                return false;
+            }
+            g_patrols.back().plan.end = v == "stop" ? PLAN_STOP : v == "repeat" ? PLAN_REPEAT : PLAN_KEEP;
+            continue;
+        }
+        if (name == "order") {   // order: vid x y drive|patrol|attack|guard|target|area|point|wait [to_x to_y to_z [target vid]] [rebuild=n] [wait=s] [start=s] [stays=1] (a car of the map)
+                                 // [via=x:y:z/x:y:z...] (a route's way points) [next=s] (its NEXT AFTER, WAIT's time: a plan's first step)
+            const std::vector<std::string> w = words_of(line.substr(colon + 1));
+            const int task = w.size() > 3 ? task_word(w[3]) : 0;
             if (w.size() < 4 || !task) {
                 patch::log("mission test: a wrong order line: %s", line.c_str());
                 return false;
@@ -6971,7 +8401,10 @@ bool mission_settings_from_file(const std::string& path) {
                 else if (k.rfind("start=", 0) == 0) t.wait = to_int(k.substr(6));
                 else if (k.rfind("radius=", 0) == 0) t.radius = to_int(k.substr(7));
                 else if (k.rfind("chase=", 0) == 0) t.chase = to_int(k.substr(6));
+                else if (k.rfind("stays=", 0) == 0) t.stays = to_int(k.substr(6)) != 0;
                 else if (k.rfind("wait=", 0) == 0) t.rebuild_wait = to_int(k.substr(5));
+                else if (k.rfind("next=", 0) == 0) t.plan.next = to_int(k.substr(5));
+                else if (k.rfind("via=", 0) == 0) via(k, t.way);
             if (!orders_given) g_patrols.clear();
             orders_given = true;
             g_patrols.push_back(t);

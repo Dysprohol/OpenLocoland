@@ -1,0 +1,20 @@
+{
+  "format": 1,
+  "$schema": "../../../../docs/schema/object.schema.json",
+  "note": "A beacon: the plain post (VID 151) in its own colours with the game's star, and a pure red light only by night (nightLight). Without nightLight a red light is gone by night: the dark ground has next to no red left to brighten.",
+  "base": "game:151",
+  "flags": "P_Gamma",
+  "linkNvid": {
+    "id": "beacon_star",
+    "base": "game:583",
+    "linkNvid": {
+      "id": "beacon_light",
+      "base": "game:555",
+      "imageFile": "vid/beacon_light.vid",
+      "animations": { "STAND": { "frames": 1 } },
+      "nightLight": 1
+    }
+  },
+  "palette": {"group": "GroupRailway", "army": 0},
+  "names": {"en": "Red beacon", "pl": "Czerwona latarnia"}
+}

@@ -774,7 +774,7 @@ EDITOR_ICON_ART = 34                    # the picture fits in this square of the
 # pushed to full brightness, which the cell's dark ground showed as bright outlines round every object.
 SHRINK = 4   # PIL.Image.BOX (Resampling.BOX), a number so the module still loads without Pillow
 EDITOR_ICONS = ["select", "track", "mine", "fort", "semaphore_green", "semaphore_red", "decal",
-                "push_line", "height", "crate", "palette", "paint", "water", "region", "settings"]
+                "push_line", "height", "crate", "palette", "paint", "water", "region", "settings", "view_wall"]
 # the flat straight rails of vid\610.vid
 RAIL_DIAGONAL, RAIL_HORIZONTAL = 2, 1         # the flat frames of shapes 2 and 1
 ATLAS_BACKGROUND = 5                    # frame of 455icon.vid whose left columns are plain ground
@@ -968,7 +968,20 @@ def make_editor_icons(vid_folder, output):
             d.polygon(teeth[-4:], fill=(215, 215, 215, 255))
         d.ellipse((cx - 11, cy - 11, cx + 11, cy + 11), fill=(215, 215, 215, 255))
         d.ellipse((cx - 4.5, cy - 4.5, cx + 4.5, cy + 4.5), fill=(0, 0, 0, 0))
+        # a view wall: the editor's violet curtain - a broken line standing on the ground, its top dotted, square points
+        wall = Image.new("RGBA", (34, 30))
+        d = ImageDraw.Draw(wall)
+        points = [(2, 25), (12, 15), (22, 22), (31, 10)]
+        for (x0, y0), (x1, y1) in zip(points, points[1:]):
+            d.polygon([(x0, y0), (x1, y1), (x1, y1 - 9), (x0, y0 - 9)], fill=(150, 90, 230, 150))
+            for k in range(0, 10, 3):
+                t = k / 9
+                d.point((round(x0 + (x1 - x0) * t), round(y0 - 9 + (y1 - y0) * t)), fill=(225, 200, 255, 255))
+        d.line(points, fill=(190, 130, 255, 255), width=2)
+        for x, y in points:
+            d.rectangle((x - 2, y - 2, x + 2, y + 2), fill=(245, 235, 255, 255), outline=(90, 40, 150, 255))
         icons = {
+            "view_wall": icon(wall),
             "settings": icon(gear),
             "paint": icon(stroke),
             "water": icon(pool),
@@ -1159,6 +1172,27 @@ STATE_BAR_ICON_NOT_ITS_OWN = {"56"}
 # objects whose icon is another frame than 0: the pumpkin (545) grows through its 30 frames of STAND from a bud a few
 # pixels wide, so the icon shows it grown (frame 29)
 PALETTE_ICON_FRAME = {"545": 29}
+
+
+def palette_looks(text, nvid=""):
+    """A palette row's looks column ("0-3 of 8 half", "1,3,5 of 16"): (the looks in turning order, the VID's number of
+    looks, half a turn) - the looks of one kind of a VID whose looks are two different things -, or None when empty.
+    The game's copy has it as "<looks>/<n>[h]" ("0,1,2,3/8h"; editor_panel.cpp load_palette)."""
+    text = (text or "").strip()
+    if not text:
+        return None
+    import re
+    m = re.fullmatch(r"([\d,\- ]+?)\s+of\s+(\d+)(\s+half)?", text)
+    if not m:
+        sys.exit(f"palette.tsv: VID {nvid}: looks '{text}' - expected e.g. '0-3 of 8 half' or '1,3,5 of 16'")
+    looks = []
+    for part in m.group(1).replace(" ", "").split(","):
+        a, _, b = part.partition("-")
+        looks += list(range(int(a), int(b) + 1)) if b else [int(a)]
+    count = int(m.group(2))
+    if len(set(looks)) != len(looks) or any(k < 0 or k >= count for k in looks):
+        sys.exit(f"palette.tsv: VID {nvid}: looks '{text}' - each look once, below {count}")
+    return looks, count, bool(m.group(3))
 
 
 def _image_frame(path, frame, work):
@@ -1533,6 +1567,10 @@ def make_editor_palette(game_folder, palette_tsv, output_tsv, output_vid):
                 if icon is not None:
                     return icon
             frame = PALETTE_ICON_FRAME.get(r["nvid"], 0)
+            kind = palette_looks(r.get("looks"), r["nvid"])
+            if kind and o:   # one kind of a VID of two: its own first look (STAND comes first, each look `frames` long)
+                stand = next((int(a["frames"]) for a in anims.get(r["nvid"], []) if a["anim"] == "STAND"), 1)
+                frame = kind[0][0] * max(1, stand)
             picture = _image_frame(os.path.join(game_folder, o["imageFile"]), frame, frames_dir) if o else None
             cell = ground.copy().convert("RGBA")
             box = picture.getbbox() if picture is not None else None
@@ -1585,9 +1623,23 @@ def make_editor_palette(game_folder, palette_tsv, output_tsv, output_vid):
         # first the kinds of rail and of water, then UNDER IT's (RAIL_ICON_KINDS, WATER_ICON_KINDS, UNDER_ICON_KINDS)
         cells = ([rail_cell(n, intact) for n, intact in RAIL_ICON_KINDS] + [water_cell(n) for n in WATER_ICON_KINDS] +
                  [rail_cell(UNDER_ICON_RAIL, UNDER_ICON_RAIL, under) for under in UNDER_ICON_KINDS])
+        # a VID's kinds (palette_looks): their rows' looks together are the VID's, each look in one kind at most
+        kinds = {}
         for r in rows:
-            if r["nvid"] not in frames:
-                frames[r["nvid"]] = len(cells)
+            kind = palette_looks(r.get("looks"), r["nvid"])
+            if not kind:
+                continue
+            o = objects.get(r["nvid"])
+            if not o or int(o["nDir"]) != kind[1]:
+                sys.exit(f"{palette_tsv}: VID {r['nvid']}: looks of {kind[1]}, objects.res has {o['nDir'] if o else 'no such VID'}")
+            seen = kinds.setdefault(r["nvid"], [])
+            if set(seen) & set(kind[0]):
+                sys.exit(f"{palette_tsv}: VID {r['nvid']}: a look in two kinds")
+            seen += kind[0]
+        cell_key = lambda r: (r["nvid"], (r.get("looks") or "").strip())
+        for r in rows:
+            if cell_key(r) not in frames:
+                frames[cell_key(r)] = len(cells)
                 cells.append(cell_of(r))
         per_texture = (256 // size) ** 2
         textures = (len(cells) + per_texture - 1) // per_texture
@@ -1610,11 +1662,13 @@ def make_editor_palette(game_folder, palette_tsv, output_tsv, output_vid):
         map_tool.pack(atlas, output_vid)
         os.makedirs(os.path.dirname(output_tsv), exist_ok=True)
         with open(output_tsv, "w", encoding="utf-8", newline="\n") as f:
-            f.write("group\tnvid\tarmy\tkey\tenglish\tframe\tbehave\titems\n")
+            f.write("group\tnvid\tarmy\tkey\tenglish\tframe\tbehave\titems\tlooks\n")
             for r in rows:
                 behave, items = state.get(r["nvid"], ("", ""))
-                f.write("\t".join([r["group"], r["nvid"], r["army"], r["key"], r["english"], str(frames[r["nvid"]]), behave,
-                                   items]) + "\n")
+                kind = palette_looks(r.get("looks"), r["nvid"])
+                looks = "%s/%d%s" % (",".join(map(str, kind[0])), kind[1], "h" if kind[2] else "") if kind else ""
+                f.write("\t".join([r["group"], r["nvid"], r["army"], r["key"], r["english"], str(frames[cell_key(r)]), behave,
+                                   items, looks]) + "\n")
         return len(rows)
     finally:
         shutil.rmtree(work, ignore_errors=True)

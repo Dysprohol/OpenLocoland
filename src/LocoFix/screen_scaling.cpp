@@ -82,6 +82,11 @@ int g_base_w = 0, g_base_h = 0;       // the logical screen the level got at its
 bool g_has_target = false;
 RECT g_target = {};
 POINT g_raw_mouse = {0, 0};           // the cursor in the game area in the window's pixels (the last WM_NCHITTEST)
+bool g_hit_in_client = false;         // the last WM_NCHITTEST's own screen point lay in the client area
+// A level was loaded since the last stretched frame: the fade-in's snapshot (Effect_hook) goes where the new level's
+// picture stands, not where the last frame's stood (the Esc menu's 1024x768 middle of a mission's window-sized
+// screen, then the main menu's own 1024x768 screen at 0,0).
+bool g_level_since_last = false;
 
 void set_screen(uint8_t* g, int w, int h) {
     screen_size(g)[0] = static_cast<float>(w);
@@ -257,6 +262,7 @@ int __fastcall LevelLoad_hook(void* world, void* edx, const char* name) {
     }
     g_base_w = g_logical_w;
     g_base_h = g_logical_h;
+    g_level_since_last = true;
     zoom_view_level_loaded();   // a map smaller than the window: its interface drawn apart, at the window's size
     return result;
 }
@@ -443,6 +449,7 @@ int __cdecl scale_frame(uint8_t* g, int present) {
     draw_menu_version(picture, window, s.target);
     g_last_frame_scaled = true;
     g_last = s;
+    g_level_since_last = false;
     if (picture == back_buffer)
         draw_fps_counter(back_buffer, s.target, static_cast<double>(s.target.right - s.target.left) / w);
     if (presents_with_flip(g)) return 0;
@@ -497,8 +504,18 @@ void __fastcall Effect_hook(uint8_t* g, void* edx, int effect, int a, int b, int
     if (effect != 5 || !g_last_frame_scaled || split) return;
     auto* snapshot = surface(g, 0xc08);
     if (!snapshot || !g_copy) return;
+    // The engine draws the snapshot from the view's top left (Graphics_DrawEffects), which is the back buffer's
+    // 0,0; the picture is laid where the next frames take theirs from. After a level load that is the new level's
+    // place: g_last.source there put the last mission frame's Esc menu at (328,141) of the main menu at 1680x1050,
+    // its top left corner near the screen's middle while it faded (docs/dev/changes.md 674).
+    RECT place = g_last.source;
+    if (g_level_since_last) {
+        Scaling now;
+        const int w = g_last.source.right - g_last.source.left, h = g_last.source.bottom - g_last.source.top;
+        place = compute(g, now) ? now.source : RECT{0, 0, w, h};
+    }
     clear(snapshot, nullptr);
-    snapshot->Blt(&g_last.source, g_copy, nullptr, DDBLT_WAIT, nullptr);
+    snapshot->Blt(&place, g_copy, nullptr, DDBLT_WAIT, nullptr);
 }
 
 // ---- mouse ----
@@ -530,6 +547,7 @@ LRESULT CALLBACK scaling_wndproc(HWND window, UINT m, WPARAM w, LPARAM l) {
         ScreenToClient(window, &p);
         RECT client;
         GetClientRect(window, &client);
+        g_hit_in_client = PtInRect(&client, p) != FALSE;   // judged before the rewriting below (editor.cpp, 638)
         if (PtInRect(&client, p)) g_raw_mouse = p;
         if (PtInRect(&client, p) && to_logical(p)) {
             ClientToScreen(window, &p);
@@ -626,6 +644,9 @@ void screen_set_screen(uint8_t* g, int w, int h) { set_screen(g, w, h); }
 bool screen_zoom_view() { return g_has_target; }
 // The cursor in the game area in the window's pixels (the last WM_NCHITTEST, before the mapping).
 POINT screen_window_cursor() { return g_raw_mouse; }
+// editor.cpp's hit test (638): its window procedure is inside this one (RegisterClassA_editor hands its class to
+// RegisterClassA_scaling), so the WM_NCHITTEST it gets carries the rewritten point; this is the verdict on Windows' own.
+bool scaling_hit_in_client() { return g_hit_in_client; }
 
 // The game area of the window in real pixels - the launcher's resolution (interface_scale.cpp); `w` and `h`
 // are left as they are before the first level has loaded.

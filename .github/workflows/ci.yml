@@ -33,51 +33,248 @@ jobs:
         run: python -m compileall -q tools
 
       - name: Build LocoFix.dll
+        id: build
         run: python tools/build_locofix.py
 
+      - name: The mods' key sees every file and setting read (its imports against mods_key.cpp's hooks)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: python tools/test_mods_key_imports.py
+
       - name: Rail rules (editor C++ against map_tool.py)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: python tools/test_rail_rules.py
 
       - name: Script functions (LocoFix's numbers against the engine's)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: python tools/test_script_externs.py
 
       - name: Editions (two clean copies agree in what a network match compares)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: python tools/test_edition_files.py
 
       - name: Script variables (a match never hashes one machine's own interface)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: python tools/test_script_view_vars.py
 
       - name: The match's pause (its rules, the same decision on both machines)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: python tools/test_mp_pause.py
 
+      - name: The limits all mods share (what the logs say when they run out)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: python tools/test_mods_limits.py
+
       - name: Players' options (each one ends in the view, the sound or the input)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: python tools/test_player_options.py
 
+      - name: The settings page's numbers read one way (reg_number.h)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: python tools/test_reg_number.py
+
+      - name: A map's title in capitals and ASCII (editor_mission.cpp's ascii_upper)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: python tools/test_ascii_upper.py
+
+      - name: No text encoded twice in the repository's UTF-8 files
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: python tools/check_double_encoding.py
+
       - name: Language packs' sections (LocoFix's texts in [Editor])
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: python tools/test_lang_sections.py
 
       - name: Match maps (the script's mark, the path rule, the joiner's lookup)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: python tools/test_mp_maps.py
 
+      - name: Where a player's map lies (maps\custom_maps\, a map's name its address)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: python tools/test_maps_place.py
+      - name: Match files (the lists, the comparison, the page's words and every pack's fit)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: python tools/test_mp_files.py
+
       - name: Script safety (what a map's script may write, read and set)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: python tools/test_script_safety.py
 
+      - name: Train types (the editor never gives the numbers kept for the maps' authors)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: python tools/test_train_types.py
+
       - name: The script functions a script may call (the table of re/symbols.csv and game/)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: python tools/script_externs_table.py --check
 
       - name: The armies' roles (a map without a table as before, a map's own table; the scripts' money by role)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: python tools/test_army_roles.py
 
       - name: An editor map's fight rules (who answers a hit, whom a gun takes on its own)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: python tools/test_factions.py
 
+      - name: The view walls' geometry (a sight line against a map's walls, both ways the same, exact)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: python tools/test_view_walls.py
+
+      - name: A map's script columns the editor reads back (an index past the end or below 0, a count held to its column)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: python tools/test_map_columns.py
+
       - name: No new place that ties a role to an army's number
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: python tools/test_army_numbers.py
 
+      - name: The scripts' and the editor's list of what does not drown agree
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: python tools/test_water_spared.py
+      - name: The game's lists that the mods' new types go into agree with LocoFix's (mod_lists.h)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: python tools/test_mod_lists.py
+
+      - name: A typed number's input when the level goes (nothing written into the objects that went)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: python tools/test_number_field.py
+
       - name: An update keeps the player's lines of maps\pvp.lst
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: python tools/test_player_lists.py
 
+      - name: The numbered pages in one file a family, split back byte for byte
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: python tools/test_pages.py
+
+      - name: Setup's update over installs players left in random states (50 seeds, the kept cases)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: python tools/test_update_states.py --seeds 50
+
+      - name: The editor's help pages of the repository in game/maps/editor_help, each named by its list
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: python tools/test_help_pages.py
+
+      - name: The editor reads the light's looks from the scripts, and leaves out a file it cannot read
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: python tools/test_light_looks.py
+
+      - name: The ground a point of the screen shows (the editor's cursor, a shot at a point)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: python tools/test_ground_shown.py
+
+      - name: The packs' word maps write only letters into their editions' texts (letters.tsv)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: python tools/test_letters.py
+
+      - name: The table of the units' names an install writes for the authors (lang\unit-names.tsv)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: python tools/test_unit_names.py
+
+      - name: The launcher's update check asks about a newer version once, and never leaves only a passive line
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: python tools/test_update_flow.py
+
+      - name: An update finds the original Locoland through the install's record when Steam names none
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: python tools/test_steam_folder.py
+
+      - name: An update keeps the keys a player added to OpenLocoland.json, and sets aside one it cannot read
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: python tools/test_record_keys.py
+
+      - name: The exe's large-address-aware flag changes one bit
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: python tools/test_large_address.py
+
+      - name: Every file call of LocoFix.dll either places a map's path or never carries one
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: python tools/test_file_calls.py
+
+      - name: The build copies a file whose content differs (also of the same size and date)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: python tools/test_build_copy.py
+
+      - name: The editor's template LocoFix puts back is the one Setup installs
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: python tools/test_template_restore.py
+
+      - name: The try-out map SANDBOX is kept as its generator made it (its ground picture and heights too)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: python tools/test_tryout_map.py
+
+      - name: The editor's ground pictures - read, written, refused (cut, hostile, other tools' files)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: python tools/test_ground_io.py
+
+      - name: The box agent's heartbeat lists every waiting job; no job is withdrawn right after the agent's start
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tools/rig/test_agent_state.ps1
+
+      - name: map_tool place puts a car on the map's own rails, never another map's rail points and train
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: python tools/test_place_car.py
+
+      - name: Setup's build stops on a file not in git and on a new map the payload cannot give an install
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: python tools/test_release_payload.py
+
+      - name: The waters' model (water_layers.h against its Python twin)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: python tools/test_water_layers.py
+
+      - name: The campaigns' map pages (every page of many campaigns laid out without a crossing)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: python tools/test_campaign_way.py
+
+      - name: The rows past a map's last GRID row (its file written, read back and refused)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: python tools/test_ground_rows.py
+
+      - name: The editor's one rule for height (Shift+wheel and PgUp / PgDn in each tool)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: python tools/test_height_rule.py
+
+      - name: The height tag's words and place
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: python tools/test_height_tag.py
+
+      - name: A long car's rear end laid along the rails (a twin of the engine's turn round)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: python tools/test_long_car.py
+
+      - name: The launcher's version rule (which of two versions is newer)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: python tools/test_release_versions.py
+
+      - name: The wormhole's cryptography against the Python libraries the wormhole tool runs on
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: python -m pip install pynacl cryptography && python tools/build_test_program.py tools/test_wormhole_crypto.cpp && python tools/test_wormhole_crypto.py build\tests\test_wormhole_crypto.exe
+
+      - name: SHA-256, SHA-512 and HMAC against the standards' vectors (FIPS 180-4, RFC 4231)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: python tools/build_test_program.py tools/test_sha256.cpp && build\tests\test_sha256.exe
+
+      - name: X25519 against RFC 7748's vectors
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: python tools/build_test_program.py tools/test_x25519.cpp && build\tests\test_x25519.exe
+
+      - name: SHA-1 against FIPS 180-4's examples, and hashcash stamps (the wormhole server's)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: python tools/build_test_program.py tools/test_hashcash.cpp && build\tests\test_hashcash.exe
+
+      - name: The map exchange's deflate and zip against the game's own reader and Python's zlib and zipfile
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: python tools/test_deflate.py
+
+      # Left out, run by hand: test_mods (a built game's objects.res), test_script_value (the game's Steam.exe),
+      # test_setup_language (the editions' game files), the hand tools test_mod_icons.cpp and test_vid_shadow.cpp - the
+      # list and its reasons in tools/test_ci_lists.py.
+      - name: Every tools/test_*.py is run here or left out with its reason
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: python tools/test_ci_lists.py
+
       - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         with:
           name: LocoFix
           path: build/LocoFix/LocoFix.dll

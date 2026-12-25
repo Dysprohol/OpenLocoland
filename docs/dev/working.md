@@ -96,7 +96,9 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
   Full screen is not part of the automatic tests - switching the mode
   breaks the redrawing of other windows; `-SetFull 1` runs a single test in it. `-Map maps\l01\l01.map` starts straight into that
   map (LocoFix `--test-map`: no intro, no menu) and `-LogWait` sets how long `-WaitFor` may
-  take (60 s). `-Editor` starts the game in editor mode (`--editor`); there the steps
+  take (60 s). A map started so as the process's FIRST level opens with the camera at 0,0 whatever the map says: the
+  Direct3D device is made in that level's frame 0 and resets the camera (2026-12-22). A check of a map's start camera
+  must load the map from a level already running - RESTART MISSION, or from the menu - not from `--test-map` alone. `-Editor` starts the game in editor mode (`--editor`); there the steps
   `S<file>` and `L<file>` save and load a map without the file dialog (sent as
   `WM_COPYDATA`, which LocoFix takes only in test mode), and `c<id>` posts a menu command
   (`c40010` = Options > Run the level; not Load, Save or About - their dialogs would wait for
@@ -110,7 +112,7 @@ Part of the developer documentation; the index of all parts is [DEVELOPERS.md](.
   goes past the map), `Y<x>:<y>[:<r>]` writes the GRID within r px (60) of a map point, the ground picture's
   height texels against it - at each cell's middle, and at every pixel where those cells show against the
   ground the GRID puts there ("the picture's depth ... n of m pixels more than 1.5 levels off": what the
-  relief must keep at 0) - and each rail's level against the picture under its sleepers (test mode), `P<nvid>[:<army>]` picks that object of the palette to place, in that army (-1 or none: the missions'; test mode), `M<file>` sets the mission settings from a file instead of the dialog
+  relief must keep at 0) - and each rail's level against the picture under its sleepers (test mode), `P<nvid>[:<army>][/<look>]` picks that object of the palette to place, in that army (-1 or none: the missions'; test mode; `/<look>`: the kind of a VID of two whose first look it is - `P626/4` the white picket fence, editor-objects.md "The kinds of one VID"), `#<tag>=<n>.<n>...` writes for each of those VIDs its objects in the layer lists - the entries, the objects, those taken away, those linked to a host and those of them whose host is gone (left alone), and the directions of those not taken away (direction:count) - into LocoFix.log (test mode), `M<file>` sets the mission settings from a file instead of the dialog
   (test mode; the format is in `editor_mission.cpp`), `N<name>:<line>[:<w>:<h>]` makes a new map as File >
   New would with the dialog's ground line (test mode), `Z<w>:<h>` resizes the map as File > Map size (test mode), `R<name>` renames the map and `X` deletes it (Rename or delete without the dialog, test mode), `^<code>` / `+<code>` press a key with
   Ctrl / Shift (`^90` = Ctrl+Z), `j<x>:<y>` / `J<x>:<y>` only press / only let go the left button there, `K<code>` / `U<code>` only press / only let go a key (`K16`
@@ -255,7 +257,10 @@ slot of those frames, to find what parts two records. `LOCOFIX_TEST_ENV=<hex>` s
 load (0xc00 rain, 4 an earthquake), `LOCOFIX_TEST_WORLD_FLAGS=<hex>` World flags (0x400 every unit's health bar),
 `LOCOFIX_TEST_SOUND=1` keeps a quiet run's sound at the game's volumes (the rig mutes the guest),
 `LOCOFIX_TEST_DRAW_RANDOM=0` starts with the drawing taking the simulation's `rand()` as the engine did (test command
-40070 switches). The part of a line before the `|` is the game's logic: the game time, `holdrand`, the world's
+40070 switches), `LOCOFIX_TEST_OVERLAY_CACHE=0 | check | full | full-check` the editor overlay's kept pixels
+(changes.md 482): off; on with every hit drawn again and compared (`CHECK FAILED` in LocoFix.log); on in full screen
+too, where it is otherwise off (off by default in full screen: one close hang was seen once in 18 runs and not
+explained); both. The part of a line before the `|` is the game's logic: the game time, `holdrand`, the world's
 objects but the interface's (World.menu: the state bar's parts, placed by the screen), their number, the x87 control
 word, the script's variables (every global and array element; the slots of the functions' parameters and inner
 variables, which keep what the last call left - the interface's layout among it -, are hashed apart after the `|`) and
@@ -273,6 +278,26 @@ in different jobs are not compared (the box's load changes only how many frames 
 comparison simple). Checked so (changes.md 202-206): missions 4 and 13 at 800x600 and 1280x1024, with a zoom,
 under dgVoodoo2 and under LocoFixDraw at 800x600 and 1600x900, sound on and every bar shown - the same record over
 100-150 s of play (the box's load decides how many frames a run gets).
+
+**Played missions: main against a change.** `tools\played_missions.ps1 -Game <build> -Dir <results> [-Minutes 5]
+[-Seed 1] [-Missions 1,2] [-FrameLimit 0]` plays each mission from its test-map start with no input for that much game
+time, with all of the above: `-Seed`, `LOCOFIX_TEST_FREEZE` set to exactly the stretch's frames (the run ends when
+LocoFix logs "the clock held", so every run stops at the same moment), `-Record 1` and `LOCOFIX_RECORD_TICKS`;
+everything lands in `<results>\played\lNN\`. `python tools\compare_played.py <main> <change>` then says per mission
+"identical to the end" or the first frame whose logic differs (its game time and which part: objects, script
+variables, random state...) and the first unit sample that differs (which units: place, health, command, goal,
+missing or extra), and gives each run's facts: the end reached, script errors, `EXCEPTION!`, units alive per army at
+the end, won or lost by then; with one folder only the facts. The part after the `|` is not compared. It runs as a
+`-Job script` (`-Script <tools>\played_missions.ps1 -ScriptArgs @{ Minutes = 5 }`; the job passes `-Game` and
+`-Dir`), one game at a time; a pass can be split into several jobs (`-Missions`) run side by side, and the
+comparer takes a quoted wildcard for each side (`"out\run-main-*"`): the frozen step makes a run's record independent
+of the frame rate and of the machine's load (checked: missions 1 and 4 at `-FrameLimit 0` and `60`, the same record
+frame by frame). `-FrameLimit 0` (the default here) lifts the 60 fps limit, which helps only on an idle machine: with four games at
+once a 5-minute stretch took 5.5 to 11.5 minutes of real time per mission, so 20 missions are about 2.5 to 3 hours of
+one game seat. Two runs of one build were identical in every mission (2026-12-22, main at v0.2.15-beta.4), so main's
+results can be kept and reused for every change made on that main.
+What it does not cover: nothing the player does - no input, so a change to orders, building or the interface
+shows only where the computer's side or the scripts meet it.
 
 **Threads: the worker pool** (`src/LocoFix/thread_pool.h`, `thread_pool.cpp`; stage M2 of the plan for more cores).
 The engine runs on one thread - its C runtime is the single-threaded one, its heap has no lock, the simulation draws its
@@ -342,7 +367,13 @@ registry key, and so the guest - a throw-away Windows of its own - can be set up
   on the user's screen, takes the focus, flashes or gets a taskbar button (the start logs the
   user's desktop with a WinEvent hook: `<host folder>\rig\start-desktop-events.txt`). The client is
   needed: the guest's user logs on only once a client connects, and the game cannot create its
-  DirectDraw device in a disconnected session. The host folder that holds the repository (all
+  DirectDraw device in a disconnected session. One client only: two or more take the session from
+  each other (2026-12-22: six waiting `rig.ps1` connected one each in the same second; the guest then
+  followed another window than the one sized, every display request failed, and while its session was
+  lost the guest had no sound device). So one `rig.ps1` at a time connects the client (`client.lock` in
+  the rig's home; the others wait and look again), one waiting `rig.ps1` at a time watches it
+  (`client-watch.lock`) and, when more than one client runs, closes them and connects one; no display is
+  sized while more than one runs, and `-Status` says so. The host folder that holds the repository (all
   worktrees and builds) is mapped read-only as `C:\host`, the Steam original read-only as
   `C:\steam`, and `<host folder>\rig\io` read-write as `C:\rig\io` (not under `%LOCALAPPDATA%`:
   the sandbox fails to start with a mapped folder or `.wsb` there, 0x80070003). Inside, an agent
@@ -372,7 +403,15 @@ registry key, and so the guest - a throw-away Windows of its own - can be set up
   the system disk). Without the file everything is as described above. `-ShowWsb` prints the box's
   configuration and `-ShowGuestPath <path>` how the box sees a path, without starting anything.
   Removing a worktree with `git worktree remove` empties its linked build folder, as it removes an
-  ordinary one.
+  ordinary one. Over `-GamesGB` the agent removes the copies no running job uses, least recently used
+  first; a running job's copy counts with every folder named after it - its missions lanes
+  (`<copy>-lane<n>`) and what its script makes beside it (`<copy>-A`, `<copy>-B` for a match's sides).
+  Until 2026-12-22 only the lanes counted: a match's side folders were removed under its running games
+  (the game then found its `objects.res` or `maps\menu.map` half gone). So a folder a job's script makes
+  beside its copy belongs to that job while it runs, whatever its name after `<copy>-`. And the limit
+  (`-GamesGB`, 96 since then, 16 before) must fit the builds in use: some twenty branches at once made
+  104 copies, about 72 GB - with 16 the agent removed 94 copies in half an hour (10-40 s each, inside
+  its loop: every job copied its game again and the heartbeat fell behind by up to a minute and a half).
 - *The picture.* dgVoodoo's Direct3D 11 runs on the host's GPU (vGPU: the guest lists the RTX 4070
   Ti SUPER and the integrated AMD, dgVoodoo enumerates the NVIDIA one), 60 fps with the default
   limit, 207-280 fps without it in mission 8 at 640x480. `<VGpu>Disable</VGpu>` is ignored by
@@ -417,6 +456,8 @@ registry key, and so the guest - a throw-away Windows of its own - can be set up
   inside the guest too, so only `-Visible` game runs show on the guest's screen.
 - *Another worktree's build.* `-Game <its build\game> -Tools <its tools>` runs it with its own
   scripts (a branch's `test_game.ps1` may set things the main one does not, e.g. a test registry key).
+  A session that queues through another worktree's `rig.ps1` gives `-CallerName <its worktree>` (its
+  own turn, see *Turns*) and `-Out` too (the results go to the script's own worktree otherwise).
 - *Missions in parallel.* `-Job missions` runs 4 lanes at once by default (`-Parallel`, 1 = one after
   another as on the host): the missions dealt out round-robin, each lane with its own copy of the
   game folder and results folder, every run on its own desktop inside the guest (as `test_game.ps1`
@@ -439,8 +480,9 @@ registry key, and so the guest - a throw-away Windows of its own - can be set up
   changes it only while no job runs (it asks the host in `agent\display-want.json`; whichever
   `rig.ps1` is waiting for a job sizes the window - first onto the monitor, since Windows resizes a
   window that lands on a monitor of another scale, then to the size - and answers once the guest has
-  kept it for 3 s) and a job that needs another display than the running ones waits for them to
-  end; meanwhile jobs queued before it that fit the current display may still start, so jobs of one
+  kept it for 3 s; it stops, leaving the request unanswered, when it sees a job running in the box
+  meanwhile - the agent asks again once the box is empty) and a job that needs another display than
+  the running ones waits for them to end; meanwhile jobs queued before it that fit the current display may still start, so jobs of one
   display go together. If the display changes under a running job anyway (a peek
   window, an older `rig.ps1`), its `done.json` and the caller's last lines say so. *Turns:*
   round-robin between callers (the worktree a job comes from): the oldest job of the caller served
@@ -462,13 +504,56 @@ registry key, and so the guest - a throw-away Windows of its own - can be set up
   seconds of its timeout) and one per waiting job with why it waits: `waits its turn: <job> goes
   first`, `runs alone - ...: waits for N running job(s) to end`, `needs the display ... : waits for N
   running job(s) to end`, `waits for the host to set the display`, `all N job slots are busy`, `N of
-  6 games running, it needs M`, `the box is held by <job>`, `needs a fresh box`. A waiting `rig.ps1`
+  6 games running, it needs M`, `the box is held by <job>`, `needs a fresh box`, `held behind <job>, which
+  needs a fresh box` - a job that needs a fresh box (the installer, `-Fresh`) closes the queue behind it: the jobs
+  queued before it still run, nothing queued after it starts (no backfill past it) until it has run, so the box
+  empties for it instead of being kept busy by newer shared jobs (before 2026-12-22 a Setup job waited 30 minutes
+  so). A box takes this only from an agent that has it: after a restart from a tree with it.
+  A job whose caller has gone is not run. A waiting `rig.ps1` touches `<id>.alive` beside its job in the queue every
+  5 s or so; stopping it (Ctrl+C, closing its window) takes its job out of the queue at once if it has not started;
+  a job whose `.alive` is older than 20 s (its `rig.ps1` killed) is not started by the agent, and is withdrawn at
+  120 s. `rig.ps1 -Withdraw <id>` takes a job that is still waiting out of the queue by its id - for a session or
+  control clearing the queue without finding processes; a running job is never taken out (it ends normally or by
+  its `-Timeout`; never `-Kill` for this), and the job's own waiting `rig.ps1` then stops, saying so, instead of
+  queuing it again. (Before 2026-12-22 a stopped caller's job could still start within those 120 s, with nobody to
+  receive it.) The 20 s rule is the agent's (from the box's next restart); the rest is `rig.ps1`'s.
+  A waiting `rig.ps1` outlives a box that is down for a while - above all the restart it asked for itself for a
+  fresh-box job: no box, no client, the display not set yet are said (`the box is not ready (...) - waiting on, N of
+  300 s`) and tried again; only 300 s of failing in a row end it. After such a restart it waits up to 300 s for the
+  box's client (a line every 30 s) and connects once more before it gives up, and the same caller then sets the
+  display its job asked for.
+  A box stays fresh while no job has run in it: jobs refused before starting (`not run`, exit 3) do not take a
+  -Fresh job's fresh box away. `box.json` is written as the box starts, so a start whose client step failed no longer
+  leaves every display request failing; an unexpected error of the host's display step names its `rig.ps1` line.
+  Game copies over `-GamesGB` are removed at most 15 s per job start (a few seconds per turn of the agent after it):
+  a box started with a smaller `-GamesGB` than the last one no longer holds its first job while it removes them all.
+  Callers named in `<rig home>\io\first.txt` (one per line, `#` for notes) have their waiting jobs picked before
+  everyone else's; the agent reads the file every turn, so writing or deleting it takes effect at once (with an agent
+  that has this). It is written by hand on the host.
+  Where many sessions share the rig, `<rig home>\alone-gate` (its first line: the path of a list of callers, one per
+  line) makes `rig.ps1` refuse, before it starts a box or queues anything, a job that would run alone or in a fresh box
+  (`-Job setup`, `-Fresh`, a script without `-Shared`, `-Sound`, `-Exclusive`, a visible game run) unless its caller is on
+  the list. With no gate there is no check. A waiting `rig.ps1`
   prints its own job's line whenever it changes. `agent protocol 1` is a box an older `rig.ps1`
   started: one job at a time; this `rig.ps1` then queues the old way and says so in one line. An
   older `rig.ps1` queuing into a protocol 2 box works too (its job runs with the agent's own runner;
   a job of it that names no display runs under the current one if no newer `rig.ps1` is waiting to
   set the default, with a note in `run.json`). `-Restart` puts a new box with this `rig.ps1`'s agent
   in once nothing runs or waits.
+- *Moving the box to another tree* (e.g. after a branch that changed the rig is merged). A box runs the agent of the
+  tree whose `rig.ps1` started it (the `LogonCommand` in its configuration), and the agent reads that tree's
+  `guest\runjob.ps1` for every job - so that tree's `tools\rig\guest` must stay as it is, and the worktree must not be
+  removed or switched, for as long as the box lives. The steps, none of which ends a job:
+  1. merge; the merged tree (the main checkout) now has the same rig;
+  2. from the merged tree, at a quiet time: `tools\rig\rig.ps1 -Restart -MaxWait <minutes>`. It takes the start lock
+     (no other `rig.ps1` can start or replace a box meanwhile; new jobs still queue), waits until the agent is idle
+     and nothing waits, shuts the box down the way `-Stop` does and starts a new one with this tree's agent and this
+     `rig.ps1`'s defaults (`-GamesGB`, `-MemoryMB`, `-MaxJobs`, `-MaxGames` - give them again if they were not the
+     defaults). With a busy queue it may never see the box empty: it then gives up after `-MaxWait` without
+     changing anything - run it again later; never `-Kill` for this;
+  3. check: `rig.ps1 -Status` shows the box up, `<rig home>\box.wsb` (its `LogonCommand`) names the merged tree's
+     `guest\agent.ps1`, and `rig\io\agent\config.json` has the settings wanted (`GamesGB`...);
+  4. only then may the old worktree be removed.
 - *For sessions.* Just queue: quiet game runs and mission runs share the box, and a job's results
   are the same as alone (checked above). Ask for `-Exclusive` only when the job's result depends on
   having the guest to itself - a frame-rate or timing measurement, anything that touches the whole
@@ -499,7 +584,14 @@ registry key, and so the guest - a throw-away Windows of its own - can be set up
   running adds about 4 % of the machine on average (1 game 4-5 %, 2 games 8 %, 3 games 13-14 %,
   peaks 7 / 16 / 32 %) and about 0.35 GB of guest memory (the game's working set 185 MB plus its
   test script; 2.0 GB idle, 4.1 GB with 6 games); an idle box 0.5 %. The box shuts itself down after 10 idle
-  minutes. Not chosen: a faster game clock - the missions test waits for a load, not for game time,
+  minutes. A `rig.ps1` waiting for its job (2026-12-22, with about thirty waiting at once) took 18-85 % of a
+  core each, ten cores together: every second it parsed the agent's state twice, every 2 s it looked for
+  the box's client windows reading the process of each window on the user's desktop anew (3-4 s of CPU a
+  look; the rig's desktop 0.4 s), every 10 s it ran `wsb list` (20 s and more on a loaded host). Now it
+  looks at its done file every second, parses the state every 2 s and only when the agent wrote it since,
+  reads the process list once a look (12 and 20 ms), and runs `wsb list` only when the agent's heartbeat
+  has stalled for 30 s: 1.7 % of a core while waiting, against 49 % for the old one beside it in the
+  same queue (60 s; over 3 minutes with the start-up 0.4 % against 18 %). Not chosen: a faster game clock - the missions test waits for a load, not for game time,
   and a different clock would be a different test.
 - *Not covered* - these still need the real machine: frame-rate measurements that matter (the
   host's own desktop, monitor and refresh), the GPU's own driver path (the guest's is the

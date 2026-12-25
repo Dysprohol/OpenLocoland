@@ -38,18 +38,19 @@
 
 void* minimap_frame_for_screen();          // minimap.cpp: the minimap's frame for the screen's size
 void minimap_frame_back(void* original);
-void minimap_bounds(void* player);         // the camera may go below the map by a bigger frame's height
 int interface_choose_scale();              // interface_scale.cpp
 int interface_scale();
 void* zoom_view_layout_begin();            // zoom_view.cpp: the bar laid out for the window under a zoom
 void zoom_view_layout_end(void* token);
 double zoom_view_room();                   // map pixels per window pixel of the bar's height
+int zoom_view_below();                     // window pixels of black below the map's picture
 uint8_t* interface_vid(int nvid, int scale);
 void interface_copy_colours(int scale);
 void interface_set_hidden(int nvid, int hidden);
 void install_interface_scale();
 void interface_cursor_scale(int scale);    // interface_texts.cpp: the cursors at the bar's scale while it is up
 void match_bar_colours();                  // army_colours.cpp: in a match the bar's icons in the local army's colour
+void bar_order_forget(void* player);       // bar_order.cpp: the slots' objects made anew or given up
 
 namespace {
 
@@ -229,15 +230,20 @@ void create_bar(uint8_t* player, int s) {
 }
 
 // The camera's limits: the map, and below it the bar's height in map pixels less 2 - the engine's own room, so the
-// bar hides none of the map (under a zoom the bar keeps its size in the window: its height / z in map pixels).
-void set_bounds(uint8_t* player) {
+// bar hides none of the map (under a zoom the bar keeps its size in the window: its height / z in map pixels). At
+// every minimap size: a frame bigger than the interface hides the map's bottom right corner under it, as the
+// original's frame hides its own, more (minimap.cpp). When the map's picture ends above the window's bottom (a map
+// smaller than the window, shown whole: black below it, zoom_view.cpp "A small map") the bar covers that black first,
+// and only the rest of its height is room below the map.
+void set_bounds(uint8_t*) {
     uint8_t* w = world();
     at<float>(w, 0x34) = 0.0f;                    // boundsLeft
     at<float>(w, 0x3c) = 0.0f;                    // boundsTop
     at<float>(w, 0x38) = at<float>(w, 0x28);      // boundsRight = the map's width
     const float bar = static_cast<float>(height(scaled_or_empty(BAR_VID, interface_scale())));
-    at<float>(w, 0x40) = static_cast<float>(bar * zoom_view_room()) + at<float>(w, 0x2c) - 2.0f;
-    minimap_bounds(player);
+    const float over = bar - static_cast<float>(zoom_view_below());   // window pixels of the bar over the map
+    const float bottom = static_cast<float>(over * zoom_view_room()) + at<float>(w, 0x2c) - 2.0f;
+    at<float>(w, 0x40) = bottom > at<float>(w, 0x2c) ? bottom : at<float>(w, 0x2c);
 }
 
 void show_bar(uint8_t* player);
@@ -262,6 +268,7 @@ void show_bar(uint8_t* player) {
         interface_copy_colours(s);
         const DrawRandomScope presentation;   // interface: its objects take the drawing's random numbers (draw_random.h)
         create_bar(player, s);
+        bar_order_forget(player);   // new objects, at their own places
     }
     interface_cursor_scale(interface_scale());
     uint8_t* flagman = at<uint8_t*>(player, 0x10);
@@ -280,6 +287,7 @@ void show_bar(uint8_t* player) {
 
 void __fastcall hide(void* player, void* edx) {
     g_hide(player, edx);
+    bar_order_forget(player);   // the bar's objects are given up
     if (uint8_t* side = interface_vid(SIDE_VID, 1)) set_hidden(side, 1);
     for (int nvid : {SIDE_VID, 14, 16, 17, 18, 449}) interface_set_hidden(nvid, 1);
     interface_cursor_scale(1);

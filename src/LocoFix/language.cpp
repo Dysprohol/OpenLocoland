@@ -19,8 +19,12 @@
 // language.ini also names the pack's code page ([language] codepage=, 1252 when missing): the
 // one of its strings.ini, texts and fonts - the editor converts its texts with it.
 #include "patch.h"
+#include "maps_place.h"
+#include <cctype>
 #include <cstdlib>
 #include <map>
+#include <mutex>
+#include <set>
 #include <vector>
 
 namespace {
@@ -143,7 +147,10 @@ void save_language(const std::string& code) {
 
 // ---- files ----
 
-// The pack's copy of `path`, or an empty string when the pack has none.
+// The pack's copy of `path`, or an empty string when the pack has none. A map's file is looked up by the name's path
+// (maps_place.h name): the exe's opens come here placed - maps\custom_maps\SANDBOX\brief.txt for SANDBOX, whose
+// folder lies in custom_maps\ since changes.md 665 -, LocoFix's (language_file) with the name's path, and the pack
+// keeps a map's texts at lang\<code>\maps\<name>\ for both.
 std::string redirect(const char* path) {
     if (g_current < 0 || !path || !*path) return {};
     std::string p = path;
@@ -158,6 +165,8 @@ std::string redirect(const char* path) {
     }
     while (rel.compare(0, 2, ".\\") == 0) rel.erase(0, 2);
     while (!rel.empty() && rel[0] == '\\') rel.erase(0, 1);
+    const std::string named = maps_place::name(rel);
+    if (named != rel && named.find('\\', 5) != std::string::npos) rel = named;   // a file in a map's folder, not a list
     const std::string candidate = g_folder + "lang\\" + g_packs[g_current].code + "\\" + rel;
     const DWORD attributes = GetFileAttributesA(candidate.c_str());
     if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_DIRECTORY)) return {};
@@ -168,6 +177,25 @@ std::string redirect(const char* path) {
 // so tests can tell what the game is doing, e.g. that a mission briefing was opened.
 bool g_log_opens = false;
 
+// Test mode: a read the pack's copy answered, said once for each path ("language: <path> read from lang\<code>\...") -
+// so a run shows which of the pack's files were used (a map's briefing in lang\<code>\maps\<name>\).
+std::mutex g_redirect_said_lock;
+std::set<std::string> g_redirect_said;
+
+std::string said_redirect(const char* name, std::string copy) {
+    if (g_log_opens && name && !copy.empty()) {
+        std::string key = name;
+        for (char& c : key) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        bool fresh;
+        {
+            std::lock_guard<std::mutex> l(g_redirect_said_lock);
+            fresh = g_redirect_said.insert(key).second;
+        }
+        if (fresh) patch::log("language: %s read from %s", name, copy.c_str() + (copy.compare(0, g_folder.size(), g_folder) == 0 ? g_folder.size() : 0));
+    }
+    return copy;
+}
+
 HANDLE WINAPI CreateFileA_language(LPCSTR name, DWORD access, DWORD share, LPSECURITY_ATTRIBUTES security,
                                    DWORD disposition, DWORD flags, HANDLE template_file) {
     // Every open of an existing file, also for writing: script FOpen (the mission texts:
@@ -176,7 +204,7 @@ HANDLE WINAPI CreateFileA_language(LPCSTR name, DWORD access, DWORD share, LPSEC
     // creates (CREATE_ALWAYS, OPEN_ALWAYS: high scores, logs, saved maps) stay where they are.
     std::string pack_copy;
     if (disposition == OPEN_EXISTING) {
-        pack_copy = redirect(name);
+        pack_copy = said_redirect(name, redirect(name));
         if (g_log_opens && name) patch::log("open %s", name);
     }
     return CreateFileA(pack_copy.empty() ? name : pack_copy.c_str(), access, share, security, disposition, flags,
@@ -185,12 +213,12 @@ HANDLE WINAPI CreateFileA_language(LPCSTR name, DWORD access, DWORD share, LPSEC
 
 DWORD WINAPI GetPrivateProfileStringA_language(LPCSTR app, LPCSTR key, LPCSTR def, LPSTR out, DWORD size,
                                                LPCSTR file) {
-    const std::string pack_copy = redirect(file);
+    const std::string pack_copy = said_redirect(file, redirect(file));
     return GetPrivateProfileStringA(app, key, def, out, size, pack_copy.empty() ? file : pack_copy.c_str());
 }
 
 UINT WINAPI GetPrivateProfileIntA_language(LPCSTR app, LPCSTR key, INT def, LPCSTR file) {
-    const std::string pack_copy = redirect(file);
+    const std::string pack_copy = said_redirect(file, redirect(file));
     return GetPrivateProfileIntA(app, key, def, pack_copy.empty() ? file : pack_copy.c_str());
 }
 
@@ -392,6 +420,11 @@ std::wstring launcher_text(const char* key, const wchar_t* fallback) {
 // The chosen pack's code ("en" without packs).
 std::string language_code() {
     return g_current >= 0 ? g_packs[g_current].code : "en";
+}
+
+// The chosen pack's folder, lang\<code>\ ("" without packs): maps_place.cpp's pages (pages.h) look there first.
+std::string language_pack_folder() {
+    return g_current >= 0 ? "lang\\" + g_packs[g_current].code + "\\" : "";
 }
 
 // The chosen pack's code page (1252 without packs).

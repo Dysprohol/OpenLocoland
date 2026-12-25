@@ -17,9 +17,8 @@ briefings/
 │   ├── script4.txt    # Script text 4
 │   └── win.txt        # Victory text
 ├── l02/ ... l20/    # Missions 2-20 (same files)
-├── sandbox/          # Sandbox mode
+├── SANDBOX/          # The try-out map SANDBOX
 │   ├── brief.txt
-│   ├── brief2.txt
 │   ├── loose.txt
 │   ├── objectives.txt
 │   └── win.txt

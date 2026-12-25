@@ -5,7 +5,8 @@
 // The package is an ordinary zip (deflate, or stored; zips made again by Windows or any tool are read
 // too): <name>/<file> for every file of the map's folder - the .map, its ground image when the map has
 // one of its own (a painted or generated ground: <name>.vid), the script, the texts, the briefing
-// pages - but not the high scores (hiscores, hiscores.txt), which belong to the install. A map on a
+// pages - but not the high scores (hiscores, hiscores.txt), which belong to the install, nor the map's own picture
+// (<name>.png, SAVE A MAP PICTURE's preview: map_picture.cpp), which nothing in the game reads. A map on a
 // campaign terrain carries no picture of the game: its ground record points at maps\lNN\lNN.vid,
 // which every install has. A ground image kept elsewhere (a map saved from another custom map) is
 // packed as <name>.vid and the packed map points at it.
@@ -25,6 +26,7 @@
 #include "patch.h"
 #include "editor_exchange.h"
 #include "zip_read.h"
+#include "zip_write.h"
 #include "custom_maps.h"
 #include "mods.h"
 #include "mods_zips.h"
@@ -42,14 +44,19 @@ std::string map_with_ground_image(const std::string& map_bytes, const std::strin
 
 namespace {
 
-// the zip reader and what deflate shares with it (zip_read.cpp)
+// the zip reader (zip_read.cpp) and writer (zip_write.cpp)
 using zipfile::crc32;
-using zipfile::DIST_BASE;
-using zipfile::DIST_EXTRA;
 using zipfile::Entry;
-using zipfile::LENGTH_BASE;
-using zipfile::LENGTH_EXTRA;
 using zipfile::read_zip;
+
+// The zip of `entries`, stamped with the time now.
+std::string write_zip(const std::vector<Entry>& entries) {
+    SYSTEMTIME t;
+    GetLocalTime(&t);
+    const uint32_t time = (t.wHour << 11) | (t.wMinute << 5) | (t.wSecond / 2);
+    const uint32_t date = ((t.wYear - 1980) << 9) | (t.wMonth << 5) | t.wDay;
+    return zipfile::write_zip(entries, time, date);
+}
 
 // ---- files ----
 
@@ -94,158 +101,6 @@ std::string replace_ci(const std::string& s, const std::string& from, const std:
         at = hit + from.size();
     }
     return out + s.substr(at);
-}
-
-// ---- deflate (RFC 1951): a greedy LZ77 over a 32 KB window, fixed Huffman codes ----
-
-struct BitWriter {
-    std::string out;
-    uint32_t bits = 0;
-    int count = 0;
-    void put(uint32_t value, int n) {   // LSB first
-        bits |= value << count;
-        count += n;
-        while (count >= 8) {
-            out += static_cast<char>(bits & 0xff);
-            bits >>= 8;
-            count -= 8;
-        }
-    }
-    void code(uint32_t code, int n) {   // a Huffman code, MSB first
-        uint32_t r = 0;
-        for (int i = 0; i < n; ++i) r |= ((code >> i) & 1) << (n - 1 - i);
-        put(r, n);
-    }
-    void flush() {
-        if (count) out += static_cast<char>(bits & 0xff);
-        bits = 0;
-        count = 0;
-    }
-};
-
-void literal(BitWriter& w, int v) {   // the fixed code of a literal/length symbol
-    if (v < 144) w.code(0x30 + v, 8);
-    else if (v < 256) w.code(0x190 + v - 144, 9);
-    else if (v < 280) w.code(v - 256, 7);
-    else w.code(0xc0 + v - 280, 8);
-}
-
-std::string deflate(const std::string& d) {
-    BitWriter w;
-    w.put(1, 1);   // the last block
-    w.put(1, 2);   // fixed Huffman codes
-    const size_t n = d.size();
-    const unsigned char* p = reinterpret_cast<const unsigned char*>(d.data());
-    constexpr int HASH = 1 << 15, WINDOW = 32768, CHAIN = 48;
-    std::vector<int> head(HASH, -1), prev(WINDOW, -1);
-    auto hash = [&](size_t i) { return ((p[i] << 10) ^ (p[i + 1] << 5) ^ p[i + 2]) & (HASH - 1); };
-    auto insert = [&](size_t i) {
-        if (i + 2 >= n) return;
-        const int h = hash(i);
-        prev[i & (WINDOW - 1)] = head[h];
-        head[h] = static_cast<int>(i);
-    };
-    for (size_t i = 0; i < n;) {
-        int best = 0, dist = 0;
-        if (i + 2 < n) {
-            int candidate = head[hash(i)];
-            for (int chain = 0; candidate >= 0 && chain < CHAIN; ++chain) {
-                const size_t c = static_cast<size_t>(candidate);
-                if (i - c > WINDOW - 1) break;
-                int len = 0;
-                const int limit = static_cast<int>((std::min)(static_cast<size_t>(258), n - i));
-                while (len < limit && p[c + len] == p[i + len]) ++len;
-                if (len > best) {
-                    best = len;
-                    dist = static_cast<int>(i - c);
-                    if (len == 258) break;
-                }
-                const int next = prev[c & (WINDOW - 1)];
-                if (next >= candidate) break;
-                candidate = next;
-            }
-        }
-        if (best >= 3) {
-            int k = 28;
-            while (LENGTH_BASE[k] > best) --k;
-            literal(w, 257 + k);
-            w.put(best - LENGTH_BASE[k], LENGTH_EXTRA[k]);
-            int j = 29;
-            while (DIST_BASE[j] > dist) --j;
-            w.code(j, 5);
-            w.put(dist - DIST_BASE[j], DIST_EXTRA[j]);
-            for (int k2 = 0; k2 < best; ++k2) insert(i + k2);
-            i += best;
-        } else {
-            literal(w, p[i]);
-            insert(i);
-            ++i;
-        }
-    }
-    literal(w, 256);
-    w.flush();
-    return w.out;
-}
-
-// ---- zip ----
-
-void put16(std::string& d, uint32_t v) { d.append(reinterpret_cast<const char*>(&v), 2); }
-void put32(std::string& d, uint32_t v) { d.append(reinterpret_cast<const char*>(&v), 4); }
-
-std::string write_zip(const std::vector<Entry>& entries) {
-    SYSTEMTIME t;
-    GetLocalTime(&t);
-    const uint32_t time = (t.wHour << 11) | (t.wMinute << 5) | (t.wSecond / 2);
-    const uint32_t date = ((t.wYear - 1980) << 9) | (t.wMonth << 5) | t.wDay;
-    std::string out, directory;
-    for (const Entry& e : entries) {
-        const uint32_t crc = crc32(e.data);
-        std::string packed = deflate(e.data);
-        const bool stored = packed.size() >= e.data.size();
-        if (stored) packed = e.data;
-        const uint32_t offset = static_cast<uint32_t>(out.size());
-        put32(out, 0x04034b50);
-        put16(out, 20);
-        put16(out, 0);
-        put16(out, stored ? 0 : 8);
-        put16(out, time);
-        put16(out, date);
-        put32(out, crc);
-        put32(out, static_cast<uint32_t>(packed.size()));
-        put32(out, static_cast<uint32_t>(e.data.size()));
-        put16(out, static_cast<uint32_t>(e.name.size()));
-        put16(out, 0);
-        out += e.name + packed;
-        put32(directory, 0x02014b50);
-        put16(directory, 20);
-        put16(directory, 20);
-        put16(directory, 0);
-        put16(directory, stored ? 0 : 8);
-        put16(directory, time);
-        put16(directory, date);
-        put32(directory, crc);
-        put32(directory, static_cast<uint32_t>(packed.size()));
-        put32(directory, static_cast<uint32_t>(e.data.size()));
-        put16(directory, static_cast<uint32_t>(e.name.size()));
-        put16(directory, 0);
-        put16(directory, 0);
-        put16(directory, 0);
-        put16(directory, 0);
-        put32(directory, 0);
-        put32(directory, offset);
-        directory += e.name;
-    }
-    const uint32_t at = static_cast<uint32_t>(out.size());
-    out += directory;
-    put32(out, 0x06054b50);
-    put16(out, 0);
-    put16(out, 0);
-    put16(out, static_cast<uint32_t>(entries.size()));
-    put16(out, static_cast<uint32_t>(entries.size()));
-    put32(out, static_cast<uint32_t>(directory.size()));
-    put32(out, at);
-    put16(out, 0);
-    return out;
 }
 
 std::string base_name(const std::string& path) {
@@ -355,8 +210,7 @@ void remove_mod_tree(const std::string& disk, int depth = 0) {
 
 bool campaign_image(const std::string& image) {   // maps\lNN\lNN.vid of the game
     const std::string l = lower(image);
-    return l.size() == 16 && l.compare(0, 6, "maps\\l") == 0 && std::isdigit(static_cast<unsigned char>(l[6])) &&
-           std::isdigit(static_cast<unsigned char>(l[7])) && l.compare(8, 2, "\\l") == 0 && l.compare(10, 2, l.substr(6, 2)) == 0 &&
+    return l.size() == 16 && mission_path(l) && l.compare(8, 2, "\\l") == 0 && l.compare(10, 2, l.substr(6, 2)) == 0 &&
            l.compare(12, 4, ".vid") == 0;
 }
 
@@ -366,7 +220,9 @@ bool campaign_image(const std::string& image) {   // maps\lNN\lNN.vid of the gam
 
 // Packs the map file `map` (maps\<name>\<name>.map - a game path, as the map's ground record has
 // them - saved) and its folder into the zip `zip`; `mods` (when given) gets the mods it uses and those left out.
-bool exchange_export(const std::string& map, const std::string& zip, std::string& error, int& files, MapModsUse* mods) {
+bool exchange_export(const std::string& map, const std::string& zip, std::string& error, int& files, MapModsUse* mods,
+                     unsigned long long* preview) {
+    if (preview) *preview = 0;
     const std::string folder = folder_part(map), name = base_name(map).substr(0, base_name(map).find_last_of('.'));
     std::vector<Entry> entries;
     std::string map_bytes = read_file(map);
@@ -385,6 +241,14 @@ bool exchange_export(const std::string& map, const std::string& zip, std::string
         if (f.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
         const std::string file = f.cFileName, l = lower(file);
         if (l == "hiscores" || l == "hiscores.txt" || l == lower(base_name(map))) continue;   // the scores stay; the map below
+        // the map's own picture, which SAVE A MAP PICTURE writes there (map_picture.cpp: <name>.png, <name>.png.part while
+        // it is made): the author's preview, about as large as the packed ground (18 MB for 4096 x 3072), which nothing
+        // in the game reads - it stays in the map's folder (648)
+        if (l == lower(name) + ".png" || l == lower(name) + ".png.part") {
+            if (preview) *preview += (static_cast<unsigned long long>(f.nFileSizeHigh) << 32) | f.nFileSizeLow;
+            patch::log("exchange: %s%s - the map's picture, left out of the package", folder.c_str(), file.c_str());
+            continue;
+        }
         // a picture that is not the map's ground (left by an earlier save): not packed
         if (l.size() > 4 && l.compare(l.size() - 4, 4, ".vid") == 0 && lower(folder + file) != lower(image)) continue;
         entries.push_back({name + "/" + file, read_file(folder + file)});
@@ -416,12 +280,18 @@ bool exchange_export(const std::string& map, const std::string& zip, std::string
         patch::log("exchange: %s - the mod %s of its folder is not used on the map - left out of the package", map.c_str(), id.c_str());
     if (mods) *mods = use;
     entries.insert(entries.begin(), {name + "/" + base_name(map), map_bytes});
-    if (!write_file(zip, write_zip(entries))) {
+    const ULONGLONG start = GetTickCount64();
+    const std::string packed = write_zip(entries);
+    const ULONGLONG ms = GetTickCount64() - start;
+    if (!write_file(zip, packed)) {
         error = zip + " cannot be written";
         return false;
     }
     files = static_cast<int>(entries.size());
-    patch::log("exchange: %s packed into %s (%d files)", map.c_str(), zip.c_str(), files);
+    unsigned long long raw = 0;
+    for (const Entry& e : entries) raw += e.data.size();
+    patch::log("exchange: %s packed into %s (%d files, %llu bytes to %u, %llu ms)", map.c_str(), zip.c_str(), files, raw,
+               static_cast<unsigned>(packed.size()), static_cast<unsigned long long>(ms));
     return true;
 }
 
@@ -462,7 +332,11 @@ bool exchange_read(const std::string& zip, Package& p, std::string& error) {
     return exchange_read_entries(entries, zip, p, error);
 }
 
-bool exchange_read_entries(const std::vector<PackageFile>& entries, const std::string& label, Package& p, std::string& error) {
+bool exchange_read_entries(const std::vector<PackageFile>& given, const std::string& label, Package& p, std::string& error) {
+    // a zip's folders written with '\\' (Windows PowerShell 5.1's Compress-Archive) read as '/', as mods_zips.h does
+    std::vector<PackageFile> entries;
+    entries.reserve(given.size());
+    for (const PackageFile& e : given) entries.push_back({mods_zips::slashed(e.name), e.data});
     std::string map_entry;
     for (const PackageFile& e : entries)
         if (lower(e.name).size() > 4 && lower(e.name).compare(lower(e.name).size() - 4, 4, ".map") == 0 && !mods_zips::junk(e.name) &&
@@ -712,7 +586,9 @@ ZipMap exchange_take_map(const std::vector<PackageFile>& files, std::string& lin
             CreateDirectoryA("maps\\.zips\\.unpacking", nullptr);
             bool ok = CreateDirectoryA(temp.c_str(), nullptr) != 0;
             for (const PackageFile& f : renamed) ok = ok && exchange_write(temp, f);
-            ok = ok && MoveFileA(temp.c_str(), dir.c_str());
+            size_t retried = 0;   // a file just written may be held a moment (mods_zips.h move_retrying, 629)
+            ok = ok && mods_zips::move_retrying(temp, dir, &retried);
+            if (retried) patch::log("exchange: the map's folder %s needed more than one try to be moved into place", dir.c_str());
             remove_own_tree("maps\\.zips\\.unpacking");
             if (!ok) {
                 line = "the map " + p.name + " not taken: " + dir + " cannot be written";

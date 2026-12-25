@@ -34,6 +34,7 @@
 #include "mods.h"
 #include "thread_pool.h"
 #include "ground_rows.h"
+#include "custom_maps.h"
 
 #include <ddraw.h>
 #include <wincodec.h>
@@ -384,10 +385,12 @@ void read_own_textures() {
     for (const ModFolder& m : mods_in_use()) {   // the mods in use, in their order; none while they are off
         OwnFolder f;
         f.where = m.rel + "\\textures";
-        const int n = MultiByteToWideChar(CP_ACP, 0, f.where.c_str(), -1, nullptr, 0);
+        // a map's mod (maps\\<name>\\mods\\...) placed by hand: WIC opens the pictures past LocoFix's import table
+        const std::string disk = maps_place_path(f.where);
+        const int n = MultiByteToWideChar(CP_ACP, 0, disk.c_str(), -1, nullptr, 0);
         if (n <= 1) continue;
         f.path.resize(n - 1);
-        MultiByteToWideChar(CP_ACP, 0, f.where.c_str(), -1, &f.path[0], n);
+        MultiByteToWideChar(CP_ACP, 0, disk.c_str(), -1, &f.path[0], n);
         f.id = m.id;
         f.title = m.title;
         folders.push_back(f);
@@ -1607,6 +1610,7 @@ void ground_stroke_begin() {
     band_liquids_forget();
     g_stroke = true;
     g_stroke_shadows = false;
+    memory_test_point("begin");   // the copies below: tests make them fail (LOCOFIX_FAIL=begin), see ground_stroke_drop
     g_stroke_pixels = g_pixels;
     g_stroke_heights = g_heights;
     g_stroke_textures = g_textures_of;
@@ -2757,13 +2761,22 @@ bool campaign_ground_image(const std::string& image) {
     std::string s = image;
     for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     if (s.size() != 16 || s.compare(0, 5, "maps\\") != 0 || s[8] != '\\' || s.compare(12, 4, ".vid") != 0) return false;
-    return s[5] == 'l' && std::isdigit(static_cast<unsigned char>(s[6])) && std::isdigit(static_cast<unsigned char>(s[7])) &&
-           s.compare(5, 3, s, 9, 3) == 0;
+    return mission_path(s) && s.compare(5, 3, s, 9, 3) == 0;
 }
 
 bool ground_own() { return g_ready && (g_painted || !campaign_ground_image(g_image)); }
 
 bool ground_in_stroke() { return g_stroke; }
+
+// A stroke whose start ran out of memory (ground_stroke_begin threw while copying the picture): nothing of the picture has
+// changed yet, so it is only no longer under way, and its copies' memory goes back.
+void ground_stroke_drop() {
+    g_stroke = false;
+    std::vector<uint16_t>().swap(g_stroke_pixels);
+    std::vector<uint16_t>().swap(g_stroke_heights);
+    decltype(g_stroke_textures)().swap(g_stroke_textures);
+    decltype(g_stroke_shaded)().swap(g_stroke_shaded);
+}
 
 bool ground_stroke_lost() {   // asked once: the answer is taken
     const bool lost = g_stroke_lost;
@@ -2868,8 +2881,11 @@ std::shared_ptr<PaintPatch> ground_stroke_end() {
     return p;
 }
 
+void ground_apply_whole(const PaintPatch& p, bool after);   // an import's, below
+
 void ground_apply(const PaintPatch& p, bool after) {
     if (!g_ready) return;
+    ground_apply_whole(p, after);
     for (int y = 0; y < p.h; ++y)
         for (int x = 0; x < p.w; ++x) {
             const size_t i = static_cast<size_t>(p.y + y) * g_w + p.x + x, k = static_cast<size_t>(y) * p.w + x;
@@ -3061,6 +3077,11 @@ std::shared_ptr<PaintPatch> ground_merge_patches(const std::vector<std::shared_p
             p->shade_h = q->shade_h;
             p->shade_before = q->shade_before;
             p->shade_after = q->shade_after;
+        }
+    for (const auto& q : patches)   // an import's state (one step has one)
+        if (q && q->whole && !p->whole) {
+            p->whole = q->whole;
+            p->whole_bytes = q->whole_bytes;
         }
     // before: each pixel as the earliest step that changed it had it
     std::vector<uint8_t> done(n, 0);
@@ -4195,9 +4216,7 @@ std::string ground_save_image(const std::string& map) {
     std::string image = map.substr(0, map.find_last_of('.'));
     const size_t slash = image.find_last_of('\\');
     const std::string name = slash == std::string::npos ? image : image.substr(slash + 1);
-    if (name.size() == 3 && name[0] == 'l' && std::isdigit(static_cast<unsigned char>(name[1])) &&
-        std::isdigit(static_cast<unsigned char>(name[2])))
-        image += "_painted";
+    if (mission_folder(name)) image += "_painted";
     return image + ".vid";
 }
 
@@ -4279,4 +4298,239 @@ int ground_lake_take(const LakeGround& g, const std::vector<LakeCell>& cells) {
             g_land_grid[j] = g_land_light[j] = g_shade[j] = c.level;
         }
     return n;
+}
+
+// ---- the ground from pictures (editor-ground.md "Import and export of the ground", changes.md 506) ----
+//
+// An import is one stroke over the whole picture: the patch keeps the picture, its depth, the textures painted and the
+// baked shadows before and after (ground_stroke_end), every square of the land (kept here at the start) and the light's
+// cells; what else the import changes for the whole picture - the GRID the land is laid out for and its light, the Water
+// tool's bits and the pixels kept from under its waters - goes in `whole` (ImportState), given back by ground_apply.
+namespace {
+struct ImportState {
+    std::vector<short> land_grid_before, land_grid_after, land_light_before, land_light_after;
+    std::vector<uint8_t> water_before, made_before;   // empty: all 0
+    std::unordered_map<uint32_t, Dry> dry_before;
+    bool lit_before = true;
+};
+std::shared_ptr<ImportState> g_import;   // the stroke's (ground_import), taken by ground_stroke_end's caller below
+
+bool any_set(const std::vector<uint8_t>& v) {
+    for (uint8_t b : v)
+        if (b) return true;
+    return false;
+}
+
+uint16_t blend_alpha(uint16_t under, uint16_t over, uint8_t a) {
+    if (a == 255) return over;
+    if (a == 0) return under;
+    return blend(under, over, a / 255.0f);
+}
+}  // namespace
+
+bool ground_picture_size(int& w, int& h, float& left, float& top) {
+    if (!g_ready) return false;
+    w = g_w;
+    h = g_h;
+    left = g_left;
+    top = g_top;
+    return true;
+}
+
+bool ground_import(const short* grid, int gw, int gh, const GroundImportColour& colour, int& unreached, std::string& why) {
+    unreached = 0;
+    g_import.reset();
+    if (!g_ready || !g_stroke) {
+        why = "the picture is not read";
+        return false;
+    }
+    if (!grid || gw <= 0 || gh <= 0 || !colour.pixels || colour.pixels->size() != g_pixels.size()) {
+        why = "the colour picture is not the picture's size";
+        return false;
+    }
+    const std::vector<uint16_t>& in = *colour.pixels;
+    const bool alpha = colour.alpha && colour.alpha->size() == in.size();
+    const size_t n = g_pixels.size();
+    const bool land = land_on(gw, gh);
+    auto state = std::make_shared<ImportState>();
+    std::vector<uint16_t> new_land;
+    std::vector<short> new_grid, new_light, new_shade;   // the land's GRID, its light and g_shade after: swapped in below
+    std::vector<uint8_t> reached;
+    // everything the import needs is allocated here: after the first pixel changed nothing allocates (each_seen, the
+    // colours, touch, upload and import_peak_mark only compute), so no exception leaves the picture half imported
+    try {
+        memory_test_point("import");
+        reached.assign(n, 0);
+        if (land) {
+            new_land.assign(n, 0);
+            for (size_t t = 0; t < g_land_kept.size(); ++t) {   // every square of the land, before
+                int x0, y0, w, h;
+                land_tile_rect(static_cast<int>(t), x0, y0, w, h);
+                land_keep(static_cast<size_t>(y0) * g_w + x0);
+            }
+            state->land_grid_before = g_land_grid;
+            state->land_light_before = g_land_light;
+            state->land_grid_after.assign(grid, grid + static_cast<size_t>(gw) * gh);
+            state->land_light_after = state->land_grid_after;
+            new_grid = state->land_grid_after;
+            new_light = state->land_light_after;
+            new_shade = state->land_grid_after;   // the light the picture carries now
+        }
+        if (any_set(g_water_lowered)) state->water_before = g_water_lowered;
+        if (any_set(g_original_made)) state->made_before = g_original_made;
+        state->dry_before = g_dry;
+    } catch (const std::bad_alloc&) {
+        why = ui_text("GroundImportOutOfMemory", "not enough memory to import the ground - nothing changed");
+        return false;
+    }
+    state->lit_before = g_light_lit;
+    const Grid ground{grid, gw, gh};
+    // the colour before, where a PNG's pixel is transparent: AS SEEN the picture's pixel; FROM ABOVE the point's own -
+    // the land's (which carries the light of the land's GRID: taken out) or, without the land, the pixel there unlit
+    const Grid old_light = land ? land_light() : Grid{nullptr, 0, 0};
+    auto under = [&](size_t i, int px, float x, float y) -> uint16_t {
+        const uint16_t before = g_stroke_pixels.size() == n ? g_stroke_pixels[i] : g_pixels[i];
+        if (colour.as_seen) return before;
+        if (land) {
+            const long long j = land_index(px, x, y);
+            if (j >= 0) return unlit(g_land[static_cast<size_t>(j)], (std::max)(0.55f, (std::min)(1.4f, old_light.light(x, y))));
+        }
+        return before;
+    };
+    each_seen(ground, 0, gw * 8, g_w, g_h, g_left, g_top, [&](int px, int py, int x, int, float y, float z) {
+        const size_t i = static_cast<size_t>(py) * g_w + px;
+        const float fx = x + 0.5f;
+        uint16_t shown;
+        if (colour.as_seen) {
+            shown = alpha ? blend_alpha(under(i, px, fx, y), in[i], (*colour.alpha)[i]) : in[i];
+        } else {   // the point's own colour lit by its slope in the sun, as the relief lights
+            const int ay = (std::max)(0, (std::min)(g_h - 1, floor_int(y - g_top)));   // past the picture's last row: its last
+            const size_t a = static_cast<size_t>(ay) * g_w + px;
+            const uint16_t own = alpha ? blend_alpha(under(i, px, fx, y), in[a], (*colour.alpha)[a]) : in[a];
+            shown = ground_lit(own, ground_light_at(grid, gw, gh, fx, y, true));
+        }
+        g_pixels[i] = shown;
+        g_heights[i] = static_cast<uint16_t>((std::max)(0L, (std::min)(65535L, std::lround(1026 + 8 * z))));
+        // the land carries the light of its GRID (the new one, below): the pixel as shown, as a map just read has it
+        if (land) new_land[i] = shown;
+        reached[i] = 1;
+    });
+    // a pixel no ground reaches: the picture's colour (FROM ABOVE: of its own row), the depth of the nearest reached one
+    for (int px = 0; px < g_w; ++px) {
+        int last = -1;
+        for (int py = 0; py < g_h; ++py) {
+            const size_t i = static_cast<size_t>(py) * g_w + px;
+            if (reached[i]) {
+                last = py;
+                continue;
+            }
+            ++unreached;
+            const uint16_t c = alpha && (*colour.alpha)[i] < 255 ? blend_alpha(g_pixels[i], in[i], (*colour.alpha)[i]) : in[i];
+            g_pixels[i] = c;
+            if (land) new_land[i] = c;
+            int from = last;
+            if (from < 0)
+                for (int k = py + 1; k < g_h; ++k)
+                    if (reached[static_cast<size_t>(k) * g_w + px]) {
+                        from = k;
+                        break;
+                    }
+            g_heights[i] = from >= 0 ? g_heights[static_cast<size_t>(from) * g_w + px] : picture_height(0);
+        }
+    }
+    import_peak_mark();   // the old land and the new one both held, the stroke's copies, the picture read
+    std::fill(g_textures_of.begin(), g_textures_of.end(), NO_TEXTURE);
+    std::fill(g_shaded.begin(), g_shaded.end(), static_cast<uint8_t>(0));   // shaded again at the stroke's end (redo_shadows)
+    if (land) {
+        g_land.swap(new_land);
+        g_land_grid.swap(new_grid);
+        g_land_light.swap(new_light);
+        g_shade.swap(new_shade);
+    }
+    std::fill(g_water_lowered.begin(), g_water_lowered.end(), static_cast<uint8_t>(0));
+    std::fill(g_original_made.begin(), g_original_made.end(), static_cast<uint8_t>(0));
+    g_dry.clear();
+    g_light_lit = true;
+    g_import = state;
+    touch(0, 0);
+    touch(g_w - 1, g_h - 1);
+    upload(0, 0, g_w, g_h);
+    return true;
+}
+
+// The import's own state for the stroke's patch (editor_edit.cpp, after ground_stroke_end).
+void ground_import_patch(PaintPatch& p) {
+    if (!g_import) return;
+    const ImportState& s = *g_import;
+    p.whole_bytes = (s.land_grid_before.size() + s.land_grid_after.size() + s.land_light_before.size() + s.land_light_after.size()) *
+                        sizeof(short) +
+                    s.water_before.size() + s.made_before.size() + s.dry_before.size() * (sizeof(uint32_t) + sizeof(Dry) + 16);
+    p.whole = g_import;
+    g_import.reset();
+}
+
+void ground_apply_whole(const PaintPatch& p, bool after) {
+    if (!p.whole || !g_ready) return;
+    const ImportState& s = *static_cast<const ImportState*>(p.whole.get());
+    const size_t n = g_pixels.size();
+    if (!s.land_grid_after.empty() && g_land_grid.size() == s.land_grid_after.size()) {
+        g_land_grid = after ? s.land_grid_after : s.land_grid_before;
+        g_land_light = after ? s.land_light_after : s.land_light_before;
+    }
+    if (g_water_lowered.size() == n) {
+        if (after || s.water_before.size() != n) std::fill(g_water_lowered.begin(), g_water_lowered.end(), static_cast<uint8_t>(0));
+        else g_water_lowered = s.water_before;
+    }
+    if (g_original_made.size() == n) {
+        if (after || s.made_before.size() != n) std::fill(g_original_made.begin(), g_original_made.end(), static_cast<uint8_t>(0));
+        else g_original_made = s.made_before;
+    }
+    if (after) g_dry.clear();
+    else g_dry = s.dry_before;
+    g_light_lit = after ? true : s.lit_before;
+}
+
+bool ground_export_colour(bool as_seen, const short* grid, int gw, int gh, std::vector<uint16_t>& out, int& hidden) {
+    hidden = 0;
+    if (!g_ready) return false;
+    // a baked shadow is not the ground's: taken out (an import bakes the shadows again where the objects are)
+    auto unshaded = [&](size_t i) { return i < g_shaded.size() && g_shaded[i] ? unlit(g_pixels[i], BAKED_SHADE) : g_pixels[i]; };
+    if (as_seen) {
+        out.resize(g_pixels.size());
+        for (size_t i = 0; i < g_pixels.size(); ++i) out[i] = unshaded(i);
+        return true;
+    }
+    out.assign(g_pixels.size(), 0);
+    const bool land = land_on();
+    const Grid now{grid, gw, gh};
+    // which points a pixel shows now (the rest are hidden behind ground in front)
+    std::vector<uint8_t> seen(g_pixels.size(), 0);
+    if (grid)
+        each_seen(now, 0, gw * 8, g_w, g_h, g_left, g_top, [&](int px, int, int, int, float y, float) {
+            const int ay = floor_int(y - g_top);
+            if (ay >= 0 && ay < g_h) seen[static_cast<size_t>(ay) * g_w + px] = 1;
+        });
+    // the light the colours carry: the land's GRID's (the land), the light the picture was made with (g_shade), else the
+    // GRID's own
+    const Grid shade = g_shade.size() == static_cast<size_t>(gw) * gh ? Grid{g_shade.data(), gw, gh} : now;
+    const Grid carried = land ? land_light() : shade;
+    for (int py = 0; py < g_h; ++py)
+        for (int px = 0; px < g_w; ++px) {
+            const size_t a = static_cast<size_t>(py) * g_w + px;
+            const float x = px + g_left + 0.5f, y = py + g_top + 0.5f;
+            if (grid && !seen[a]) ++hidden;
+            const float light = grid || land ? (std::max)(0.55f, (std::min)(1.4f, carried.light(x, y))) : 1.0f;
+            if (land) {
+                const long long j = land_index(px, x, y);
+                if (j >= 0) {
+                    out[a] = unlit(g_land[static_cast<size_t>(j)], light);
+                    continue;
+                }
+            }
+            // without the land: the picture's pixel where the GRID shows the point, its light taken out
+            const float z = grid ? now.at(x, y) : 0;
+            const int row = (std::max)(0, (std::min)(g_h - 1, floor_int(y - z - g_top + 0.5f)));
+            out[a] = unlit(unshaded(static_cast<size_t>(row) * g_w + px), light);
+        }
+    return true;
 }

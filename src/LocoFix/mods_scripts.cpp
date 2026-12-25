@@ -24,6 +24,7 @@
 #include "mod_scripts.h"
 #include "mods.h"
 #include "script_check.h"
+#include "start_time.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -39,6 +40,7 @@ void mods_guard_level_loaded(bool on);                               // mods_scr
 bool mp_on();                                                        // mp.cpp: a network match
 bool editor_mode_on();                                               // editor.cpp
 bool editor_level_running();                                         // editor.cpp: Run the level's run
+void template_restore(const char* when);                             // template_restore.cpp: maps\template\ put back
 
 namespace {
 
@@ -222,6 +224,7 @@ void prepare() {
                 }
         any = any || p.ok;
     }
+    if (any) template_restore("the mods' script check");   // the engine's compiler reads it from the disk
     const bool template_there = GetFileAttributesA((g_folder + TEMPLATE).c_str()) != INVALID_FILE_ATTRIBUTES;
     int base = -1;
     if (any && template_there) {
@@ -323,6 +326,7 @@ void mods_scripts_level_loading(const char* map) {
     const size_t slash = m.find_last_of("\\/"), dot = m.find_last_of('.');
     if (m.empty() || slash == std::string::npos || dot == std::string::npos || dot < slash) return;
     if (!mods_in_use().empty()) {   // none in use: still a line for a mod the map uses that is not
+        start_time::Scope timed(start_time::SCRIPTS);
         prepare();
         read_again();
     }
@@ -340,7 +344,8 @@ void mods_scripts_level_loading(const char* map) {
             line(m + " uses " + u.id + ", which is not in use - its script does not run");
     }
     std::vector<std::string> in_use;
-    std::vector<int> joined = mod_scripts::level_mods(g_in, g_mods, ids, in_use);
+    // with the mods whose script runs on every map ("everyMap"), on every level of play - the game's missions too
+    std::vector<int> joined = mod_scripts::level_mods(g_in, g_mods, ids, in_use, !scene(m));
     // A mod in use whose script is ready and that this map does not use: its script is rightly left out, and was in
     // silence - a modder testing a script on a map without the mod's objects, or with them placed and not saved, saw
     // nothing at all. Said once a run for each map (not for the intro and the main menu).
@@ -405,8 +410,12 @@ void mods_scripts_level_loading(const char* map) {
         return;
     }
     g_level_file = g_folder + LEVEL_FILE;
-    for (int k : joined) g_joined += (g_joined.empty() ? "" : ", ") + g_mods[k].id;
-    line(m + ": mods' scripts: " + g_joined +
+    std::string every;
+    for (int k : joined) {
+        g_joined += (g_joined.empty() ? "" : ", ") + g_mods[k].id;
+        if (k < static_cast<int>(g_in.size()) && g_in[k].every_map) every += (every.empty() ? "" : ", ") + g_mods[k].id;
+    }
+    line(m + ": mods' scripts: " + g_joined + (every.empty() ? "" : " (on every map: " + every + ")") +
          (g_held ? " (the level is held in the editor, where they do not run: they run when it runs - the quick test, Ctrl+R, or the map played)" : ""));
 }
 

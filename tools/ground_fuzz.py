@@ -171,7 +171,8 @@ def kind_step(kind):
 
 
 WATER_TOOL = "k409:698@1,TSHAPE:>BRUSH@1,TBED:>ON@1"   # the Water tool with its brush, the bed painted as before 2026-12-17
-# (BED: OFF by default since; a build without the row clicks nothing there, so old and new builds run alike)
+# (BED: OFF by default from then until change 660, ON since; the step sets it either way, and a build without the row
+# clicks nothing there, so old and new builds run alike)
 
 
 def sheet_tool(kind):
@@ -1453,7 +1454,7 @@ def rig(game, name, steps, timeout, maps):
     script = ("$ErrorActionPreference = 'Continue'\n"
               f"$steps = @'\n{steps}\n'@\n"
               f"& '{RIG}' -Job script -Shared -Script '{GUEST}' -Game '{os.path.abspath(game)}' -Out '{out}' -Timeout {timeout} "
-              f"-ScriptArgs @{{ Steps = $steps; Map = 'maps\\sandbox\\sandbox.map'; Out = '{maps}'; Language = 'en'; Resolution = '1024x768' }}\n")
+              f"-ScriptArgs @{{ Steps = $steps; Map = 'maps\\rigtest\\rigtest.map'; Out = '{maps}'; Language = 'en'; Resolution = '1024x768' }}\n")
     fd, path = tempfile.mkstemp(prefix="ground_fuzz_", suffix=".ps1")
     try:
         with os.fdopen(fd, "w", encoding="utf-8-sig") as f:

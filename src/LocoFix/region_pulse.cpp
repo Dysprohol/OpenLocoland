@@ -34,6 +34,10 @@
 
 bool editor_level_held();   // editor.cpp
 
+// The region Region_Draw is drawing now (none between): fog_buffer.cpp reads its fog's strength (fog_strength.h) when
+// Region_Draw calls Graphics_DrawFog.
+uint8_t* g_fog_region = nullptr;
+
 namespace {
 
 constexpr uintptr_t REGION_VTBL_DRAW = 0x4759a0;   // Region vtable (0x47598c) slot 5
@@ -94,7 +98,9 @@ void __fastcall region_draw(uint8_t* region, void* edx) {
         at<int>(region, RG_TOP) = pulse_top(flags, low, high, pulse_time());
         at<uint32_t>(region, RG_COUNT) = 0;
     }
+    g_fog_region = region;   // its fog's strength, for Graphics_DrawFog (fog_buffer.cpp)
     g_original(region, edx);
+    g_fog_region = nullptr;
     if (g_log && (flags & RG_RISES) && high > low) log_top(region, pulses);
 }
 

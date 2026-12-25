@@ -41,6 +41,7 @@
 namespace mods_zips {
 
 using mods_merge::lower;
+using mods_merge::device_name;
 
 constexpr unsigned long long MAX_ZIP = 100ull << 20;     // the zip's own size
 constexpr unsigned long long MAX_TOTAL = 200ull << 20;   // all its files unpacked
@@ -55,13 +56,7 @@ enum class Name { Fine, Skipped, Refused };
 // hold it, or it is not ASCII (the game's files are opened by their ANSI names): that file stays in the zip.
 inline Name name_part(const std::string& p) {
     if (p.find_first_not_of(". ") == std::string::npos || p.find(':') != std::string::npos) return Name::Refused;
-    std::string stem = lower(p.substr(0, p.find('.')));
-    while (!stem.empty() && stem.back() == ' ') stem.pop_back();
-    static const char* const devices[] = {"con",  "prn",  "aux",  "nul",  "com0", "com1", "com2", "com3", "com4", "com5", "com6", "com7",
-                                          "com8", "com9", "lpt0", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
-                                          "conin$", "conout$", "clock$"};
-    for (const char* d : devices)
-        if (stem == d) return Name::Refused;
+    if (device_name(p)) return Name::Refused;   // mods_merge.h: the same list as a mod's file cells (621)
     if (p.size() > 64 || p.back() == '.' || p.back() == ' ') return Name::Skipped;
     for (char c : p)
         if (static_cast<unsigned char>(c) < 32 || static_cast<unsigned char>(c) >= 127 || std::strchr("<>\"|?*", c)) return Name::Skipped;
@@ -158,9 +153,19 @@ struct ZipSummary {
 
 struct Result {
     std::vector<std::string> lines;   // for logs\mods.txt and LocoFix.log
+    size_t moves_retried = 0;         // moves that took more than one try (move_retrying; the caller logs it)
     size_t not_taken = 0;             // zips of mods or maps left where they lie (the launcher's note)
     std::vector<ZipSummary> zips;     // the same, one entry for each zip
 };
+
+// A zip's entry name with '\\' as '/': Windows PowerShell 5.1's Compress-Archive (and other tools of Windows) writes
+// its folders with '\\', the zip format's own is '/'; both are a folder (split below takes either; the refusal of a
+// part - "..", a drive, an empty one - is the same for both).
+inline std::string slashed(std::string name) {
+    for (char& c : name)
+        if (c == '\\') c = '/';
+    return name;
+}
 
 inline std::vector<std::string> split(const std::string& name) {
     std::vector<std::string> parts;
@@ -197,6 +202,25 @@ inline bool write_whole(const std::string& path, const std::string& data) {
     DWORD written = 0;
     const bool ok = data.empty() || (WriteFile(f, data.data(), static_cast<DWORD>(data.size()), &written, nullptr) && written == data.size());
     return CloseHandle(f) && ok;
+}
+
+// A folder or file moved (renamed) in one step, tried again a few times when Windows says it is denied or in use: a file
+// written a moment ago is often still held by a virus scanner or the indexer, and a folder cannot be moved while a file
+// in it is open - under a busy processor that lasts longer, and the move failed now and then (629: 1-2 % of tries in
+// tests during a build). MOVE_TRIES tries MOVE_PAUSE_MS apart, some 350 ms at most; tools/mods_zips.py the same.
+// `retried` counts a move that needed more than one try.
+constexpr int MOVE_TRIES = 8;
+constexpr DWORD MOVE_PAUSE_MS = 50;
+inline bool move_retrying(const std::string& from, const std::string& to, size_t* retried = nullptr) {
+    for (int k = 1;; ++k) {
+        if (MoveFileA(from.c_str(), to.c_str())) {
+            if (k > 1 && retried) ++*retried;
+            return true;
+        }
+        const DWORD e = GetLastError();
+        if (k >= MOVE_TRIES || (e != ERROR_ACCESS_DENIED && e != ERROR_SHARING_VIOLATION)) return false;
+        Sleep(MOVE_PAUSE_MS);
+    }
 }
 
 // A folder of the game's own making (.zips\.unpacking) and all in it, gone.
@@ -337,7 +361,7 @@ inline void scan(Zip& z, const std::string& bytes) {
     }
     // each file to the mod or map whose folder holds it (the deepest), or to none
     for (const Path& p : paths) {
-        const std::string name = lower(p.name);
+        const std::string name = lower(slashed(p.name));   // the prefixes are written with '/'
         Thing* owner = nullptr;
         for (Thing& t : z.things)
             if (name.compare(0, t.prefix.size(), lower(t.prefix)) == 0 && (!owner || t.prefix.size() > owner->prefix.size())) owner = &t;
@@ -490,7 +514,7 @@ inline Result take(const std::string& game, const MapTaker& take_map) {
         if (ambiguous) continue;
         const std::string folder = mods + "\\" + w.id;
         if (!exists(folder)) {
-            if (MoveFileA(w.temp.c_str(), folder.c_str())) {
+            if (move_retrying(w.temp, folder, &result.moves_retried)) {
                 w.outcome = Outcome::Taken;
                 w.line = "the mod " + w.id + " taken in: mods\\" + w.id;
             } else {
@@ -508,13 +532,13 @@ inline Result take(const std::string& game, const MapTaker& take_map) {
             const std::string had = version_in(folder);
             if (mods_merge::version_of(w.version) > mods_merge::version_of(had)) {
                 const std::string kept = free_name(mods + "\\.zips", w.id + " " + (had.empty() ? "old" : had), "");
-                if (MoveFileA(folder.c_str(), (mods + "\\.zips\\" + kept).c_str())) {
-                    if (MoveFileA(w.temp.c_str(), folder.c_str())) {
+                if (move_retrying(folder, mods + "\\.zips\\" + kept, &result.moves_retried)) {
+                    if (move_retrying(w.temp, folder, &result.moves_retried)) {
                         w.outcome = Outcome::Replaced;
                         w.line = "the mod " + w.id + " taken in: its version " + w.version + " replaces " + shown(had) + " in mods\\" + w.id +
                                  ", the old folder is kept as mods\\.zips\\" + kept;
                     } else {
-                        MoveFileA((mods + "\\.zips\\" + kept).c_str(), folder.c_str());
+                        move_retrying(mods + "\\.zips\\" + kept, folder, &result.moves_retried);
                         w.outcome = Outcome::Waits;
                         w.line = "the mod " + w.id + " not taken: mods\\" + w.id + " cannot be written";
                     }
@@ -570,7 +594,7 @@ inline Result take(const std::string& game, const MapTaker& take_map) {
         }
         const std::string dir = game + z.where + "\\.zips";
         const std::string put = free_name(dir, z.name.substr(0, z.name.size() - 4), ".zip");
-        if ((is_dir(dir) || CreateDirectoryA(dir.c_str(), nullptr)) && MoveFileA(z.path.c_str(), (dir + "\\" + put).c_str()))
+        if ((is_dir(dir) || CreateDirectoryA(dir.c_str(), nullptr)) && move_retrying(z.path, dir + "\\" + put, &result.moves_retried))
             say("moved to " + z.where + "\\.zips\\" + put);
         else
             say("cannot be moved to " + z.where + "\\.zips - it is looked at again at the next start");

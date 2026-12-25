@@ -42,6 +42,7 @@ update's clean-up); Uninstall removes the shortcuts, the
 folder and the captures after a question, and leaves the registry (the progress and the
 profiles are the original game's too).
 """
+import hashlib
 import json
 import os
 import queue
@@ -288,6 +289,8 @@ TEXTS = {
         "no_steam": "Locoland was not found in Steam. Install it through Steam or choose its folder "
                     "(the one with Steam.exe).",
         "bad_steam": "This folder has no Locoland from Steam (Steam.exe is missing):\n{path}",
+        "steam_from_record": "Locoland's folder comes from this install's record (Steam does not name one): {path}",
+        "no_original": "This update needs your original Locoland (from Steam), and it was not found. Your current OpenLocoland is unchanged and still plays: press Play. To update, install Locoland in Steam or choose its folder above, then press Update.",
         "inside_steam": "The install folder must not be the Steam folder of the game or inside it.",
         "modified_steam": "Steam.exe in this folder is not the original file of the game - it was changed or replaced (e.g. by a resolution fix):\n{path}\n\nRestore the original in Steam: right-click Locoland > Properties > Installed Files > Verify integrity of game files. Then run Setup again.",
         "modified_files": "Your Locoland files in Steam differ from those OpenLocoland knows, and our changes do not fit them:\n{files}\n\n{path}\n\nRestore them in Steam: right-click Locoland > Properties > Installed Files > Verify integrity of game files. Then run Setup again. Or tick \"Skip verification of the game files\": these files are left as they are, without our changes. OpenLocoland has its own option for the developer keys: Cheats, below.",
@@ -311,7 +314,7 @@ TEXTS = {
                          "shortcuts and the language files kept in {captured}.\nYour profiles, progress and "
                          "settings in the registry stay (the Steam game uses them too).\n\nIf the folder holds "
                          "things of your own (maps, mods, high scores), the next question asks about them.",
-        "uninstall_keep": "This folder also holds {count} files of your own: maps made in the editor or added, "
+        "uninstall_keep": "This folder also holds {count} files of your own: maps made in the editor or added (maps\\custom_maps), "
                           "mods, high scores, screenshots.\n\nKeep them?\n\nYes - they stay in\n{path}\n(a "
                           "later install there finds them again).\nNo - they are deleted too.",
         "uninstalled": "OpenLocoland was removed from {path}",
@@ -370,6 +373,8 @@ TEXTS = {
         "no_steam": "Locoland wurde in Steam nicht gefunden. Installiere es über Steam oder wähle seinen "
                     "Ordner (den mit Steam.exe).",
         "bad_steam": "In diesem Ordner ist kein Locoland aus Steam (Steam.exe fehlt):\n{path}",
+        "steam_from_record": "Der Ordner von Locoland stammt aus dem Eintrag dieser Installation (Steam nennt keinen): {path}",
+        "no_original": "Dieses Update braucht dein originales Locoland (aus Steam), und es wurde nicht gefunden. Dein jetziges OpenLocoland ist unverändert und läuft weiter: drücke Spielen. Zum Aktualisieren installiere Locoland in Steam oder wähle oben seinen Ordner, dann drücke Aktualisieren.",
         "inside_steam": "Der Installationsordner darf nicht der Steam-Ordner des Spiels sein oder darin liegen.",
         "modified_steam": "Die Steam.exe in diesem Ordner ist nicht die Originaldatei des Spiels - sie wurde geändert oder ersetzt (z. B. durch einen Auflösungs-Fix):\n{path}\n\nStelle das Original in Steam wieder her: Rechtsklick auf Locoland > Eigenschaften > Installierte Dateien > Dateien auf Fehler überprüfen. Dann Setup erneut starten.",
         "modified_files": "Deine Locoland-Dateien in Steam weichen von denen ab, die OpenLocoland kennt, und unsere Änderungen passen nicht zu ihnen:\n{files}\n\n{path}\n\nStelle sie in Steam wieder her: Rechtsklick auf Locoland > Eigenschaften > Installierte Dateien > Dateien auf Fehler überprüfen. Dann Setup erneut starten. Oder kreuze \"Prüfung der Spieldateien überspringen\" an: diese Dateien bleiben, wie sie sind, ohne unsere Änderungen. OpenLocoland hat für die Entwicklertasten eine eigene Option: Cheats, unten.",
@@ -394,7 +399,7 @@ TEXTS = {
                          "Einstellungen in der Registry bleiben (das Steam-Spiel nutzt sie auch).\n\nLiegen im "
                          "Ordner eigene Sachen (Karten, Mods, Bestenlisten), fragt das nächste Fenster danach.",
         "uninstall_keep": "In diesem Ordner liegen auch {count} eigene Dateien: im Editor erstellte oder "
-                          "hinzugefügte Karten, Mods, Bestenlisten, Screenshots.\n\nBehalten?\n\nJa - sie "
+                          "hinzugefügte Karten (maps\\custom_maps), Mods, Bestenlisten, Screenshots.\n\nBehalten?\n\nJa - sie "
                           "bleiben in\n{path}\n(eine spätere Installation dort findet sie wieder).\nNein - sie "
                           "werden ebenfalls gelöscht.",
         "uninstalled": "OpenLocoland wurde aus {path} entfernt",
@@ -454,6 +459,8 @@ TEXTS = {
         "no_steam": "A Locoland nem található a Steamben. Telepítsd a Steamen keresztül, vagy válaszd ki a "
                     "mappáját (amelyikben a Steam.exe van).",
         "bad_steam": "Ebben a mappában nincs Steames Locoland (hiányzik a Steam.exe):\n{path}",
+        "steam_from_record": "A Locoland mappája ennek a telepítésnek a nyilvántartásából való (a Steam nem nevez meg mappát): {path}",
+        "no_original": "Ehhez a frissítéshez az eredeti Locoland kell (a Steamből), de nem található. A mostani OpenLocoland változatlan, és továbbra is játszható: nyomd meg a Játék gombot. A frissítéshez telepítsd a Locolandot a Steamben, vagy válaszd ki fent a mappáját, majd nyomd meg a Frissítés gombot.",
         "inside_steam": "A telepítési mappa nem lehet a játék Steam-mappája, és nem lehet azon belül.",
         "modified_steam": "Ebben a mappában a Steam.exe nem a játék eredeti fájlja - módosították vagy kicserélték (pl. egy felbontásjavítás):\n{path}\n\nÁllítsd vissza az eredetit a Steamben: jobb klikk a Locolandon > Tulajdonságok > Telepített fájlok > Játékfájlok sértetlenségének ellenőrzése. Utána futtasd újra a Setupot.",
         "modified_files": "A Locoland Steames fájljai eltérnek azoktól, amelyeket az OpenLocoland ismer, és a változtatásaink nem illeszkednek hozzájuk:\n{files}\n\n{path}\n\nÁllítsd vissza őket a Steamben: jobb klikk a Locolandon > Tulajdonságok > Telepített fájlok > Játékfájlok sértetlenségének ellenőrzése. Utána futtasd újra a Setupot. Vagy jelöld be a \"A játékfájlok ellenőrzésének kihagyása\" négyzetet: ezek a fájlok úgy maradnak, ahogy vannak, a változtatásaink nélkül. Az OpenLocolandnak saját beállítása van a fejlesztői billentyűkhöz: Csalások, lent.",
@@ -479,7 +486,7 @@ TEXTS = {
                          "Steames játék is használja őket).\n\nHa a mappában saját dolgaid vannak (pályák, "
                          "modok, ranglisták), a következő ablak rákérdez.",
         "uninstall_keep": "Ebben a mappában {count} saját fájlod is van: a szerkesztőben készült vagy "
-                          "hozzáadott pályák, modok, ranglisták, képernyőképek.\n\nMegtartod őket?\n\nIgen - "
+                          "hozzáadott pályák (maps\\custom_maps), modok, ranglisták, képernyőképek.\n\nMegtartod őket?\n\nIgen - "
                           "itt maradnak:\n{path}\n(egy későbbi telepítés újra megtalálja őket).\nNem - ezek is "
                           "törlődnek.",
         "uninstalled": "Az OpenLocoland eltávolítva innen: {path}",
@@ -537,6 +544,8 @@ TEXTS = {
         "no_steam": "Nie znaleziono Locoland w Steamie. Zainstaluj grę przez Steam albo wskaż jej folder "
                     "(ten z plikiem Steam.exe).",
         "bad_steam": "W tym folderze nie ma Locoland ze Steama (brak Steam.exe):\n{path}",
+        "steam_from_record": "Folder Locoland wzięty z zapisu tej instalacji (Steam nie podaje żadnego): {path}",
+        "no_original": "Ta aktualizacja potrzebuje oryginalnego Locoland (ze Steama), a nie został znaleziony. Obecny OpenLocoland jest bez zmian i dalej działa: naciśnij Graj. Żeby zaktualizować, zainstaluj Locoland w Steamie albo wskaż wyżej jego folder, potem naciśnij Aktualizuj.",
         "inside_steam": "Folder instalacji nie może być folderem gry w Steamie ani leżeć w nim.",
         "modified_steam": "Steam.exe w tym folderze nie jest oryginalnym plikiem gry - został zmieniony lub podmieniony (np. przez poprawkę rozdzielczości):\n{path}\n\nPrzywróć oryginał w Steamie: prawy klik na Locoland > Właściwości > Zainstalowane pliki > Sprawdź spójność plików gry. Potem uruchom Setup jeszcze raz.",
         "modified_files": "Twoje pliki Locoland w Steamie różnią się od tych, które zna OpenLocoland, i nasze zmiany do nich nie pasują:\n{files}\n\n{path}\n\nPrzywróć je w Steamie: prawy klik na Locoland > Właściwości > Zainstalowane pliki > Sprawdź spójność plików gry. Potem uruchom Setup jeszcze raz. Albo zaznacz \"Pomiń weryfikację plików gry\": te pliki zostaną takie, jakie są, bez naszych zmian. OpenLocoland ma własną opcję klawiszy twórców: Kody, poniżej.",
@@ -560,7 +569,7 @@ TEXTS = {
                          "plikami języków w {captured}.\nProfile, postępy i ustawienia w rejestrze zostają "
                          "(używa ich też gra ze Steama).\n\nJeśli w folderze są Twoje własne rzeczy (mapy, "
                          "mody, tabele wyników), zapyta o nie następne okno.",
-        "uninstall_keep": "W tym folderze jest też {count} Twoich własnych plików: mapy z edytora i dodane, "
+        "uninstall_keep": "W tym folderze jest też {count} Twoich własnych plików: mapy z edytora i dodane (maps\\custom_maps), "
                           "mody, tabele wyników, zrzuty ekranu.\n\nZachować je?\n\nTak - zostaną "
                           "w\n{path}\n(późniejsza instalacja w tym miejscu znajdzie je z powrotem).\nNie - też "
                           "zostaną usunięte.",
@@ -619,6 +628,8 @@ TEXTS = {
         "no_steam": "O Locoland não foi encontrado no Steam. Instala-o através do Steam ou escolhe a sua "
                     "pasta (a que tem o Steam.exe).",
         "bad_steam": "Esta pasta não tem o Locoland do Steam (falta o Steam.exe):\n{path}",
+        "steam_from_record": "A pasta do Locoland vem do registo desta instalação (o Steam não indica nenhuma): {path}",
+        "no_original": "Esta atualização precisa do teu Locoland original (do Steam), e não foi encontrado. O teu OpenLocoland atual está inalterado e continua a funcionar: carrega em Jogar. Para atualizar, instala o Locoland no Steam ou escolhe a sua pasta acima e depois carrega em Atualizar.",
         "inside_steam": "A pasta de instalação não pode ser a pasta do jogo no Steam nem estar dentro dela.",
         "modified_steam": "O Steam.exe desta pasta não é o ficheiro original do jogo - foi alterado ou substituído (p. ex. por uma correção de resolução):\n{path}\n\nReponha o original no Steam: clique com o botão direito em Locoland > Propriedades > Ficheiros instalados > Verificar a integridade dos ficheiros do jogo. Depois execute o Setup outra vez.",
         "modified_files": "Os seus ficheiros do Locoland no Steam são diferentes dos que o OpenLocoland conhece, e as nossas alterações não encaixam neles:\n{files}\n\n{path}\n\nReponha-os no Steam: clique com o botão direito em Locoland > Propriedades > Ficheiros instalados > Verificar a integridade dos ficheiros do jogo. Depois execute o Setup outra vez. Ou marque \"Ignorar a verificação dos ficheiros do jogo\": estes ficheiros ficam como estão, sem as nossas alterações. O OpenLocoland tem uma opção própria para as teclas de programador: Batotas, abaixo.",
@@ -643,7 +654,7 @@ TEXTS = {
                          "as definições no registo ficam (o jogo do Steam também os usa).\n\nSe a pasta tiver "
                          "coisas suas (mapas, mods, pontuações), a pergunta seguinte trata delas.",
         "uninstall_keep": "Esta pasta tem também {count} ficheiros seus: mapas feitos no editor ou "
-                          "adicionados, mods, pontuações, capturas de ecrã.\n\nMantê-los?\n\nSim - ficam "
+                          "adicionados (maps\\custom_maps), mods, pontuações, capturas de ecrã.\n\nMantê-los?\n\nSim - ficam "
                           "em\n{path}\n(uma instalação posterior nesse local volta a encontrá-los).\nNão - são "
                           "apagados também.",
         "uninstalled": "O OpenLocoland foi removido de {path}",
@@ -701,6 +712,8 @@ TEXTS = {
         "no_steam": "Locoland не найдена в Steam. Установите её через Steam или выберите её папку "
                     "(ту, где лежит Steam.exe).",
         "bad_steam": "В этой папке нет Locoland из Steam (нет Steam.exe):\n{path}",
+        "steam_from_record": "Папка Locoland взята из записи этой установки (Steam не указывает папку): {path}",
+        "no_original": "Для этого обновления нужна оригинальная Locoland (из Steam), но она не найдена. Текущая OpenLocoland не изменена и запускается как прежде: нажмите «Играть». Чтобы обновить, установите Locoland в Steam или выберите выше её папку, затем нажмите «Обновить».",
         "inside_steam": "Папка установки не может быть папкой игры в Steam или находиться внутри неё.",
         "modified_steam": "Steam.exe в этой папке - не оригинальный файл игры: он изменён или заменён (например, исправлением разрешения):\n{path}\n\nВосстановите оригинал в Steam: правый щелчок по Locoland > Свойства > Установленные файлы > Проверить целостность файлов игры. Затем снова запустите Setup.",
         "modified_files": "Ваши файлы Locoland в Steam отличаются от известных OpenLocoland, и наши изменения к ним не подходят:\n{files}\n\n{path}\n\nВосстановите их в Steam: правый щелчок по Locoland > Свойства > Установленные файлы > Проверить целостность файлов игры. Затем снова запустите Setup. Или отметьте \"Пропустить проверку файлов игры\": эти файлы останутся как есть, без наших изменений. У OpenLocoland есть своя настройка для клавиш разработчиков: Читы, ниже.",
@@ -724,7 +737,7 @@ TEXTS = {
                          "языковыми файлами в {captured}.\nПрофили, прогресс и настройки в реестре останутся "
                          "(их использует и игра из Steam).\n\nЕсли в папке есть ваши собственные файлы (карты, "
                          "моды, таблицы рекордов), о них спросит следующее окно.",
-        "uninstall_keep": "В этой папке есть ещё {count} ваших файлов: карты из редактора и добавленные, моды, "
+        "uninstall_keep": "В этой папке есть ещё {count} ваших файлов: карты из редактора и добавленные (maps\\custom_maps), моды, "
                           "таблицы рекордов, снимки экрана.\n\nСохранить их?\n\nДа - они останутся "
                           "в\n{path}\n(следующая установка туда найдёт их снова).\nНет - они тоже будут "
                           "удалены.",
@@ -783,6 +796,8 @@ TEXTS = {
         "no_steam": "Locoland nebyl ve Steamu nalezen. Nainstaluj ho přes Steam nebo vyber jeho složku "
                     "(tu se Steam.exe).",
         "bad_steam": "V této složce není Locoland ze Steamu (chybí Steam.exe):\n{path}",
+        "steam_from_record": "Složka Locolandu je ze záznamu této instalace (Steam žádnou neuvádí): {path}",
+        "no_original": "Tato aktualizace potřebuje tvůj původní Locoland (ze Steamu) a ten nebyl nalezen. Současný OpenLocoland je beze změny a dál běží: stiskni Hrát. Pro aktualizaci nainstaluj Locoland ve Steamu nebo nahoře vyber jeho složku, pak stiskni Aktualizovat.",
         "inside_steam": "Instalační složka nesmí být složkou hry ve Steamu ani v ní ležet.",
         "modified_steam": "Steam.exe v této složce není původní soubor hry - byl změněn nebo nahrazen (např. opravou rozlišení):\n{path}\n\nObnovte originál ve Steamu: pravým tlačítkem na Locoland > Vlastnosti > Nainstalované soubory > Ověřit integritu herních souborů. Pak spusťte Setup znovu.",
         "modified_files": "Vaše soubory Locoland ve Steamu se liší od těch, které OpenLocoland zná, a naše změny do nich nepasují:\n{files}\n\n{path}\n\nObnovte je ve Steamu: pravým tlačítkem na Locoland > Vlastnosti > Nainstalované soubory > Ověřit integritu herních souborů. Pak spusťte Setup znovu. Nebo zaškrtněte \"Přeskočit kontrolu souborů hry\": tyto soubory zůstanou, jak jsou, bez našich změn. OpenLocoland má pro klávesy vývojářů vlastní volbu: Cheaty, níže.",
@@ -807,7 +822,7 @@ TEXTS = {
                          "(používá je i hra ze Steamu).\n\nPokud jsou ve složce vaše vlastní věci (mapy, mody, "
                          "tabulky výsledků), zeptá se na ně další okno.",
         "uninstall_keep": "V této složce je také {count} vašich vlastních souborů: mapy z editoru nebo "
-                          "přidané, mody, tabulky výsledků, snímky obrazovky.\n\nPonechat je?\n\nAno - "
+                          "přidané (maps\\custom_maps), mody, tabulky výsledků, snímky obrazovky.\n\nPonechat je?\n\nAno - "
                           "zůstanou ve složce\n{path}\n(pozdější instalace je tam zase najde).\nNe - smažou se "
                           "také.",
         "uninstalled": "OpenLocoland byl odebrán ze složky {path}",
@@ -1287,10 +1302,42 @@ def find_install():
 
 
 def read_manifest(target):
+    """The install's record as the game reads it too (read_record: a byte order mark, comments), or None."""
     try:
-        return json.load(open(os.path.join(target, MANIFEST), encoding="utf-8"))
+        return read_record(os.path.join(target, MANIFEST))[0]
     except (OSError, ValueError):
         return None
+
+
+def usable_steam(folder, skip_verify=False):
+    """`folder` is a copy of Locoland Setup can build from, by the checks an install makes before anything
+    else: the game's files there (is_game), its Steam.exe the original (build.steam_exe_original; any exe
+    with skip_verify) and its files ours fit (steam_files_check)."""
+    try:
+        return (is_game(folder) and build.steam_exe_original(folder, skip_verify=skip_verify)
+                and steam_files_check(folder, "en", skip_verify)[0] is None)
+    except Exception:
+        return False
+
+
+def steam_folder(given, target, find=None, usable=None):
+    """The copy of Locoland Setup builds from, and where it came from (changes.md 577): the one given (--steam,
+    the field), else the one Steam's registry leads to (find_game), else the one the install in `target` was
+    built from - its record's "steam": Steam's folder before Steam moved or its registry was lost, or a folder
+    the player chose by hand - when it still is a copy Setup can build from (usable_steam, with the record's
+    skip_verify). (folder, how), how "given", "steam" or "record"; (None, None) when there is none, and an
+    update then says so (no_original) instead of starting."""
+    if given:
+        return given, "given"
+    found = (find or find_game)()
+    if found:
+        return found, "steam"
+    manifest = read_manifest(target) if target else None
+    recorded = manifest.get("steam") if isinstance(manifest, dict) else None
+    if isinstance(recorded, str) and recorded and not inside(target, recorded) and not inside(recorded, target) and \
+            (usable or usable_steam)(recorded, bool(manifest.get("skip_verify"))):
+        return recorded, "record"
+    return None, None
 
 
 def kept_shortcuts(target):
@@ -1400,6 +1447,7 @@ WORK = ".openlocoland-setup"   # in the install folder: the files a run prepares
 JOURNAL = "commit.json"
 TEST_STOP = None   # --test-stop <point> (tests): ends the process hard there, as a kill would
 TEST_FREE_MB = None   # --test-free-mb <n> (tests): the free space the check sees instead of the disk's
+TEST_LAYOUT = None   # OPENLOCOLAND_TEST_LAYOUT=<file> (tests): the window's buttons on the screen, for real mouse clicks
 
 
 def test_stop(point):
@@ -1442,6 +1490,147 @@ def write_json_safely(path, data):
         f.flush()
         os.fsync(f.fileno())
     replace_file(temp, path)
+
+
+# The record OpenLocoland.json is Setup's and the player's: the game reads keys a player adds to it by hand
+# ("wormholeServers", docs/GUIDE.md), so an update writes Setup's keys anew and keeps every other key as it was, after
+# ours in the player's order (docs/dev/setup.md). Setup's keys: every key a version of Setup has written (v0.1 to
+# v0.2.15-beta.4 wrote no key this one does not).
+RECORD_KEYS = ("version", "steam", "skip_verify", "captured", "shortcuts", "files", "edition", "edition_code")
+
+
+def lenient_json(text):
+    """`text` with what LocoFix's reader (mod_json.h) allows and Python's json does not taken out: // and /* */
+    comments, and a comma before a } or ]. Strings stay as they are."""
+    out, i, n, string = [], 0, len(text), False
+    while i < n:
+        c = text[i]
+        if string:
+            out.append(c)
+            if c == "\\" and i + 1 < n:
+                out.append(text[i + 1])
+                i += 1
+            elif c == '"':
+                string = False
+        elif c == '"':
+            string = True
+            out.append(c)
+        elif text.startswith("//", i):
+            while i < n and text[i] not in "\r\n":
+                i += 1
+            continue
+        elif text.startswith("/*", i):
+            end = text.find("*/", i + 2)
+            i = n if end < 0 else end + 2
+            out.append(" ")
+            continue
+        elif c in "}]":
+            j = len(out) - 1
+            while j >= 0 and out[j] in " \t\r\n":
+                j -= 1
+            if j >= 0 and out[j] == ",":
+                out[j] = " "
+            out.append(c)
+        else:
+            out.append(c)
+        i += 1
+    return "".join(out)
+
+
+def read_record(path):
+    """The record at `path` read as the game's reader (mod_json.h) takes it: (the object, or None when there is no
+    object to keep; the lines for the log about it; why a copy of the file as it is should be kept, or None). UTF-8,
+    with or without a byte order mark; also UTF-16 and the system's ANSI code page, which Notepad may have saved; //
+    and /* */ comments and a comma before } or ]; a key written twice: the first, as the game takes it."""
+    import codecs
+    with open(path, "rb") as f:
+        data = f.read()
+    notes, aside = [], None
+    if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        text = data.decode("utf-16")
+        notes.append("OpenLocoland.json was saved as UTF-16: written back as UTF-8, which the game reads")
+        aside = "was saved as UTF-16"
+    else:
+        body = data[3:] if data.startswith(codecs.BOM_UTF8) else data
+        if body is not data:
+            notes.append("OpenLocoland.json began with a byte order mark: written back without one")
+        try:
+            text = body.decode("utf-8")
+        except UnicodeDecodeError:
+            ansi = "mbcs" if sys.platform == "win32" else "cp1252"
+            text = body.decode(ansi, errors="replace")
+            notes.append(f"OpenLocoland.json was not saved as UTF-8: read in the system's code page and written back as UTF-8")
+            aside = "was not saved as UTF-8"
+    if not text.strip():
+        notes.append("OpenLocoland.json was empty: written anew")
+        return None, notes, None
+    twice = []
+
+    def first(pairs):   # a key written twice: the first value, as LocoFix's reader takes it
+        obj = {}
+        for key, value in pairs:
+            if key in obj:
+                twice.append(key)
+            else:
+                obj[key] = value
+        return obj
+
+    try:
+        value = json.loads(text, object_pairs_hook=first)
+    except ValueError as e:
+        try:
+            value = json.loads(lenient_json(text), object_pairs_hook=first)
+        except ValueError:
+            return None, notes, f"is not valid JSON ({e})"
+        aside = aside or "had comments or a comma before } or ]"
+    if not isinstance(value, dict):
+        return None, notes, "is not a JSON object ({ ... })"
+    if twice:
+        notes.append(f"OpenLocoland.json had keys written twice ({', '.join(sorted(set(twice)))}): the first of each kept, as the game reads it")
+        aside = aside or "had keys written twice"
+    return value, notes, aside
+
+
+def set_aside(path):
+    """A copy of `path` beside it, as <name>.old (.old2, .old3 ... when there already is one); its name."""
+    name, n = path + ".old", 1
+    while os.path.lexists(name):
+        n += 1
+        name = f"{path}.old{n}"
+    shutil.copyfile(path, name)
+    return name
+
+
+def write_record(target, data):
+    """The install's record: `data` (Setup's keys, RECORD_KEYS) and, after them in their order, every other key the
+    record already there has - the player's, such as "wormholeServers" - with its value as it was. A record that cannot
+    be read is copied beside it (set_aside) and the log says so; then the record is written anew. Through
+    write_json_safely: the game at its next start reads the old file or the whole new one."""
+    path = os.path.join(target, MANIFEST)
+    record, old = dict(data), None
+    if os.path.isfile(path):
+        try:
+            old, notes, aside = read_record(path)
+        except Exception as e:   # a file that cannot be opened: never a failed update
+            old, notes, aside = None, [], f"could not be read ({type(e).__name__}: {e})"
+        for line in notes:
+            print(line)
+        if aside:
+            try:
+                print(f"OpenLocoland.json {aside}: kept as it was in {os.path.basename(set_aside(path))}"
+                      + ("" if isinstance(old, dict) else "; the record is written anew"))
+            except OSError as e:
+                print(f"OpenLocoland.json {aside}, and could not be copied aside ({e})"
+                      + ("" if isinstance(old, dict) else "; the record is written anew"))
+    kept = []
+    if isinstance(old, dict):
+        for key, value in old.items():
+            if key not in RECORD_KEYS and key not in record:
+                record[key] = value
+                kept.append(key)
+    if kept:
+        print(f"OpenLocoland.json: the player's keys kept: {', '.join(kept)}")
+    write_json_safely(path, record)
 
 
 def writable(path):
@@ -1489,6 +1678,16 @@ GENERATED_FILES = {os.path.normcase(MANIFEST), os.path.normcase("Locoland.cfg")}
 SCRATCH_MAP = re.compile(r"^_(new|run)\d*$", re.I)   # the editor's scratch folders under maps
 
 
+def shipped_list(path, key):
+    """A list of build.PLAYER_LISTS (`key` normcased) still byte for byte one of the versions we shipped - ours, not
+    the player's. One that cannot be read counts as ours."""
+    try:
+        with open(path, "rb") as f:
+            return hashlib.sha256(f.read()).hexdigest() in build.PLAYER_LISTS_NC[key]["shipped"]
+    except OSError:
+        return True
+
+
 def players_files(target, manifest):
     """The player's own files in an install folder, as paths relative to it: everything the install's record does
     not list - maps made in the editor or added, mods, high scores, screenshots - less what the game or an update
@@ -1507,6 +1706,9 @@ def players_files(target, manifest):
             rel = os.path.relpath(path, target)
             key = os.path.normcase(rel)
             parts = key.split(os.sep)
+            if key in build.PLAYER_LISTS_NC and not shipped_list(path, key):
+                own.append(rel)   # maps\pvp.lst with lines of theirs: the record lists it, an update merged it - theirs
+                continue
             if key in listed or key in GENERATED_FILES or any(key.startswith(x) for x in skip):
                 continue
             if len(parts) > 2 and parts[0] == "maps" and SCRATCH_MAP.match(parts[1]):
@@ -1596,6 +1798,7 @@ def finish_interrupted(target, status):
         moves = journal.get("moves", [])
         status["phase"] = "moving"
         moved = move_in(target, os.path.join(work, journal.get("staged", "new")), moves, journal.get("folders", []))
+        build.match_case(target)   # the maps' spelling, as commit does after the moves
         status["phase"] = "preparing"
         put = moves
         line = (f"An earlier run of Setup ({journal.get('version')}) stopped while putting its files in: "
@@ -1650,6 +1853,7 @@ def commit(target, staged, ver, status):
                                 "moves": moves, "folders": sorted(folders)})
     status["phase"] = "moving"
     move_in(target, staged, moves, sorted(folders))
+    build.match_case(target)   # PERMAFROST\ where an older install has permafrost\ (NTFS keeps the old case)
     os.remove(journal)
     status["phase"] = "moved"
     print(f"Put into {target}: {len(moves)} files new or changed, {same} left as they were (the same, or the player's)")
@@ -1773,9 +1977,12 @@ def install(steam, target, choices, ver, progress=None, skip_verify=False, statu
             os.remove(os.path.join(target, build.LOGS, edition_id.REPORT_FILE))
         except OSError:
             pass
-    write_json_safely(os.path.join(target, MANIFEST),
-                      {"version": ver, "steam": steam, "captured": CAPTURED, "shortcuts": shortcuts, "files": files,
-                       "edition": edition.get("line"), "edition_code": edition.get("code") or "unknown"})
+    write_record(target,   # the player's own keys in it stay (write_record)
+                 # steam: the copy built from, found or chosen by hand - an update finds it again there
+                 # (steam_folder); skip_verify: it was taken with the box ticked
+                 {"version": ver, "steam": os.path.abspath(steam), "skip_verify": bool(skip_verify),
+                  "captured": CAPTURED, "shortcuts": shortcuts, "files": files,
+                  "edition": edition.get("line"), "edition_code": edition.get("code") or "unknown"})
     status["phase"] = "done"
     if choices.get("remember"):
         try:
@@ -1931,11 +2138,16 @@ class Installer:
         self.banner_width = 0
         self.buildable, self.missing = [], []
         self.first_language = None   # the game language shown first: written only when changed
-        self.steam = tk.StringVar(value=steam or find_game() or "")
+        # the copy of Locoland: given, Steam's, else the one the install's record names (steam_folder)
+        folder, how = steam_folder(steam, target or DEFAULT_TARGET)
+        self.steam_record = folder if how == "record" else None   # the field shows the record's: a note says so
+        self.steam = tk.StringVar(value=folder or "")
         self.target = tk.StringVar(value=target or DEFAULT_TARGET)
         self.cheats = tk.BooleanVar(value=read_option("Cheats"))
         self.unlock = tk.BooleanVar(value=read_option("UnlockMissions"))
-        self.skip_verify = tk.BooleanVar(value=False)
+        record = read_manifest(target or DEFAULT_TARGET) if self.steam_record else None
+        # the record's copy was taken with "install as it is": so it is again
+        self.skip_verify = tk.BooleanVar(value=bool(isinstance(record, dict) and record.get("skip_verify")))
         self.shortcuts = shortcuts   # False: --no-shortcuts (both boxes unticked, whatever the install has)
         kept = kept_shortcuts(self.target.get().strip()) if shortcuts else None
         self.desktop = tk.BooleanVar(value=kept[0] if kept else shortcuts)
@@ -2073,7 +2285,7 @@ class Installer:
         for key in ["intro", "language", "steam", "target", "game_language", "options", "cheats", "unlock",
                     "skip_verify", "shortcuts", "desktop", "start_menu"]:
             w[key].configure(text=self.t(key))
-        w["more_languages"].configure(text=self.t("more_languages") if self.missing else "")
+        w["more_languages"].configure(text=self.t("more_languages") if self.missing and is_game(self.steam.get().strip()) else "")
         w["browse_steam"].configure(text=self.t("browse"))
         w["browse_target"].configure(text=self.t("browse"))
         for key in ["uninstall", "run", "close"]:
@@ -2146,6 +2358,14 @@ class Installer:
         """An install there or not: the game language shown first is the saved one or English."""
         target = self.target.get().strip()
         steam = self.steam.get().strip()
+        if not steam and target:   # no copy yet: the one this install was built from, when it still is one
+            folder, how = steam_folder(None, target)
+            if folder:
+                self.steam_record = folder
+                if (read_manifest(target) or {}).get("skip_verify") and not self.skip_verify.get():
+                    self.skip_verify.set(True)   # taken with "install as it is": so it is again
+                self.steam.set(folder)   # steam_changed comes back here with the field filled
+                return
         own = languages.steam_language(steam) if is_game(steam) else None
         self.first_language = first_game_language(self.buildable, bool(target) and read_manifest(target) is not None, own)
         self.game_language_code.set(self.first_language or "")
@@ -2187,10 +2407,18 @@ class Installer:
     def show_language_note(self):
         """The log starts with what the box "install as it is" gives up while it is ticked, then how to get
         the game's other languages from Steam."""
-        lines = [self.t("skip_verify_hint"), ""] if self.skip_verify.get() else []
-        if not self.buildable and is_game(self.steam.get().strip()):
+        steam, target = self.steam.get().strip(), self.target.get().strip()
+        if not is_game(steam) and target and read_manifest(target) is not None:
+            # an update with no copy of Locoland to build from (changes.md 577): said before anything is
+            # changed, and no list of Steam's language downloads - Steam is not there
+            lines = [self.t("no_original")]
+        else:
+            lines = [self.t("skip_verify_hint"), ""] if self.skip_verify.get() else []
+            if self.steam_record and os.path.normcase(steam) == os.path.normcase(self.steam_record):
+                lines += [self.t("steam_from_record", path=steam), ""]
+        if not self.buildable and is_game(steam):
             lines.append(self.t("no_language"))
-        if self.missing:
+        if self.missing and is_game(steam):
             if self.skip_verify.get():
                 lines += [self.t("depots_local"), ""] + [f"  {self.language_label(c)}" for c in self.missing]
             else:
@@ -2265,7 +2493,8 @@ class Installer:
     def install(self):
         steam, target = self.steam.get().strip(), self.target.get().strip()
         if not is_game(steam):
-            self.error(self.t("bad_steam", path=steam) if steam else self.t("no_steam"))
+            update = bool(target) and read_manifest(os.path.abspath(target)) is not None
+            self.error(self.t("bad_steam", path=steam) if steam else self.t("no_original") if update else self.t("no_steam"))
             return
         if not target or inside(target, steam):
             self.error(self.t("inside_steam"))
@@ -2346,9 +2575,34 @@ class Installer:
         self.refresh()
 
     def run_game(self):
-        start_game(self.target.get().strip())
+        """Play: the game starts (its launcher comes up) and Setup closes at once - the window and the process,
+        so nothing of Setup stays open or running beside the game (changes.md 566)."""
+        if self.busy:
+            return
+        try:
+            start_game(self.target.get().strip())
+        except OSError as e:   # not started: Setup stays, and says why
+            messagebox.showerror(APP, str(e))
+            return
+        self.root.destroy()
+
+    def write_layout(self):
+        """OPENLOCOLAND_TEST_LAYOUT: each button's place on the screen in pixels, its label and whether it can be clicked,
+        as `key x y width height state label` lines - a test moves the real mouse there and clicks."""
+        lines = []
+        for key in ["install", "uninstall", "run", "close"]:
+            b = self.widgets["button_" + key]
+            state = "disabled" if b.instate(["disabled"]) else "normal"
+            lines.append(f"{key} {b.winfo_rootx()} {b.winfo_rooty()} {b.winfo_width()} {b.winfo_height()} {state} {b.cget('text')}")
+        try:
+            with open(TEST_LAYOUT, "w", encoding="utf-8") as f:
+                f.write("\n".join(lines) + "\n")
+        except OSError:
+            pass
 
     def poll(self):
+        if TEST_LAYOUT:
+            self.write_layout()
         try:
             while True:
                 kind, value = self.events.get_nowait()
@@ -2383,9 +2637,12 @@ def silent(a):
     """--silent: the install without the window, its log in <target>\\logs\\install.log."""
     target = os.path.abspath(a.target or DEFAULT_TARGET)
     os.makedirs(os.path.join(target, build.LOGS), exist_ok=True)
-    steam = a.steam or find_game() or ""
+    steam, how = steam_folder(a.steam, target)
+    steam = steam or ""
     update = read_manifest(target) is not None
-    skip_verify = getattr(a, "skip_verify", False)
+    record = read_manifest(target)
+    # the record's copy was taken with --skip-verify: so it is again
+    skip_verify = getattr(a, "skip_verify", False) or (how == "record" and bool(record.get("skip_verify")))
     buildable, missing, _ = game_languages(steam, skip_verify=skip_verify)
     own = languages.steam_language(steam) if is_game(steam) else None
     language = a.game_lang or (None if update else first_game_language(buildable, False, own))
@@ -2397,15 +2654,19 @@ def silent(a):
     with open(os.path.join(target, LOG), "w", encoding="utf-8", buffering=1) as log:
         sys.stdout = sys.stderr = MaskedLog(log)
         try:
+            if how == "record":
+                print(TEXTS[choices["lang"]]["steam_from_record"].format(path=steam))
+            if not is_game(steam) and update:   # no copy to build from: said, nothing changed (changes.md 577)
+                sys.exit(TEXTS[choices["lang"]]["no_original"])
             if a.game_lang and a.game_lang not in buildable:
                 sys.exit(f"Game language {a.game_lang} cannot be built (it can: {', '.join(buildable) or 'none'})")
-            if missing:
+            if missing and is_game(steam):
                 if skip_verify:
                     print("Not available yet (no Steam depots in skip-verify mode; ensure language files are in the game folder):")
                 else:
                     print("Not available yet (download_depot in the Steam console, then run Setup again):")
                     print("\n".join(depot_lines(missing)))
-            install(steam, target, choices, version(), skip_verify=getattr(a, "skip_verify", False), status=status)
+            install(steam, target, choices, version(), skip_verify=skip_verify, status=status)
         except (SystemExit, Exception) as e:   # the log is all a silent install has
             print("FAILED: " + failure_text(choices["lang"], e, target, status, steam))
             return 1
@@ -2530,6 +2791,12 @@ def main():
     if a.test_free_mb is not None:
         global TEST_FREE_MB
         TEST_FREE_MB = a.test_free_mb
+    # tests: the window's buttons on the screen written into this file (Installer.write_layout), so a test in the rig
+    # clicks Install, Play... with the real mouse (the buttons are Tk's, not windows of their own); from the
+    # environment, so a Setup the launcher starts (with --target alone) has it too
+    if os.environ.get("OPENLOCOLAND_TEST_LAYOUT"):
+        global TEST_LAYOUT
+        TEST_LAYOUT = os.path.abspath(os.environ["OPENLOCOLAND_TEST_LAYOUT"])
     if a.test_system_language:
         global TEST_SYSTEM_LANGUAGE
         TEST_SYSTEM_LANGUAGE = a.test_system_language

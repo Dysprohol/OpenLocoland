@@ -35,6 +35,7 @@
 // (Enter and Esc say no). Yes opens it in the default browser. An address the player turned down is not asked for
 // again while the game runs, and while a question is open no other is shown, so a map cannot pile them up.
 #include "patch.h"
+#include "reg_number.h"
 
 #include <windows.h>
 #include <shellapi.h>
@@ -49,11 +50,13 @@
 #include <string>
 #include <vector>
 
+#include "custom_maps.h"
 #include "editor_text.h"
 #include "guard_time.h"
 #include "script_disk.h"
 
 std::string editor_run_source();   // editor.cpp: the map the quick test's copy stands for, "" none
+int editor_test_level();           // editor.cpp: TEST AT's level while the level runs inside the editor, 0 none
 void mp_enable_dep();              // mp.cpp: DEP for this process, once
 #include "script_paths.h"
 #include "script_externs_table.h"
@@ -126,6 +129,18 @@ long long arg_int(uint8_t* world, int back) {
 void drop(uint8_t* world, int n) {
     int& count = count_of(world);
     count = count > n ? count - n : 0;
+}
+
+// PlayMusicFile's and PlayMovie's file end in DirectShow, which opens it itself (not through the exe's CreateFileA):
+// a player's map's music or movie named by its name's path (maps\<name>\...) is handed to the engine as the path of
+// the folder where the map lies (maps_place, docs/dev/maps-folders.md) - the engine keeps it for the music's replays.
+void place_arg(uint8_t* world, int back) {
+    constexpr uintptr_t STRING_ASSIGN_CSTR = 0x426540;   // char** __thiscall String_AssignCStr(char** this, char* source)
+    using AssignCStr_t = char**(__fastcall*)(char** string, void* edx, const char* text);
+    auto* v = const_cast<sv::Value*>(value_at(world, back));
+    if (!v || !(v->flags & 1) || !v->text) return;
+    const std::string from = v->text, to = maps_place_path(from);
+    if (to != from) reinterpret_cast<AssignCStr_t>(STRING_ASSIGN_CSTR)(&v->text, nullptr, to.c_str());
 }
 
 void push_int(uint8_t* world, int value) { reinterpret_cast<PushInt_t>(SCRIPT_PUSH_INT)(world + WORLD_SCRIPT, nullptr, value); }
@@ -225,6 +240,15 @@ void push_string(uint8_t* world, const std::string& text) {
     char* s = copy.empty() ? const_cast<char*>("") : &copy[0];
     reinterpret_cast<PushString_t>(SCRIPT_PUSH_STRING)(world + WORLD_SCRIPT, nullptr, &s);
 }
+
+// TEST AT (568): the scripts' Players key (menu.lgc, basefunctions.lgc: "SOFTWARE\Gromada\steam\Players", any case) and a
+// player's level in it, d0 ... d99 (GetDifficulty: d + the current player's number)
+bool players_key(const std::string& key) { return _stricmp(key.c_str(), "SOFTWARE\\Gromada\\steam\\Players") == 0; }
+bool player_level_value(const std::string& name) {
+    return name.size() >= 2 && name.size() <= 3 && name[0] == 'd' &&
+           std::all_of(name.begin() + 1, name.end(), [](char c) { return c >= '0' && c <= '9'; });
+}
+bool g_test_level_said = false;
 
 // The files FOpen and FCreate gave the scripts (the engine's FILE*, a number to a script): FWrite, FRead, FClose and
 // FEof take only one of them, so a number a script makes up never reaches the C runtime as a FILE* (fputs, fclose of
@@ -609,7 +633,34 @@ bool script_safety_extern(uint8_t* world, int function) {
     }
     case EXTERN_GETREG: {   // (path, name, default): reading, only the game's keys
         const std::string key = arg(world, 2);
-        if (script_paths::reg_read_key(key)) return false;
+        // TEST AT (568): while the level runs inside the editor at a level of its own, a player's level - the value d<n> of
+        // the Players key, which GetDifficulty() (basefunctions.lgc) reads - is that level; nothing is read or written
+        const int level = editor_test_level();
+        if (!level) g_test_level_said = false;   // said again in the next run
+        if (level && players_key(key) && player_level_value(arg(world, 1))) {
+            const std::string name = arg(world, 1);
+            drop(world, 3);
+            push_string(world, std::to_string(level));
+            if (!g_test_level_said)
+                patch::log("editor: TEST AT - the player's level (GetReg \"%s\") answered %d for this run", name.c_str(), level);
+            g_test_level_said = true;
+            return true;
+        }
+        if (script_paths::reg_read_key(key)) {
+            // the settings page's own values, read as the game reads them (reg_number.h): their number as a text, or
+            // the script's default when there is none or the value is no number
+            const std::string name = arg(world, 1);
+            const std::string l = script_paths::lower(key);
+            if ((l == "software\\gromada\\steam\\players" || l == "software\\gromada\\locoland\\players") &&
+                reg_number_page_value(name.c_str())) {
+                const RegNumber n = reg_number(HKEY_CURRENT_USER, "SOFTWARE\\Gromada\\Locoland\\Players", name.c_str());
+                const std::string fallback = arg(world, 0);
+                drop(world, 3);
+                push_string(world, n.is_number() ? std::to_string(n.value) : fallback);
+                return true;
+            }
+            return false;
+        }
         const std::string fallback = arg(world, 0);
         drop(world, 3);
         push_string(world, fallback);
@@ -697,6 +748,7 @@ bool script_safety_extern(uint8_t* world, int function) {
         const std::string path = arg(world, 1);
         if (script_paths::inside(path) && !script_paths::network(path)) {
             if (g_media_said.insert(script_paths::lower(path)).second) patch::log("script safety: PlayMusicFile(\"%s\") let through", path.c_str());
+            place_arg(world, 1);
             return false;
         }
         drop(world, 2);
@@ -707,6 +759,7 @@ bool script_safety_extern(uint8_t* world, int function) {
         const std::string path = arg(world, 0);
         if (script_paths::movie_file(path)) {
             if (g_media_said.insert(script_paths::lower(path)).second) patch::log("script safety: PlayMovie(\"%s\") let through", path.c_str());
+            place_arg(world, 0);
             return false;
         }
         drop(world, 1);

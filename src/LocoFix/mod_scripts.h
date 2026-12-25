@@ -519,6 +519,7 @@ struct ModIn {
     std::vector<std::string> types;       // its own object types' names
     std::vector<std::string> scripts;     // mod.json's "scripts", when has_list
     bool has_list = false;
+    bool every_map = false;               // mod.json's "everyMap": its script joins every level, not only maps using it
 };
 
 // A mod applied, its manifest read: depends, optional, the scripts list.
@@ -535,6 +536,8 @@ inline ModIn mod_in(const std::string& id, const std::string& folder, const std:
     if (optional != manifest.keys.end()) m.optional = mods_merge::split_list(optional->second);
     m.scripts = manifest.scripts;
     m.has_list = manifest.has_scripts;
+    const auto every = manifest.keys.find("everymap");
+    m.every_map = every != manifest.keys.end() && every->second == "1";
     return m;
 }
 
@@ -569,9 +572,10 @@ inline std::vector<Prepared> prepare_all(const std::vector<ModIn>& mods) {
 // The mods a level joins, for a map that uses the mods `used` (map_mods' ids, any case): those of them in use, and the
 // mods those depend on, may work with (optional) or build on, closed over - a library with scripts and no objects comes
 // with the mod that needs it. `in` and `prepared` in the mods' order; `in_use` gets the ids of the level's mods in use
-// (MOD_<id>), and the result is the indices of those whose script is ready, in the same order.
+// (MOD_<id>), and the result is the indices of those whose script is ready, in the same order. `play`: a level of play
+// (not the intro or the main menu) - the mods with "everyMap" join it as if the map used them.
 inline std::vector<int> level_mods(const std::vector<ModIn>& in, const std::vector<Prepared>& prepared,
-                                   const std::vector<std::string>& used, std::vector<std::string>& in_use) {
+                                   const std::vector<std::string>& used, std::vector<std::string>& in_use, bool play = false) {
     const auto index = [&](const std::string& id) {
         for (size_t i = 0; i < prepared.size(); ++i)
             if (lower(prepared[i].id) == lower(id)) return static_cast<int>(i);
@@ -580,6 +584,9 @@ inline std::vector<int> level_mods(const std::vector<ModIn>& in, const std::vect
     std::vector<bool> take(prepared.size(), false);
     for (const std::string& u : used)
         if (index(u) >= 0) take[index(u)] = true;
+    if (play)
+        for (size_t k = 0; k < prepared.size() && k < in.size(); ++k)
+            if (in[k].every_map) take[k] = true;
     for (bool more = true; more;) {
         more = false;
         for (size_t k = 0; k < prepared.size(); ++k) {

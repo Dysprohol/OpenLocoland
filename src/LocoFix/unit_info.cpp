@@ -13,29 +13,25 @@
 //   the bars for the units of every army - the test at 0x44c25d is the one of unit_info_drawn, which leaves out only
 //   a hidden object of an army that is neither the viewing player's nor its ally (army_sees_hidden, army_roles.cpp): in
 //   the single game army 1's as before, and the neutrals' and the pirates' as well (they had no bar at all); and
-//   the money crate and the creatures (NO_BAR below): no bar - the crates showed health bars (a player's picture,
-//   2026-12-19), and the flies, birds and bears are no one's units to watch;
+//   the money crate and the creatures (NO_BAR, unit_bars.h): no bar - the crates showed health bars (a player's picture,
+//   2026-12-19), and the flies, birds and bears are no one's units to watch; a mod's type with the field `bars` as
+//   that says (always, cursor, never - 676), the hidden rule above it;
 //   the number and the activity point for the viewing player's own army (local_army(), local_army.h: 0 in the single
 //   game, the local army in a network match) - they are that player's orders. Until 2026-12-18 the match's own
 //   patches (mp.cpp) gave the local army those two and hid the other's mines; they are these, in every game.
 // Who is looking is asked of local_army() alone (view only), whose objects it is shown of the roles' table.
 #include "army_roles.h"
 #include "local_army.h"
+#include "mod_looks.h"
 #include "patch.h"
+#include "unit_bars.h"
 
 namespace {
 
 constexpr size_t O_VID = 0x1c, O_FLAGS = 0x28, V_NVID = 4, V_FLAGS = 0x14;
-// No bar, whatever the army: the money crate (169, army 3 in the campaign, a thing to pick up) and the creatures - the
-// dragon-fly 268, the bird 416, the winter hornet 422, the fish shoal 418, the tornado 421, the pumpkin
-// 545, the polar bears 511-514 (the maintainer: "the mobs' bars out, all of them", 2026-12-19)
-constexpr int NO_BAR[] = {169, 268, 416, 418, 421, 422, 511, 512, 513, 514, 545};
-// The golem (409, a creature that fights) keeps its bars like a unit (the maintainer: "the golem may have it, it will be seen")
-constexpr int VID_GOLEM = 409;
-// and by class, whatever the VID (a mod's too): the civil robots (20 - miners, engineers, the ones on parade: they do not
-// fight; the maintainer: "the robots that do not attack have bars, though they do not matter", 2026-12-19) and the
-// creatures (25)
-constexpr int V_CLASS = 0x10, B_CIV_ROBOT = 20, B_CREATURE = 25;
+// The money crate, the creatures and the civil robots: unit_bars.h (NO_BAR, VID_GOLEM, the classes); a mod's type can say
+// otherwise (its field `bars`, mod_looks.h).
+constexpr size_t V_CLASS = 0x10;
 // The local player's object under the cursor (Player +0x24, World_ShowsUnitInfo's): such a minor thing shows its bar there
 // alone (the maintainer: "unless the cursor is on it a moment, but surely not with I").
 constexpr size_t P_UNDER_CURSOR = 0x24;
@@ -54,7 +50,8 @@ bool g_logged = false;
 extern "C" uintptr_t g_unit_info_take = 0x44c28e, g_unit_info_skip = 0x44c625;
 
 // 1: the unit's bars are drawn (its army any), 0: not - a money crate or a creature, or a hidden object of an army not on the
-// viewing player's side.
+// viewing player's side; a mod's type as its field `bars` says (unit_bars.h). The view alone: nothing of the simulation
+// asks it.
 extern "C" int __cdecl unit_info_drawn(const uint8_t* unit) {
     const int army = static_cast<int>(at<uint32_t>(unit, O_FLAGS) >> 10 & 3);
     const int viewer = local_army();
@@ -63,16 +60,14 @@ extern "C" int __cdecl unit_info_drawn(const uint8_t* unit) {
         patch::log("unit info: the bars for every army, the numbers and activity points for the viewing army %d", viewer);
     }
     const uint8_t* vid = at<const uint8_t*>(unit, O_VID);
-    for (int n : NO_BAR)   // the money crate and the creatures: never a bar, not even under the cursor
-        if (at<int>(vid, V_NVID) == n) return 0;
-    const int c = at<int>(vid, V_CLASS);
-    if (c == B_CREATURE && at<int>(vid, V_NVID) != VID_GOLEM) return 0;
-    if (c == B_CIV_ROBOT) {   // a robot that does not fight: its bar under the cursor only, never by the key I
-        const uint8_t* player = local_player();
-        return player && at<const uint8_t*>(player, P_UNDER_CURSOR) == unit ? 1 : 0;
-    }
-    if (!(at<uint32_t>(vid, V_FLAGS) & VID_HIDDEN)) return 1;
-    return army_sees_hidden(viewer, army) ? 1 : 0;
+    const int nvid = at<int>(vid, V_NVID);
+    return unit_bars_drawn(
+        nvid, at<int>(vid, V_CLASS), (at<uint32_t>(vid, V_FLAGS) & VID_HIDDEN) != 0, mod_look_bars(nvid),
+        [unit] {
+            const uint8_t* player = local_player();
+            return player && at<const uint8_t*>(player, P_UNDER_CURSOR) == unit;
+        },
+        [viewer, army] { return army_sees_hidden(viewer, army); });
 }
 
 // 1: the unit is of the viewing player's own army (its number and its activity point are drawn).

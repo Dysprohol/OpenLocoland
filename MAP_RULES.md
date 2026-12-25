@@ -4,7 +4,7 @@ The rules a map of Locoland has to follow so that the game builds its track, run
 and plays its mission the way the campaign does - the specification for a map editor. Each
 rule says where it comes from: the code of the engine (`re/symbols.csv`, `re/c`), the 20
 missions of the game (measured on their `.map` and `.lgc` files) or a test in the game.
-`game/maps.new/sandbox` follows all of them and is the reference map; its script has
+`tools/test_maps/rigtest` (POLIGON's map, the tests' map since changes.md 666) follows all of them and is the reference map; its script has
 `SANDBOX_DRIVE_TEST`, `SANDBOX_WIN_TEST` and `SANDBOX_LOSE_TEST` to check them (see 10).
 
 `map_tool.py` (DEVELOPERS.md "Editing maps and images") already enforces the rules marked **[tool]**;
@@ -195,6 +195,13 @@ the editor of the game (DEVELOPERS.md "Editor mode", `editor_edit.cpp`) applies 
 - **Bridges over water** (l09: 29 pieces of 776 over light water at 40, l15: 12 over light water at 21): their
   decks stand 30 (l09) and 38 (l15) over the water's level, the pieces at z -15 and -26 with their pillars down
   in the bed; over lava higher (l12 56, l13 65). **[editor]** Bridges over water get their deck 34 over it.
+- **A bridge is a chain** of pieces of one VID, one look and one height, each the look's own step after the one before
+  along the rails' line. The 153 pieces of 776 in l05, l09, l12, l13, l15 and Cliffwood are 62-64 px apart across and
+  46-48 x 33-34 diagonally (the tool's 63.75 and 47.33 x 33.33), never further: there is no gap between neighbours
+  anywhere. Their middles are 0-3.5 px off the rail, and the rails 81 above them. A double track has a chain under each
+  of its tracks (l05). **[editor]** The Bridges tool lays such a chain: AT THE TRACK, a press on a rail and a drag along
+  it lays a piece at the press's point on the rail and one more every step, at the rails' level (editor-objects.md
+  "Laying bridges").
 
 ## 4. Main line and its ends
 
@@ -263,7 +270,7 @@ not forced to 0.
 | 102 factory | At the dead end of a straight spur (6+ rails in the missions) that meets the line through a Y - a curve pair each way - standing on the track; direction = the way out (0 north, 64 east, 128 south, 192 west); a factory push line (5). The player's factory needs a build list (`items`): the game's 14 factory units, in the order of their hotkeys, are `5 10 20 25 80 85 45 30 35 82 97 90 75 62` (F1-F12, `[`, `]`); the panel shows ten in a row, LocoFix adds a second row for the 11th-20th. **[tool]** rail point within 100 px, build list. **[editor]** a new factory takes the build list of one of the same army on the map (an empty one stays empty), or, when none of its army is there, these 14 if it is the player's or a neutral one (every mission's neutral factory has a list, so that it builds once captured); changing a factory's army later leaves its list as it is; a warning without track within 100 px; its panel ticks the list (the game's order), the units it gets later and the player's limits (8). The enemy's AI (army 1 only) ignores the list and builds `level_queue_*` (the editor's plan, 8); a neutral or pirate factory builds nothing by itself (a map's plan orders it, 8), and only a neutral one is captured, by the player's train at the outer end of its exit line (below, "Capturing a neutral factory or repair point") | l02, l05 (spur, Y, 128/0); sandbox test: a built train leaves through the Y |
 | 104 repair point | On a track trains drive through (a loop leg), the gate over the rails, turned along the track (0/128 on vertical track); every end of the loop meets the line through a Y each way; the leg is one way (5). It repairs only the car nearest to it (50 px), so the one-way push line through it matters: the train is pushed through and every car is repaired fully as it passes; a train standing in a repair point without one gets only its nearest car repaired. **[tool]** within 20 px of track | l05; sandbox tests: without a push line the loco 45 -> 150 hp, the wagon behind stayed at 22; with it the loco 45 -> 150 and the wagon 22 -> 75 (full: the player's army has 1.5x hp) |
 | 162 fort | A gate standing on the track (0-6 px in all 20 forts), turned along it (0/128 vertical, 64/192 horizontal, 32/96/160/224 diagonal). Guns (VID 115) on its wall: x +-47, z +92/+93 for 0/128; (-32, -24) and (+33, +23), z +93 for 32/160. It cannot be destroyed (U_OBJECT, maxHp 0); its guns can. **[tool]** within 8 px of track. **[editor]** a new fort comes with its guns at these places (64/192: (0, -33) and (0, +34); 96/224: (-33, +23) and (+33, -24), measured in l16 and l20), they move, turn and go with it; it snaps onto the line of the nearest straight track within 60 px, turned along it (R / E turn it round there), and is refused elsewhere. Its sockets: below | l10-l20; sandbox test: trains drive through it |
-| 165 mining plant | Not on the track. One gun on its wall, on the side its direction picks (sockets below) | l09, l11, l14, l15, l18 (30) |
+| 165 mining plant | A gate standing on the track as the fort: in all 30 the rail runs 0-12 px from its middle (median 3), the plant turned along it, so trains drive through it. One gun on its wall, on the side its direction picks (sockets below) | l09, l11, l14, l15, l18 (30) |
 | 149 citadel | The pirates' keep (nDir 1, army 0 in the missions), a gate over the crossing of two diagonal tracks (they cross 8 px north of its middle). One gun on its top: the pirates' missile tower (VID 117) at (0, 0), z +112, of army 1. **[editor]** it snaps over the nearest diagonal track within 80 px, the track 8 px north of its middle; refused elsewhere | l04, l18 (3) |
 
 **Guns and their sockets.** Every one of the 73 guns of the missions stands in a socket of a fort
@@ -331,6 +338,14 @@ piece, turned along it, and gets its line (120 px each side, flag 1, one way the
 posts - R / E turn it round on its leg, its line and posts with it; a crate snaps onto a rail point, 5 px above it;
 elsewhere they are refused. A blocker is placed and turned freely (it snapped to a dead end until
 v0.2.2, issue #3).
+Where the missions' factories and repair points stand against their rail points (measured for the sandbox map,
+changes.md 664): a factory stands -47 to 85 px from its dead end's point along the way out (median 22, the editor's
+place), 18-21 px below the point. A repair point stands 0-21 px from a straight point of its leg, 15-19 below, the leg
+straight mostly 75 px and more each way (the shortest 37 and 44, l11). The editor puts both 18 below the point. The
+authors flatten nothing under them (the ground varies under their footprints). Another track than the building's own is
+kept off. From a factory's middle the nearest other rail is 28 px at the 10th percentile (median 66), from a repair
+point's 53 (median 80, the least 22), from an MG turret's (148) 36 at the least, from a station's 32. No building's
+picture lies over another track's rails.
 Moving or deleting the building
 moves or deletes its line and posts. Its line is only the editor line equal to the one the editor's rule
 makes for it where it stands (one building's at most); any other line - drawn by hand, a post's own, a
@@ -419,6 +434,11 @@ is saved again (editor-mission.md "Capturing").
   area's centre is attacked, and the train drives back to its own place once the target is gone or -
   RETURNS - 240 px past the area's edge (CHASES: only once it is gone). The train may stand in its
   area or far from it.
+- **Where the trains wait at the start** (the 87 trains standing on the 20 missions, Cliffwood, Permafrost and
+  Shen-Ka-Doo; 60 not the player's): 49 of the 60 have every car on straight rail. 48 stand on a siding (a dead end one
+  way), the rest between two switches. The car nearest to a switch is 117-139 px from it (the medians of the groups; 43
+  at the 10th percentile). None stands on or near a bridge (243 px and more from a bridge piece, the median 660-760).
+  None stands on a through line next to a switch or a bridge's end.
 
 ## 6b. Creatures and mines
 
@@ -435,7 +455,10 @@ until a gun or the eye is down to 80 % or a gun is lost; the eye's death (`F256_
 all its pieces as one object, the line of the nearest straight track within 100 px through its
 middle as in l06, in its faction's army - the enemy's from the palette, its ARMY row the faction; the
 runner's `CharybdisTact` (8) does what l06 does for every Charybdis: it pulls in every other army's
-units and eats the player's (a Charybdis of the player's eats the enemy's).
+units and eats the player's (a Charybdis of the player's eats the enemy's). Her body stands in the swamp, under l06's
+water (15 under 17). Her parts with hit points (the eye, the mortars and the cannons) are in `WATER_Z_ARRAY` (changes.md
+488), so on a map with `WATER_Z` (an editor map's water, the rising water) none of them drowns, however deep she is
+placed. l06 itself has no `WATER_Z`.
 
 **Crushers** (l04 2, l18 8; not in the maps). `pirates.lgc` `Pirate_Crasher` makes each one on a
 point of a straight track: two stands (144, turned 64 * its form) and two drums (143) on both sides of
@@ -475,7 +498,23 @@ the western one grey flies (262) on guard - 1 or 2, 3 s after a unit of the play
 or repair point) came within 400 px while none of them was left, and 6-9 when it is destroyed. The
 flies (AVIA, weapon 28: 2000 px) find their targets themselves. **[editor]** a nest's panel sets
 which of the two it is - kept as its direction (a nest has one, nDir 1, so it does not show): 0
-waves, 64 on guard - and the runner's `NestTact` (8) spawns its flies in the nest's army.
+waves, 64 on guard - and the runner's `NestTact` (8) spawns its flies in the nest's army. A nest belongs to the swamp
+(l06's two stand by its swamp water, at 24 over the water's 17). Placed in an editor map's water, it lost hit points to
+the drowning of `gametact.lgc` (a player's report, 2026-12-20), so it is in `WATER_Z_ARRAY` (constants.lgc, the game's
+and the en / pl packs' copies) beside the underwater dragon 250 and the fish 418 (changes.md 452).
+
+**What does not drown.** `gametact.lgc`'s drowning (maps that define `WATER_Z`: l11, l16, l17, an editor map's water and
+its rising water) passes over the VIDs of `WATER_Z_ARRAY`. That is everything with hit points the originals place in
+water or the swamp by design: the underwater dragon 250 and the fish 418 (l09, l11, l15, l17, below the water), the fly
+nest 265 and the detonator 87 (l06's swamp, a few levels over its water), Charybdis's eye 256, mortars 258 and cannons
+260 (l06), and the mine 86 (laid on any track; l15's own flood spares it). Every other mine (a mod's type that takes
+86's script events too) is spared by `IsMine(unit)` (extern 67): a mine is buried, under the ground and not under the
+water (the maintainer, 2026-12-22). Trains, robots, buildings, depots and repair points drown as before (l17's depots
+and repair points stand under its water's tiles at 55-58, and its `WATER_Z` 55 keeps them dry). The editor's preview of
+the rising water reads the same list (`water_spared.h`).
+**[editor]** Water is water: on an editor map a unit drowns below a 750 region's light water (its rectangle, its level)
+as below tiles (changes.md 510). l01's and l05's 750s are untouched, as those missions define no `WATER_Z`. F on a map
+with still water marks every unit the water will drown before the map is saved.
 
 **[editor] The wholes on any map.** The runner's `CitadelTact`, `CharybdisTact`, `NestTact`, `CrusherTact` and
 `ScyllaTact` are in the scripts the editor writes. On a map whose script is not the editor's - a campaign mission
@@ -499,15 +538,16 @@ and two Scyllas, so nothing is switched on.
 (`mineLayTime`) the engine makes the mine with the car as its parent - the car's army - and the lay
 effect 595. Its VID flag 0x20000 hides a mine of another army than the player's (`Object_Construct`,
 `Object_SetArmy`): **the engine shows a mine to its own army only**. `ai_default_event.lgc` runs it:
-`F086_14` makes it unarmed, `F086_0` arms it once its car has gone and closes its rail point to its
-own army (`SetSemaphore(x, y - z, 4 + army)`, 7), any other train within 30 px sets it off (VID flag
-0x4000000: 1000 damage in 100 px), a repair car of another army takes it (`F086_DESTROY` opens the
+`F086_14` makes it unarmed, `F086_0` arms it once its car has gone, and a train of another army within 30 px sets it off
+(VID flag 0x4000000: 1000 damage in 100 px). Its own army's trains drive over it (the original also set it off under
+them and closed its rail point to them, `SetSemaphore(x, y - z, 4 + army)`; changes.md 463). A repair car of another
+army takes it (`F086_DESTROY` opens the
 point again). The mine marker (89, 23 on five maps) is the authors' placeholder: `TrainsTact` makes the
 first five of a map an enemy mine one time in three and deletes them all. One mine stands on a map
 (l12, army 1). **[editor]** the mine is placed itself, in the army chosen (the palette's army row),
 on the rail point nearest within 40 px - nowhere else, as `F086_0` closes the rail point nearest to it
 however far -, unarmed (behave 0, as `F086_14` makes one; the map's mines too when the level is held),
-so that `F086_0` arms it and closes its point when the level runs; every mine and marker is marked on the map with its army
+so that `F086_0` arms it when the level runs; every mine and marker is marked on the map with its army
 (MINE: ENEMY, MINE 1 IN 3: ENEMY), the editor's drawing only - in play the engine hides it from the
 other armies; a marker's panel makes it a mine. The palette has the mine, not the marker.
 **[editor]** **A mine's chance** (editor-ground.md "A mine's chance"): each mine's panel has CHANCE: ALWAYS (the
@@ -518,9 +558,8 @@ mine's direction, which a mine does not show (nDir 1: the frame `((direction + d
 such a mine, the block the editor writes into `main()`'s `iff(1)` ("// <editor main>") rolls each one as the
 level starts - on the script's first frame, before the briefing closes and before `TrainsTact()` - and
 `Destroy`s those that lose: the repair car's way of taking a mine (`F086_0`), no explosion, only `F086_DESTROY`
-(`SetSemaphore(x, y - z, 0, 0)`, the point opened - the rail network's semaphore is the mines' alone, 7), after
-which the points of the mines that stay and are armed already are closed for their army again (two mines on
-one point). Not the authors' way of a placeholder made a mine where the roll passes: a marker of the missions is
+(`SetSemaphore(x, y - z, 0, 0)`, the point opened, as the original's mines closed it). Not the authors' way of a
+placeholder made a mine where the roll passes: a marker of the missions is
 not told from one of ours by anything the map keeps - the 23 markers' directions are 0-225 and their armies 0 or
 1 - so an editor's mine is a real mine in the editor, in the map file and in play when it stays. The markers stay
 the game's: `TrainsTact` rolls them (the first five), the enemy's AI repair car mines their places again later
@@ -601,6 +640,35 @@ plays them); a map without it keeps the engine's rules):
   pirate armed train and an armed train of ours, the enemy's or a neutral one 300 px apart fired at
   each other (the neutral one after it was hit).
 
+## 6e. Where things stand against the track (measured)
+
+The missions' objects by kind (l01-l20, Cliffwood, Permafrost, Shen-Ka-Doo): how many, the distance of their
+middle from the nearest rail (median [range], px), whether that rail runs under them, how they are turned to
+it, the nearest switch and the nearest other building. "On" means the track goes through them.
+
+| Kind | n | From the rail | On the track | Turned | Nearest switch | Nearest building |
+|---|---|---|---|---|---|---|
+| 102 factory | 31 | 1 [0..26] | all, at a spur's end | along | 258 [102..390] | 59 [50..113] |
+| 104 repair point | 27 | 1 [0..13] | all, a loop's leg | along | 131 [57..264] | 58 [45..172] |
+| 162 fort | 21 | 1 [0..9] | all | along | 52 [1..150] | 85 [28..510] |
+| 165 mining plant | 30 | 3 [0..12] | all | along | 69 [38..292] | 44 [5..95] |
+| 149 citadel | 3 | 1 [0..6] | all, over a crossing | - | 4 [2..8] | 41 [40..42] |
+| stations | 33 | 55 [45..84] | none (beside, 11-57 clear) | facing the track 22 | 141 [52..419] | 3 (their sets) |
+| lamps | 324 | 63 [19..184] | none | - | 140 [30..416] | 38 [8..91] |
+| semaphore posts | 198 | 24 [13..40] | none | along | 155 [18..588] | 60 |
+| buffer stops | 98 | 5 [0..16] | at a dead end | - | 173 [58..513] | 55 |
+| border posts | 14 | 66 [37..97] | none, in pairs | - | 66 [38..100] | 1 (the pair) |
+| MG turrets 148 | 16 | 75 [44..99] | none | - | 102 [77..148] | 48 [15..108] |
+| money crates | 48 | 2 [0..32] | 40 of 48 | - | 158 [20..377] | 57 [21..103] |
+| robots 70 / 72 / 77 | 46 / 112 / 6 | 46 / 86 / 130 | none | - | 72 / 129 / 195 | 93 / 56 / 39 |
+| switch signs | 16 | 29 [10..47] | none | - | 42 [20..143] | 77 |
+| bridge pieces 776 | 153 | 1 [0..4] | all (3) | along | 78 [1..336] | 55 |
+
+The forts' and mining plants' guns: the sockets above (6). A map's sides but the player's should not stand
+within their guns' range of each other at the start (6d: the pirates fire at everyone): nothing should fight
+before the player arrives (the try-out map, `maps\custom_maps\SANDBOX`, keeps to it). The armed buildings of the missions stand 114 px and more from any other building (the median
+320); a repair point's track is 22 px and more from another track.
+
 ## 7. Semaphores (VID 152)
 
 - A post with a lamp (halo VID 154, light spot VID 155), army 0, on the ground, 16-29 px
@@ -628,7 +696,8 @@ plays them); a map without it keeps the engine's rules):
   end is within 40 px of the edge); a post within 30 px of such a place is moved and coloured.
 - The rail network's own semaphore is something else: `SetSemaphore(x, y, 4 + army, 0)`
   closes the link at (x, y) for that army (`RailDot_CanPass`; trains stop in front of it).
-  The game uses it only for mines (an armed mine closes its point for its own army).
+  The original game used it only for mines (an armed mine closed its point for its own army); OpenLocoland's
+  mines no longer do (changes.md 463), the editor's flooded track does (FloodGate).
 - Tested (sandbox): the posts with the command run animation 10, the others 0.
 - VID 831 (`указатель стрелки`) is a decorative switch sign about 50 px from a junction
   (6 missions), with no code.
@@ -671,7 +740,13 @@ plays them); a map without it keeps the engine's rules):
   sandbox has them too); a script without them is only read. What a mission needs besides the
   settings goes outside the blocks: its own car lists of the train types (`int this_trainNN[]`)
   before `// <editor>`, as `TrainsTactDeclares.lgc` takes them only when declared before it, and
-  no `#ifdef` inside a block (a save writes the block without it). The enemy's trains have no
+  no `#ifdef` inside a block (a save writes the block without it). The type numbers 81-84, 86-88,
+  91-94 and 96-98 are the map authors': the editor never gives them to a train of its own
+  (`src/LocoFix/train_types.h`, checked by `tools/test_train_types.py`), so an own list takes one of
+  them. The numbers the editor gives its own trains (x4, x6, x7, x8 of the tens 0-3 and 5-7) are given
+  anew at every save and may change: the author's own code never refers to them. An own list of a number the
+  game does not declare is the map's: an arrival or a plan of that type keeps it with its cars, a train of the
+  same cars gets it, and the editor gives none of its own trains a number declared there. The enemy's trains have no
   object on the map (the AI makes them while the level runs); the editor marks where they start,
   their patrols and the factory that builds them. A script with the line `// <editor off>`
   (Mission settings: "The editor writes the map's script" unticked) is the author's own: the
@@ -703,6 +778,16 @@ plays them); a map without it keeps the engine's rules):
   on one rail point at once push each other out of their order. The AI's knobs: `LIMIT_ATACKERS`, `RENEW_TIMEOUT`,
   `start_trains_renew`, `start_trains_random_task`, `FIRSTATTACKTIME`, `FIRSTCONTACTTIME`,
   `CLEVER_ATTACK` (`SetCleverEnemyAttack`) and `STG_DESTROY_TIME` (read only by mission 2's own code).
+- View walls (OpenLocoland; the editor's Wall blocking fire / view): `#define VIEW_WALL<n> "x,y;x,y;..."`, one line per
+  wall, its points in map pixels (x, y on the ground, not the screen's y - z), 2 to 256 points (the editor writes at
+  most 64; the compiler takes a define's line up to 4095 characters). Units on the two sides of a wall do not see,
+  choose or fire at each other; aircraft, an attack on a point and a shell in flight are not blocked. Read as the
+  level loads (`view_walls.cpp`); the number `n` only orders them (two defines of one number: one of them). A define
+  no script line uses costs nothing, so an older version plays the map without the walls.
+- **[editor]** A train's route (the ROUTE row): `WAYS`, `way_x/y/z[]`, `order_way[]`, `order_ways[]` and the runner's
+  lines `WaysTact` / `WayCheck` / `WayNext`, only in a map with a route. An editor older than the route (v0.2.15-beta.4
+  and before) saving such a map writes its own runner and columns: the route is lost, the train drives straight to its
+  point, the script still compiles (played 2026-12-22); only the line `#define WAYS n` stays, which this editor drops.
 
 ## 9. Ordering of objects
 
@@ -722,7 +807,7 @@ The ground object first, then the rails, then the rest (`objects.tsv` is the cre
 
 ## 11. On the custom maps page
 
-The second page of the strategic map in the main menu lists the maps of `maps\custom.lst`
+The second page of the strategic map in the main menu lists the maps of `maps\custom_maps\custom.lst` (`maps\custom.lst` up to v0.2.15-beta.4)
 (`game/maps/custom.lst` in the repository; DEVELOPERS.md "The custom maps page"). To put a map there:
 
 - The map lives in `maps\<folder>\` as `<folder>.map` with `<folder>.lgc` - what `build.py`

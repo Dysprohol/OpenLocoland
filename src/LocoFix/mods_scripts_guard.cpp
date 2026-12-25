@@ -95,10 +95,11 @@ void __cdecl stopped(int ip) {
                 }
         }
     }
-    char text[512];
+    char text[768];
     std::snprintf(text, sizeof text,
-                  "%s ran past %u jumps back and calls in one step of the game (in %s) - stopped: %s does not run again on "
-                  "this level%s; the map goes on",
+                  "%s ran past %u jumps back and calls in one step of the game (in %s) - the count is of all the mods' scripts "
+                  "together in that step, so a busy mod before it counts too - stopped: %s does not run again on this level%s; the "
+                  "map goes on",
                   mods_scripts_owner(entry).c_str(), g_limit, mods_scripts_owner(where).c_str(), mods_scripts_owner(entry).c_str(),
                   also.c_str());
     mods_scripts_line(text);
@@ -337,5 +338,6 @@ void install_mods_guard() {
     }
     void* stubs[3] = {reinterpret_cast<void*>(&jump_if_stub), reinterpret_cast<void*>(&jump_stub), reinterpret_cast<void*>(&call_stub)};
     for (int i = 0; i < 3; ++i) patch::write(JUMP_TABLE + 4 * slots[i], &stubs[i], 4);
-    patch::log("mods' scripts: a mod's script that runs past %u jumps back and calls in one step is stopped", LIMIT);
+    patch::log("mods' scripts: the mod whose script runs when all the mods' scripts together pass %u jumps back and calls in one "
+               "step is stopped", LIMIT);
 }

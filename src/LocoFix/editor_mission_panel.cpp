@@ -58,6 +58,8 @@ void edit_open_enemy_factory();
 void edit_commit_factories(const UiText& what, const FactoryState& before);
 bool edit_shift_down();
 bool edit_ctrl_down();   // Ctrl held, as the editor knows it (its messages too)
+bool edit_view_middle(int& x, int& y);   // the middle of the view now, kept inside the map (START VIEW's HERE)
+void edit_view_to(int x, int y);         // the view's middle there (START VIEW's point clicked)
 int map_water_level(int nvid);
 // editor_panel.cpp
 void panel_frame(int picture_vid, const char* title);
@@ -69,6 +71,8 @@ int water_tile_icon(int nvid);   // editor_edit.cpp: a water kind's icon in VID 
 const char* object_name(int nvid);
 // editor.cpp: a Windows dialog over the game (GDI mode, the cursor shown)
 bool editor_dialog(const std::function<bool(HWND)>& show);
+int editor_test_level_choice();          // editor.cpp: TEST AT (568), 0 the player's level
+void editor_set_test_level(int level);
 unsigned language_codepage();   // language.cpp
 
 namespace {
@@ -114,7 +118,7 @@ enum Row {
     R_DELIVERY_LOSE, R_PUMPKINS, R_PUMPKIN_LIMIT, R_DELIVERY_GOAL, R_DELIVERY_SHOW, R_DELIVERY_DROP, R_WIN_WHEN, R_COND_BEAT,
     R_WIN_ADD, R_LOSE_WHEN, R_COND_EVERYTHING, R_LOSE_ADD, R_GOALS_SHOWN, R_SELECTED, R_GOAL_TEXT, R_COND_SURVIVE, R_SURVIVE_MINUTES, R_COND_DESTROY_ALL, R_DESTROY_ALL_KIND,
     R_COND_TARGETS, R_COND_DEFEND, R_TARGETS_LIST, R_TARGETS_TAKE, R_TARGETS_HOW, R_COND_CAPTURE, R_CAPTURE_HOW,
-    R_PVP, R_PVP_MONEY, R_PVP_UNITS, R_PVP_ATMOST, R_PVP_AFTER, ROWS
+    R_PVP, R_PVP_MONEY, R_PVP_UNITS, R_PVP_ATMOST, R_PVP_AFTER, R_VIEW, R_TEST_LEVEL, R_DAY_PART, R_DAY_FADE, ROWS
 };
 struct RowInfo {
     int row, page;
@@ -123,11 +127,13 @@ struct RowInfo {
     Word tip;
 };
 const Word TIP_TEXT = {"MwTipText", "EDIT...: the text in a box over the game; a save writes it in capitals, 44 characters a line"};
-const Word TIP_LEVEL = {"MwTipLevel", "- +: a level, with Shift 10; held: again and again"};
-const Word TIP_SECONDS = {"MwTipSeconds", "- +: 5 s, with Shift 30 s; held: again and again"};
+const Word TIP_LEVEL = {"MwTipLevel2", "- +: by 1, held: again and again; a click on the number types one (0-400)"};
+const Word TIP_SECONDS = {"MwTipSeconds2", "- +: by 1 s, held: again and again; a click on the number types one (0-3600 s)"};
 const Word TIP_FLOOD = {"MwTipFlood", "Units under the water drown, the enemy's trains run to track it does not reach; closing this window lays "
                                       "the liquid's sheet over the map at the start level"};
 const Word YES = {"WordYes", "YES"}, NO = {"WordNo", "NO"};
+// the game's three levels, in the words of its main menu (strings.ini StrDiff1-3)
+const Word LEVELS[3] = {{"LevelEasy", "EASY"}, {"LevelNormal", "NORMAL"}, {"LevelHard", "HARD"}};
 const Word SIDES[4] = {{"MwSideGreen", "GREEN"}, {"MwSideRed", "RED"}, {"MwSideYellow", "YELLOW"}, {"MwSideBlack", "BLACK"}};
 const uint32_t SIDE_COLOURS[4] = {0xff38b030, 0xffd02818, 0xffe8d020, 0xff181818};
 const Word TIMES[4] = {{"TimeDay", "day"}, {"TimeEvening", "evening"}, {"TimeNight", "night"}, {"TimeMorning", "morning"}};
@@ -169,11 +175,11 @@ const std::vector<RowInfo>& rows() {
           {"SideRed", "red (the enemy's colour)"}, {"SideYellow", "yellow (the neutrals' colour)"}, {"SideBlack", "black (the pirates' colour)"}},
          {"MwTipSide", "The player's side: the colours the player's army takes (it stays army 0, OURS)"}},
         {R_MONEY, PAGE_PLAYER, {"MwMoney", "MONEY"}, {{"MissionMoney", "Money at the start:"}},
-         {"MwTipMoney", "Money at the start: - + 50, with Shift 500; held: again and again"}},
+         {"MwTipMoney2", "Money at the start: - + by 10 (Shift: 1), held: again and again; a click on the number types one (0-999999)"}},
         {R_ARRIVALS, PAGE_PLAYER, {"MwArrivals", "ARRIVALS"}, {{"MissionOpenArrivals", "Arrivals..."}},
          {"MwTipArrivals", "The trains that arrive: the Arrivals panel (also the row above the bar)"}},
         {R_WAVES, PAGE_PLAYER, {"MwWaves", "WAVES"}, {{"MissionWaves", "Player's reinforcement waves:"}},
-         {"MwTipWaves", "The authors' reinforcement: how many waves come (- +, with Shift 5)"}},
+         {"MwTipWaves2", "The authors' reinforcement: how many waves come (- + by 1; a click on the number types one, 0-99)"}},
         {R_TRAIN, PAGE_PLAYER, {"MwTrain", "THEIR TRAIN"}, {{"MissionTrain", "its train (VIDs, e.g. 5,20):"}},
          {"MwTipTrain", "The reinforcement's train: a click chooses a car (< > move it, X takes it away); + CAR adds one more "
                         "of the last, held: the units"}},
@@ -183,7 +189,7 @@ const std::vector<RowInfo>& rows() {
         {R_PLAN, PAGE_ENEMY, {"MwPlan", "FACTORY PLAN"}, {{"MissionOpenPlan", "Plan..."}},
          {"MwTipPlan", "The enemy factory's plan: its panel, with the AI's settings"}},
         {R_ATTACKERS, PAGE_ENEMY, {"MwAttackers", "ATTACKERS"}, {{"MissionAttackers", "Enemy attackers at once:"}},
-         {"MwTipAttackers", "How many of the AI's trains attack at once: its factory builds while fewer do (- +, with Shift 5)"}},
+         {"MwTipAttackers2", "How many of the AI's trains attack at once: its factory builds while fewer do (- + by 1; a click on the number types one, 0-16)"}},
         {R_NEUTRAL_TRAINS, PAGE_ENEMY, {"MwNeutralTrains", "NEUTRAL TRAINS"},
          {{"AiNeutralHit", "FIRES"}, {"AiNeutralSpare", "ONLY WHEN HIT"}, {"CtxFiresNever", "NEVER"}},
          {"MwTipNeutralTrains", "The enemy at the neutrals' trains: its guns fire at them on their own, only once a fight between them "
@@ -230,7 +236,7 @@ const std::vector<RowInfo>& rows() {
         {R_DELIVERY_PLACE, PAGE_TRANSPORT, {"MwDeliveryPlace", "THE PLACE"}, {{"MissionDeliveryPlace", "Its place on the map:"}},
          {"MwTipDeliveryPlace", "PICK, then a click on the track where the car is to arrive; the right button or Esc come back"}},
         {R_DELIVERY_RADIUS, PAGE_TRANSPORT, {"MwDeliveryRadius", "WITHIN"}, {{"MissionDeliveryRadius", "Arrived within (px):"}},
-         {"MwTipDeliveryRadius", "- +: 10 px, with Shift 50 px; how near the place the car must come"}},
+         {"MwTipDeliveryRadius2", "- +: 5 px (Shift: 1 px); a click on the number types one (20-400); how near the place the car must come"}},
         {R_DELIVERY_LOSE, PAGE_TRANSPORT, {"MwCondCarLost", "THE CAR LOST"},
          {{"MwDeliveryLose", "LOST WITH IT"}, {"MwCondCargo", "CARGO TAKEN"},
           {"MissionDeliveryLose", "The mission is lost when the last such car is destroyed or taken"}},
@@ -241,7 +247,7 @@ const std::vector<RowInfo>& rows() {
          {"MwTipPumpkins", "YES: pumpkins grow on the map and seed themselves, up to AT MOST; put some down yourself (All objects > Pumpkin) to choose "
                         "where they start, otherwise a few start at random places. NO: placed ones burst once without seeds"}},
         {R_PUMPKIN_LIMIT, PAGE_WORLD, {"MwPumpkinLimit", "AT MOST"}, {{"MissionPumpkinLimit", "Pumpkins on the map at most:"}},
-         {"MwTipPumpkinLimit", "- +: 1, with Shift 10; the seeds stop once this many pumpkins are on the map (the game's 20)"}},
+         {"MwTipPumpkinLimit2", "- +: 1; a click on the number types one (1-999); the seeds stop once this many pumpkins are on the map (the game's 20)"}},
         // the car to bring's goal and its mark (drawn on the TRANSPORT page between THE CAR and THE PLACE, and last)
         {R_DELIVERY_GOAL, PAGE_TRANSPORT, {"MwDeliveryGoal", "THE GOAL"},
          {{"MwDeliveryPoint", "A POINT"}, {"MwDeliveryExit", "AN EXIT"}, {"MissionDeliveryGoal", "The car is brought to a point or out of the map"}},
@@ -282,7 +288,7 @@ const std::vector<RowInfo>& rows() {
          {"MwTipCondSurvive", "Won when the mission has gone on so many minutes of the game's time (a pause stops it), whatever is "
                               "left - with LOSE WHEN the player may still lose before"}},
         {R_SURVIVE_MINUTES, PAGE_TRANSPORT, {"MwSurviveMinutes", "MINUTES"}, {{"MissionSurviveMinutes", "Minutes to hold out"}},
-         {"MwTipSurviveMinutes", "How long the player has to hold out: - and + a minute, with Shift ten"}},
+         {"MwTipSurviveMinutes2", "How long the player has to hold out: - and + a minute; a click on the number types one (1-240)"}},
         {R_COND_DESTROY_ALL, PAGE_TRANSPORT, {"MwCondDestroyAll", "DESTROY ALL"}, {{"MissionCondDestroyAll", "The enemy has none of a kind left"}},
          {"MwTipCondDestroyAll", "Won when the enemy (red) has nothing of the kind left - destroyed or taken; none on the map at the start "
                                  "is met at once"}},
@@ -310,13 +316,31 @@ const std::vector<RowInfo>& rows() {
         {R_PVP, PAGE_MULTIPLAYER, {"MwPvp", "MATCH MAP"}, {{"MissionPvp", "Match map (multiplayer)"}},
          {"MwTipPvp", "YES: this map is a match map: in a match both armies start with the money, the units and the limits below. NO: the map plays as it always did, also in a match"}},
         {R_PVP_MONEY, PAGE_MULTIPLAYER, {"MwPvpMoney", "START MONEY"}, {{"MissionPvpMoney", "Start money in a match"}},
-         {"MwTipPvpMoney", "- +: 50, with Shift 500; each army's money at the start of a match (the host's money in HOST GAME wins when given)"}},
+         {"MwTipPvpMoney2", "- +: 10 (Shift: 1); a click on the number types one (0-999999); each army's money at the start of a match (the host's money in HOST GAME wins when given)"}},
         {R_PVP_UNITS, PAGE_MULTIPLAYER, {"MwPvpUnits", "UNITS"}, {{"MissionPvpUnits", "Units that can be built in a match"}},
          {"MwTipPvpUnits", "A click ticks a unit in or out: in a match every factory of armies 0 and 1 builds exactly the ticked units"}},
         {R_PVP_ATMOST, PAGE_MULTIPLAYER, {"MwPvpAtMost", "AT MOST"}, {{"MissionPvpAtMost", "At most of the unit clicked last"}},
-         {"MwTipPvpAtMost", "- +: 1, with Shift 10; at most of the unit clicked last on the map, for both armies (0: no limit)"}},
+         {"MwTipPvpAtMost2", "- +: 1; a click on the number types one (0-999); at most of the unit clicked last on the map, for both armies (0: no limit)"}},
         {R_PVP_AFTER, PAGE_MULTIPLAYER, {"MwPvpAfter", "AFTER"}, {{"MissionPvpAfter", "The unit after a time in a match"}},
-         {"MwTipPvpAfter", "- +: 30 s, with Shift 5 min; in a match the unit can be built only after this time from the start (0: at the start); click its time at the icon: +30 s, Shift+click: -30 s"}},
+         {"MwTipPvpAfter2", "- +: 10 s (Shift: 1 s); a click on the number types one (0-3600 s); in a match the unit can be built only after this time from the start (0: at the start); a click on its time at the icon types it too"}},
+        // where the view starts (drawn on the PLAYER page after MONEY)
+        {R_VIEW, PAGE_PLAYER, {"MwView", "START VIEW"},
+         {{"MwViewSaved", "AS SAVED"}, {"MwViewHere", "HERE"}, {"MissionView", "Where the player's view starts"}},
+         {"MwTipView", "HERE: the view starts with its middle where the middle of the view is now (the frame on the map and the "
+                       "minimap); a click on the point shows it. AS SAVED: where the view stood at the save. The map's own script "
+                       "may still move it"}},
+        // the level Run the level plays at (568; drawn on the MISSION page last): this editor's, never saved
+        {R_TEST_LEVEL, PAGE_MISSION, {"MwTestAt", "TEST AT"},
+         {{"MwTestPlayers", "PLAYER'S"}, LEVELS[0], LEVELS[1], LEVELS[2], {"MissionTestAt", "The level Run the level plays at"}},
+         {"MwTipTestAt", "The level Ctrl+R plays the map at, as the main menu's: the hit points, the enemy's attacks and the "
+                         "map's ON LEVELS and WHEN THE LEVEL IS go by it. PLAYER'S: the main menu's own. Not saved in the map"}},
+        // the day's parts and the light's change (565; drawn on the WORLD page under TIME OF DAY)
+        {R_DAY_PART, PAGE_WORLD, {"MwDayPart", "EACH LASTS"}, {{"MissionDayPart", "Day, evening, night and morning each last:"}},
+         {"MwTipDayPart", "- +: 30 s, with Shift 1 s; a click on the time types it (m:ss or seconds, 1:00-60:00); how long each "
+                          "of day, evening, night and morning lasts (the game's own is 5:00)"}},
+        {R_DAY_FADE, PAGE_WORLD, {"MwDayFade", "CHANGE OF LIGHT"}, {{"MissionDayFade", "The light changes over:"}},
+         {"MwTipDayFade", "- +: 5 s, with Shift 1 s; a click on the time types it (m:ss or seconds, 0:05-1:00); how long the light "
+                          "takes to change as each part begins (the game's own is 0:30, at most half a part)"}},
     };
     return list;
 }
@@ -812,16 +836,38 @@ void wrapped(float x, float& y, const std::string& text, std::function<void()> a
     }
 }
 
-// [-] n [+]: a click a step (with Shift `big`), held again and again, within min..max; one step of the history.
-float number(float x, float& y, int row, int setting, const std::string& shown, int little, int big, int min, int max) {
-    auto step = [row, setting, little, big, min, max](int sign) {
-        return [row, setting, little, big, min, max, sign] {
-            const int now = value_of(setting);
-            const int next = (std::max)(min, (std::min)(max, now + sign * (edit_shift_down() ? big : little)));
-            if (next == now) return;
-            begin_step({row_info(row).label.key, row_info(row).label.english});
-            if (!apply({{setting, std::to_wstring(next)}})) g_holding = false;
-        };
+// [-] n [+]: a click a step of `step`, with Shift 1 - the smallest unit, Shift the finer step in every panel (changes.md
+// 589) -, held again and again, within min..max; a click on n types it (NumberInput, changes.md 479: held to min..max,
+// the status line says so). Each change one step of the history.
+// The typed input of the row's number: its id among the inputs and what it sets (the PvP icons' corners open the
+// AT MOST / AFTER rows' own).
+std::string number_id(int row, int setting) { return "mission:" + std::to_string(row) + ":" + std::to_string(setting); }
+// The row's value held to min..max: a step of the history begun (a held - / + goes on in it until the button is let go).
+void set_number(int row, int setting, int min, int max, int value) {
+    const int next = (std::max)(min, (std::min)(max, value));
+    if (next == value_of(setting)) return;
+    begin_step({row_info(row).label.key, row_info(row).label.english});
+    if (!apply({{setting, std::to_wstring(next)}})) g_holding = false;
+}
+NumberInput number_input(int row, int setting, int min, int max, bool time = false) {
+    NumberInput in;
+    in.time = time;   // seconds typed as m:ss or plain (the day's length, 565)
+    in.name = row_info(row).label.english;
+    in.value = value_of(setting);
+    in.min = min;
+    in.max = max;
+    in.set = [row, setting, min, max](int value) {   // a number typed: its own step, ended at once (Enter is no click)
+        set_number(row, setting, min, max, value);
+        end_step();
+    };
+    return in;
+}
+
+float number(float x, float& y, int row, int setting, const std::string& shown, int step, int min, int max, bool time = false) {
+    const NumberInput in = number_input(row, setting, min, max, time);
+    const auto set = [row, setting, min, max](int value) { set_number(row, setting, min, max, value); };
+    auto by = [set, setting, step](int sign) {
+        return [set, setting, step, sign] { set(value_of(setting) + sign * (edit_shift_down() ? 1 : step)); };
     };
     x = place(x, y, (2 * (1 + UI_CLICKABLE_EXTRA) + shown.size() + 2) * g_cw, value_x());   // the three together
     // each sign a choice of the rows (lit under the mouse, found by the test steps) and an area that repeats
@@ -829,9 +875,18 @@ float number(float x, float& y, int row, int setting, const std::string& shown, 
         if (!g_rows.quiet) g_repeats.push_back({at - 2, y - ROW / 2, at + (std::strlen(t) + UI_CLICKABLE_EXTRA) * g_cw + 2, y + ROW / 2, act});
         return g_rows.put(at, y, t, false, act);
     };
-    x = sign(x, "-", step(-1));
-    x = g_rows.put(x, y, shown);
-    return sign(x, "+", step(1));
+    x = sign(x, "-", by(-1));
+    if (g_rows.quiet) {
+        x = g_rows.put(x, y, shown);
+    } else {   // the number: lit under the mouse and while its input is open, a click opens it
+        const std::string id = number_id(row, setting);
+        const bool open = number_field::here(id, in);
+        const std::string text = open ? number_field::text(shown.size()) : shown;
+        const float l = x - 2, t = y - ROW / 2, r = x + text.size() * g_cw + 2, b = y + ROW / 2;
+        g_rows.area(l, t, r, b, [id, in] { number_field::start(id, in); }, shown.c_str());
+        x = g_rows.put(x, y, text, open || g_rows.hover(l, t, r, b));
+    }
+    return sign(x, "+", by(1));
 }
 
 // A setting of two answers, YES and NO.
@@ -1042,7 +1097,14 @@ float draw_mission_page(float y) {
     y += ROW * 1.5f;
     y = long_text(y, R_OBJECTIVES, MS_OBJECTIVES, 2) + ROW / 2;
     y = long_text(y, R_WIN, MS_WIN, 1) + ROW / 2;
-    return long_text(y, R_LOSE, MS_LOSE, 1);
+    y = long_text(y, R_LOSE, MS_LOSE, 1) + ROW / 2;
+    // TEST AT (568): no setting of the map - this editor's choice for Run the level, no step of the history
+    x = label(y, R_TEST_LEVEL);
+    const int now = editor_test_level_choice();
+    x = choice(x, y, upper_text(row_info(R_TEST_LEVEL).words[0]), now == 0, [] { editor_set_test_level(0); });
+    for (int level = 1; level <= 3; ++level)
+        x = choice(x, y, upper_text(LEVELS[level - 1]), now == level, [level] { editor_set_test_level(level); });
+    return y + ROW;
 }
 
 float draw_brief_page(float y) {
@@ -1137,7 +1199,22 @@ float draw_player_page(float y) {
     }
     y += ROW * 1.5f;
     x = label(y, R_MONEY);
-    number(x, y, R_MONEY, MS_MONEY, std::to_string(value_of(MS_MONEY)), 50, 500, 0, 999999);
+    number(x, y, R_MONEY, MS_MONEY, std::to_string(value_of(MS_MONEY)), 10, 0, 999999);
+    y += ROW * 1.5f;
+    // where the view starts: AS SAVED (the HEAD's camera), the map maker's point - a click shows it - and HERE, the middle
+    // of the view now (the map behind the window); the frame on the map and the minimap while the window is open
+    x = label(y, R_VIEW);
+    {
+        int vx = 0, vy = 0;
+        const bool own = mission_start_view(vx, vy);
+        x = choice(x, y, ui_text("MwViewSaved", "AS SAVED"), !own, [] { change_row(R_VIEW, {{MS_VIEW, L"0"}}); });
+        x = choice(x, y, ui_text("MwViewHere", "HERE"), false, [] {
+            int hx = 0, hy = 0;
+            if (edit_view_middle(hx, hy))
+                change_row(R_VIEW, {{MS_VIEW, L"1"}, {MS_VIEW_X, std::to_wstring(hx)}, {MS_VIEW_Y, std::to_wstring(hy)}});
+        });
+        if (own) choice(x, y, ui_printf("%d, %d", vx, vy), true, [vx, vy] { edit_view_to(vx, vy); });
+    }
     y += ROW * 1.5f;
     if (mission_arrivals().on) {   // the trains that arrive: the Arrivals panel
         x = label(y, R_ARRIVALS);
@@ -1149,7 +1226,7 @@ float draw_player_page(float y) {
         return y + ROW;
     }
     x = label(y, R_WAVES);
-    number(x, y, R_WAVES, MS_WAVES, std::to_string(value_of(MS_WAVES)), 1, 5, 0, 99);
+    number(x, y, R_WAVES, MS_WAVES, std::to_string(value_of(MS_WAVES)), 1, 0, 99);
     y += ROW * 1.5f;
     return draw_train(y);
 }
@@ -1241,7 +1318,7 @@ float draw_enemy_page(float y) {
     });
     y += ROW;
     x = label(y, R_ATTACKERS);
-    number(x, y, R_ATTACKERS, MS_LIMIT, std::to_string(value_of(MS_LIMIT)), 1, 5, 0, 16);
+    number(x, y, R_ATTACKERS, MS_LIMIT, std::to_string(value_of(MS_LIMIT)), 1, 0, 16);
     y += ROW;
     // whether the enemy's guns take the neutrals' trains as targets on their own: the value of NEUTRAL TRAINS: on an
     // enemy factory's AI screen (AiKnobs.neutral_trains: FIRES `#define NEUTRAL_TRAINS 1`, which the runner turns into
@@ -1265,6 +1342,14 @@ float draw_world_page(float y) {
     const int time = value_of(MS_TIME);
     for (int i = 0; i < 4; ++i)
         x = choice(x, y, ui_upper(text(TIMES[i])), time == i + 1, [i] { change_row(R_TIME, {{MS_TIME, std::to_wstring(i + 1)}}); });
+    y += ROW;
+    // how long each part of the day lasts, and the light's change as one begins (m:ss); Shift the finer step (589's rule)
+    x = label(y, R_DAY_PART);
+    number(x, y, R_DAY_PART, MS_DAY_PART, mission_day_parts_shown(), 30, DAY_PART_MIN, DAY_PART_MAX, true);
+    y += ROW;
+    x = label(y, R_DAY_FADE);
+    const int fade = value_of(MS_DAY_FADE);
+    number(x, y, R_DAY_FADE, MS_DAY_FADE, ui_printf("%d:%02d", fade / 60, fade % 60), 5, DAY_FADE_MIN, DAY_FADE_MAX, true);
     y += ROW;
     x = label(y, R_WEATHER, 3);
     const int weather = value_of(MS_WEATHER);
@@ -1294,7 +1379,7 @@ float draw_world_page(float y) {
     y += ROW;
     if (kind) {
         x = label(y, R_FLY_COUNT);
-        number(x, y, R_FLY_COUNT, MS_FLY_COUNT, std::to_string(value_of(MS_FLY_COUNT)), 1, 5, 1, FLY_MAX);
+        number(x, y, R_FLY_COUNT, MS_FLY_COUNT, std::to_string(value_of(MS_FLY_COUNT)), 1, 1, FLY_MAX);
         y += ROW;
     }
     // the pumpkins: whether they spread, and up to how many (shown dim while they do not)
@@ -1303,7 +1388,7 @@ float draw_world_page(float y) {
     y += ROW;
     x = label(y, R_PUMPKIN_LIMIT);
     const std::string limit = std::to_string(value_of(MS_PUMPKIN_LIMIT));
-    if (flag_of(MS_PUMPKINS)) number(x, y, R_PUMPKIN_LIMIT, MS_PUMPKIN_LIMIT, limit, 1, 10, 1, PUMPKINS_MAX);
+    if (flag_of(MS_PUMPKINS)) number(x, y, R_PUMPKIN_LIMIT, MS_PUMPKIN_LIMIT, limit, 1, 1, PUMPKINS_MAX);
     else choice(x, y, limit, false, nullptr);
     return y + ROW;
 }
@@ -1366,18 +1451,18 @@ float draw_water_page(float y) {
         }
     y += ROW;
     struct Num {
-        int row, setting, little, big, min, max;
+        int row, setting, step, min, max;
         bool seconds;
     };
-    const Num nums[] = {{R_FROM, MS_FLOOD_FROM, 1, 10, 0, FLOOD_MAX_Z, false},
-                        {R_TO, MS_FLOOD_TO, 1, 10, 0, FLOOD_MAX_Z, false},
-                        {R_AFTER, MS_FLOOD_START, 5, 30, 0, 3600, true},
-                        {R_FOR, MS_FLOOD_TIME, 5, 30, 1, 3600, true}};
+    const Num nums[] = {{R_FROM, MS_FLOOD_FROM, 1, 0, FLOOD_MAX_Z, false},
+                        {R_TO, MS_FLOOD_TO, 1, 0, FLOOD_MAX_Z, false},
+                        {R_AFTER, MS_FLOOD_START, 1, 0, 3600, true},
+                        {R_FOR, MS_FLOOD_TIME, 1, 1, 3600, true}};
     for (const Num& n : nums) {
         x = label(y, n.row);
         const int v = value_of(n.setting);
         const std::string shown = n.seconds ? ui_printf("%d S", v) : std::to_string(v);
-        if (on) number(x, y, n.row, n.setting, shown, n.little, n.big, n.min, n.max);
+        if (on) number(x, y, n.row, n.setting, shown, n.step, n.min, n.max);
         else choice(x, y, shown, false, nullptr);
         y += ROW;
     }
@@ -1710,7 +1795,7 @@ float draw_car_rows(float y) {
     }
     x = label(y, R_DELIVERY_RADIUS);
     const std::string radius = exit ? ui_text("MwDeliveryPast", "PAST THE LIGHTS") : ui_printf("%d PX", value_of(MS_DELIVERY_RADIUS));
-    if (!exit) number(x, y, R_DELIVERY_RADIUS, MS_DELIVERY_RADIUS, radius, 10, 50, DELIVERY_MIN_R, DELIVERY_MAX_R);
+    if (!exit) number(x, y, R_DELIVERY_RADIUS, MS_DELIVERY_RADIUS, radius, 5, DELIVERY_MIN_R, DELIVERY_MAX_R);
     else choice(x, y, radius, false, nullptr);
     y += ROW;
     x = label(y, R_DELIVERY_DROP);   // IS GONE first: the default, as the maps made before have it
@@ -1789,10 +1874,10 @@ float draw_transport_page(float y) {
     choice(x, y, ui_text("MwCondRemove", "REMOVE"), false, [kind] { cond_remove(kind); }, col_x());
     y += ROW;
     if (kind == GOAL_CAR) y = draw_car_rows(y);
-    if (kind == GOAL_SURVIVE) {   // the minutes: - n + (with Shift ten)
+    if (kind == GOAL_SURVIVE) {   // the minutes: - n + (with Shift 1)
         x = label(y, R_SURVIVE_MINUTES);
         const int minutes = value_of(MS_END_SURVIVE);
-        number(x, y, R_SURVIVE_MINUTES, MS_END_SURVIVE, ui_printf(ui_format("MwSurviveMin", "%d MIN"), minutes), 1, 10, 1, SURVIVE_MAX);
+        number(x, y, R_SURVIVE_MINUTES, MS_END_SURVIVE, ui_printf(ui_format("MwSurviveMin", "%d MIN"), minutes), 1, 1, SURVIVE_MAX);
         y += ROW;
     }
     if (kind == GOAL_DESTROY_ALL) {   // the kind: < VID n >, its name under it (as the car to bring's)
@@ -1966,7 +2051,7 @@ float draw_pvp_page(float y) {
     const bool on = flag_of(MS_PVP);
     x = label(y, R_PVP_MONEY);
     if (on)
-        number(x, y, R_PVP_MONEY, MS_PVP_MONEY, std::to_string(value_of(MS_PVP_MONEY)), 50, 500, 0, PVP_MONEY_MAX);
+        number(x, y, R_PVP_MONEY, MS_PVP_MONEY, std::to_string(value_of(MS_PVP_MONEY)), 10, 0, PVP_MONEY_MAX);
     else
         choice(x, y, std::to_string(value_of(MS_PVP_MONEY)), false, nullptr);
     y += ROW;
@@ -1974,7 +2059,7 @@ float draw_pvp_page(float y) {
     if (g_pvp_unit < 0 || g_pvp_unit >= PVP_UNIT_COUNT) g_pvp_unit = 0;
     if (on) {   // the chosen unit's AFTER stepper, on the UNITS label's row (the page fits whole so)
         ux = choice(ux, y, ui_text("MwPvpAfter", "AFTER"), false, nullptr);
-        number(ux, y, R_PVP_AFTER, MS_PVP_DELAY + g_pvp_unit, std::to_string(value_of(MS_PVP_DELAY + g_pvp_unit)), 30, 300, 0,
+        number(ux, y, R_PVP_AFTER, MS_PVP_DELAY + g_pvp_unit, std::to_string(value_of(MS_PVP_DELAY + g_pvp_unit)), 10, 0,
                PVP_DELAY_MAX);
     } else
         choice(ux, y, std::string(ui_text("MwPvpAfter", "AFTER")) + " 0", false, nullptr);
@@ -2000,24 +2085,25 @@ float draw_pvp_page(float y) {
             if (ticked) {
                 g_rows.put(cx - pitch / 2 + 2, cy - 13, std::to_string(value_of(MS_PVP_LIMIT + i)));
                 g_rows.area(cx - pitch / 2, cy - 20, cx + 2, cy - 8,
-                            [i] {
+                            [i] {   // the unit chosen and its AT MOST typed (changes.md 589: no direction on Shift)
                                 g_pvp_unit = i;
-                                const int next = (std::max)(0, (std::min)(PVP_LIMIT_MAX, value_of(MS_PVP_LIMIT + i) + (edit_shift_down() ? -1 : 1)));
-                                change_row(R_PVP_ATMOST, {{MS_PVP_LIMIT + i, std::to_wstring(next)}});
+                                number_field::start(number_id(R_PVP_ATMOST, MS_PVP_LIMIT + i),
+                                                    number_input(R_PVP_ATMOST, MS_PVP_LIMIT + i, 0, PVP_LIMIT_MAX));
                             },
                             object_name(PVP_UNIT_VIDS[i]));
-                g_rows.tip(cx - pitch / 2, cy - 20, cx + 2, cy - 8, ui_text("MwTipPvpAtMostClick", "click: +1, Shift+click: -1 (0: no limit)"), true);
+                g_rows.tip(cx - pitch / 2, cy - 20, cx + 2, cy - 8,
+                           ui_text("MwTipPvpAtMostClick2", "click: type its AT MOST below (0-999, 0: no limit)"), true);
                 const std::string shown = delay_text(value_of(MS_PVP_DELAY + i));
                 g_rows.put(cx + pitch / 2 - 2 - static_cast<float>(shown.size()) * g_cw, cy + 13, shown);
                 g_rows.area(cx + 2, cy + 8, cx + pitch / 2, cy + 20,
-                            [i] {
+                            [i] {   // the unit chosen and its AFTER typed in seconds on the UNITS row
                                 g_pvp_unit = i;
-                                const int next = (std::max)(0, (std::min)(PVP_DELAY_MAX, value_of(MS_PVP_DELAY + i) + (edit_shift_down() ? -30 : 30)));
-                                change_row(R_PVP_AFTER, {{MS_PVP_DELAY + i, std::to_wstring(next)}});
+                                number_field::start(number_id(R_PVP_AFTER, MS_PVP_DELAY + i),
+                                                    number_input(R_PVP_AFTER, MS_PVP_DELAY + i, 0, PVP_DELAY_MAX));
                             },
                             object_name(PVP_UNIT_VIDS[i]));
                 g_rows.tip(cx + 2, cy + 8, cx + pitch / 2, cy + 20,
-                           ui_text("MwTipPvpAfterClick", "click: +30 s, Shift+click: -30 s (0: at the start)"), true);
+                           ui_text("MwTipPvpAfterClick2", "click: type its AFTER above, in seconds (0-3600, 0: at the start)"), true);
             }
             g_rows.area(cx - pitch / 2, cy - 20, cx + pitch / 2, cy + 20,
                         [i] {
@@ -2032,7 +2118,7 @@ float draw_pvp_page(float y) {
     x = label(y, R_PVP_ATMOST);
     if (on) {
         x = choice(x, y, ui_upper(object_name(PVP_UNIT_VIDS[g_pvp_unit])), false, nullptr);
-        number(x, y, R_PVP_ATMOST, MS_PVP_LIMIT + g_pvp_unit, std::to_string(value_of(MS_PVP_LIMIT + g_pvp_unit)), 1, 10, 0,
+        number(x, y, R_PVP_ATMOST, MS_PVP_LIMIT + g_pvp_unit, std::to_string(value_of(MS_PVP_LIMIT + g_pvp_unit)), 1, 0,
                PVP_LIMIT_MAX);
     } else
         choice(x, y, "0", false, nullptr);
@@ -2343,6 +2429,7 @@ bool mission_panel_message(UINT m, WPARAM w, POINT mouse) {
         return true;
     case WM_MOUSEWHEEL: {
         const int by = GET_WHEEL_DELTA_WPARAM(w) > 0 ? -1 : 1;
+        if (g_rows.hold_wheel(mouse, by)) return true;   // over the held [+ CAR]'s strip: its pages (582)
         if (mouse.x < col_x() - g_cw) show_page(g_page + by);   // over the page list
         else if (g_sub == Sub::MusicFiles) g_files_page += by;
         else if (g_sub == Sub::Templates) g_template_page += by;
@@ -2423,7 +2510,7 @@ void mission_panel_next_player() {
 
 // The help page of the window's page: WIN CONDITIONS has its own (help page 45), the rest the window's (page 9).
 const char* mission_panel_help_file() {
-    return g_page == PAGE_TRANSPORT && g_search.empty() ? "maps\\edithelp45.txt" : "maps\\edithelp9.txt";
+    return g_page == PAGE_TRANSPORT && g_search.empty() ? "maps\\editor_help\\edithelp45.txt" : "maps\\editor_help\\edithelp9.txt";
 }
 
 void mission_panel_open() {
@@ -2539,6 +2626,11 @@ std::string mission_panel_pick_status(int x, int y) {
 
 // Test mode (editor.cpp's panel commands): what the window's last frame drew.
 const PanelRows& mission_panel_rows() { return g_rows; }
+
+// The window is open (not stepped aside for a pick): editor_edit.cpp shows the start view on the map and the minimap.
+bool mission_panel_shown() { return g_open; }
+// A line typed or the search in use: the palette's favourites' keys wait (changes.md 492).
+bool mission_panel_typing() { return g_open && (g_typing != 0 || g_search_on || !g_search.empty()); }
 
 // The buttons of the time of day at the top right (editor_edit.cpp): the WORLD page's TIME OF DAY row's own change -
 // the same setting, the same step of the history, the same checks.

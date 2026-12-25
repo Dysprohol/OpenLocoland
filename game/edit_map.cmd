@@ -5,6 +5,6 @@ rem Double-click opens the sample map; from a console: edit_map maps\l01\l01.map
 rem (maps\template\template.map, as the desktop shortcut gives it, opens a new empty map).
 setlocal
 set "MAP=%~1"
-if "%MAP%"=="" set "MAP=maps\sandbox\sandbox.map"
+if "%MAP%"=="" set "MAP=maps\SANDBOX\SANDBOX.map"
 rem /D: the game works in its own folder (its files and logs\), wherever this is run from
 start "" /D "%~dp0" "%~dp0Locoland.exe" --editor --test-map "%MAP%"

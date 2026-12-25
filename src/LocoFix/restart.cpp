@@ -43,10 +43,12 @@
 // map was played - the menu does not start on the way back, and the next start of the game would
 // open the custom maps page.
 // The switches are taken out of the command line (patch::take_switch).
+#include "car_roles.h"
 #include "patch.h"
 #include "local_army.h"
 #include "script_check.h"
 #include "script_value.h"
+#include "start_time.h"
 
 #include <cstring>
 
@@ -67,7 +69,10 @@ void script_safety_after(uint8_t* world, int function, int count_before);   // s
 bool briefing_pages_extern(uint8_t* world, int function);   // briefing_pages.cpp: BriefingPages 215, BriefingPageFile 213, BriefingPageText 214
 bool campaigns_extern(uint8_t* world, int function);   // campaigns.cpp: the players' campaigns, 232-236
 bool repair_choice_extern(uint8_t* world, int function);   // repair_choice.cpp: RepairPointFor, 188
+bool water_depth_extern(uint8_t* world, int function);     // water_depth.cpp: GetUnitWaterZ, 171
+bool train_pushed_extern(uint8_t* world, int function);    // train_pushed.cpp: TrainPushed, 73
 bool goals_extern(uint8_t* world, int function);   // goals_block.cpp: SetGoalsShown 95, SetGoal 129, the goals' block
+bool triggers_extern(uint8_t* world, int function);   // trigger_mark.cpp: TriggerFire 181, the triggers' block
 bool army_roles_extern(unsigned char* world, int function);   // army_roles.cpp: what each army is in the level
 bool mods_scripts_extern(uint8_t* world, int function);   // mods_scripts.cpp: ModScriptsStarted() 229
 bool arrival_entry_extern(uint8_t* world, int function);   // arrival_entry.cpp: EntryTrain() 150, PlayerOrder() 180, the arrivals' runner
@@ -76,6 +81,9 @@ bool restart_args(const std::string& args);
 int mp_match_money();                               // mp.cpp: --mp-money, -1 when not given
 bool lan_extern(uint8_t* world, int function);     // lan.cpp: the menu's HOST GAME / JOIN GAME, 91-94, 149, 186-191, 219
 bool mp_leaving_match(const char* map);            // mp.cpp: a match of the menu left for the main menu
+
+// ON LEVELS (trigger_mark.cpp) takes a car away as RemoveCar does (below)
+bool remove_car_quietly(uint8_t* world, uint8_t* car);
 
 namespace {
 
@@ -194,11 +202,15 @@ int __fastcall CallExtern_inner(uint8_t* world, void* edx, int function) {
     if (custom_maps_extern(world, function)) return 0;
     if (mods_extern(world, function)) return 0;
     if (mods_scripts_extern(world, function)) return 0;
+    if (car_roles_extern(world, function)) return 0;   // GetVid(nvid, VID_ROLE)
     if (briefing_pages_extern(world, function)) return 0;
     if (arrival_entry_extern(world, function)) return 0;
     if (campaigns_extern(world, function)) return 0;
     if (repair_choice_extern(world, function)) return 0;
+    if (water_depth_extern(world, function)) return 0;   // GetUnitWaterZ, the drowning of gametact.lgc
+    if (train_pushed_extern(world, function)) return 0;   // TrainPushed, the AI's split of its coupled trains
     if (goals_extern(world, function)) return 0;
+    if (triggers_extern(world, function)) return 0;
     if (army_roles_extern(world, function)) return 0;   // ArmyRole, PlayerArmy, SaluteArmy (army_roles.cpp)
     if (function == EXTERN_REMOVE_CAR) {   // RemoveCar(unit): a car taken away with no script event, 1 when it was
         // The arrivals' runner takes away a car of a train being made that did not couple. Destroy (the object's
@@ -215,16 +227,7 @@ int __fastcall CallExtern_inner(uint8_t* world, void* edx, int function) {
             const sv::Value& top = values[--count];
             if (top.flags & 0x10) car = reinterpret_cast<uint8_t*>(static_cast<uintptr_t>(static_cast<uint32_t>(top.value)));
         }
-        uint8_t* vid = car ? *reinterpret_cast<uint8_t**>(car + O_VID) : nullptr;
-        const bool engine = vid && *reinterpret_cast<int*>(vid + V_CLASS) == B_ENGINE;
-        if (engine) {
-            uint32_t& flags = *reinterpret_cast<uint32_t*>(world + WORLD_FLAGS);
-            const uint32_t before = flags;
-            flags |= SCRIPTS_OFF;
-            using Delete_t = void*(__fastcall*)(uint8_t* object, void* edx, int flags);
-            (*reinterpret_cast<Delete_t*>(*reinterpret_cast<uint8_t**>(car)))(car, nullptr, 1);
-            flags = (flags & ~SCRIPTS_OFF) | (before & SCRIPTS_OFF);
-        }
+        const bool engine = remove_car_quietly(world, car);
         reinterpret_cast<PushInt_t>(SCRIPT_PUSH_INT)(world + WORLD_SCRIPT, nullptr, engine ? 1 : 0);
         return 0;
     }
@@ -257,6 +260,20 @@ int __fastcall CallExtern_inner(uint8_t* world, void* edx, int function) {
 }
 
 }  // namespace
+
+// RemoveCar's taking away (below), also ON LEVELS' (trigger_mark.cpp): a car's Delete(1) with the World's script events
+// off; false when it is no car (B_ENGINE), which is left.
+bool remove_car_quietly(uint8_t* world, uint8_t* car) {
+    uint8_t* vid = car ? *reinterpret_cast<uint8_t**>(car + O_VID) : nullptr;
+    if (!world || !vid || *reinterpret_cast<int*>(vid + V_CLASS) != B_ENGINE) return false;
+    uint32_t& flags = *reinterpret_cast<uint32_t*>(world + WORLD_FLAGS);
+    const uint32_t before = flags;
+    flags |= SCRIPTS_OFF;
+    using Delete_t = void*(__fastcall*)(uint8_t* object, void* edx, int flags);
+    (*reinterpret_cast<Delete_t*>(*reinterpret_cast<uint8_t**>(car)))(car, nullptr, 1);
+    flags = (flags & ~SCRIPTS_OFF) | (before & SCRIPTS_OFF);
+    return true;
+}
 
 // Starts the game again - in editor mode or not, on a map or (empty) at the main menu - and
 // closes this one. Returns false when the new game could not be started.
@@ -344,6 +361,7 @@ void restart_wait() {
         CloseHandle(old);
     }
     g_waited = pid + " (" + std::to_string(GetTickCount() - start) + " ms)";
+    start_time::add(start_time::OLD_GAME, static_cast<double>(GetTickCount() - start));
 }
 
 // After options.cpp, which took the DialogBoxParamA entry before us.

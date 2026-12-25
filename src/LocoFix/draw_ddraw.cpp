@@ -161,6 +161,10 @@ Surface::Surface(DirectDraw* dd, const DDSURFACEDESC2& desc, Format format) : dd
     desc_.dwFlags &= ~(DDSD_LPSURFACE | DDSD_BACKBUFFERCOUNT);
     desc_.lPitch = pitch_;
     desc_.lpSurface = nullptr;
+    // a source key given at creation, as DirectDraw takes it (the settings page's preview of the bar, menu_version.cpp,
+    // keys its magenta that way; without it the key was black and the magenta showed)
+    has_src_key_ = (desc_.dwFlags & DDSD_CKSRCBLT) != 0;
+    if (has_src_key_) src_key_ = desc_.ddckCKSrcBlt;
     pixel_format(format, desc_.ddpfPixelFormat);
     DWORD& caps = desc_.ddsCaps.dwCaps;
     // where the surface says it lives, as dgVoodoo says it: a managed texture in system memory, the rest in video memory

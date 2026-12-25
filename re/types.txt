@@ -477,7 +477,7 @@ vtable Player_vtbl 0x4758c4 12
   0x1c ShowStateBar
   0x20 HideStateBar
   0x24 MessageText
-  0x28 AddBarUnit               # 0x4309a0, nothing calls it in this exe
+  0x28 AddBarUnit               # 0x4309a0, called through the vtable by Depo_Action, Engine_Action and Train_Update (PlayerBase's slot is an empty stub)
   0x2c GetUnitName              # 0x42de00, inherited from PlayerBase
 end
 vtable PlayerBase_vtbl 0x475894 12  # base class of Player: slots 2, 3 and 11 are the same functions, 7/8/9 are empty stubs

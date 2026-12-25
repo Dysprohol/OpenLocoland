@@ -68,10 +68,58 @@ void install_cursor_guard() {
     patch::write_call(CURSOR_MOVE, push_y_x, sizeof push_y_x, reinterpret_cast<void*>(&cursor_follow), sizeof expected);
 }
 
+// The game coming back to the front (594). While it is inactive (World flags 0x8 clear) World_HandleMessage gives the
+// mouse no message at all (0x41c388), WM_NCHITTEST - the only one that moves Mouse.screenX/Y and the map point - too.
+// When a click's hit test comes before WM_ACTIVATEAPP TRUE, the game drops it and takes the press at the cursor's place
+// from before the switch: the first click after coming back lands there (a line of the build mode's box other than
+// the one clicked, or nothing; the maintainer's report of 2026-12-22). That order was made in a test (test.cpp's
+// LOCOFIX_TEST_FOCUS); a real click into the game's window on the test rig came after the activation's messages and
+// took the clicked place without this - which case the maintainer met is not known. So
+// once World_HandleMessage has made the game active again: the buttons' held bits cleared - a release while the game
+// was inactive never reached it (DialogScope in editor.cpp does the same after a dialog); a press that brought the
+// game back comes after this and sets them again - and the cursor's real place sent as a hit test of its own, through
+// the whole window procedure chain (test mode's virtual cursor, the screen scaling's and the full screen's mapping),
+// as every hit test goes.
+constexpr uintptr_t WORLD_HANDLE_MESSAGE = 0x41c360;
+constexpr size_t WORLD_FLAGS = 4, WORLD_MOUSE_BUTTONS = 0x230, WORLD_MOUSE_SCREEN = 0x240;
+constexpr uint32_t WORLD_ACTIVE = 0x8, BUTTONS_HELD = 0x20 | 0x40;
+using WorldMessage_t = int(__fastcall*)(uint8_t* world, void* edx, HWND window, UINT m, WPARAM w, LPARAM l);
+WorldMessage_t g_world_message = nullptr;
+
+int __fastcall world_message(uint8_t* world, void* edx, HWND window, UINT m, WPARAM w, LPARAM l) {
+    const bool was_active = (*reinterpret_cast<uint32_t*>(world + WORLD_FLAGS) & WORLD_ACTIVE) != 0;
+    const int r = g_world_message(world, edx, window, m, w, l);
+    if (m != WM_ACTIVATEAPP || !w || was_active || !(*reinterpret_cast<uint32_t*>(world + WORLD_FLAGS) & WORLD_ACTIVE)) return r;
+    const float* at = reinterpret_cast<const float*>(world + WORLD_MOUSE_SCREEN);
+    const float was_x = at[0], was_y = at[1];
+    const uint32_t buttons = *reinterpret_cast<uint32_t*>(world + WORLD_MOUSE_BUTTONS);
+    *reinterpret_cast<uint32_t*>(world + WORLD_MOUSE_BUTTONS) &= ~BUTTONS_HELD;
+    POINT c = {};
+    const bool real = GetCursorPos(&c) != FALSE;   // LocoFix's own import: the real cursor (fails on a locked desktop)
+    if (!real) {                                   // else where the last message found it
+        const DWORD p = GetMessagePos();
+        c = {static_cast<short>(LOWORD(p)), static_cast<short>(HIWORD(p))};
+    }
+    if (window) SendMessageA(window, WM_NCHITTEST, 0, MAKELPARAM(c.x, c.y));
+    static int told = 0;
+    if (told++ < 20)
+        patch::log("mouse: the game active again (%s) - the cursor %.0f,%.0f -> %.0f,%.0f of the screen, buttons 0x%x",
+                   !window ? "no window, no hit test" : real ? "the cursor's place" : "the last message's place",
+                   was_x, was_y, at[0], at[1], static_cast<unsigned>(buttons));
+    return r;
+}
+
+void install_activate_mouse() {
+    const uint8_t expected[] = {0x64, 0xA1, 0x00, 0x00, 0x00, 0x00};   // mov eax,fs:[0]
+    g_world_message = reinterpret_cast<WorldMessage_t>(patch::hook(WORLD_HANDLE_MESSAGE, expected, sizeof expected,
+                                                                   reinterpret_cast<void*>(&world_message), "World_HandleMessage"));
+}
+
 }  // namespace
 
 void install_mouse_coords() {
     install_cursor_guard();
+    install_activate_mouse();
     const uint8_t x_expected[] = {0x81, 0xE1, 0xFF, 0xFF, 0x00, 0x00};
     const uint8_t y_expected[] = {0xC1, 0xE8, 0x10};
     if (!patch::check(X_PART, x_expected, sizeof x_expected) ||

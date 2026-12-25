@@ -65,6 +65,7 @@
 #include "dialog_template.h"
 #include "editor_exchange.h"
 #include "editor_ground.h"
+#include "editor_ground_io.h"
 #include "editor_mission.h"
 #include "editor_rows.h"
 #include "editor_text.h"
@@ -73,10 +74,13 @@
 #include "editor_vid_colour.h"
 #include "water_layers.h"
 #include <shobjidl.h>
+#include <windowsx.h>
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <map>
+#include <set>
 
 bool level_save_succeeded();   // level_save.cpp
 #if LOCOFIX_SAVE_TEST
@@ -86,18 +90,20 @@ void editor_feed_sound(bool on);   // below: the sound while a modal loop runs
 bool restart_game(bool editor, const std::string& map, bool back_to_editor, const std::string& briefing = "");   // restart.cpp
 // editor_edit.cpp: editing the objects of the held level
 bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l);
+bool scaling_hit_in_client();   // screen_scaling.cpp: the last hit test's own point in the client area (638)
 void edit_command(int id);
 void edit_reset();
 bool edit_dirty();
 void edit_remember_selection();   // editor_edit.cpp: Run the level's way back
 void edit_restore_selection();
-void edit_keep_history();
+void edit_keep_history(bool take = false);   // take: Save under a new name's move (taken over, not copied)
 void edit_drop_kept();   // what edit_keep_history kept, forgotten (it ran out of memory)
 void edit_restore_history();
 void edit_saved();
 unsigned edit_history_steps();   // the steps of undo and redo
 void edit_drop_history();        // all of them gone (a save out of memory, asked)
 void edit_before_save();   // the cars standing backwards keep it over the save
+void edit_reverse_rails_for_save() noexcept;   // the rails in the file in the list's order (F77)
 void edit_end_strokes(const char* why);   // editor_edit.cpp: a stroke of the brushes under way ends
 void edit_keys_forget();                  // ... Ctrl, Shift, Alt as the keyboard has them
 void edit_message_saved(const std::string& map);
@@ -151,7 +157,7 @@ const PanelRows& factory_rows();                // editor_factory.cpp: what the 
 const PanelRows& arrivals_rows();               // editor_arrivals.cpp: the same of the Arrivals panel
 const PanelRows& mission_panel_rows();          // editor_mission_panel.cpp: the same of the Mission settings window
 std::string mission_panel_layout();             // editor_mission_panel.cpp: its columns and page, for the test log
-bool edit_test_pick(int nvid, int army);   // editor_edit.cpp: test mode - the palette object to place
+bool edit_test_pick(int nvid, int army, int look);   // editor_edit.cpp: test mode - the palette object to place
 void new_map_dialog(HWND owner);                // editor_newmap.cpp
 bool new_map_for_test(const std::string& text);  // editor_newmap.cpp
 std::string make_start_map();                    // editor_newmap.cpp: maps\_new\, empty grass
@@ -162,6 +168,7 @@ bool resize_map(const std::string& map, int w, int h, std::string& error);   // 
 void edit_map_size(int& w, int& h);              // editor_edit.cpp
 int edit_outside(int w, int h, bool remove);     // editor_edit.cpp
 void edit_log_rail_points(float x, float y);
+void edit_log_counts(const char* what);
 void edit_log_heights(float x, float y, float r);   // editor_edit.cpp: test mode - the ground's and the rails' heights
 void edit_log_building_posts(const char* tag);   // editor_edit.cpp: test mode - every building's posts
 void test_cursor_to_middle(HWND window);   // test.cpp
@@ -190,6 +197,8 @@ constexpr size_t WORLD_LEVEL_FILE = 0x014;
 constexpr size_t WORLD_NEXT_LEVEL_FILE = 0x018;
 constexpr size_t WORLD_SCROLL_TYPE = 0x030;
 constexpr size_t WORLD_HWND = 0x214;
+constexpr size_t WORLD_MOUSE_BUTTONS = 0x230;   // Mouse.buttons (Mouse_HandleMessage 0x417a10)
+constexpr uint32_t BUTTONS_HELD = 0x20 | 0x40;  // the left / right button down: set by its press, cleared by its release
 constexpr uint32_t SCROLL_FROM_BORDER = 0x1, SCROLL_WITH_ARROWS = 0x20;
 constexpr size_t WORLD_VTABLE_SAVE_LEVEL = 0x1c;   // Level_Save
 constexpr uint32_t PAUSED = 0x10, LEVEL_CHANGE = 0x40, SCRIPTS_OFF = 0x20000;
@@ -203,6 +212,7 @@ constexpr int ID_RESIZE = 40015;      // ours: File > Map size...
 constexpr int ID_EXPORT = 40016;      // ours: File > Export map...
 constexpr int ID_IMPORT = 40017;      // ours: File > Import map...
 constexpr int ID_FILES = 40018;       // ours: Rename or delete the map (the Menu panel)
+constexpr int ID_GROUND_PICTURES = 40019;   // ours: GROUND PICTURES - import or export the ground (the Menu panel; editor_ground_io.cpp)
 constexpr int ID_UNDO = 40030, ID_REDO = 40031, ID_DELETE = 40032, ID_ROTATE_RIGHT = 40033,
               ID_ROTATE_LEFT = 40034, ID_ARMY = 40035, ID_SEMAPHORE = 40036;   // ours: the Edit menu
 constexpr int ID_CHECK_TRACK = 40037;   // ours: Check the track (the Menu panel)
@@ -227,6 +237,9 @@ constexpr int TEST_POSTS = 40053;     // test mode: WM_COPYDATA "<tag>" - the fa
 constexpr int TEST_HEIGHTS = 40054;   // test mode: WM_COPYDATA "x y r" - the ground's and the rails' heights there into the log
 constexpr int TEST_DAMAGE = 40056;    // test mode: WM_COPYDATA "<kind> <numbers>" - damage put into the picture's depth (REPAIR MAP's tests)
 constexpr int TEST_WATER = 40055;     // test mode: WM_COPYDATA "<tag>" - the waters' model into the log (water_layers.h)
+constexpr int TEST_IMPORT_GROUND = 40057;   // test mode: WM_COPYDATA "[new:<name>|]<colour>|<height>|<view>[|<zero>|<step>]" - import ground
+constexpr int TEST_EXPORT_GROUND = 40058;   // test mode: WM_COPYDATA "<colour file>|<view>" - export ground (editor_ground_io.h)
+constexpr int TEST_COUNTS = 40091;    // test mode: WM_COPYDATA "<tag>|n,n,..." - the objects of those VIDs into the log
 #if LOCOFIX_SAVE_TEST
 constexpr int TEST_VID_CHECK = 40090;   // the test build: c40090 reads and writes every ground image both ways (editor_newmap.cpp)
 #endif
@@ -287,13 +300,14 @@ bool same_file(const std::string& a, const std::string& b) {
     return lstrcmpiA(full_path(a).c_str(), full_path(b).c_str()) == 0;
 }
 
-// A path inside the game's current directory as the game writes its own ("maps\...").
+// A path inside the game's current directory as the game writes its own ("maps\..."): a player's map by its name's
+// path, maps\<name>\..., also when it lies in maps\custom_maps\ (maps_place).
 std::string game_path(const std::string& path) {
     char dir[MAX_PATH];
     const DWORD n = GetCurrentDirectoryA(MAX_PATH, dir);
     std::string full = full_path(path);
     if (n && n < MAX_PATH && full.size() > n + 1 && full[n] == '\\' && lstrcmpiA(full.substr(0, n).c_str(), dir) == 0)
-        return full.substr(n + 1);
+        return maps_place_name(full.substr(n + 1));
     return full;
 }
 
@@ -377,7 +391,7 @@ void stop_music() {
 // (arrivals, orders, the factories' options) is compiled when the level loads, so the map is written
 // first and loaded again, running. Back (Ctrl+R, BACK TO THE EDITOR in the Esc menu, or the level
 // ending: won, lost, ABORT GAME) loads it again, held - the state of the run does not stay. A map
-// that is not written in place - a campaign map, POLIGON or the template, and the start's new map,
+// that is not written in place - a campaign map, SANDBOX or the template, and the start's new map,
 // which has no name yet - runs from a copy in a hidden scratch folder of this game's own, maps\_run\
 // (_run2, _run3 ... while another game running from the same folder has that one; marked as the new
 // map's, so it is never on the custom maps page and goes with the map); back, the copy is held again
@@ -394,6 +408,11 @@ bool g_menu_after_run = false;
 float g_run_view_x = 0, g_run_view_y = 0;   // the view's top-left before the run
 double g_run_zoom = 0;                       // the editor's zoom before the run (0: its own), the view's middle
 float g_run_zoom_x = 0, g_run_zoom_y = 0;
+// Save under a new name (issue 509): the map file the move loads - when it is held, the view, the zoom, the history,
+// the selection and the tool come back as from Run the level (the view and zoom kept in g_run_view_*, g_run_zoom*)
+std::string g_move_back;
+unsigned g_input_dropped = 0;   // keys and clicks between a load asked and the level changed (not taken)
+ULONGLONG g_move_asked = 0;     // when the move's load was asked (GetTickCount64), for the log
 
 void load_map(const std::string& path);
 
@@ -467,6 +486,7 @@ namespace {
 // menu bar.
 
 bool g_in_dialog = false, g_in_menu = false, g_over_frame = false, g_cursor_shown = false;
+bool g_over_black = false;   // the cursor on the client area past the engine's view (the WM_NCHITTEST below, 638)
 
 void update_cursor() {
     const bool show = g_in_dialog || g_in_menu || g_over_frame;
@@ -491,6 +511,10 @@ public:
     ~DialogScope() {
         g_in_dialog = false;
         keys_forget();   // let go in the dialog
+        // and the mouse: the release of the click that opened the dialog (a menu button acts on the press) went to the
+        // dialog, so the game still had the button down and took the next click on the menu as no click (473: the
+        // first click on a map after NO in "start the game again?" did nothing)
+        if (uint8_t* w = world()) *reinterpret_cast<uint32_t*>(w + WORLD_MOUSE_BUTTONS) &= ~BUTTONS_HELD;
         update_cursor();
         if (graphics()) reinterpret_cast<GdiMode_t>(LEAVE_GDI_MODE)(graphics(), nullptr);
         SetCurrentDirectoryA(dir_);
@@ -695,9 +719,21 @@ void leave_map(const std::string& next) {
 
 // ---- Load and Save ----
 
+// A load asked and not done yet: the engine changes the level at its next frame.
+bool level_changing() {
+    uint8_t* w = world();
+    return w && (*reinterpret_cast<uint32_t*>(w + WORLD_FLAGS) & LEVEL_CHANGE);
+}
+
 void load_map(const std::string& path) {
     uint8_t* w = world();
     if (!w) return;
+    // while the level runs only its own copy loads (the way back): another map would remove the copy (leave_map) that
+    // the load is then sent back to (editor_level_redirect) - the main menu came instead, under the map's name (525)
+    if (g_running && lower_path(game_path(path)) != lower_path(g_run_map)) {
+        patch::log("editor: load %s refused - the level runs (back to the editor first)", path.c_str());
+        return;
+    }
     leave_map(path);
     reinterpret_cast<AssignCStr_t>(STRING_ASSIGN_CSTR)(reinterpret_cast<char**>(w + WORLD_NEXT_LEVEL_FILE), nullptr,
                                                        path.c_str());
@@ -781,21 +817,37 @@ bool write_map_files(uint8_t* w, const std::string& target, bool scratch, std::s
     const auto save = *reinterpret_cast<SaveLevel_t*>(*reinterpret_cast<uint8_t**>(w) + WORLD_VTABLE_SAVE_LEVEL);
     // the waters' tiles in the file in the list's order (Level_Save writes a list from its end): the higher water stays in
     // front after a load and in play (water_layers.h reverse_tiles_for_save; the random series with waters, seed 4, 2026-12-17)
-    water::reverse_tiles_for_save();
-    save(w, nullptr, name);   // Level_Save frees the name
-    water::reverse_tiles_for_save();
+    // and the rails in the list's order, so a load lays them as this session had them and a join one rail's look-out
+    // makes is the same after any number of saves (editor_edit.cpp edit_reverse_rails_for_save, F77)
+    // The turn back is a scope guard: Level_Save's hook (level_save.cpp) builds strings, and a bad_alloc there goes up
+    // to the save's retry (save_map's catch) - without the guard the session's list would stay turned round and
+    // the next save write the old order (the joins one rail's look-out makes flipped again). Neither turn allocates.
+    {
+        struct TurnBack {
+            ~TurnBack() {
+                edit_reverse_rails_for_save();
+                water::reverse_tiles_for_save();
+            }
+        };
+        water::reverse_tiles_for_save();
+        edit_reverse_rails_for_save();
+        const TurnBack turn_back;
+        save(w, nullptr, name);   // Level_Save frees the name
+    }
     if (!level_save_succeeded()) return false;
     // a map saved under a new name takes its ground image along when the picture lies in another
-    // map's folder - the new map's scratch folder (it goes when the editor leaves it), POLIGON's or
+    // map's folder - the new map's scratch folder (it goes when the editor leaves it), SANDBOX's or
     // another custom map's (renamed or deleted, it would take the picture with it); a campaign
-    // terrain stays the game's maps\lNN\lNN.vid
-    if (image.empty() && !scratch) {
+    // terrain stays the game's maps\lNN\lNN.vid. Run the level's copy (`scratch`) takes it along only from another
+    // scratch folder that is not the current map's: the new map's maps\_new\ after its first save - the level held is
+    // still the new map, but the editor's map is the saved one, so maps\_new\ goes as the copy loads (leave_map) and
+    // the copy pointing there ran and came back on a black ground (a player's report, "Broken terrain")
+    if (image.empty()) {
         const std::string pointed = map_ground_image(map_temp);
         const std::string image_folder = lower_path(folder_of(pointed));
-        const bool campaign_ground = image_folder.size() == 8 && image_folder.compare(0, 6, "maps\\l") == 0 &&
-                                     std::isdigit(static_cast<unsigned char>(image_folder[6])) &&
-                                     std::isdigit(static_cast<unsigned char>(image_folder[7]));
-        if (!pointed.empty() && !campaign_ground && image_folder != lower_path(folder_of(target)) &&
+        const bool campaign_ground = image_folder.size() == 8 && mission_path(image_folder + "\\");
+        const bool goes = auto_folder(folder_of(pointed)) && image_folder != lower_path(folder_of(game_path(current_map())));
+        if ((!scratch || goes) && !pointed.empty() && !campaign_ground && image_folder != lower_path(folder_of(target)) &&
             GetFileAttributesA(pointed.c_str()) != INVALID_FILE_ATTRIBUTES) {
             const std::string own = target.substr(0, target.find_last_of('.')) + ".vid";
             temps.files.push_back(own + ".saving");
@@ -803,6 +855,13 @@ bool write_map_files(uint8_t* w, const std::string& target, bool scratch, std::s
                 image = own;
                 image_temp = own + ".saving";
                 along = true;
+            } else if (auto_folder(folder_of(pointed))) {
+                // a scratch folder's picture goes with its folder: a map left pointing there would lose its ground at
+                // the next load, so nothing is saved and the file is named
+                patch::log("editor: %s could not take its ground %s along (error %lu) - the map is not saved, it would point into a "
+                           "scratch folder", target.c_str(), pointed.c_str(), GetLastError());
+                failed = own;
+                return false;
             } else {
                 patch::log("editor: %s could not take its ground %s along (error %lu) - it keeps pointing at it", target.c_str(),
                            pointed.c_str(), GetLastError());
@@ -875,12 +934,115 @@ std::string export_mods_text(const MapModsUse& m) {
     return out;
 }
 
+// ---- a mod's type the map's script writes as a plain number (605) ----
+//
+// A number of the pool (1300-2047) the map's own script gives a mod's type (mods_merge.h plain_type_numbers) is that
+// type only in a game with the same mods in the same order; the map's .mods names the types its objects were when it
+// was saved. The editor says it when such a map opens renumbered (a number moved to another type here), and before a
+// save asks whether to write the numbers the .mods names by name ("1400/*mod:name*/", which every game puts right).
+// Nothing is guessed: a number the .mods does not name stays as it is (logs\mods.txt lists it).
+std::string g_plain_saved;   // the last save's row of them ("" none; "!" first: not written), for save_moving
+std::set<std::string> g_plain_no;   // the maps (lower case) whose map maker said No this session: not asked again
+// a map opened renumbered (lower case) -> its .mods as read then: the numbers its script's plain numbers were written in.
+// A save rewrites the .mods with this game's numbers, and a plain number it left (one the old .mods did not name) would
+// then read as named by another type - so every save of the session asks by this table.
+std::map<std::string, std::map<int, std::string>> g_plain_open;
+
+// The .mods a save of `map` asks by: the one read when it opened renumbered, else the disk's.
+std::map<int, std::string> plain_table_of(const std::string& map) {
+    const auto it = g_plain_open.find(lower_path(map));
+    return it != g_plain_open.end() ? it->second : mods_map_table(map);
+}
+
+// The first `most` plain numbers of `c` the .mods names, a line each ("line 12: 1559 meant zz-e:loco"), and
+// "... and n more" after them; `named` how many it names.
+std::string plain_first(const PlainCheck& c, int& named, int most = 1) {
+    named = 0;
+    std::string first;
+    for (const PlainUse& u : c.uses) {
+        if (u.id.empty()) continue;
+        if (named++ < most)
+            first += (first.empty() ? "" : "\n") + ui_printf(ui_format("PlainOne", "line %d: %d meant %s"), u.line, u.number, u.id.c_str());
+    }
+    if (named > most) first += "\n" + ui_printf(ui_format("PlainMore", "... and %d more"), named - most);
+    return first;
+}
+
+// Once when a map opens: the plain numbers its .mods names that stand for another type here.
+void plain_open_line(const std::string& map) {
+    const std::map<int, std::string> table = mods_map_table(map);
+    if (table.empty()) return;
+    const PlainCheck c = mods_plain_check(map, table);
+    if (!c.renumbered) return;
+    g_plain_open[lower_path(map)] = table;
+    PlainCheck moved;
+    for (const PlainUse& u : c.uses)
+        if (!u.id.empty() && u.now != u.number) moved.uses.push_back(u);
+    int named = 0;
+    std::string first = plain_first(moved, named);
+    if (!named) return;
+    first = first.substr(0, first.find('\n'));   // the status line: the first one, logs\mods.txt has them all
+    for (const PlainUse& u : moved.uses)
+        patch::log("editor: %s line %d: %d (a plain number) was %s when the map was saved - here %d", map.c_str(), u.line, u.number,
+                   u.id.c_str(), u.now);
+    edit_message_line(ui_printf(ui_format("MsgPlainOpen", "the map's script writes %d mods' types as plain numbers that are other "
+                                                          "types here (%s; listed in logs\\mods.txt) - saving offers to write them by name"),
+                                named, first.c_str()));
+}
+
+// Before a save of `map` (the map open): Yes to write by name the plain numbers `table` (its .mods) names.
+bool ask_plain_names(HWND window, const std::string& map, const std::map<int, std::string>& table) {
+    const PlainCheck c = mods_plain_check(map, table);
+    int named = 0;
+    const std::string first = plain_first(c, named, 5);
+    if (!named) return false;
+    const int left = static_cast<int>(c.uses.size()) - named;
+    if (!asks() || !window) {
+        patch::log("editor: %s - %d plain numbers of mods' types its .mods names, not asked (test mode): left as they are", map.c_str(), named);
+        return false;
+    }
+    if (g_plain_no.count(lower_path(map))) return false;
+    // Yes trusts the .mods as last saved: a number typed in after the map was renumbered here is listed by the type it
+    // had then - the lines are shown so that the map maker can see it (all of them in logs\mods.txt)
+    std::string text = ui_printf(ui_format("AskPlainNames", "The map's script writes %d mods' types as plain numbers. A game with "
+                                                            "other mods numbers them differently, and the number then makes another "
+                                                            "type. By the map's list of mods as it was last saved, they are:\n\n%s\n\n"
+                                                            "A number typed in after that save may mean another type - check the "
+                                                            "lines (logs\\mods.txt lists them).\n\nWrite them by name in the "
+                                                            "script now, so that every game finds them?"),
+                                 named, first.c_str());
+    if (left)
+        text += "\n\n" + ui_printf(ui_format("AskPlainLeft", "%d other plain numbers are not in the map's list of mods: they stay as "
+                                                             "they are (logs\\mods.txt lists them)."),
+                                   left);
+    DialogScope scope;
+    const bool yes = ui_message_box(window, text.c_str(), ui_text("FileSaveTitle", "Save map"), MB_YESNO | MB_ICONQUESTION) == IDYES;
+    patch::log("editor: %s - %d plain numbers of mods' types: %s", map.c_str(), named, yes ? "Yes, written by name" : "No, left as they are");
+    if (!yes) g_plain_no.insert(lower_path(map));
+    return yes;
+}
+
 // `say`: the status line's "saved as" and the SAVED notice (not for the save before a move: save_moving says
 // the new name itself)
 bool save_map(const std::string& path, bool say = true) {
     uint8_t* w = world();
     if (!w) return false;
+    g_plain_saved.clear();
     const HWND window = *reinterpret_cast<HWND*>(w + WORLD_HWND);
+    // only a level the editor holds is saved: not the running level, nor the main menu's scene (old format, never held)
+    // - a save there wrote that scene under the map's name, which then held no object (525)
+    if (!g_held) {
+        patch::log("editor: %s not saved - the level loaded (%s) is not held by the editor", path.c_str(), level_file());
+        if (asks() && window) {
+            DialogScope scope;
+            ui_message_box(window,
+                           ui_text("SaveNotHeld", "The map is not open in the editor now (it runs, or the main menu is loaded), so "
+                                                  "nothing is saved."),
+                           ui_text("FileSaveTitle", "Save map"), MB_OK | MB_ICONWARNING);
+        }
+        g_save_said = true;
+        return false;
+    }
     const std::string lost = missing_ground();
     if (!lost.empty() && !auto_folder(folder_of(game_path(path)))) {
         bool go = false;
@@ -898,6 +1060,13 @@ bool save_map(const std::string& path, bool say = true) {
     // custom maps page
     const bool scratch = auto_folder(folder_of(target));
     mission_pvp_bake();   // an author's own match map: its factories' lists set to the match units, for this save
+    // 605: the plain numbers of the map open that its .mods names - that .mods read now, before this save rewrites it
+    std::map<int, std::string> plain_table;
+    bool plain_yes = false;
+    if (!scratch && !g_current.empty()) {
+        plain_table = plain_table_of(game_path(g_current));
+        if (!plain_table.empty()) plain_yes = ask_plain_names(window, game_path(g_current), plain_table);
+    }
     std::string image;
     bool along = false;
     g_save_said = false;
@@ -946,6 +1115,16 @@ bool save_map(const std::string& path, bool say = true) {
     // its mission: the script (a new map gets one), the texts, the custom maps page
     mission_save(target, from);
     if (scratch) return true;
+    // 605: the map maker's Yes - its script (as mission_save left it) with those numbers written by name. Not a step of
+    // the editor's history: Ctrl+Z after it takes back the map's last change as before, the script stays so.
+    int plain_named = 0, plain_left = 0;
+    if (plain_yes) plain_named = mods_name_plain(target, plain_table, plain_left);
+    const std::string plain_line =
+        plain_named < 0 ? ui_text("SavedPlainNotWritten", "script: numbers not written by name - the file could not be replaced")
+        : !plain_named ? ""
+        : plain_left ? ui_printf(ui_format("SavedPlainNamedLeft", "script: %d mods' numbers written by name, %d left as they were"),
+                                 plain_named, plain_left)
+                     : ui_printf(ui_format("SavedPlainNamed", "script: %d mods' numbers written by name"), plain_named);
     // the mods it uses now (its objects' table and its script are written): named, and one plain line for a mod that is
     // nowhere as files - nothing asked, nothing refused
     const MapModsUse mods = mods_map_use(target);
@@ -953,6 +1132,7 @@ bool save_map(const std::string& path, bool say = true) {
     for (const MapModUse& u : mods.used) log += (log.empty() ? "" : "; ") + u.id + " (" + u.why + ", " + (u.rel.empty() ? "no files" : u.rel) + ")";
     for (const std::string& id : mods.left) log += (log.empty() ? "" : "; ") + id + " (in its folder, not used)";
     if (!log.empty()) patch::log("editor: %s - mods: %s", target.c_str(), log.c_str());
+    g_plain_saved = plain_named < 0 ? "!" + plain_line : plain_line;   // save_moving's SAVED box says it ("!": a failure)
     if (!say) return true;
     std::string uses;
     for (const MapModUse& u : mods.used) {
@@ -970,6 +1150,7 @@ bool save_map(const std::string& path, bool say = true) {
     if (!missing_line.empty()) note += " - " + missing_line;
     const std::string mission_note = mission_save_note();   // the wholes the map's own script works itself
     if (!mission_note.empty()) note += " - " + mission_note;
+    if (!plain_line.empty()) note += " - " + plain_line;
     const std::string match_note = match_map_save_note(target);   // a match map: in HOST GAME's list, or why not (lan.cpp)
     // and its script as a match compiles it: an error said first
     const std::string compile_note = match_note.empty() ? std::string() : match_script_note(target);
@@ -986,6 +1167,7 @@ bool save_map(const std::string& path, bool say = true) {
     panel_saved(target);   // SAVED in the middle of the view
     panel_saved_lines(uses_line, missing_line);
     panel_saved_lines("", mission_note);
+    if (!plain_line.empty()) panel_saved_lines(plain_named < 0 ? "" : plain_line, plain_named < 0 ? plain_line : "");   // a failure: longer
     if (!compile_note.empty()) panel_saved_lines("", compile_note);
     if (!match_note.empty()) panel_saved_lines("", match_note);
     return true;
@@ -1004,7 +1186,7 @@ std::wstring wide_acp(const std::string& s) {
 // names the files of `pattern` ("*.map"), `ext` the default extension. SetFolder, not the folder the
 // dialog remembers for the program (every Locoland.exe, another game folder's as well).
 std::string file_dialog(HWND owner, bool save, const std::string& folder, const std::string& file, const char* title,
-                        const char* kind, const wchar_t* pattern, const wchar_t* ext) {
+                        const char* kind, const wchar_t* pattern, const wchar_t* ext, bool ask_replace = true) {
     const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
     std::string path;
     IFileDialog* dialog = nullptr;
@@ -1020,8 +1202,9 @@ std::string file_dialog(HWND owner, bool save, const std::string& folder, const 
         dialog->SetFileName(wide_acp(file).c_str());
         FILEOPENDIALOGOPTIONS options = 0;
         dialog->GetOptions(&options);
+        if (save && !ask_replace) options &= ~FOS_OVERWRITEPROMPT;   // a save dialog asks by default: its caller asks instead
         dialog->SetOptions(options | FOS_FORCEFILESYSTEM | FOS_NOCHANGEDIR | FOS_PATHMUSTEXIST |
-                           (save ? FOS_OVERWRITEPROMPT : FOS_FILEMUSTEXIST));
+                           (save ? (ask_replace ? FOS_OVERWRITEPROMPT : 0) : FOS_FILEMUSTEXIST));
         IShellItem* start = nullptr;
         if (!folder.empty() && SUCCEEDED(SHCreateItemFromParsingName(wide_acp(folder).c_str(), nullptr, IID_PPV_ARGS(&start)))) {
             dialog->SetFolder(start);
@@ -1045,18 +1228,25 @@ std::string file_dialog(HWND owner, bool save, const std::string& folder, const 
     return path;
 }
 
-// A map of the release that Setup writes again with every update - POLIGON (maps\sandbox\) and the
+// A map of the release that Setup writes again with every update - the try-out map SANDBOX (maps\SANDBOX\) and the
 // template: the editor saves it only under a name of its own, as it does a campaign map.
-bool release_map(const std::string& map) {
+// The folder of maps\ a game path lies in ("" outside maps\ or in maps\ itself).
+std::string maps_folder_of(const std::string& map) {
     const std::string lower = lower_path(map);
-    return lower.compare(0, 13, "maps\\sandbox\\") == 0 || lower.compare(0, 14, "maps\\template\\") == 0;
+    const size_t slash = lower.compare(0, 5, "maps\\") == 0 ? lower.find('\\', 5) : std::string::npos;
+    return slash == std::string::npos ? "" : lower.substr(5, slash - 5);
 }
+
+// the template and the try-out map SANDBOX (custom_maps.cpp custom_map_release_folder: the one list)
+bool release_map(const std::string& map) { return custom_map_release_folder(maps_folder_of(map)); }
 
 // Why a map of the release is saved under another name (the status line, the save dialog's title).
 std::string release_reason(const std::string& map) {
-    const bool sandbox = lower_path(map).compare(0, 13, "maps\\sandbox\\") == 0;
+    const std::string folder = maps_folder_of(map);
+    const std::string title = folder == "template" ? ui_text("ReleaseTemplate", "The template")
+                                                   : custom_map_title(folder);   // SANDBOX: its title
     return ui_printf(ui_format("SaveRelease", "%s is a map of the release - save it under a name of its own, an update would overwrite it"),
-                     sandbox ? ui_text("ReleaseSandbox", "POLIGON") : ui_text("ReleaseTemplate", "The template"));
+                     title.c_str());
 }
 
 // A scratch folder of the editor (a game path): the start's new map, maps\_new\ (_new2 ...), or the
@@ -1072,7 +1262,7 @@ bool game_folder_map(const std::string& map);
 // A file chosen in a Windows dialog, as a game path; empty when cancelled. Load opens in maps\ with
 // no name proposed; Save in the map's folder with its name. The editor's new map has no name yet:
 // the dialog opens in maps\ with the first free name mapN; a map of the release opens it
-// with the first free poligonN (POLIGON) or mapN and says why in its title and the status line, and
+// with the first free mapN and says why in its title and the status line, and
 // is not saved over. A map saved straight into maps\ (where the game keeps only its menu and intro
 // scenes) goes into a folder of its name, maps\<name>\<name>.map, so it is on the custom maps page; a
 // map there already is overwritten only when the user says so.
@@ -1085,8 +1275,8 @@ std::string choose_map(HWND owner, bool save) {
     const bool release = save && release_map(game_path(current));
     std::string title = save ? ui_text("FileSaveTitle", "Save map") : ui_text("FileLoadTitle", "Load map");
     if (save && (release || scratch_folder(folder_of(game_path(current))) || game_folder_map(game_path(current)))) {
-        // a name of its own proposed: the first free maps\poligon<n>\ for POLIGON, maps\map<n>\ else
-        const std::string base = release && lower_path(game_path(current)).compare(0, 13, "maps\\sandbox\\") == 0 ? "poligon" : "map";
+        // a name of its own proposed: the first free maps\map<n> folder
+        const std::string base = "map";
         folder.clear();
         int n = 1;
         while (n < 1000 && GetFileAttributesA(("maps\\" + base + std::to_string(n)).c_str()) != INVALID_FILE_ATTRIBUTES) ++n;
@@ -1096,8 +1286,12 @@ std::string choose_map(HWND owner, bool save) {
         title = release_reason(game_path(current));
         edit_message_line(title);
     }
-    if (folder.empty() || GetFileAttributesA(folder.c_str()) == INVALID_FILE_ATTRIBUTES)
-        folder = patch::game_folder() + "maps";
+    folder = maps_place_path(folder);   // the folder where the map lies (a dialog is Windows' own: not placed)
+    if (folder.empty() || GetFileAttributesA(folder.c_str()) == INVALID_FILE_ATTRIBUTES) {
+        // the players' maps' folder (maps_place), made when missing; the game's maps are one level up
+        CreateDirectoryA("maps\\custom_maps", nullptr);
+        folder = patch::game_folder() + "maps\\custom_maps";
+    }
     const std::string chosen = file_dialog(owner, save, folder, file, title.c_str(), ui_text("FileMaps", "Maps (*.map)"), L"*.map", L"map");
     if (chosen.empty()) return "";
     std::string map = game_path(chosen);
@@ -1179,7 +1373,7 @@ std::string current_map() { return g_current.empty() ? std::string(level_file())
 bool game_folder_map(const std::string& map);
 
 // The file Ctrl+S saves the map into without asking: the one it was loaded from or last saved as -
-// not a map of the game's own folders (the campaign, POLIGON, the template) nor the start's new map,
+// not a map of the game's own folders (the campaign, SANDBOX, the template) nor the start's new map,
 // which has no name yet; empty when the name is to be asked.
 std::string own_file() {
     const std::string map = game_path(current_map());
@@ -1275,6 +1469,12 @@ bool run_level(HWND window) {
             if (GetFileAttributesA(scores.c_str()) != INVALID_FILE_ATTRIBUTES)
                 CopyFileA(scores.c_str(), (g_run_folder + "\\hiscores.txt").c_str(), FALSE);
         }
+        // 605: a map opened renumbered - the copy's plain numbers read by the .mods it was opened with (its own is written
+        // with this game's numbers, which a number typed in the old game never meant)
+        if (written) {
+            const auto it = g_plain_open.find(lower_path(game_path(map)));
+            mods_map_reads_by(game_path(run), it != g_plain_open.end() ? it->second : std::map<int, std::string>());
+        }
         written = written && save_map(run);
         g_current = map;   // the editor stays on its map (save_map took the copy's name)
         if (!written) {
@@ -1357,6 +1557,13 @@ bool ask_back(HWND window) {
 
 }  // namespace
 
+// The file dialog for editor_ground_io.cpp (the ground's pictures): its export asks about replacing files itself, once for
+// both of them (ask_replace false).
+std::string editor_file_dialog(HWND owner, bool save, const std::string& folder, const std::string& file, const char* title,
+                               const char* kind, const wchar_t* pattern, const wchar_t* ext, bool ask_replace) {
+    return file_dialog(owner, save, folder, file, title, kind, pattern, ext, ask_replace);
+}
+
 // The Select tool's SHADOWS buttons with nothing selected change every object of the map at one click: a plain Yes / No
 // first, with the count, No the default so that Enter does not say yes (editor-ground.md "Baked shadows of the whole
 // map"). Tests are never asked (LOCOFIX_TEST_ASK=1 asks them).
@@ -1382,14 +1589,13 @@ bool resize_current(HWND window, int w, int h) {
         for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
         return s;
     }();
-    const bool campaign = lower.size() > 9 && lower.compare(0, 6, "maps\\l") == 0 && std::isdigit(static_cast<unsigned char>(lower[6])) &&
-                          std::isdigit(static_cast<unsigned char>(lower[7])) && lower[8] == '\\';
+    const bool campaign = mission_path(lower);
     if (campaign || release_map(map)) {
         DialogScope scope;
         if (window && !g_test)
             ui_message_box(window,
                         ui_text("ResizeCampaign", "Save the map under a name of its own first (File > Save): the "
-                                                  "campaign's maps, POLIGON and the template are not resized."),
+                                                  "campaign's maps, SANDBOX and the template are not resized."),
                         ui_text("ResizeTitle", "Map size"), MB_OK | MB_ICONINFORMATION);
         patch::log("editor: map size: %s is not resized", map.c_str());
         return false;
@@ -1440,15 +1646,14 @@ bool resize_current(HWND window, int w, int h) {
 // says so, otherwise - or when the folder is the game's own (a campaign map, the template) - the
 // map comes as <name>_2, _3 ...; it is added to the custom maps page and offered to be opened.
 
-// A map of the game's own folders (the campaign's maps\lNN\, POLIGON and the template, which an update
+// A map of the game's own folders (the campaign's maps\lNN\, SANDBOX and the template, which an update
 // writes again): not saved over by Ctrl+S or Run the level, not resized, not exported, not
 // overwritten by an import. A map of a players' campaign (maps\custom_story\<campaign>\<map>\, campaigns.cpp) is
 // treated the same: it opens and plays as a custom map, and is saved only under a name of its own.
 bool game_folder_map(const std::string& map) {
     std::string lower = map;
     for (char& c : lower) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    const bool campaign = lower.size() > 9 && lower.compare(0, 6, "maps\\l") == 0 && std::isdigit(static_cast<unsigned char>(lower[6])) &&
-                          std::isdigit(static_cast<unsigned char>(lower[7])) && lower[8] == '\\';
+    const bool campaign = mission_path(lower);
     return campaign || release_map(map) || lower.compare(0, 12, "maps\\script\\") == 0 || campaign_map_path(map);
 }
 
@@ -1482,7 +1687,7 @@ bool export_current(HWND window, const std::string& zip_given) {
     if (game_folder_map(map)) {
         patch::log("exchange: %s is a map of the game - not exported", map.c_str());
         if (asks())
-            ask(window, ui_text("ExportGameMap", "Save the map under a name of its own first (File > Save): the campaign's maps, POLIGON and "
+            ask(window, ui_text("ExportGameMap", "Save the map under a name of its own first (File > Save): the campaign's maps, SANDBOX and "
                                                 "the template are not exported."),
                 MB_OK | MB_ICONINFORMATION);
         return false;
@@ -1494,8 +1699,16 @@ bool export_current(HWND window, const std::string& zip_given) {
     std::string error;
     int files = 0;
     MapModsUse mods;
-    const bool done = exchange_export(map, zip, error, files, &mods);
+    unsigned long long picture = 0;
+    const bool done = exchange_export(map, zip, error, files, &mods, &picture);
     if (!done) patch::log("exchange: export failed: %s", error.c_str());
+    // the map's own picture stays home (648): the message says so, and how large it is, so the author knows
+    const std::string picture_text =
+        done && picture ? "\n\n" + ui_printf(ui_format("ExportPictureLeft", "The map's picture %s.png (%.1f MB, SAVE A MAP PICTURE) is not in "
+                                                                            "the package: it stays in the map's folder."),
+                                             name.c_str(), picture / 1048576.0)
+                        : std::string();
+    if (!picture_text.empty()) patch::log("exchange: the message adds: %s", picture_text.c_str() + 2);
     if (done && !export_mods_text(mods).empty()) {   // what the message says of the mods, for a test without the box
         std::string said = export_mods_text(mods);
         for (char& c : said)
@@ -1506,7 +1719,7 @@ bool export_current(HWND window, const std::string& zip_given) {
         ask(window,
             done ? ui_printf(ui_format("ExportDone", "The map %s is packed into %s (%d files). Send the file; the other "
                                                      "player imports it with File > Import map."),
-                             name.c_str(), zip.c_str(), files) + export_mods_text(mods)
+                             name.c_str(), zip.c_str(), files) + export_mods_text(mods) + picture_text
                  : ui_printf(ui_format("ExportFailed", "The map could not be exported: %s"), error.c_str()),
             MB_OK | (done ? MB_ICONINFORMATION : MB_ICONWARNING));
     return done;
@@ -1716,7 +1929,7 @@ bool rename_current(HWND window, const std::string& to) {
 // reads the old folder (its OBJ comes from the map file it was loaded from, the ground's picture from
 // its .vid - back from Run the level it was the old folder's picture again), so the old folder can
 // go only once nothing refers to it. Anything else is a plain save, as before: a map of the game's
-// (campaign, POLIGON, the template), the new map and Run the level's copy, which make the player's copy
+// (campaign, SANDBOX, the template), the new map and Run the level's copy, which make the player's copy
 // and stay; the same name; and a name whose folder is there already (the overwrite the dialog asked
 // about). False when nothing was saved, or the copy failed - the old folder then has the edits saved
 // and stays, and the editor says what failed.
@@ -1738,9 +1951,30 @@ bool save_moving(HWND window, const std::string& map) {
     }
     patch::log("editor: maps\\%s saved under the new name %s - the map moves there", from.c_str(), to.c_str());
     panel_saved(map);   // SAVED, with the new name
+    if (!g_plain_saved.empty())   // the save before the move wrote the script's plain numbers by name, or could not
+        panel_saved_lines(g_plain_saved[0] == '!' ? "" : g_plain_saved, g_plain_saved[0] == '!' ? g_plain_saved.substr(1) : "");
+    // the table a renumbered map was opened with goes with it to its new name
+    if (const auto it = g_plain_open.find(lower_path(game_path(current_map()))); it != g_plain_open.end())
+        g_plain_open[lower_path(game_path(map))] = it->second;
     g_remove_after_load = from;
     g_removal = Removal::Moved;
-    load_map("maps\\" + to + "\\" + to + ".map");
+    // the same map under its new name: what the editor holds of it goes over the load as over Run the level
+    // (issue 509: the history, the selection and the tool were lost, Ctrl+Z had nothing to undo after the save)
+    if (uint8_t* w = world()) {
+        g_run_view_x = *reinterpret_cast<float*>(w + 0x44);
+        g_run_view_y = *reinterpret_cast<float*>(w + 0x48);
+    }
+    if (!zoom_editor_kept(g_run_zoom, g_run_zoom_x, g_run_zoom_y)) g_run_zoom = 0;
+    edit_remember_selection();
+    try {
+        edit_keep_history(true);
+    } catch (const std::bad_alloc&) {
+        edit_drop_kept();
+        patch::log("editor: the move - not enough memory to keep the history; it starts again on the moved map");
+    }
+    g_move_back = "maps\\" + to + "\\" + to + ".map";
+    g_move_asked = GetTickCount64();
+    load_map(g_move_back);
     return true;
 }
 
@@ -1761,7 +1995,7 @@ void files_dialog(HWND window) {
             DialogScope scope;
             ui_message_box(window,
                            ui_text("FilesGameMap", "Save the map under a name of its own first (File > Save): the campaign's maps, "
-                                                   "POLIGON, the template and a new map without a name are not renamed or deleted."),
+                                                   "SANDBOX, the template and a new map without a name are not renamed or deleted."),
                            ui_text("FilesTitle", "Rename or delete the map"), MB_OK | MB_ICONINFORMATION);
         }
         return;
@@ -1826,6 +2060,12 @@ void handle_command(HWND window, int id) {
         import_package(window, "", Import::Ask);
     } else if (id == ID_FILES) {
         if (g_held) files_dialog(window);
+    } else if (id == ID_GROUND_PICTURES) {
+        if (!g_held) return;
+        DialogScope scope;
+        const int which = ground_pictures_choice(window);
+        if (which == 1) ground_import_dialog(window);
+        else if (which == 2) ground_export_dialog(window);
     } else if (id == ID_ABOUT) {
         about(window);
     } else if (id == ID_RUN) {
@@ -1860,6 +2100,18 @@ LRESULT CALLBACK editor_wndproc(HWND window, UINT m, WPARAM w, LPARAM l) {
     // while it runs (Options > Run the level does the same)
     // (a test posts the Ctrl key's own messages, which GetKeyState does not see)
     if ((m == WM_KEYDOWN || m == WM_KEYUP) && w == VK_CONTROL) g_ctrl = m == WM_KEYDOWN;
+    // a load asked and the level not changed yet (the engine changes it at its next frame - Save under a new name, Load,
+    // New): what would start something meanwhile - a key or a button pressed, a double click, the wheel, a typed
+    // character - is not taken: it would act on the level that goes away and be lost with it (issue 509). Every release
+    // goes through as before, so nothing stays held on the new level (a button held would start a box or a drag at the
+    // next move, a held arrow scroll on); the mouse's moves go on.
+    if (g_held && level_changing() &&
+        (m == WM_KEYDOWN || m == WM_SYSKEYDOWN || m == WM_CHAR || m == WM_SYSCHAR || m == WM_LBUTTONDOWN || m == WM_RBUTTONDOWN ||
+         m == WM_MBUTTONDOWN || m == WM_XBUTTONDOWN || m == WM_LBUTTONDBLCLK || m == WM_RBUTTONDBLCLK || m == WM_MBUTTONDBLCLK ||
+         m == WM_XBUTTONDBLCLK || m == WM_MOUSEWHEEL || m == WM_MOUSEHWHEEL)) {
+        if (m != WM_CHAR && m != WM_SYSCHAR) ++g_input_dropped;   // (a key's character comes after its press, counted there)
+        return 0;
+    }
     if (m == WM_KEYDOWN && w == 'R' && !(l & 0x40000000) && (g_ctrl || GetKeyState(VK_CONTROL) < 0) && !g_in_dialog &&
         !g_in_menu) {
         handle_command(window, ID_RUN);
@@ -1881,6 +2133,30 @@ LRESULT CALLBACK editor_wndproc(HWND window, UINT m, WPARAM w, LPARAM l) {
         return 0;
     }
     if (g_held && !g_in_dialog && !g_in_menu && edit_message(window, m, w, l)) return 0;
+    // What is under the cursor (issue 638). The engine answers HTCLIENT only for a point of its view and gives any other
+    // to DefWindowProc as screen_scaling.cpp rewrote it - the logical point, which past the view lies outside the window
+    // (HTNOWHERE) or over its title bar (HTCAPTION). Zoomed out on a map smaller than the window, all the black beside
+    // the map lies past the view, and the editor's plates, status lines, the bar's ends and its panels stand there:
+    // Windows sent no press and no move there, so none of them could be clicked (over the map the same plates could).
+    // While a level is held a point of the client area is the game area's (HTCLIENT); the engine took it first as
+    // before (its mouse and cursor move as they did), and the editor decides what a press there does (editor_edit.cpp
+    // take_mouse). "Of the client area" is judged from Windows' own screen point: this procedure is inside screen
+    // scaling's (RegisterClassA_editor hands its class to RegisterClassA_scaling), whose WM_NCHITTEST rewrote a point of
+    // the client area before it came here - so its verdict on the unrewritten point (scaling_hit_in_client); a point it
+    // did not rewrite (the title bar, the frame, no screen scaling) is judged here as it came. The title bar, the frame
+    // and the window's buttons lie outside the client area and keep their answers; play and Run are as before. The
+    // Windows cursor stays shown there, as over the frame: the game's own is drawn only over the map's picture.
+    if (m == WM_NCHITTEST) {
+        const LRESULT r = CallWindowProcA(g_game_wndproc, window, m, w, l);
+        g_over_black = false;
+        if (r != HTCLIENT && g_held && !g_in_dialog && !g_in_menu) {
+            POINT p = {GET_X_LPARAM(l), GET_Y_LPARAM(l)};
+            RECT client;
+            g_over_black = scaling_hit_in_client() ||
+                           (ScreenToClient(window, &p) && GetClientRect(window, &client) && PtInRect(&client, p));
+        }
+        return g_over_black ? HTCLIENT : r;
+    }
     switch (m) {
     case WM_CLOSE:
         if (g_in_dialog) break;
@@ -1895,7 +2171,7 @@ LRESULT CALLBACK editor_wndproc(HWND window, UINT m, WPARAM w, LPARAM l) {
         }
 #endif
         if (HIWORD(w) <= 1 && (LOWORD(w) == ID_LOAD || LOWORD(w) == ID_SAVE || LOWORD(w) == ID_ABOUT ||
-                               (LOWORD(w) >= ID_RUN && LOWORD(w) <= ID_FILES) ||
+                               (LOWORD(w) >= ID_RUN && LOWORD(w) <= ID_GROUND_PICTURES) ||
                                (LOWORD(w) >= ID_UNDO && LOWORD(w) <= ID_MIRROR_DOWN) || LOWORD(w) == ID_MAP_PICTURE)) {
             handle_command(window, LOWORD(w));
             return 0;
@@ -1912,8 +2188,12 @@ LRESULT CALLBACK editor_wndproc(HWND window, UINT m, WPARAM w, LPARAM l) {
         update_cursor();
         break;
     case WM_SETCURSOR:
-        g_over_frame = LOWORD(l) != HTCLIENT;
+        g_over_frame = LOWORD(l) != HTCLIENT || g_over_black;
         update_cursor();
+        if (g_over_black && LOWORD(l) == HTCLIENT) {   // the arrow, as over the black before (638)
+            SetCursor(LoadCursor(nullptr, IDC_ARROW));
+            return TRUE;
+        }
         break;
     case WM_COPYDATA:
         if (g_test && !g_in_dialog) {
@@ -1930,6 +2210,8 @@ LRESULT CALLBACK editor_wndproc(HWND window, UINT m, WPARAM w, LPARAM l) {
                 return TRUE;
             }
             if (data->dwData == TEST_NEW_MAP) return new_map_for_test(path) ? TRUE : FALSE;
+            if (data->dwData == TEST_IMPORT_GROUND) return (g_held || path.compare(0, 4, "new:") == 0) && ground_import_for_test(path) ? TRUE : FALSE;
+            if (data->dwData == TEST_EXPORT_GROUND) return g_held && ground_export_for_test(path) ? TRUE : FALSE;
             if (data->dwData == TEST_RESIZE) {   // "w h": File > Map size without the dialogs
                 int w = 0, h = 0;
                 if (std::sscanf(path.c_str(), "%d %d", &w, &h) != 2 || !g_held) return FALSE;
@@ -2030,11 +2312,17 @@ LRESULT CALLBACK editor_wndproc(HWND window, UINT m, WPARAM w, LPARAM l) {
             }
             if (data->dwData == TEST_PICK) {   // "nvid army": the palette's object to place
                 int nvid = 0, army = -1;
-                return std::sscanf(path.c_str(), "%d %d", &nvid, &army) >= 1 && edit_test_pick(nvid, army) ? TRUE : FALSE;
+                int look = -1;   // a kind of a VID of two by its first look (editor_kinds.h)
+                return std::sscanf(path.c_str(), "%d %d %d", &nvid, &army, &look) >= 1 && edit_test_pick(nvid, army, look) ? TRUE : FALSE;
             }
             if (data->dwData == TEST_POSTS) {   // "<tag>": every factory's and repair point's posts into the log
                 if (!world()) return FALSE;
                 edit_log_building_posts(path.c_str());
+                return TRUE;
+            }
+            if (data->dwData == TEST_COUNTS) {   // "<tag>|n,n,...": the objects of those VIDs in the lists into the log
+                if (!world() || !g_held) return FALSE;
+                edit_log_counts(path.c_str());
                 return TRUE;
             }
             if (data->dwData == TEST_RAIL_POINTS) {   // "x y": the rail points there into the log
@@ -2100,14 +2388,16 @@ int menu_import_map() {
 // The custom maps page, a map row (play or edit) and its briefing's start (custom_maps.cpp, CustomMapProblem): a map that
 // brings mods this run has not taken in (imported after the game started) is not opened - its objects of those mods would
 // be left out, silently. The player is offered a new start (to the main menu); the page then says why, under the list.
-// Asked once a map: the briefing's start asks CustomMapProblem twice in a row.
+// Asked once a click: the briefing's start asks CustomMapProblem twice in a row, right after the question closes; a
+// later click on the map (after NO) asks again, as the first one did - it held only the line under the list for 3 s,
+// so a second click looked like nothing.
 std::string menu_map_waits(const std::string& folder) {
     if (!mods_map_waits(folder)) return "";
     static std::string asked;
     static DWORD asked_at = 0;
     const DWORD now = GetTickCount();
     patch::log("custom maps: maps\\%s brings mods the game takes in at its next start - not opened", folder.c_str());
-    if (asks() && !(_stricmp(asked.c_str(), folder.c_str()) == 0 && now - asked_at < 3000)) {
+    if (asks() && !(_stricmp(asked.c_str(), folder.c_str()) == 0 && now - asked_at < 500)) {
         asked = folder;
         uint8_t* w = world();
         HWND window = w ? *reinterpret_cast<HWND*>(w + WORLD_HWND) : nullptr;
@@ -2124,7 +2414,7 @@ std::string menu_map_waits(const std::string& folder) {
 int menu_delete_map(const std::string& folder) {
     uint8_t* w = world();
     HWND window = w ? *reinterpret_cast<HWND*>(w + WORLD_HWND) : nullptr;
-    if (folder.empty() || game_map_folder(folder) || !custom_map_exists(folder)) {
+    if (folder.empty() || game_map_folder(folder) || custom_map_release_folder(folder) || !custom_map_exists(folder)) {
         patch::log("custom maps: delete of maps\\%s refused - not a map of the players'", folder.c_str());
         ask(window, ui_text("MenuDeleteGameMap", "This map is part of the game and cannot be deleted."), MB_OK | MB_ICONINFORMATION);
         return 0;
@@ -2176,16 +2466,51 @@ void editor_level_loading(void* w) {
     g_held = false;
 }
 
+std::string recover_map_ground(const std::string& map, std::string& left, std::string& kept);   // editor_newmap.cpp
+void light_looks_level_held(const std::string& map);                          // light_looks.cpp
+
+std::string g_ground_back;   // the picture a map loaded without its ground points at again (said once it is loaded)
+std::string g_ground_left;   // why a picture beside such a map was not taken
+std::string g_ground_kept;   // the map file as it was before that, kept beside it
+
+// frame_limit.cpp's Level_Load wrapper, before the engine reads the map: a map the editor opens that was saved without its
+// ground, or points at a picture that is gone, while its own <name>.vid lies beside it with its size, points at that
+// picture again (changes.md 456: Run the level after the first save of a new map ran on a black ground, and a save from
+// there wrote the map without any). Not while the level runs, nor a scratch folder's map (the new map, Run's copy).
+void editor_ground_recover(const char* map) {
+    g_ground_back.clear();
+    g_ground_left.clear();
+    g_ground_kept.clear();
+    if (!g_enabled || g_running || !map || !*map) return;
+    const std::string path = game_path(map);
+    if (auto_folder(folder_of(path))) return;
+    g_ground_back = recover_map_ground(path, g_ground_left, g_ground_kept);
+    if (!g_ground_back.empty())
+        patch::log("editor: %s had no ground - it points at its own %s again (the map file written so; as it was: %s)", path.c_str(),
+                   g_ground_back.c_str(), g_ground_kept.c_str());
+    else if (!g_ground_left.empty())
+        patch::log("editor: %s has no ground - its own picture is not taken: %s", path.c_str(), g_ground_left.c_str());
+}
+
 // frame_limit.cpp's Level_Load wrapper, before the load: while the level runs (Run the level), the
 // same map again (RESTART) runs; any other - the menu after ABORT GAME, a won or lost level's next
-// map - is the editor's map again, held.
+// map - is the editor's map again, held. The map the run's copy was written from is that same map
+// again: a script of its author's own (no editor blocks) restarts with Load() of its CUSTOM_MAP, the
+// map's own file, which would have ended the test - the copy restarts instead.
 const char* editor_level_redirect(const char* map) {
     if (!g_enabled || !g_running || !map) return map;
-    if (lower_path(game_path(map)) == lower_path(g_run_map)) return map;
+    const std::string asked = lower_path(game_path(map));
+    if (asked == lower_path(g_run_map)) return map;
+    const bool restart = !g_run_origin.empty() && asked == lower_path(game_path(g_run_origin));
     // the name is the game's string, which the load frees: the map's name in one of its own
     char* name = reinterpret_cast<New_t>(CRT_NEW)(g_run_map.size() + 1);
     if (!name) return map;
     std::memcpy(name, g_run_map.c_str(), g_run_map.size() + 1);
+    if (restart) {
+        patch::log("editor: the run restarts - %s is its copy %s", map, g_run_map.c_str());
+        if (reinterpret_cast<uintptr_t>(map) != EMPTY_STRING) reinterpret_cast<Delete_t>(CRT_DELETE)(map);
+        return name;
+    }
     g_running = false;
     stop_music();
     patch::log("editor: the run left for %s - %s is held again", map, g_run_map.c_str());
@@ -2239,13 +2564,26 @@ void editor_level_loaded(void* w) {
         if (auto_folder(folder_of(g_current))) mark_folder(folder_of(g_current), nullptr);
         mission_load(game_path(map));
         hold_level(world, true);
+        light_looks_level_held(game_path(map));   // the kinds its scripts swap by the light, drawn so (light_looks.cpp)
         mission_pvp_defaults();   // an author's own match map's units (its factories of army 0, held now)
         say_mod_scripts();        // first: a message below that matters more follows it
         if (mission_own_script() && !g_run_back)   // once when it is loaded; a message below may follow it
             edit_message_line(ui_text("MsgOwnScript", "this map's script is the author's own: the editor does not write it "
                                                       "(Mission settings)"));
+        if (!g_run_back) plain_open_line(game_path(map));   // 605: only a map opened renumbered
         if (!g_run_back) edit_band_read();   // first: the ground the tools, the depth's repair and the objects stand on
         const std::string lost = missing_ground();
+        if (!g_ground_back.empty() && !g_run_back) {
+            edit_message_line(ui_printf(ui_format("MsgGroundBack", "this map had lost its ground: it points at its own picture %s again "
+                                                                   "(the map file is written so)"),
+                                        g_ground_back.c_str()));
+            edit_message_line(ui_printf(ui_format("MsgGroundKept", "the map file as it was is kept as %s"), g_ground_kept.c_str()));
+        } else if (!g_ground_left.empty() && !g_run_back)
+            edit_message_line(ui_printf(ui_format("MsgGroundNotBack", "this map has no ground, and its own picture is not taken: %s"),
+                                        g_ground_left.c_str()));
+        g_ground_back.clear();
+        g_ground_left.clear();
+        g_ground_kept.clear();
         if (!lost.empty()) {
             patch::log("editor: the ground image %s of %s is missing - the ground is black", lost.c_str(), map);
             edit_message_line(ui_printf(ui_format("MsgNoGround", "the ground image %s is missing - the ground is black; put the file back "
@@ -2268,6 +2606,7 @@ void editor_level_loaded(void* w) {
             edit_depth_off_said();   // what is left off its ground after it: said, not changed
             edit_repair_crates();
             tidy_map_edges();   // what the tools left past the frame before its rule (the map's edges)
+            ground_import_after_load(g_current);   // File > New's FROM PICTURES: its import, the new map held now
         }
         // a script that does not compile: the level is held without it (script_check.cpp), said last so
         // the status line keeps it
@@ -2327,6 +2666,29 @@ void editor_level_loaded(void* w) {
                 }
             }
         }
+        if (g_input_dropped) {
+            patch::log("editor: %u keys and clicks while the level changed - not taken (they would have gone to the level left)",
+                       g_input_dropped);
+            g_input_dropped = 0;
+        }
+        if (!g_move_back.empty()) {   // Save under a new name: the moved map held - the view, history, selection as they were
+            const bool moved = lower_path(game_path(map)) == lower_path(g_move_back);
+            g_move_back.clear();
+            patch::log("editor: the move - %s held %llu ms after its load was asked", moved ? "the moved map" : "another map",
+                       static_cast<unsigned long long>(GetTickCount64() - g_move_asked));
+            if (moved) {
+                if (graphics()) {
+                    const float* screen = reinterpret_cast<const float*>(static_cast<uint8_t*>(graphics()) + 0x20c);
+                    reinterpret_cast<SetPosition_t>(SET_POSITION)(world, nullptr, g_run_view_x + screen[0] / 2, g_run_view_y + screen[1] / 2, 0);
+                }
+                if (g_run_zoom > 0) zoom_editor_restore(g_run_zoom, g_run_zoom_x, g_run_zoom_y);   // after the next frame
+                g_run_zoom = 0;
+                edit_restore_history();
+                edit_restore_selection();
+            } else {
+                edit_drop_kept();
+            }
+        }
         if (g_run_back) {   // back from Run the level: the view and the chosen object as they were
             g_run_back = false;
             if (graphics()) {
@@ -2363,6 +2725,13 @@ void editor_level_loaded(void* w) {
                 patch::log("editor: the view at %.0f,%.0f", *reinterpret_cast<float*>(world + 0x44), *reinterpret_cast<float*>(world + 0x48));
             }
         }
+    } else if (g_enabled && !g_running && g_run_back) {
+        // the way back loaded a level the editor does not hold (the run's copy gone: the main menu came instead): the run's
+        // state goes, or the next map held would be taken for the copy held again - under the run's map's name (525)
+        patch::log("editor: back from the run to %s, a level not held - the run's state dropped", map ? map : "(none)");
+        g_run_back = false;
+        g_run_origin.clear();
+        g_save_on_back = g_close_on_back = g_menu_after_run = false;
     }
 }
 
@@ -2407,6 +2776,14 @@ std::string editor_run_source() { return g_enabled && g_running ? g_run_origin :
 // restart.cpp: the Esc menu's BACK TO THE EDITOR while the level runs inside the editor's own game
 // (Run the level) holds the level again, as Ctrl+R does.
 bool editor_level_running() { return g_enabled && g_running; }
+// Mission settings' TEST AT (568): the level Run the level plays at - 0 the player's (the menu's, as the game reads it),
+// 1 EASY, 2 NORMAL, 3 HARD. This editor's alone, for this session: never in the map, never in the registry.
+int g_test_level = 0;
+int editor_test_level_choice() { return g_test_level; }
+void editor_set_test_level(int level) { g_test_level = level >= 1 && level <= 3 ? level : 0; }
+// script_safety.cpp: the level GetDifficulty() gets while the level runs inside the editor (its GetReg of the player's
+// d<n>), 0 when it reads the player's own
+int editor_test_level() { return editor_level_running() ? g_test_level : 0; }
 // ... and its ABORT GAME page's YES, BACK TO THE MAIN MENU (MainMenuAfterRun(), 230): the menu.map it loads holds
 // the level again as before, then the editor goes to the main menu (editor_level_loaded)
 void editor_main_menu_after_run() {

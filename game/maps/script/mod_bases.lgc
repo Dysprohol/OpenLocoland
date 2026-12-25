@@ -1,0 +1,4 @@
+// The mods' new types and the game's lists (578). Nothing here: a level whose mods add no type compiles as it
+// always has (the lists of constants.lgc and ModLists stand in #ifdef MOD_BASES). LocoFix (mods.cpp) opens
+// mods\.merged\bases.lgc in place of this file when a mod in use has new types: docs/dev/mods.md "What a new type
+// counts as".

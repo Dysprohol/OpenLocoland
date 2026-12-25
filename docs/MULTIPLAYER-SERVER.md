@@ -117,7 +117,7 @@ can also take WebSocket connections - `--websocket=tcp:4002` - for an entry with
 Each player - the host and the joiner - adds the server to the file `OpenLocoland.json` in the game's
 folder (the one with `Locoland.exe`), with any text editor. Setup keeps its record of the install in that
 file: leave what is there and add the key `"wormholeServers"` beside it, keeping the file valid JSON (no
-comments). An update of the game writes the file anew, so add the entry again after one:
+comments). An update keeps the keys you added:
 
 ```json
 {

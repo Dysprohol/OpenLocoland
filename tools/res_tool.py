@@ -41,6 +41,7 @@ import decimal
 import json
 import math
 import os
+import re
 import struct
 import sys
 
@@ -69,7 +70,7 @@ def _kind(x):
 
 
 # Field kinds: i int, h int shown in hex, f float, c class (B_ name or number), b<n> n raw
-# bytes in hex, u o w e sets of bits (SETS). A field is (column, kind).
+# bytes in hex, u o w e r sets of bits (SETS). A field is (column, kind).
 OBJ_HEAD = [(x.name, _kind(x)) for x in mod_fields.FIELDS["objects"] if 0 <= x.offset < 0x250]
 OBJ_ANIM = [(x.name, _kind(x)) for x in mod_fields.FIELDS["animations"]]   # 17 of each, in turn
 OBJ_TAIL = [(x.name, _kind(x)) for x in mod_fields.FIELDS["objects"] if x.offset >= 0x250]   # then imageFile
@@ -102,6 +103,8 @@ def show(kind, raw):
         return "0x%08x" % struct.unpack("<I", raw)[0]
     if kind[0] == "b":
         return "" if not any(raw) else raw.hex()
+    if kind == "g":
+        return colour_text(raw)
     v = struct.unpack("<i", raw)[0]
     if kind == "h":
         return "0x%x" % (v & 0xffffffff)
@@ -171,6 +174,27 @@ def parse_int(text):
     if neg:
         t = t[1:]
     v = int(t, 16) if t.startswith("0x") else int(t)
+    return -v if neg else v
+
+
+def parse_int_as_game(text):
+    """mods_merge.h parse_int to the letter: ASCII digits (0x hex), one - then one + in front, the C++ trim's spaces; None
+    when it is not one (int() takes "--5" after the - is cut, and digits of other scripts)."""
+    t = text.strip(" \t\r\n\v\f").lower()
+    neg = t.startswith("-")
+    if neg:
+        t = t[1:]
+    if t.startswith("+"):
+        t = t[1:]
+    base = 10
+    if len(t) > 2 and t.startswith("0x"):
+        base, t = 16, t[2:]
+    digits = "0123456789abcdef"[:base]
+    if not t or any(c not in digits for c in t):
+        return None
+    v = 0
+    for c in t:
+        v = min(v * base + digits.index(c), 0x1ffffffff)
     return -v if neg else v
 
 
@@ -600,12 +624,40 @@ def mod_folders_any(folder):
     return sorted(names, key=lambda n: (n.lower(), n))
 
 
+MAPS_RESERVED = ("custom_maps", "custom_story", "editor_help", ".zips")
+
+
+def maps_game_name(name):
+    r"""maps_place.h's game_name: a folder of maps\ the game keeps for itself by its name (the missions l01-l20, script,
+    outro, the editor's template, the editor's scratch, the reserved folders) - never a player's map. The maps of the
+    release in custom_maps\ (build.SHIPPED_CUSTOM: SANDBOX, PERMAFROST, CLIFFWOOD) are maps of that folder."""
+    k = name.lower()
+    if re.fullmatch(r"l\d\d", k) and 1 <= int(k[1:]) <= 20:
+        return True
+    return (k in MAPS_RESERVED or k in ("script", "outro", "template")
+            or k.startswith("_new") or re.fullmatch(r"_run\d*", k) is not None)
+
+
+def map_disk_folder(maps_dir, m):
+    r"""Where a map of map_folders lies, as mods_merge.h's: maps_dir\custom_maps\<map> when there, else maps_dir\<map>."""
+    custom = os.path.join(maps_dir, "custom_maps", m)
+    if "\\" not in m and not maps_game_name(m) and os.path.isfile(os.path.join(custom, m + ".map")):
+        return custom
+    return os.path.join(maps_dir, *m.split("\\"))
+
+
 def map_folders(maps_dir):
-    r"""The map folders of a maps folder, relative to it with backslashes, as mods_merge.h's map_folders: every <map>
-    that holds <map>.map, then the maps of the players' campaigns - custom_story\<campaign>\<map>, and <campaign>\<map>
-    of a campaign at the old place (a folder with a campaign.ini) - each holding <map>.map."""
-    out, campaigns = [], []
+    r"""The map folders of a maps folder, relative to it with backslashes, as mods_merge.h's map_folders: the players'
+    maps of custom_maps\<map> by their names, then every other <map> that holds <map>.map (one of a name listed already
+    not again), then the maps of the players' campaigns - custom_story\<campaign>\<map>, and <campaign>\<map> of a
+    campaign at the old place (a folder with a campaign.ini) - each holding <map>.map."""
+    custom = os.path.join(maps_dir, "custom_maps")
+    out = [m for m in mod_folders_any(custom) if not maps_game_name(m) and os.path.isfile(os.path.join(custom, m, m + ".map"))]
+    moved = {m.lower() for m in out}
+    campaigns = []
     for m in mod_folders_any(maps_dir):
+        if m.lower() in moved or (m.lower() in MAPS_RESERVED and m.lower() != "custom_story"):
+            continue
         if os.path.isfile(os.path.join(maps_dir, m, m + ".map")):
             out.append(m)
         elif m.lower() == "custom_story":
@@ -642,8 +694,8 @@ def mod_sources(mods_dir, maps_dir=None):
     every = [(i, os.path.join(mods_dir, i), "mods\\" + i, "") for i in mod_folders(mods_dir)] if mods_dir else []
     if maps_dir:
         for m in map_folders(maps_dir):
-            every += [(i, os.path.join(maps_dir, m, "mods", i), "maps\\" + m + "\\mods\\" + i, m)
-                      for i in mod_folders(os.path.join(maps_dir, m, "mods"))]
+            every += [(i, os.path.join(map_disk_folder(maps_dir, m), "mods", i), "maps\\" + m + "\\mods\\" + i, m)
+                      for i in mod_folders(os.path.join(map_disk_folder(maps_dir, m), "mods"))]
     out, notes = [], []
 
     def where(src):
@@ -760,7 +812,7 @@ def adds_objects(folder):
         if not any(k == "changes" for k, _ in top):
             return True
         anims = next((v for k, v in top if k == "animations"), None)
-        if any(k == "linkNvid" and isinstance(v, JObj) for k, v in top) or (isinstance(anims, JObj) and any(
+        if any(k in ("linkNvid", "nextGun", "damagedPicture") and isinstance(v, JObj) for k, v in top) or (isinstance(anims, JObj) and any(
                 isinstance(a, JObj) and any(k == "childNvid" and isinstance(v, JObj) for k, v in a) for _, a in anims)):
             return True
     return False
@@ -1248,7 +1300,7 @@ def mod_scripts_input(ident, folder, types):
     ini, _ = manifest_of(folder)
     split = lambda s: [r.strip(SPACE) for r in (s or "").split(",") if r.strip(SPACE)]
     return {"id": ident, "folder": folder, "depends": split(ini.get("requires")), "optional": split(ini.get("optional")),
-            "types": list(types), "scripts": ini.get("scripts")}
+            "types": list(types), "scripts": ini.get("scripts"), "every_map": ini.get("everymap") == "1"}
 
 
 def prepare_mod_scripts(mods):
@@ -1275,9 +1327,10 @@ def prepare_mod_scripts(mods):
     return out
 
 
-def level_mods(mods, prepared, used):
+def level_mods(mods, prepared, used, play=False):
     """The mods a level joins (mod_scripts.h level_mods): (the ids of the level's mods in use, the indices of those
-    whose script is ready). `mods` and `prepared` in the mods' order, `used` the map's map_mods ids."""
+    whose script is ready). `mods` and `prepared` in the mods' order, `used` the map's map_mods ids; `play` a level of
+    play, which the mods with "everyMap" join too."""
     def index(ident):
         for i, p in enumerate(prepared):
             if _alower(p["id"]) == _alower(ident):
@@ -1287,6 +1340,10 @@ def level_mods(mods, prepared, used):
     for u in used:
         if index(u) >= 0:
             take[index(u)] = True
+    if play:
+        for k in range(min(len(prepared), len(mods))):
+            if mods[k].get("every_map"):
+                take[k] = True
     more = True
     while more:
         more = False
@@ -1343,8 +1400,51 @@ def mod_int(text):
     return -v if neg else v
 
 
+def colour_bytes(text):
+    """A type's colour (591) as mods_merge.h's colour_bytes: one of mod_fields.COLOURS in any letters, or three levels
+    of red, green and blue, -127 to 127; 4 bytes (the levels as signed bytes, then the colour's number from 1, 0 for the
+    levels), none for an empty cell. ValueError with its words."""
+    words = [w for w in text.replace("\t", " ").split(" ") if w]
+    if not words:
+        return b""
+    named = " ".join(words).lower()
+    if named in mod_fields.COLOURS:
+        return bytes([0, 0, 0, mod_fields.COLOURS.index(named) + 1])
+    levels = [mod_int(w) for w in words]
+    if len(words) != 3 or None in levels:
+        raise ValueError(f"not a colour ({', '.join(mod_fields.COLOURS)}) nor three levels of red, green and blue (-40 -40 -40)")
+    if any(not -mod_fields.COLOUR_LEVEL <= v <= mod_fields.COLOUR_LEVEL for v in levels):
+        raise ValueError(f"a level is -{mod_fields.COLOUR_LEVEL} to {mod_fields.COLOUR_LEVEL} (-40 -40 -40)")
+    return bytes([v & 0xff for v in levels] + [0])
+
+
+def colour_text(raw):
+    """The text colour_bytes reads back to `raw`: the colour's name, or the three levels."""
+    if len(raw) != 4:
+        return ""
+    if raw[3]:
+        return mod_fields.COLOURS[raw[3] - 1] if raw[3] <= len(mod_fields.COLOURS) else str(raw[3])
+    return " ".join(str(b - 256 if b > 127 else b) for b in raw[:3])
+
+
+DEVICES = {"con", "prn", "aux", "nul", "conin$", "conout$", "clock$"} | {f"{p}{i}" for p in ("com", "lpt") for i in range(10)}
+
+
+def file_path_problem(rel):
+    """A file a mod's cell names (621; as mods_merge.h file_path_problem, the same words): every part of its path is
+    refused when it is empty, only dots and spaces, holds a ':', ends in a dot or a space, or is a device's name. Empty
+    when it is a plain path."""
+    for part in rel.replace("/", "\\").split("\\"):
+        stem = part.split(".", 1)[0].lower().rstrip(" ")
+        if (not part or not part.strip(". ") or ":" in part or part[-1] in ". " or stem in DEVICES):
+            return ("a file's path stays in the mod's folder or the game's - no .. part, no :, no \\ or / at its start, no part ending in a dot or a space, no device name (CON, NUL, COM1 ...)")
+    return ""
+
+
 def mod_cell(kind, text):
     """The bytes of a cell as mods_merge.h's cell_bytes; ValueError with its words."""
+    if kind == "g":
+        return colour_bytes(text)
     if kind == "t":
         try:
             return text.encode(ENCODING)
@@ -1396,6 +1496,71 @@ def mod_cell(kind, text):
     if not -0x80000000 <= v <= 0xffffffff:
         raise ValueError("does not fit in 32 bits")
     return struct.pack("<I", v & 0xffffffff)
+
+
+DAMAGE_VS_MOST = 32         # targets of one damageVs
+DAMAGE_VS_CLASS = -1000     # a class c is the target -1000 - c (a type is its number, 0 or more)
+DAMAGE_VS_EXAMPLE = "class:B_Unit x1.5, game:85 x2, tank x0.5"
+
+
+def damage_vs_bytes(text, resolve_type):
+    """damageVs's bytes, as mods_merge.h's damage_vs_bytes: each target (class:<class>, game:<n> or a number, a type of
+    the mod or mod:name - `resolve_type` gives its number) and its multiplier in per mille, int32 each, in the order
+    written. ValueError with its words."""
+    out, seen = b"", set()
+    for item in text.split(","):
+        item = item.strip(SPACE)
+        if not item:
+            continue
+        cut = max(item.rfind(" "), item.rfind("\t"))
+        factor = item[cut + 1:] if cut >= 0 else ""
+        target = item[:cut].strip(SPACE) if cut >= 0 else ""
+        if not target or factor[:1] not in ("x", "X"):
+            raise ValueError(f"'{item}': a target and its multiplier ({DAMAGE_VS_EXAMPLE})")
+        whole, dot, part = factor[1:].partition(".")
+        if (not whole and not part) or not (whole + part).isdigit() or not (whole + part).isascii() or (dot and not part) \
+                or len(part) > 3 or len(whole) > 3:
+            raise ValueError(f"'{item}': the multiplier is a number 0 to 100, three decimals at most (x1.5)")
+        per_mille = int(whole or "0") * 1000 + int((part + "000")[:3])
+        if per_mille > 100000:
+            raise ValueError(f"'{item}': the multiplier is a number 0 to 100, three decimals at most (x1.5)")
+        if target.lower().startswith("class:"):
+            c = class_value(target[6:])
+            if c is None or not 0 <= c < 1000:
+                raise ValueError(f"'{item}': {CLASS_ERROR}")
+            key = DAMAGE_VS_CLASS - c
+        else:
+            t = target[5:] if target.lower().startswith("game:") else target
+            if target.lower().startswith("game:") and mod_int(t) is None:
+                raise ValueError(f"'{item}': the game's things are numbers (game:85)")
+            try:
+                key = resolve_type(t)
+            except ValueError as e:
+                raise ValueError(f"'{item}': {e}") from None
+            if key < 0 or key > POOL_LAST:   # above the types' numbers: no type (623)
+                raise ValueError(f"'{item}': no type {key}")
+        if key in seen:
+            raise ValueError(f"'{target}' twice")
+        seen.add(key)
+        if len(seen) > DAMAGE_VS_MOST:
+            raise ValueError(f"more than {DAMAGE_VS_MOST} targets")
+        out += struct.pack("<ii", key, per_mille)
+    return out
+
+
+def damage_vs_text(raw):
+    """The text damage_vs_bytes reads back to `raw` (a type by its number, a class by its written name)."""
+    items = []
+    for i in range(0, len(raw) - 7, 8):
+        key, per_mille = struct.unpack_from("<ii", raw, i)
+        if key <= DAMAGE_VS_CLASS:
+            c = DAMAGE_VS_CLASS - key
+            target = "class:" + (CLASS_NAMES[c][0] if c in CLASS_NAMES else str(c))
+        else:
+            target = str(key)
+        factor = str(per_mille // 1000) + ("." + ("%03d" % (per_mille % 1000)).rstrip("0") if per_mille % 1000 else "")
+        items.append(f"{target} x{factor}")
+    return ", ".join(items)
 
 
 def mod_anim(text):
@@ -1456,6 +1621,10 @@ class ModState:
         self.notes = []      # the last mod's lines of its types' sizes taken from their pictures (apply_mod)
         self.palette, self.names = [], []   # the last mod's JSON things' palette rows and names (apply_mod)
         self.game_dir = None   # where the game's own pictures are (None: not looked at)
+        self.frame_speeds = {}   # a picture's frameSpeed, its head read once a merge (fire_lines)
+        self.apart = 0           # the bytes of the pictures loaded apart for the mods' colours (colour_lines; 591, 636)
+        self.apart_copies = {}   # (picture in small letters, colour's bytes) -> (the type it was loaded for, its spelling)
+        self.own_pictures = {}   # a mod's own picture as its cells spell it, in small letters -> (its file, the mod) (636)
 
     def data(self):
         obj = [struct.pack("<i", n) + name + b"\0" + bytes(fixed) + image + b"\0" for n, name, fixed, image in self.objects]
@@ -1493,6 +1662,17 @@ for _i, (_c, _k) in enumerate(OBJ_TAIL):
 ANIM_FIELDS = {c: i for i, (c, _) in enumerate(OBJ_ANIM)}
 OWN_COLUMNS = [x.name for x in mod_fields.FIELDS["objects"] if x.offset == mod_fields.OWN]   # kept beside the record
 WEAPON_OFFSETS = {c: 4 * i for i, (c, _) in enumerate(WEAPON)}
+
+
+def reference_number_ok(column, n):
+    """A number a reference cell gives (619): 0 to 2147483647 (mods_merge.h reference_number_ok, the same rule);
+    childNvid alone keeps its numbers below 0, the game's own (an animation's child made at a spread)."""
+    return column == "childNvid" or 0 <= n <= 0x7fffffff
+
+
+def reference_number_why(table, n):
+    what = {"objects": "object", "weapons": "weapon", "sounds": "sound"}[table]
+    return f"{n} names no {what} (a number is 0 to 2147483647)"
 
 
 def resolve(st, table, text, name, requires, own):
@@ -1985,18 +2165,22 @@ def manifest_of(folder):
                 if not isinstance(value, bool):
                     raise DataError(f"mod.json: enabled: {json_what(value)} where true or false is expected")
                 out["enabled"] = "1" if value else "0"
+            elif key == "everyMap":   # its script runs on every map (mods_merge.h EVERY_MAP_SINCE)
+                if not isinstance(value, bool):
+                    raise DataError(f"mod.json: everyMap: {json_what(value)} where true or false is expected")
+                out["everymap"] = "1" if value else "0"
             elif key == "scripts":
                 if not isinstance(value, list) or isinstance(value, JObj) or any(json_text(v) is None for v in value):
                     raise DataError("mod.json: scripts: a list of texts is expected ([\"helpers.lgc\", \"lights.lgc\"])")
                 for v in value:
-                    if len(v) < 5 or _alower(v[-4:]) != ".lgc" or any(c in v for c in "\\/:"):
+                    if len(v) < 5 or _alower(v[-4:]) != ".lgc" or any(c in v for c in "\\/:") or file_path_problem(v):
                         raise DataError(f"mod.json: scripts: '{v}' is not the name of a file of its scripts folder (name.lgc)")
                 out["scripts"] = [str(v) for v in value]
             elif key == "categories":
                 out["notes"].append("mod.json: categories: the palette's categories are not supported yet - the rest of the mod loads")
             else:
                 raise DataError(f"mod.json: {key}: no such key in a mod.json (format, id, name, version, author, description, "
-                                "openlocoland, depends, optional, incompatible, enabled, order, scripts, note)")
+                                "openlocoland, depends, optional, incompatible, enabled, order, scripts, everyMap, note)")
     except DataError as e:
         return out, str(e)
     return out, None
@@ -2021,6 +2205,10 @@ def cell_text(kind, raw):
     starts from a base."""
     if kind == "t":
         return raw.decode(ENCODING)
+    if kind == "m":
+        return damage_vs_text(raw)
+    if kind == "g":
+        return colour_text(raw)
     if kind[0] == "b":
         return raw.hex()
     if kind == "p":
@@ -2033,7 +2221,73 @@ def cell_text(kind, raw):
 
 def zero_text(kind):
     """What null sets a field to: nothing, 0."""
-    return "" if kind == "t" or kind[0] == "b" else "0"
+    return "" if kind in ("t", "m", "g") or kind[0] == "b" else "0"
+
+
+WAV_HEAD_READ, VID_HEAD_READ = 65536, 4096   # how much of a file the report's checks read (as mods_merge.h)
+
+
+WAV_NOT_WAV = "not a WAV file (RIFF WAVE)"   # wav_problem's answer that is a warning
+
+
+def wav_problem(data, cut=False):
+    """What a mod's WAV file is, when it is not the kind the game's own sounds are (22050 Hz, 16 bit, mono PCM): "" when
+    it is, or when `cut` (only the file's head was read) and its fmt chunk is not in it (as mods_merge.h's wav_problem):
+    a chunk whose size reaches past what was read ends the look."""
+    bad = "not a WAV file (RIFF WAVE)"
+    if len(data) < 12 or data[:4] != b"RIFF" or data[8:12] != b"WAVE":
+        return bad
+    at = 12
+    while at + 8 <= len(data):
+        size = struct.unpack_from("<I", data, at + 4)[0]
+        if size > len(data) - at - 8:
+            return "" if cut else bad
+        if data[at:at + 4] == b"fmt ":
+            if size < 16:
+                return bad
+            fmt, channels, rate = struct.unpack_from("<HHI", data, at + 8)
+            bits = struct.unpack_from("<H", data, at + 22)[0]
+            if fmt == 1 and channels == 1 and rate == 22050 and bits == 16:
+                return ""
+            return (f"not plain PCM (format {fmt}), " if fmt != 1 else "") + f"{rate} Hz, {bits} bit, " + \
+                ("mono" if channels == 1 else "stereo" if channels == 2 else f"{channels} channels") + \
+                " - the game's own sounds are 22050 Hz, 16 bit, mono; another kind is not tried (it may play at another pitch or not at all)"
+        at += 8 + size + (size & 1)
+    return "" if cut else bad
+
+
+def like_name(key, keys):
+    """The name a mistaken field or column most likely meant, as mods_merge.h's like_name: one of `keys` in other
+    capitals, else the one nearest by letters changed, added, left out or swapped side by side - one for a key under 6
+    letters, two from 6 up, none under 3 - and only when no other name is as near; None."""
+    for k in keys:
+        if k.lower() == key.lower():
+            return k
+    a = key.lower()
+    if len(a) < 3:
+        return None
+    reach = 1 if len(a) < 6 else 2
+    best, best_d, tie = None, reach + 1, False
+    for k in keys:
+        b = k.lower()
+        if abs(len(a) - len(b)) > reach:
+            continue
+        d = [[0] * (len(b) + 1) for _ in range(len(a) + 1)]
+        for i in range(len(a) + 1):
+            d[i][0] = i
+        for j in range(len(b) + 1):
+            d[0][j] = j
+        for i in range(1, len(a) + 1):
+            for j in range(1, len(b) + 1):
+                d[i][j] = min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] != b[j - 1]))
+                if i > 1 and j > 1 and a[i - 1] == b[j - 2] and a[i - 2] == b[j - 1]:
+                    d[i][j] = min(d[i][j], d[i - 2][j - 2] + 1)
+        dist = d[len(a)][len(b)]
+        if dist < best_d:
+            best_d, best, tie = dist, k, False
+        elif dist == best_d and best is not None and b != best.lower():   # none yet: no tie (640; C++ compares with "")
+            tie = True
+    return None if tie else best
 
 
 def json_files(folder, order):
@@ -2163,13 +2417,35 @@ def json_parts(folder, name, requires, st, order=(), notes=None, skip_base=False
                         return t[5:]
                 if value is None:
                     return zero_text(KINDS[tbl][col])
+                if (value is True or value is False) and tbl == "objects" and col in mod_fields.SWITCHES:
+                    return "1" if value else "0"   # a switch's true and false: the same cell as 1 and 0
+                if isinstance(value, JObj) and KINDS[tbl][col] == "m":   # damageVs: {"class:B_Unit": 1.5} - the cell's text
+                    items = []
+                    for target, factor in value:
+                        if target == "note" or target.startswith("x-"):
+                            continue
+                        if not isinstance(factor, JNum):
+                            fail(f"{where}.{target}", f"{json_what(factor)} where a multiplier is expected (1.5)")
+                        items.append(f"{target} x{factor}")
+                    return ", ".join(items)
+                if isinstance(value, JObj) and KINDS[tbl][col] == "g":   # colour: {"red": -40, "green": -40, "blue": -40}
+                    levels = {"red": "0", "green": "0", "blue": "0"}
+                    for channel, level in value:
+                        if channel == "note" or channel.startswith("x-"):
+                            continue
+                        if channel not in levels:
+                            fail(f"{where}.{channel}", "not a level of a colour (red, green, blue)")
+                        if not isinstance(level, JNum):
+                            fail(f"{where}.{channel}", f"{json_what(level)} where a level is expected (-40)")
+                        levels[channel] = str(level)
+                    return " ".join(levels.values())
                 if not isinstance(value, str) or isinstance(value, JConst):
                     fail(where, f"{json_what(value)} where a value is expected")
                 text = str(value)
                 return text.replace("/", "\\") if KINDS[tbl][col] == "t" and col != "name" else text
 
             def unknown(where, key, keys, of):   # True: a warning (the key left out), else the mod's error
-                like = next((k for k in keys if k.lower() == key.lower()), None)
+                like = like_name(key, keys)
                 text = f"no field {key} in {of}" + (f" - {like}?" if like else "")
                 if "unknown-column" not in WARNINGS:
                     fail(where, text)
@@ -2360,6 +2636,8 @@ def json_bases(bases, things, name, requires, st, tables, places=None):
             if not (n in st.game_objects if table == "objects" else 0 <= n < (st.game_weapons if table == "weapons" else st.game_sounds)):
                 fail(f"'{text}': no {bare} {n} in the game")
             cells, anims = record_cells(st, table, n)
+            if table == "objects":
+                cells["countsAs"] = str(n)   # the game's type it counts as (578), as mods_merge.h
         elif text is not None and colon and mod_ != name and good_folder_name(mod_) and good_id(rest):
             if mod_ not in requires:
                 fail(f"'{text}': {mod_} is not in depends (requires=) of this mod")
@@ -2397,7 +2675,9 @@ def record_cells(st, table, n):
     kinds = KINDS[table]
     if table == "objects":
         obj = [o for o in st.objects if o[0] == n][-1]
-        cells = {c: cell_text(kinds[c], obj[1] if c == "name" else obj[3] if c == "imageFile" else
+        # a coloured type's picture is spelled apart (vid\\.\\.\\x.vid): its copy names the file plainly, which the 621 rule
+        # takes - the copy gets a spelling of its own when it has a colour
+        cells = {c: cell_text(kinds[c], obj[1] if c == "name" else picture_plain(bytes(obj[3])) if c == "imageFile" else
                               bytes(obj[2][OBJ_OFFSETS[c]:OBJ_OFFSETS[c] + (int(kinds[c][1:]) if kinds[c][0] == "b" else 4)]))
                  for c in RECORD_COLUMNS["objects"][1:]}
         # a field kept beside the record: only where a mod gave it (the game's types have none)
@@ -2439,10 +2719,12 @@ def mod_parts(folder, slips=None):
             if c in columns[:i]:
                 raise DataError(f"{fname}: the column {c} twice")
         for c in [c for c in columns if c not in MOD_KEYS[table] and c not in KINDS[table]]:
+            like = like_name(c, MOD_KEYS[table] + list(KINDS[table]))
+            text = f"{fname}: no column {c} in {table}" + (f" - {like}?" if like else "")
             if "unknown-column" not in WARNINGS:
-                raise DataError(f"{fname}: no column {c} in {table}")
+                raise DataError(text)
             if slips is not None:   # a warning: the column left out
-                slips.append(f"{fname}: no column {c} in {table} - left out")
+                slips.append(f"{text} - left out")
             columns = [x for x in columns if x != c]
             rows = [(n, {k: v for k, v in row.items() if k != c}) for n, row in rows]
             files[table] = (columns, rows)
@@ -2473,6 +2755,377 @@ def in_step_lines(st, name, own_objects):
                        "their pictures change frame at the same pace (LocoFix.log says it for each pair)")
         else:
             out.append(f"{shown}: syncWithParent: no type links it (linkNvid) - it is nobody's part, so the value does nothing")
+    return out
+
+
+def price_lines(st, name, own_objects):
+    """The report's lines of the types this mod gives a price of their own (as mods_merge.h price_lines), in the order of
+    their numbers: what a factory takes, apart from the build time; below 0 the build time in seconds stays the price."""
+    out = []
+    mine = {v: k for k, v in own_objects.items()}
+    for n in sorted({k for k, c in st.own if c == "price" and st.owners.get(f"objects|{k}|price", ("",))[0] == name}):
+        value = struct.unpack("<i", st.own[(n, "price")])[0]
+        shown = f"{name}:{mine[n]}" if n in mine else f"{name}:{st.shown('objects', n)}"
+        out.append(f"{shown}: price: " + (f"{value} is below 0 - it costs its build time in seconds" if value < 0 else
+                                          f"it costs {value} in a factory, however long it takes to build"))
+    return out
+
+
+def car_role_lines(st, name, own_objects):
+    """The report's lines of the types this mod gives carRole (as mods_merge.h car_role_lines), by their numbers."""
+    out = []
+    mine = {v: k for k, v in own_objects.items()}
+    classes = {o[0]: struct.unpack_from("<i", o[2], OBJ_OFFSETS["spriteClass"])[0] for o in st.objects}
+    for n in sorted(k for k, c in st.own if c == "carRole" and st.owners.get(f"objects|{k}|carRole", ("",))[0] == name):
+        role = struct.unpack("<I", st.own[(n, "carRole")])[0]
+        if role:
+            out.append(f"{name}:{mine[n] if n in mine else st.shown('objects', n)}: carRole: " +
+                       ("not a car on the rails (spriteClass B_Engine), so the value does nothing" if classes[n] != 21 else
+                        "works as the ammunition car (VID 45)" if role == 1 else "works as the repair car (VID 85)"))
+    return out
+
+
+def vid_frame_speed(data):
+    """A picture's time a frame (its HEAD's frameSpeed, ms) from the file's first bytes: 0 when its HEAD is not in them
+    or cannot be read (as mods_merge.h vid_frame_speed)."""
+    if len(data) < 12 or data[:4] != b"RES " or data[8:12] != b"VID ":
+        return 0
+    o = 12
+    while o + 12 <= len(data):
+        size, flags = struct.unpack_from("<II", data, o + 4)
+        if data[o:o + 4] == b"HEAD":
+            r = o + (20 if flags & 0x80000000 else 12)
+            if r + 8 > len(data) or struct.unpack_from("<I", data, r)[0] < 4:
+                return 0
+            return struct.unpack_from("<H", data, r + 6)[0]
+        o += 8 + size + (size & 1)
+    return 0
+
+
+def fire_lines(st, name, own_objects, picture_of):
+    """The report's lines of how often the guns of this mod's new car fire (as mods_merge.h fire_lines): a shot every
+    max(reloadTime rounded up to the gun's picture's step, FIGHT's frames x that step), rounded up to the car's step - said
+    when that is more than a tenth slower than reloadTime.
+    `picture_of(n)`: the file of a type's picture to read, "" none."""
+    types = {o[0]: o for o in st.objects}
+    mine = {v: k for k, v in own_objects.items()}
+    classes = {n: struct.unpack_from("<i", o[2], OBJ_OFFSETS["spriteClass"])[0] for n, o in types.items()}
+
+    def weapon_of(n):
+        if n not in types:
+            return -1
+        w = struct.unpack_from("<i", types[n][2], OBJ_OFFSETS["weaponIndex"])[0]
+        return w if 0 < w < len(st.weapons) else -1
+
+    speeds = st.frame_speeds   # a picture read once a merge, its head only
+
+    def speed(n):
+        p = picture_of(n)
+        if not p:
+            return 0
+        if p not in speeds:
+            try:
+                with open(p, "rb") as fh:
+                    speeds[p] = vid_frame_speed(fh.read(VID_HEAD_READ))
+            except OSError:
+                speeds[p] = 0
+        return speeds[p]
+    lines = {}
+    for ident, n in own_objects.items():
+        if classes.get(n) != 21:
+            continue
+        link = struct.unpack_from("<i", types[n][2], OBJ_OFFSETS["linkNvid"])[0]
+        guns = [link] if link > 0 and weapon_of(link) > 0 else [n] if weapon_of(n) > 0 else []
+        guns += [g for g in gun_chain(st, classes, n)[0] if weapon_of(g) > 0]
+        parts = []
+        for g in guns:
+            reload = max(0, struct.unpack_from("<i", st.weapons[weapon_of(g)], 0x20)[0])
+            if reload <= 0:   # no gun's
+                continue
+            step, own_step = speed(n), speed(g)
+            if step <= 0 or own_step <= 0:
+                continue
+            frames = max(0, struct.unpack_from("<i", types[g][2], 0x74 + 8 * 4)[0])
+            ready = max(-(-reload // own_step) * own_step, frames * own_step)
+            every = max(1, -(-ready // step)) * step
+            if every * 10 <= reload * 11:   # as the tables say, or near it: no line
+                continue
+            parts.append(("it" if g == n else f"its gun {mine[g] if g in mine else st.shown('objects', g)}") +
+                         f" fires about every {every} ms - ready after {ready} ms (reloadTime {reload}, FIGHT {frames} frames, "
+                         f"its picture's step {own_step} ms), then on the car's next picture step (every {step} ms)")
+        if parts:
+            lines[n] = f"{name}:{ident}: " + "; ".join(parts)
+    return [lines[n] for n in sorted(lines)]
+
+
+def counts_lines(st, name, own_objects):
+    """The report's lines of this mod's new types that the missions' lists do not take as any of the game's (as
+    mods_merge.h counts_lines): a thing that can be hit - a unit, a car, a plane, a balloon, a building, a factory - with no
+    countsAs and no role, and not a part of another type (linked on it, a gun of nextGun, thrown by an animation)."""
+    parts = set()
+    for o in st.objects:
+        parts.add(struct.unpack_from("<i", o[2], OBJ_OFFSETS["linkNvid"])[0])
+        parts.update(struct.unpack_from("<17i", o[2], 0x74 + 5 * 17 * 4))
+    parts.update(struct.unpack("<i", v)[0] for (n, c), v in st.own.items() if c == "nextGun" and len(v) == 4)
+    lines = {}
+    for ident, n in own_objects.items():
+        o = [x for x in st.objects if x[0] == n][-1]
+        if n in parts:
+            continue
+        cls = struct.unpack_from("<i", o[2], OBJ_OFFSETS["spriteClass"])[0]
+        hp = struct.unpack_from("<i", o[2], OBJ_OFFSETS["maxHp"])[0]
+        counts = struct.unpack("<i", st.own[(n, "countsAs")])[0] if len(st.own.get((n, "countsAs"), b"")) == 4 else 0
+        role = struct.unpack("<I", st.own[(n, "carRole")])[0] if len(st.own.get((n, "carRole"), b"")) == 4 else 0
+        # a role the scripts take (mods_merge.h car_role_of: 1 or 2 - the only ones a mod may give - on a car only)
+        if hp <= 0 or cls not in (2, 3, 4, 21, 24, 26) or counts or (role in (1, 2) and cls == 21):
+            continue
+        lines[n] = f"{name}:{ident}: " + ("counts as a unit of either side in the missions' lists, with no points and no hit points by difficulty - write countsAs (the game's type it stands for: 5 a locomotive, 20 a gun car ...) or make it from one (base)" if cls == 21 else "counts as nothing in the missions' lists (who has won or lost, the points, the hit points by difficulty) - write countsAs (the game's type it stands for) or make it from one (base)")
+    return [lines[n] for n in sorted(lines)]
+
+
+COLOURED_CLASSES = (2, 4, 5, 21, 26)   # UNIT AVIA CANNON ENGINE BALLOON: the classes the game gives the armies' colours
+APART_MOST = 32 << 20                  # the pictures loaded apart for the mods' colours, all mods together (591, 636)
+COLOURS_MOST = 256                     # the colours of one picture, all mods together: what picture_apart spells (640)
+
+
+def picture_plain(image):
+    r"""A picture's file name without the parts . that load it apart, each ending in \ or / (vid\.\./015wheel.vid ->
+    vid\015wheel.vid; 640's spelling and 636's .\ .\ ... alike - a mod's cell has no . part, 621)."""
+    out, i = bytearray(), 0
+    while i < len(image):
+        part = i == 0 or image[i - 1:i] in (b"\\", b"/")
+        if part and image[i:i + 1] == b"." and image[i + 1:i + 2] in (b"\\", b"/"):
+            i += 2
+            continue
+        out += image[i:i + 1]
+        i += 1
+    return bytes(out)
+
+
+def picture_apart(image, copy):
+    r"""The spelling that loads a picture apart as its copy `copy` (0 .. COLOURS_MOST - 1): eight parts . before its file's
+    name, part i ending in / when bit i of `copy` is set, else in \ (640; as mods_merge.h picture_apart: the engine keeps
+    a picture by its name's bytes, so each is a copy of its own, 16 letters longer than the plain name)."""
+    at = max(image.rfind(b"\\"), image.rfind(b"/")) + 1
+    return image[:at] + b"".join(b"./" if copy >> i & 1 else b".\\" for i in range(8)) + image[at:]
+
+
+def colour_lines(st, name, folder, own_objects):
+    r"""The report's lines of the types this mod gives a colour (591; as mods_merge.h colour_lines), by their numbers,
+    and the merged file's part of it. Left out - a warning, what the modder wrote and the game will not do, and the
+    colour taken off the type - on a type the mod does not add, on a unit (a class the game colours by army, or linked
+    on one) unless colours.tsv says own for it, and past APART_MOST. A coloured type's picture is loaded apart, its own
+    colour on no other type: its name spelled with .\ (picture_apart), one copy for each picture and colour; a picture
+    of the game's types counts its size, APART_MOST for all mods together."""
+    out = []
+    mine = {v: k for k, v in own_objects.items()}
+    given = sorted(k for k, c in st.own if c == "colour" and st.own[(k, c)] and st.owners.get(f"objects|{k}|colour", ("",))[0] == name)
+    if not given:
+        return out
+    classes = {o[0]: struct.unpack_from("<i", o[2], OBJ_OFFSETS["spriteClass"])[0] for o in st.objects}
+    records = {o[0]: o for o in st.objects}
+    parts = set()   # linked on a unit: a car's gun, as mods.cpp plan_colours
+    for o in st.objects:
+        if classes[o[0]] in COLOURED_CLASSES and struct.unpack_from("<i", o[2], OBJ_OFFSETS["linkNvid"])[0] > 0:
+            parts.add(struct.unpack_from("<i", o[2], OBJ_OFFSETS["linkNvid"])[0])
+        if classes[o[0]] == 21:
+            parts.update(gun_chain(st, classes, o[0])[0])
+    own_rows = {}   # colours.tsv: a type's choice, the later row taken (as mods.cpp)
+    path = os.path.join(folder, "colours.tsv")
+    read = read_tsv_rows(path) if os.path.isfile(path) else None
+    if read and "nvid" in read[0]:
+        key = read[0].index("nvid")
+        value = read[0].index("colours") if "colours" in read[0] else None
+        for _, cells in read[1]:
+            own_rows[cells[key].strip(SPACE)] = cells[value].strip(SPACE) if value is not None and value < len(cells) else ""
+    for n in given:
+        called = mine[n] if n in mine else st.shown("objects", n)
+        value = st.own[(n, "colour")]
+        line = f"{name}:{called}: colour {colour_text(value)}"
+        left = f"warning: {name}: {called}: colour {colour_text(value)} - left out"
+        if n not in mine:
+            out.append(f"{left}: only a type a mod adds takes a colour - make one from it (\"base\": \"game:{n}\")")
+            del st.own[(n, "colour")]
+            continue
+        if (classes[n] in COLOURED_CLASSES or n in parts) and own_rows.get(mine[n], "").lower() != "own":
+            out.append(f"{left}: a unit wears the armies' colours; write own for it in colours.tsv to give it one colour in "
+                       "every army")
+            del st.own[(n, "colour")]
+            continue
+        record = records[n]
+        plain = picture_plain(bytes(record[3]))
+        if not plain:
+            out.append(line)
+            continue
+        shown_image = plain.decode(ENCODING)
+        own_picture = st.own_pictures.get(plain.lower())
+        # a game VID's number in colours.tsv (mods.cpp plan_colours: 1-1299), read as the game reads it (642)
+        source = parse_int_as_game(own_rows[mine[n]]) if mine[n] in own_rows else None
+        if own_picture and own_picture[1] == name and source is not None and 0 < source < 1300:
+            out.append(f"warning: {name}: {called}: colour {colour_text(value)} - colours.tsv gives it the army colours of the "
+                       f"game's {source}: in play it wears them, not this colour (the editor shows this one); write own for it, "
+                       "or no row")
+        shared = sorted(g for g in st.game_objects if g != n and picture_plain(bytes(records[g][3])).lower() == plain.lower())
+        listed = ", ".join(str(g) for g in shared[:6]) + (f" and {len(shared) - 6} more" if len(shared) > 6 else "")
+        copy = (plain.lower(), bytes(value))
+        if copy in st.apart_copies:   # the same picture in the same colour: one copy
+            record[3] = st.apart_copies[copy][1]
+            out.append(f"{line} - its picture {shown_image} is the game's {listed} too: the copy loaded apart for "
+                       f"{st.apart_copies[copy][0]}" if shared else line)
+            continue
+        copies = sum(1 for p, _ in st.apart_copies if p == plain.lower())   # its colours so far, all mods
+        if copies >= COLOURS_MOST:
+            out.append(f"{left}: its picture {shown_image} is loaded apart in {COLOURS_MOST} colours already (all mods), the most "
+                       "one picture takes - it keeps its picture's colours")
+            del st.own[(n, "colour")]
+            continue
+        size = None   # by where the file is (636): a mod's own picture every copy after its first; else the game's, every copy
+        if own_picture:
+            if copies > 0 and os.path.isfile(own_picture[0]):
+                size = os.path.getsize(own_picture[0])
+        elif st.game_dir and os.path.isfile(os.path.join(st.game_dir, shown_image)):
+            size = os.path.getsize(os.path.join(st.game_dir, shown_image))
+        kb = f"{(size or 0) + 1023 >> 10} KB"
+        whose = (" is the game's too, and " if shared else " is loaded apart once more for it, and " if own_picture
+                 else " is a file of the game's, and ")
+        if size is not None and st.apart + size > APART_MOST:
+            out.append(f"{left}: its picture {shown_image} ({kb})" + whose +
+                       f"the pictures loaded apart for the mods' colours would pass {APART_MOST >> 20} MB ({(st.apart + 1023) // 1024} "
+                       "KB taken, all mods) - it keeps its picture's colours")
+            del st.own[(n, "colour")]
+            continue
+        st.apart += size or 0
+        spelled = picture_apart(plain, copies)
+        st.apart_copies[copy] = (f"{name}:{called}", spelled)
+        record[3] = spelled
+        if shared:
+            out.append(f"{line} - its picture {shown_image} is the game's {listed} too: loaded apart for it" +
+                       (f" ({kb})" if size is not None else ""))
+        elif size is None:
+            out.append(line)
+        elif own_picture:
+            out.append(f"{line} - its picture {shown_image} loaded apart once more for it ({kb})")
+        else:
+            out.append(f"{line} - its picture {shown_image} is a file of the game's: loaded apart for it ({kb})")
+    return out
+
+
+def gun_chain(st, classes, car):
+    """(the extra guns a car's type leads to by nextGun, in their order, eight at most; the type named a second time, where
+    the list ends, or 0; a car named as a gun, where it ends as well, or 0) - as mods_merge.h gun_chain."""
+    out, at = [], car
+    while at in classes and len(out) < 8:
+        at = struct.unpack("<i", st.own.get((at, "nextGun"), bytes(4)))[0]
+        if at <= 0 or at not in classes:
+            break
+        if at == car or at in out:
+            return out, at, 0
+        if classes[at] == 21:
+            return out, 0, at
+        out.append(at)
+    return out, 0, 0
+
+
+def guns_past_eight(st, classes, car, chain):
+    """The guns a car's list names past the eight gun_chain takes, in their order (left out) - as mods_merge.h
+    guns_past_eight."""
+    out = []
+    if len(chain) < 8:
+        return out
+    at = chain[-1]
+    while at in classes and len(out) < 256:
+        at = struct.unpack("<i", st.own.get((at, "nextGun"), bytes(4)))[0]
+        if at <= 0 or at not in classes or at == car or classes[at] == 21 or at in chain or at in out:
+            break
+        out.append(at)
+    return out
+
+
+GUN_PLACE = ("gunAhead", "gunRight", "gunUp", "gunFacing", "gunArc")   # a gun's place on its car, said in one line
+
+
+def min_target_height_words(st, n):
+    """What minTargetHeight does on the type n (as mods_merge.h min_target_height_words, the same words)."""
+    h = struct.unpack("<f", st.own[(n, "minTargetHeight")])[0]
+    if not (h > 0) or math.isinf(h):
+        return "0 or less, or not a number, so the value does nothing"
+    fixed = next(o[2] for o in st.objects if o[0] == n)
+    w = struct.unpack_from("<I", fixed, 0x34)[0]
+    if w == 0 or w >= len(st.weapons) or struct.unpack_from("<I", st.weapons[w], 0)[0] == 0:
+        return "it does not fire itself (its weapon aims at nothing), so the value does nothing - give it to the type that fires"
+    tenths = math.floor(min(h, 1000.0) * 10 + 0.5)   # to a tenth, as mods_merge.h counts it
+    px = f"{tenths // 10}.{tenths % 10}" if tenths % 10 else f"{tenths // 10}"
+    return (f"it takes a target that is no flier only {px} px or more above the ground under it, and never a train's car "
+            "or what rides on one" + (" (above 1000 is taken as 1000)" if h > 1000 else ""))
+
+
+def car_gun_lines(st, name, own_objects):
+    """The report's lines of the types this mod gives nextGun, a gun's place, shotsPerShell, freeShots, ramHoldFire, spreadFire,
+    nightLight (and which value: one that is neither 1 nor 2 is said to be drawn as without it), damagedPicture,
+    minTargetHeight or bars (as mods_merge.h car_gun_lines), by their numbers."""
+    out = []
+    mine = {v: k for k, v in own_objects.items()}
+    classes = {o[0]: struct.unpack_from("<i", o[2], OBJ_OFFSETS["spriteClass"])[0] for o in st.objects}
+
+    def theirs(n, column):
+        return st.owners.get(f"objects|{n}|{column}", ("",))[0] == name and any(st.own.get((n, column), b""))
+
+    def called(n):
+        return f"{name}:{mine[n]}" if n in mine else st.shown("objects", n)
+    given = sorted({k for k, c in st.own if c in ("nextGun", "ramHoldFire", "spreadFire", "shotsPerShell", "freeShots", "nightLight",
+                                                  "damagedPicture", "minTargetHeight", "bars") + GUN_PLACE})
+    if not given:
+        return out
+    led_to = {g for n, c in classes.items() if c == 21 for g in gun_chain(st, classes, n)[0]}
+    for n in given:
+        shown = f"{name}:{mine[n] if n in mine else st.shown('objects', n)}"
+        car = classes[n] == 21
+        if theirs(n, "nextGun"):
+            if car:
+                guns, again, whole = gun_chain(st, classes, n)
+                cut = guns_past_eight(st, classes, n, guns)
+                out.append(f"{shown}: nextGun: more guns on the car: {', '.join(called(g) for g in guns) or 'none'}" +
+                           (f"; {called(again)} is named again, so the list ends there" if again else "") +
+                           (f"; {called(whole)} is a car itself (spriteClass B_Engine), so the list ends there" if whole else "") +
+                           (f"; the list ends at eight - {', '.join(called(g) for g in cut)} {'are' if len(cut) > 1 else 'is'} left out"
+                            if cut else ""))
+            elif n not in led_to:
+                out.append(f"{shown}: nextGun: no car's list of guns leads to it, so the value does nothing")
+        place = [c for c in GUN_PLACE if theirs(n, c)]
+        if place:
+            out.append(f"{shown}: {', '.join(place)}: " + ("its place on the car whose list of guns names it" if n in led_to else
+                                                            "no car's list of guns leads to it, so the value does nothing"))
+        if theirs(n, "shotsPerShell"):
+            belt = struct.unpack("<i", st.own[(n, "shotsPerShell")])[0]
+            out.append(f"{shown}: shotsPerShell: " + (f"{min(max(belt, 1), 64)} of its shots take one shell of its car's store"
+                                                      if n in led_to else "no car's list of guns leads to it, so the value does nothing"))
+        if theirs(n, "freeShots"):
+            out.append(f"{shown}: freeShots: " + ("it takes no shells from its car's store" if n in led_to else
+                                                  "no car's list of guns leads to it, so the value does nothing"))
+        if theirs(n, "ramHoldFire"):
+            out.append(f"{shown}: ramHoldFire: " + ("the guns of its train leave the train it is to ram alone" if car else
+                                                    "not a car on the rails (spriteClass B_Engine), so the value does nothing"))
+        if theirs(n, "spreadFire"):
+            out.append(f"{shown}: spreadFire: on a train it leaves the targets of the train's other guns alone while it has another")
+        if theirs(n, "minTargetHeight"):
+            out.append(f"{shown}: minTargetHeight: {min_target_height_words(st, n)}")
+        if theirs(n, "nightLight"):
+            night = struct.unpack_from("<i", st.own[(n, "nightLight")], 0)[0]
+            if night == 1:
+                out.append(f"{shown}: nightLight: 1: it belongs to the dark (a light gives back what the night took, a picture is seen "
+                           "while the street lamps are lit)")
+            elif night == 2:
+                out.append(f"{shown}: nightLight: 2: an ordinary light by day that gives back what the night took (a picture: always seen)")
+            else:
+                out.append(f"{shown}: nightLight: {night} is neither 1 (by night only) nor 2 (an ordinary light by day, "
+                           "more by night), so it is drawn as without the field")
+        if theirs(n, "damagedPicture"):
+            out.append(f"{shown}: damagedPicture: drawn as "
+                       f"{called(struct.unpack('<i', st.own[(n, 'damagedPicture')])[0])} while it has half its life or less")
+        if theirs(n, "bars"):
+            bars = struct.unpack("<I", st.own[(n, "bars")])[0]
+            out.append(f"{shown}: bars: " + ("always - with the key I and under the cursor" if bars == 1 else
+                                             "cursor - only under the cursor, not with the key I" if bars == 2 else "never - no bars"))
     return out
 
 
@@ -2522,6 +3175,12 @@ def apply_mod(st, folder, name, requires, new_objects, rel_folder=None):
     # the report's lines after the mod's: what its manifest and folders keep for later, nDir below 1, the sizes taken
     # from pictures, then the warnings
     st.notes = [f"warning: {name}: {slip}" for slip in slips] + [f"{name}:{note}" for note in manifest["notes"]]
+    asked = manifest.get("openlocoland") or ""
+    if manifest.get("everymap") == "1" and (not asked or release_newer(asked_release(EVERY_MAP_SINCE), asked_release(asked))):
+        st.notes.append(f"warning: {name}: mod.json: everyMap: OpenLocoland reads it since {EVERY_MAP_SINCE} - v0.2.15-beta.4 and "
+                        f"older do not load the mod (\"everyMap: no such key in a mod.json\"), with \"openlocoland\" or without "
+                        f"it, as they read every key before the version asked for; write \"openlocoland\": \"{EVERY_MAP_SINCE}\" "
+                        f"so that the mod says which version it needs")
     values = 0
     # what the game takes in silence but nothing uses (as mods_merge.h): numbers that point at nothing, the mod's
     # weapons and sounds no row names, the side files' names
@@ -2576,13 +3235,16 @@ def apply_mod(st, folder, name, requires, new_objects, rel_folder=None):
                     if (table, c) in REFERENCES:
                         names_table = REFERENCES[(table, c)]
                         n_ref = resolve(st, names_table, text, name, requires, own[names_table])
+                        if not reference_number_ok(c, n_ref):   # the engine and the drawing read it as an index (619)
+                            raise ValueError(reference_number_why(names_table, n_ref))
                         used[names_table].add(n_ref)
                         # a number is taken as it is (the game's); one the game does not have points at nothing
                         who = (shown if mine_row else f"{name}:{shown}") + (f" {ANIMATIONS[anim]}" if table == "animations" else "")
                         if mod_int(text) is not None and label.split(".")[-1] != "base":   # a base's numbers: what it names
                             if names_table == "objects" and n_ref > 0 and n_ref not in st.game_objects:
                                 warnings.append(f"{who}: {cat}: {label} {n_ref}: no object {n_ref} in the game - " +
-                                                ("nothing is linked" if c == "linkNvid" else "nothing is thrown") +
+                                                ("nothing is linked" if c in ("linkNvid", "nextGun") else
+                                                 "it has no damaged look" if c == "damagedPicture" else "nothing is thrown") +
                                                 " (a mod's type is named, not numbered)")
                             elif names_table == "weapons" and not 0 <= n_ref < st.game_weapons:
                                 warnings.append(f"{who}: {cat}: {label} {n_ref}: no weapon {n_ref} in the game "
@@ -2601,15 +3263,34 @@ def apply_mod(st, folder, name, requires, new_objects, rel_folder=None):
                             continue
                         sizes_given[key] = sizes_given.get(key, 0) | 1 << ("sizeX", "sizeY", "sizeZ").index(c)
                     if kinds[c] == "t" and c != "name" and text:
+                        bad = file_path_problem(text)
+                        if bad:   # never outside the mod's folder (621)
+                            raise ValueError(bad)
                         rel = text.replace("/", "\\")
                         picture = mine and c == "imageFile"
                         if os.path.isfile(os.path.join(folder, rel)):
                             if picture:
                                 pictures[key] = (os.path.join(folder, rel), rel, True)
+                            if table == "sounds":
+                                with open(os.path.join(folder, rel), "rb") as fh:
+                                    head = fh.read(WAV_HEAD_READ)
+                                why_wav = wav_problem(head, len(head) == WAV_HEAD_READ)
+                                if why_wav == WAV_NOT_WAV:   # never heard: a warning (mods_merge.h the same)
+                                    warnings.append(f"warning: {name}: {cat}: {label} {text}: {why_wav}")
+                                elif why_wav:
+                                    warnings.append(f"{shown if mine_row else f'{name}:{shown}'}: {cat}: {label} {text}: {why_wav}")
                             text = (rel_folder or "mods\\" + os.path.basename(folder)) + "\\" + rel
-                        elif picture:
-                            pictures[key] = (os.path.join(st.game_dir, rel) if st.game_dir else "", rel, False)
-                    raw = mod_cell(kinds[c], text)
+                            if picture:
+                                st.own_pictures[text.encode(ENCODING, "replace").lower()] = (os.path.join(folder, rel), name)
+                        else:
+                            if picture:
+                                pictures[key] = (os.path.join(st.game_dir, rel) if st.game_dir else "", rel, False)
+                            text = rel   # the game's file (or none) spelled with \ as the game's types and a JSON file's cell (636)
+                    if kinds[c] == "m":   # damageVs: its targets named as a cell that names an object is
+                        raw = damage_vs_bytes(text, lambda t: resolve(st, "objects", t, name, requires, own["objects"]))
+                        used["objects"].update(k for k, _ in struct.iter_unpack("<ii", raw) if k >= 0)
+                    else:
+                        raw = mod_cell(kinds[c], text)
                 except ValueError as e:
                     raise DataError(f"{cat}: {label} '{row[c]}': {e}") from None
                 # nDir below 1: the engine divided by it as the game started (BUGS.md F44) - a new type of the mod's own
@@ -2622,6 +3303,10 @@ def apply_mod(st, folder, name, requires, new_objects, rel_folder=None):
                         continue
                     raw = struct.pack("<i", 1)
                     st.notes.append(f"{shown}: nDir {n_dir}: one direction taken")
+                if table == "objects" and c == "carRole" and struct.unpack("<I", raw)[0] > 2:   # ammo 1, repair 2: one of them
+                    raise DataError(f"{cat}: {label} '{row[c]}': one role, ammo or repair (0: none)")
+                if table == "objects" and c == "bars" and struct.unpack("<I", raw)[0] not in (0, 1, 2, 4):   # always, cursor, never: one
+                    raise DataError(f"{cat}: {label} '{row[c]}': one of always, cursor or never (0: as the game decides)")
                 okey = f"{table}|{key_text}|{c}"
                 owner = st.owners.get(okey)
                 what = shown + (f" {ANIMATIONS[anim]}" if table == "animations" else "")
@@ -2657,7 +3342,8 @@ def apply_mod(st, folder, name, requires, new_objects, rel_folder=None):
                         st.sounds[key][1] = files_
                 else:
                     st.constants[key * 4:key * 4 + 4] = raw
-                values += 1
+                if not (table == "objects" and c == "countsAs"):   # a base gives it to every copy: not one of the values
+                    values += 1
     # a new type with no frames in any of its 17 animations stands in STAND 1, one frame a direction, as mods_merge.h
     # apply_mod gives it (the engine shows a type with none in frame 0 whichever way it is turned)
     st.standing = []
@@ -2709,6 +3395,15 @@ def apply_mod(st, folder, name, requires, new_objects, rel_folder=None):
         else:
             note += " (a bush's) - " + (why if p is None else f"its picture {p[1]} cannot be measured: {why}")
         st.notes.append(note)
+    # a new type with no picture, from itself or its base, that links another: the game makes no object of it, so its
+    # part is never made either (a modder's tree, 2026-12-22: a part written in place with only flags) - as mods_merge.h
+    for k, v in sorted(own["objects"].items()):
+        link = struct.unpack_from("<i", [o for o in st.objects if o[0] == v][-1][2], OBJ_OFFSETS["linkNvid"])[0]
+        if v in pictures or not link:
+            continue
+        linked = next((lk for lk, ln in sorted(own["objects"].items()) if ln == link), str(link))
+        warnings.append(f"{name}:{k}: it has no picture (imageFile) - the game makes no object of it, so what it links "
+                        f"({linked}) is never made either; give it a picture or a base that has one (\"base\": \"game:583\")")
     # a weapon or a sound the mod names and no row of it uses does nothing (as mods_merge.h); a type named like it is
     # likely the one meant
     for k, where in defined["weapons"].items():
@@ -2730,7 +3425,42 @@ def apply_mod(st, folder, name, requires, new_objects, rel_folder=None):
             line += ("; named like it: " if i == 0 else ", ") + t
         warnings.append(line)
     warnings += in_step_lines(st, name, own["objects"])
+    warnings += price_lines(st, name, own["objects"])
+    warnings += car_role_lines(st, name, own["objects"])
+    warnings += counts_lines(st, name, own["objects"])
+
+    def picture_of(n):   # this mod's own as it named it, else the game's (or an earlier mod's) under the game folder
+        if n in pictures:
+            return pictures[n][0]
+        image = next((o[3] for o in st.objects if o[0] == n), b"")
+        image = image.decode("cp1251") if isinstance(image, (bytes, bytearray)) else image
+        return os.path.join(st.game_dir, image) if image and st.game_dir else ""
+    warnings += fire_lines(st, name, own["objects"], picture_of)
+    warnings += car_gun_lines(st, name, own["objects"])
+    warnings += colour_lines(st, name, folder, own["objects"])
     warnings += side_file_warnings(folder, name, new_objects)
+    # new things of the same names as those of a mod applied before: no conflict, both in the game as a:car and b:car,
+    # but GetModVid("car") finds neither - a warning for each such mod (mods_merge.h apply_mod)
+    kinds = {"objects": (0, " (an object type)"), "weapons": (1, " (a weapon)"), "sounds": (2, " (a sound)")}
+    same = {}
+    for table in own:
+        for full in st.ids[table]:
+            other, _, k = full.partition(":")
+            if other != name and k in own[table]:
+                same.setdefault(other, []).append((kinds[table][0], k, table))
+    st.same_names = 0
+    for other in sorted(same):
+        things = sorted(same[other])
+        objects = [k for i, k, _ in things if i == 0]
+        first = things[0][1]
+        line = (f"warning: {name}: " + ", ".join(k + kinds[t][1] for _, k, t in things) + f" - the mod {other} has the same name" +
+                ("s" if len(things) > 1 else "") + f": both mods' things are in the game, each named by its mod ({other}:{first} "
+                f"and {name}:{first})")
+        if objects:
+            line += (f"; a map's script's GetModVid(\"{objects[0]}\") without the mod's name finds neither (0) - write "
+                     f"GetModVid(\"{other}:{objects[0]}\") or GetModVid(\"{name}:{objects[0]}\")")
+        warnings.append(line)
+        st.same_names += 1
     st.notes += warnings
     for table in own:
         for k, v in own[table].items():
@@ -2738,13 +3468,103 @@ def apply_mod(st, folder, name, requires, new_objects, rel_folder=None):
     return len(own["objects"]), len(own["weapons"]), len(own["sounds"]), values
 
 
-def game_numbers(version):
-    """An OpenLocoland version's numbers ("v0.2.15-beta.1 (3-gabc)" -> [0, 2, 15]); [] for a build without one ("dev",
-    a commit), which takes every mod."""
+def release_of(version):
+    """An OpenLocoland version read as the launcher's update check reads the game's own (update_version.h parse;
+    mods_merge.h release_of): (numbers, pre-release word, its number) - "v0.2.15-beta.3-2-gabc" and the shown
+    "v0.2.15-beta.3 (2-gabc)" are ([0, 2, 15], "beta", 3), a release has the word "". None for a build without a
+    version ("dev", a commit), which takes every mod."""
+    v = (version or "").strip(SPACE).split(" ")[0]
+    digit = lambda c: "0" <= c <= "9"
+    letter = lambda c: "a" <= c <= "z" or "A" <= c <= "Z"
+
+    def number(i):   # (the number at i, the index after it) - None for none or more than 6 digits
+        j = i
+        while j < len(v) and digit(v[j]):
+            if j - i >= 6:
+                return None
+            j += 1
+        return (int(v[i:j]), j) if j > i else None
+    i = 1 if v[:1] in ("v", "V") else 0
+    numbers = []
+    while True:
+        got = number(i)
+        if got is None:
+            return None
+        numbers.append(got[0])
+        i = got[1]
+        if i < len(v) and v[i] == ".":
+            i += 1
+            continue
+        break
+    if len(numbers) < 2 or (i < len(v) and v[i] != "-"):
+        return None
+    pre, pre_number = "", 0
+    if i + 1 < len(v) and letter(v[i + 1]):
+        j = i + 1
+        word = ""
+        while j < len(v) and letter(v[j]):
+            word += v[j].lower()
+            j += 1
+        if word != "dirty":
+            if j + 1 < len(v) and v[j] == "." and digit(v[j + 1]):
+                j += 1
+            if j < len(v) and digit(v[j]):
+                got = number(j)
+                if got is None:
+                    return None
+                pre_number, j = got
+            if j < len(v) and v[j] != "-":
+                return None
+            pre = word
+    return numbers, pre, pre_number
+
+
+def commits_after(version):
+    """The commits a build is after its tag (mods_merge.h commits_after): "v0.2.15-beta.4-128-gabc" and the shown
+    "v0.2.15-beta.4 (128-gabc)" 128; a tag 0."""
     v = (version or "").strip(SPACE)
-    v = v[1:] if v[:1] in ("v", "V") else v
-    v = v.split("-")[0].split(" ")[0]
-    return version_of(v) if v[:1].isdigit() and all(p.isdigit() for p in v.split(".")) else []
+    for i, c in enumerate(v):
+        if c not in "-(":
+            continue
+        j = i + 1
+        while j < len(v) and "0" <= v[j] <= "9" and j - i <= 9:
+            j += 1
+        if j > i + 1 and v[j:j + 2] == "-g":
+            return int(v[i + 1:j])
+    return 0
+
+
+def game_release(version):
+    """The game's own version as a mod's "openlocoland" is compared with it (mods_merge.h game_release, changes.md
+    560): release_of, but a build after a test version's tag counts as the next one (beta.4-128-g... as beta.5); after
+    a release, as that release."""
+    r = release_of(version)
+    if r and r[1] and commits_after(version) > 0:
+        return r[0], r[1], r[2] + 1
+    return r
+
+
+EVERY_MAP_SINCE = "0.2.15-beta.5"   # the first OpenLocoland that reads mod.json's "everyMap" (mods_merge.h)
+
+
+def asked_release(asked):
+    """The version a mod.json's "openlocoland" asks for: as release_of, or - for one that is not such a version ("1",
+    "0.3x") - its numbers as version= is read (version_of), a release."""
+    return release_of(asked) or (version_of(asked.strip(SPACE)), "", 0)
+
+
+def release_newer(a, b):
+    """`a` newer than `b` (both of release_of; update_version.h compare): the numbers, a missing one 0, then a release
+    after its pre-releases, then the word, then its number."""
+    n = max(len(a[0]), len(b[0]))
+    pad = lambda r: r[0] + [0] * (n - len(r[0]))
+    key = lambda r: (pad(r), r[1] == "", r[1], r[2])
+    return key(a) > key(b)
+
+
+def release_text(r):
+    """"0.2.15-beta.3": a version as the report names it."""
+    return ".".join(map(str, r[0])) + (f"-{r[1]}" + (f".{r[2]}" if r[2] else "") if r[1] else "")
 
 
 def apply_mods(data, mods_dir, numbers=(), maps_dir=None, game_dir=None, game_version=None, things=None):
@@ -2767,7 +3587,7 @@ def apply_mods(data, mods_dir, numbers=(), maps_dir=None, game_dir=None, game_ve
         ini, bad = manifest_of(source[folder][1])
         version[folder] = ini.get("version", "").strip(SPACE)
         enabled = ini.get("enabled")
-        needs, have = version_of(ini.get("openlocoland", "")), game_numbers(game_version)
+        needs, have = ini.get("openlocoland", "").strip(SPACE), game_release(game_version)
         if not good_folder_name(folder):
             lines[folder] = "not loaded - the folder's name may have only letters a-z, digits, - and _"
             failed.add(folder)
@@ -2777,9 +3597,10 @@ def apply_mods(data, mods_dir, numbers=(), maps_dir=None, game_dir=None, game_ve
         elif enabled is not None and enabled.strip(SPACE) == "0":
             lines[folder] = "off (enabled=0 in its mod.ini)" if ini["file"] == "mod.ini" else 'off ("enabled": false in its mod.json)'
             failed.add(folder)
-        elif ini.get("openlocoland") and have and needs > have:
-            lines[folder] = (f"not loaded - mod.json: it needs OpenLocoland {ini['openlocoland']} or newer, this is "
-                             f"{'.'.join(map(str, have))}")
+        elif needs and have and release_newer(asked_release(needs), have):
+            after = (f" (a test build after {release_text(release_of(game_version))})"
+                     if commits_after(game_version) > 0 and have[1] else "")
+            lines[folder] = f"not loaded - mod.json: it needs OpenLocoland {needs} or newer, this is {release_text(have)}{after}"
             failed.add(folder)
         else:
             requires = split(ini.get("requires"))
@@ -2851,6 +3672,13 @@ def apply_mods(data, mods_dir, numbers=(), maps_dir=None, game_dir=None, game_ve
             pending = []
     report = [line for f in source if f in lines
               for line in [f"{f}: {lines[f]}" + (f" - with the map {source[f][3]}" if source[f][3] else "")] + notes_of.get(f, [])]
+    if things is not None:   # each type's damageVs (587; tools/test_mods.py's "damage" lines)
+        things["#damage"] = sorted((n, damage_vs_text(v)) for (n, c), v in st.own.items() if c == "damageVs" and v)
+    if things is not None:   # each type's colour (591; tools/test_mods.py's "colour" lines)
+        things["#colour"] = sorted((n, colour_text(v)) for (n, c), v in st.own.items() if c == "colour" and v)
+    if things is not None:   # each new type's countsAs (578; tools/test_mods.py's "counts" lines)
+        things["#counts"] = sorted((n, struct.unpack("<i", v)[0]) for (n, c), v in st.own.items()
+                                   if c == "countsAs" and n >= POOL_FIRST and struct.unpack("<i", v)[0])
     return (st.data() if applied else None), report + [f"note: {n}" for n in notes], applied, [tuple(e) for e in st.numbers]
 
 
@@ -3016,7 +3844,10 @@ def show_thing(folder, name):
             if gun and gun != "0":
                 holder = gun[len(mod) + 1:] if gun.startswith(mod + ":") else gun
         build = next(((v, s) for c, v, s in reversed(given("weapons", holder)) if c == "buildTime"), None) if holder in own["weapons"] else None
-        if build and mod_int(build[0]) is not None:
+        price = next(((v, s) for c, v, s in reversed(values) if c == "price"), None)
+        if price and (mod_int(price[0]) or 0) >= 0 and mod_int(price[0]) is not None:
+            lines.append(f"  {'price':<14} {mod_int(price[0])} in a factory - its own price ({price[1]}), however long it takes to build")
+        elif build and mod_int(build[0]) is not None:
             lines.append(f"  {'price':<14} {mod_int(build[0]) // 1000} in a factory - buildTime {build[0]} of the weapon {holder} "
                          f"({build[1]})")
         elif holder:

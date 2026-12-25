@@ -203,6 +203,41 @@ void words() {
           "the pack's sentence");
 }
 
+// 606: the same mods, numbered differently - the words by this game's own numbering, nothing from the other side but
+// its list (its merged objects.res there or not)
+void numbering() {
+    Item objects, table;
+    objects.name = "mods\\.merged\\objects.res", objects.kind = DIFFERENT;
+    table.name = "mods\\.merged\\numbers.tsv", table.kind = DIFFERENT;
+    check(numbering_case({objects, table}, false) == NOT_PLAIN, "not plain: told to delete");
+    check(numbering_case({objects, table}, true) == PLAIN_THEIRS_DIFFERS, "plain, objects.res differs: the other is told");
+    check(numbering_case({table}, true) == PLAIN, "plain, objects.res agrees: numbering is not the cause");
+    const Words mine = words_for_mods({}, english, NOT_PLAIN);
+    check(mine.todo.find("numbers.tsv in mods\\.merged") != std::string::npos && mine.todo.find("delete") != std::string::npos,
+          "the one file to delete", mine.todo);
+    check(mine.cause.find("Bare numbers") != std::string::npos, "what the deletion costs", mine.cause);
+    const std::string page = fit(mine.all(), PAGE_WIDTH, PAGE_LINES);
+    check(page == mine.what + " " + mine.todo + " " + mine.cause, "all three sentences on the page", page);
+    // plain here, objects.res differs: likeliest the other's numbering, but an icon atlas one side could not read differs
+    // too - so a hint at the other page ("if ... says"), never "delete" as a step here, and today's what-to-do beside it
+    const Words theirs = words_for_mods({}, english, PLAIN_THEIRS_DIFFERS);
+    check(theirs.what.find("If the other player's page") != std::string::npos && theirs.what.find("Its page says") == std::string::npos,
+          "the other page only as a hint", theirs.what);
+    check(theirs.todo == words_for_mods({}, english).todo, "today's what to do beside it", theirs.todo);
+    check(theirs.cause.empty() && theirs.todo.find("delete") == std::string::npos, "nothing to delete here", theirs.todo);
+    check(fit(theirs.all(), PAGE_WIDTH, PAGE_LINES) == theirs.what + " " + theirs.todo, "both sentences on the page");
+    // both plain and objects.res differs, seen from each side: the same words on both, neither told to delete
+    const Numbering a_side = numbering_case({objects, table}, true), b_side = numbering_case({objects}, true);
+    check(a_side == PLAIN_THEIRS_DIFFERS && b_side == PLAIN_THEIRS_DIFFERS &&
+              words_for_mods({}, english, a_side).all() == words_for_mods({}, english, b_side).all(),
+          "both plain, objects.res differs: the same hint on both sides");
+    const Words both = words_for_mods({}, english, PLAIN);
+    check(both.what == "The two games merged their mods differently.", "both plain: today's words", both.what);
+    check(words_for_mods({}, english).what == both.what, "not known (another cause): today's words");
+    Item only_here;
+    only_here.name = "mods\\a", only_here.kind = ONLY_MINE;
+    check(words_for_mods({only_here}, english, NOT_PLAIN).what == "Mods only in your game: mods\\a.", "a mod list that differs comes first");
+}
 void page() {
     const std::vector<std::string> s = {
         "The other player's game has changed scripts: maps\\script\\train.lgc.",
@@ -243,15 +278,78 @@ void scripts() {
           "the files LocoFix opens in a name's place");
 }
 
+// test_mp_files.exe --fit <file>: the sentences of the file (a line each, the pack's bytes) as the page shows them -
+// "lines <n>" and the page's text.
+int fit_main(const char* path) {
+    FILE* f = nullptr;
+    if (fopen_s(&f, path, "rb") != 0 || !f) return 2;
+    std::string data;
+    char buf[4096];
+    for (size_t n; (n = std::fread(buf, 1, sizeof buf, f)) > 0;) data.append(buf, n);
+    std::fclose(f);
+    std::vector<std::string> sentences;
+    for (size_t a = 0; a < data.size();) {
+        size_t b = data.find('\n', a);
+        if (b == std::string::npos) b = data.size();
+        std::string s = data.substr(a, b - a);
+        while (!s.empty() && s.back() == '\r') s.pop_back();
+        if (!s.empty()) sentences.push_back(s);
+        a = b + 1;
+    }
+    const std::string page = fit(sentences, PAGE_WIDTH, PAGE_LINES);
+    std::printf("lines %u\n%s\n", static_cast<unsigned>(wrap(page, PAGE_WIDTH).size()), page.c_str());
+    return 0;
+}
+
+// 622: mods\.merged's files as mp_mods_group lists them (merged_compared) - a file left being written (<file>.<process>.new)
+// by a game that ended on one side only, and the build mode's pages, do not make the two lists differ.
+void merged_files() {
+    const auto listed = [](const std::vector<std::string>& names) {
+        std::vector<Entry> files;
+        for (const std::string& n : names)
+            if (merged_compared(n)) files.push_back(e("mods\\.merged\\" + n, 100, 7, NOT_OURS));
+        return group("mods", files);
+    };
+    const std::vector<std::string> theirs = {"objects.res", "numbers.tsv", "guns.tsv"};
+    const std::vector<std::string> mine = {"objects.res", "OBJECTS.RES.1234.new", "numbers.tsv", "guns.tsv", "guns.tsv.88.NEW",
+                                           "x.new", "shiftb_mods1.txt", "shiftb_place2.txt"};
+    check(compare(listed(mine), listed(theirs)).empty(), "a file being written and the build mode's pages: the lists compare equal");
+    check(!merged_compared("objects.res.1234.new") && !merged_compared("a.NEW") && !merged_compared("shiftb_place.txt"),
+          "left out: *.new in any case, the pages");
+    check(merged_compared("objects.res") && merged_compared("new") && merged_compared(".new.tsv") && merged_compared("shiftb_mods.tsv") &&
+              merged_compared("renew"),
+          "kept: the files the game reads, a name only like them");
+    check(compare(listed({"objects.res"}), listed({"objects.res", "zz.tsv"})).size() == 1, "a real file only there still differs");
+}
+
+// 633: a renumbered copy of a map's script a build before 633 left in mods\.merged\scripts\'s top folder is removed at
+// the start (old_script_copy), the joined scripts' level.lgc and check.lgc and anything not a script are not; the copies
+// are written to a dot folder of mods\.merged that no list a match compares reads.
+void script_copies() {
+    const std::vector<std::string> left = {"level.lgc", "check.lgc", "LEVEL.LGC", "maps_zzren_zzren.lgc", "maps_my map_x.lgc",
+                                           "c__games_x_maps_a_a.lgc", "notes.txt", "level.lgc.1234.new", "lgc"};
+    std::vector<std::string> removed;
+    for (const std::string& n : left)
+        if (old_script_copy(n)) removed.push_back(n);
+    check(removed == std::vector<std::string>{"maps_zzren_zzren.lgc", "maps_my map_x.lgc", "c__games_x_maps_a_a.lgc"},
+          "a leftover copy in mods\\.merged\\scripts\\ is removed, the joined level.lgc / check.lgc and other files are not");
+    const std::string copies = SCRIPT_COPIES;
+    check(copies.compare(0, 14, "mods\\.merged\\.") == 0 && copies.back() == '\\' && copies.find("scripts") == std::string::npos,
+          "the copies' folder: a dot folder of mods\\.merged, not under the joined scripts");
+}
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    if (argc == 3 && std::string(argv[1]) == "--fit") return fit_main(argv[2]);
     round_trip();
     hostile();
     comparison();
     words();
+    numbering();
     page();
     scripts();
+    merged_files();
+    script_copies();
     std::printf("%d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }

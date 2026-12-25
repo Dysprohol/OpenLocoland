@@ -1,6 +1,6 @@
 --- maps/script/dokeys.lgc
 +++ maps/script/dokeys.lgc
-@@ -1,289 +1,362 @@
+@@ -1,289 +1,486 @@
 -#define SCR_X  72              //коорд от центра помощи по строительству
 -#define SCR_Y 167              //коорд от центра помощи по строительству
 -
@@ -297,59 +297,212 @@
 +int BuildModeText1=0,BuildModeText2=0,BuildModeText3=0,BuildModeText4=0,BuildModeText5=0,BuildUnit=0,BuildTime=0;
 +int aidebug_mode=0;
 +int ai_log_debugmode=0;
-+// LocoFix (src/LocoFix/mods.cpp): ModVehicle(n) the number of the n-th vehicle of the mods in use (1 the first), 0
-+// when there is none; ModVehicles() how many there are; MouseScreenX/Y() the cursor on the screen; ModBoxWidth() the
-+// box's width in pixels, as long as the longest name needs, within limits. The build mode
-+// lists them in a box of their own beside the game's, a page at a time (docs/dev/mods.md "The cheat keys")
++// LocoFix (src/LocoFix/mods.cpp): ModVehicle(n) the number of the n-th thing of the mods in use (1 the first; their
++// vehicles, then their mines, then their units and creatures), 0 when there is none; ModVehicles() how many there are;
++// ModVehicle(-n) how the game's own list makes the n-th's kind (0 at the cursor as a vehicle or a robot, 1 a mine as 086
++// Mine - the player's -, 2 a flier as 040 Zeppelin, 3 on the ground as 545 Pumpkin). The box's groups (576):
++// ModVehicle(g*MOD_STEP+k) the k-th thing of group g (1 vehicles, 2 units and creatures, 3 flags and crates, 4 effects,
++// 5 wrecks - the game's, then the mods'), ModVehicle(g*MOD_STEP) how many, ModVehicle(-(g*MOD_STEP+k)) how it is made
++// (1 a mine; else its VID_SPRITETYPE says). MouseScreenX/Y() the cursor on the screen; ModBoxWidth() the box's width in
++// pixels, as long as the longest line needs, within limits. The box stands beside the game's list, a group and a page
++// at a time (docs/dev/mods.md "The cheat keys")
 +extern ModVehicle(int n) 220;
 +extern ModVehicles() 221;
 +extern MouseScreenX() 222;
 +extern MouseScreenY() 223;
 +extern ModBoxWidth() 227;
-+#define MOD_ROWS  26   // the mods' box: the vehicles on a page (maps\shiftb_mods<page>.txt, written by LocoFix)
++#define MOD_ROWS  24   // the box: the things on a page (maps\shiftb_mods<page>s<side>g<group>.txt, written by LocoFix)
 +#define MOD_X     96   // its left edge from the screen's middle (the game's box: -SCR_X), its top the game box's
 +#define MOD_LINE  12   // the font's line
-+#define MOD_FIRST  3   // the first vehicle's line (the box's edge, its title and a blank line above)
++#define MOD_FIRST  4   // the first thing's line (the box's edge, its title, the group line and the side line above)
++#define MOD_GROUP  2   // the group line: "< VEHICLES  2/6 >" - its left half a group back, its right half on (576)
++#define MOD_SIDE   3   // the side line: "0 SIDE: AS LISTED" (575)
++#define MOD_GROUPS 6   // the groups: 0 the functions, 1 vehicles, 2 units and creatures, 3 flags and crates, 4 effects, 5 wrecks
++#define MOD_FUNCS  8   // the functions page's lines (BuildFunction)
++#define MOD_STEP 10000 // ModVehicle(g*MOD_STEP+k): the k-th thing of group g
 +int BuildModVid=0,BuildModPage=0,BuildModX=0,BuildModY=0,BuildModHeld=1;
++// The box's group (MOD_GROUPS) and page, held for the level as the side; placing (576): BuildMode 2, the group's
++// thing BuildPlace (1 the first), each left click on the map making one, its box BuildPlaceText
++int BuildGroup=1,BuildPlace=0,BuildPlaceText=0;
++// The side what the build mode makes takes (575): 0 as the list has it, 1 ours, 2 the enemy, 3 the neutrals, 4 the
++// pirates - armies 0-3 (docs/dev/armies.md). Key 0 or a click on the mods' box's side line turns it; it holds while
++// the level is played (a new level, a restart or a new start of the game begin at 0 with the script)
++int BuildSide=0;
++// 1 in a frame the build mode had when it began or has now (the click that closes it too): LocoFix keeps that frame's
++// clicks and key from the game's own input, which runs after the script - else a click on a box's line or on the map
++// also selected, deselected or gave an order there (src/LocoFix/mods.cpp HandleInput_build; it sets this back to 0)
++int BuildTook=0;
 +
-+BuildModShow()//the mods' box at its page
++BuildModShow()//the box at its group and page, its side line at BuildSide (there with no mods too)
 +{
 +  if(BuildModeText2){Destroy(BuildModeText2);BuildModeText2=0;}
-+  if(ModVehicles()>0)
-+    BuildModeText2=PrintFile(ScreenX()/2+MOD_X,ScreenY()/2-SCR_Y,0,"maps\\shiftb_mods"+itoa(BuildModPage+1)+".txt",12);
++  BuildModeText2=PrintFile(ScreenX()/2+MOD_X,ScreenY()/2-SCR_Y,0,"maps\\shiftb_mods"+itoa(BuildModPage+1)+"s"+itoa(BuildSide)+"g"+itoa(BuildGroup)+".txt",12);
 +}
-+BuildModMake(int n,int x,int y)//the n-th vehicle of the mods at x,y; the build mode ends
++BuildCount()//the things (or the functions) of the box's group
 +{
-+  BuildModVid=ModVehicle(n);
-+  if(!BuildModVid) return 0;
-+  BuildUnit=Create(BuildModVid,x,y+GetGroundZ(x,y)+10,GetGroundZ(x,y)+10);
-+  BuildMode=0;
-+  Destroy(BuildModeText1);
++  if(BuildGroup==0) return MOD_FUNCS;
++  return ModVehicle(BuildGroup*MOD_STEP);
++}
++BuildSideTurn()//the side line a step on: AS LISTED, OURS, ENEMY, NEUTRAL, PIRATES, AS LISTED
++{
++  BuildSide=BuildSide+1;
++  if(BuildSide>4) BuildSide=0;
++  BuildModShow();
 +  return 1;
 +}
-+BuildModTurn(int step)//the mods' box a page on or back
++BuildSideSet(int u)//a thing the build mode made: to the side chosen (as listed: as its letter made it)
 +{
-+  if(BuildModPage+step<0 || (BuildModPage+step)*MOD_ROWS>=ModVehicles()) return 0;
++  if(u && BuildSide>0) Action(u,act_setarmy,BuildSide-1,0);
++}
++BuildOpen()//Shift+B: the game's list and the box, at the group and page they had
++{
++#ifdef PVP
++  return 0;   // never in a match, whoever calls it (dokeys.lgc's DoKeys returns there too)
++#endif
++  BuildMode=1;
++  BuildModeText1=PrintFile(ScreenX()/2-SCR_X,ScreenY()/2-SCR_Y,0,"maps\\shiftb.txt",12);
++  BuildModX=GetInputX();
++  BuildModY=GetInputY();
++  if(BuildModPage*MOD_ROWS>=BuildCount()) BuildModPage=0;
++  BuildModHeld=1;
++  BuildModShow();
++}
++BuildClose()//the boxes and the placing box away, the build mode off
++{
++  BuildMode=0;
++  if(BuildModeText1){Destroy(BuildModeText1);BuildModeText1=0;}
++  if(BuildModeText2){Destroy(BuildModeText2);BuildModeText2=0;}
++  if(BuildPlaceText){Destroy(BuildPlaceText);BuildPlaceText=0;}
++}
++BuildMake(int n,int x,int y)//ModVehicle(n)'s thing at x,y: on the ground, a flier 140 px up, a unit and a mine 10 px up, as the game's list makes them
++{
++  int vid,kind,t,z;
++#ifdef PVP
++  return 0;   // never in a match, whoever calls it (dokeys.lgc's DoKeys returns there too)
++#endif
++  vid=ModVehicle(n);
++  if(!vid) return 0;
++  kind=ModVehicle(-n);
++  t=GetVidData(vid,VID_SPRITETYPE);
++  z=GetGroundZ(x,y)+10;                                         //a vehicle, a robot, a mine: as the list's letters
++  if(kind==2 || (kind!=1 && (t&U_AVIA))) z=GetGroundZ(x,y)+140; //a flier: as 'y', 040 Zeppelin
++  else if(kind==3 || (kind!=1 && !(t&(U_UNIT|U_AVIA)))) z=GetGroundZ(x,y);   //on the ground: as 'z', 545 Pumpkin, a flag, a crate, a wreck
++  BuildModVid=vid;
++  BuildUnit=Create(vid,x,y+z,z);
++  if(kind==1) Action(BuildUnit,act_setarmy,0,0);   //a mine: as 't', 086 Mine
++  BuildSideSet(BuildUnit);
++  return 1;
++}
++// The cheat keys' actions (constants.lgc's KEY_*), as the keys and the functions page do them
++CheatMoney() { if(PlayerArmy(0)>=0) SetMoney(PlayerArmy(0),1000); }   // the first player (armies.lgc)
++CheatRepair() { Action(Flagman(LocalArmy()),act_repair,0,0); }
++CheatKillAll()
++{
++  int i;
++  for( i=FirstUnit(U_UNIT); i; i=NextUnit())
++    if(ArmyIsFoe(LocalArmy(),Action(i,ACT_GET_ARMY))) Action(i,ACT_DAMAGE,3000);
++}
++CheatChangeArmy() { Action(Flagman(LocalArmy()),act_setarmy,Action(Flagman(LocalArmy()),act_getarmy,0,0) ^ 1,0); }
++CheatTrainCar(int vid,int x,int y) { Action(CreateSprite(vid,x,y+GetGroundZ(x,y),GetGroundZ(x,y),0),ACT_SET_ARMY,LocalArmy()); }
++CheatBigTrain(int x,int y)
++{
++  CheatTrainCar(75,x,y); CheatTrainCar(75,x,y); CheatTrainCar(45,x,y); CheatTrainCar(25,x,y);
++  CheatTrainCar(45,x,y); CheatTrainCar(25,x,y); CheatTrainCar(45,x,y); CheatTrainCar(25,x,y);
++  CheatTrainCar(85,x,y); CheatTrainCar(80,x,y); CheatTrainCar(85,x,y); CheatTrainCar(80,x,y);
++  CheatTrainCar(85,x,y); CheatTrainCar(80,x,y); CheatTrainCar(85,x,y); CheatTrainCar(80,x,y);
++}
++CheatExplodeAt(int x,int y)//explode.lgc's Explode() at a point: on the unit there, else on the ground
++{
++  int i;
++  i=GetSpriteScr(GETSPRITE_UNIT+GETSPRITE_AVIA,x,y);
++  if(i) Create(720,GetX(i),GetY(i),GetZ(i));
++  else Create(720,x,y+GetGroundZ(x,y)+10,GetGroundZ(x,y)+10);
++}
++BuildFunction(int k)//the functions page's line k (1 the first), at the point Shift+B was pressed at; the build mode ends
++{
++#ifdef PVP
++  return 0;   // never in a match, whoever calls it (dokeys.lgc's DoKeys returns there too)
++#endif
++  BuildClose();
++  if(k==1) CheatMoney();
++  if(k==2) CheatRepair();
++  if(k==3) CheatExplodeAt(BuildModX,BuildModY);
++  if(k==4) Win();
++  if(k==5) CheatKillAll();
++  if(k==6) CheatChangeArmy();
++  if(k==7) CheatBigTrain(BuildModX,BuildModY);
++  if(k==8) aidebug_mode=~aidebug_mode;
++  return 1;
++}
++BuildPick(int k)//the box's k-th line (1 the first) of its group: a function done, or a thing to place
++{
++#ifdef PVP
++  return 0;   // never in a match, whoever calls it (dokeys.lgc's DoKeys returns there too)
++#endif
++  if(k<1 || k>BuildCount()) return 0;
++  if(BuildGroup==0) return BuildFunction(k);
++  BuildClose();
++  BuildMode=2;
++  BuildPlace=k;
++  BuildModHeld=1;
++  BuildPlaceText=PrintFile(ScreenX()/2+MOD_X,ScreenY()/2-SCR_Y,0,"maps\\shiftb_place"+itoa(k)+"g"+itoa(BuildGroup)+"s"+itoa(BuildSide)+".txt",12);
++  return 1;
++}
++BuildModTurn(int step)//the box a page on or back
++{
++  if(BuildModPage+step<0 || (BuildModPage+step)*MOD_ROWS>=BuildCount()) return 0;
 +  BuildModPage=BuildModPage+step;
 +  BuildModShow();
 +  return 1;
 +}
-+BuildModClick()//a click: a vehicle of the box's page at the point the mode was opened at, or a page on or back
++BuildGroupTurn(int step)//the box a group on or back, at its first page
 +{
-+  int x,y,row,rows;
++  BuildGroup=BuildGroup+step;
++  if(BuildGroup<0) BuildGroup=MOD_GROUPS-1;
++  if(BuildGroup>=MOD_GROUPS) BuildGroup=0;
++  BuildModPage=0;
++  BuildModShow();
++  return 1;
++}
++BuildModClick()//a click on the box: the group line, the side line, a line of the page, or the pages' line
++{
++  int x,y,line,row,rows;
++#ifdef PVP
++  return 0;   // never in a match, whoever calls it (dokeys.lgc's DoKeys returns there too)
++#endif
 +  x=MouseScreenX()-(ScreenX()/2+MOD_X);
-+  y=MouseScreenY()-(ScreenY()/2-SCR_Y)-MOD_FIRST*MOD_LINE;
++  y=MouseScreenY()-(ScreenY()/2-SCR_Y);
 +  if(x<0 || x>=ModBoxWidth() || y<0) return 0;
-+  row=y/MOD_LINE;
-+  rows=ModVehicles()-BuildModPage*MOD_ROWS;
++  line=y/MOD_LINE;
++  if(line==MOD_GROUP)
++  {
++    if(x<ModBoxWidth()/2) return BuildGroupTurn(-1);
++    return BuildGroupTurn(1);
++  }
++  if(line==MOD_SIDE) return BuildSideTurn();
++  if(line<MOD_FIRST) return 0;
++  row=line-MOD_FIRST;
++  rows=BuildCount()-BuildModPage*MOD_ROWS;
 +  if(rows>MOD_ROWS) rows=MOD_ROWS;
-+  if(row<rows) return BuildModMake(BuildModPage*MOD_ROWS+row+1,BuildModX,BuildModY);
-+  if(row==rows+1 && ModVehicles()>MOD_ROWS)//the pages' line
++  if(row<rows) return BuildPick(BuildModPage*MOD_ROWS+row+1);
++  if(row==rows+1 && BuildCount()>MOD_ROWS)//the pages' line
 +  {
 +    if(x<ModBoxWidth()/2) return BuildModTurn(-1);
 +    return BuildModTurn(1);
 +  }
 +  return 0;
++}
++BuildPlacing()//placing: a left click on the map makes the thing at the pointer, a right click or Esc ends, Shift+B opens the box again
++{
++  int i;
++#ifdef PVP
++  return 0;   // never in a match, whoever calls it (dokeys.lgc's DoKeys returns there too)
++#endif
++  if(GetKey()==27 || (GetInputState()&INPUT_RCLICK)) { BuildClose(); return 0; }
++  if(GetKey()==KEY_BUILD_MODE) { BuildClose(); BuildOpen(); return 0; }
++  i=GetInputState()&INPUT_LCLICK;//pressed now, not held since the line was chosen
++  if(i && !BuildModHeld) BuildMake(BuildGroup*MOD_STEP+BuildPlace,GetInputX(),GetInputY());
++  BuildModHeld=i;
 +}
 +
 +DoKeys()
@@ -358,6 +511,7 @@
 +#ifdef PVP
 +  return;   // a match: the keys act on Flagman(LocalArmy()) and the cheats - none of them
 +#endif
++  BuildTook=BuildMode;
 +  if(!BuildMode){
 +#ifdef KEYS_ENABLE
 +     if(KEYS_ENABLE){
@@ -365,51 +519,16 @@
 +        //if(GetKey()==KEY_SET_NUKE) {Effect(eff_nuke,0x6633aa);PlaySFX(5);}//Молния
 +        //if(GetKey()==KEY_SET_SQUALL) { SetEnvironment(ENV_SQUALL);PlaySFX(4); }//Порыв ветра
 +        //if(GetKey()==KEY_SET_QUAKE)  { Quake(3000,1);}//Землетрясение
-+        if(GetKey()==KEY_REPAIR) Action(Flagman(LocalArmy()),act_repair,0,0);//Починить юнит
-+        if(GetKey()==KEY_SET_MONEY && PlayerArmy(0)>=0) SetMoney(PlayerArmy(0),1000);   // the first player (armies.lgc)
++        if(GetKey()==KEY_REPAIR) CheatRepair();//Починить юнит
++        if(GetKey()==KEY_SET_MONEY) CheatMoney();   // the first player (armies.lgc)
 +        if(GetKey()==KEY_EXPLOSION) Explode();
 +        if(GetKey()==KEY_VICTORY) Win();
-+        if(GetKey()==KEY_CREATE_BIG_TRAIN) 
-+        {
-+            Action(CreateSprite(75,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,LocalArmy());
-+            Action(CreateSprite(75,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,LocalArmy());
-+            Action(CreateSprite(45,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,LocalArmy());
-+            Action(CreateSprite(25,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,LocalArmy());
-+            Action(CreateSprite(45,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,LocalArmy());
-+            Action(CreateSprite(25,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,LocalArmy());
-+            Action(CreateSprite(45,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,LocalArmy());
-+            Action(CreateSprite(25,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,LocalArmy());
-+            Action(CreateSprite(85,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,LocalArmy());
-+            Action(CreateSprite(80,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,LocalArmy());
-+            Action(CreateSprite(85,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,LocalArmy());
-+            Action(CreateSprite(80,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,LocalArmy());
-+            Action(CreateSprite(85,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,LocalArmy());
-+            Action(CreateSprite(80,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,LocalArmy());
-+            Action(CreateSprite(85,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,LocalArmy());
-+            Action(CreateSprite(80,GetInputX(),GetInputY()+GetGroundZ(GetInputX(),GetInputY()), GetGroundZ(GetInputX(),GetInputY()),0),ACT_SET_ARMY,LocalArmy());
-+        }
-+        if(GetKey()==KEY_KILLEM_ALL){
-+           for( i=FirstUnit(U_UNIT); i; i=NextUnit())
-+             if(ArmyIsFoe(LocalArmy(),Action(i,ACT_GET_ARMY))) Action(i,ACT_DAMAGE,3000);
-+        }
++        if(GetKey()==KEY_CREATE_BIG_TRAIN) CheatBigTrain(GetInputX(),GetInputY());
++        if(GetKey()==KEY_KILLEM_ALL) CheatKillAll();
 +        static string Buffer="";
 +        if(GetKey()==KEY_SHOW_AIDEBUG) aidebug_mode=~aidebug_mode;
-+        if(GetKey()==KEY_CHANGE_ARMY) //переключение армии по кругу
-+        {
-+          Action(Flagman(LocalArmy()),act_setarmy,Action(Flagman(LocalArmy()),act_getarmy,0,0) ^ 1,0);
-+
-+        }
-+        if(GetKey()==KEY_BUILD_MODE)
-+        {
-+           BuildMode=1;
-+           BuildModeText1=PrintFile(ScreenX()/2-SCR_X,ScreenY()/2-SCR_Y,0,
-+           "maps\\shiftb.txt",12);
-+           BuildModX=GetInputX();
-+           BuildModY=GetInputY();
-+           BuildModPage=0;
-+           BuildModHeld=1;
-+           BuildModShow();
-+        }
++        if(GetKey()==KEY_CHANGE_ARMY) CheatChangeArmy();
++        if(GetKey()==KEY_BUILD_MODE) BuildOpen();
 +     }
 +#endif
 +     if(GetKey()==KEY_UNIT_DELETE || GetKey()==KEY_UNIT_DELETE+32) 
@@ -438,20 +557,23 @@
 +           }
 +     }
 +  }
++  else if(BuildMode==2) BuildPlacing();
 +  else
 +  {
-+    int GX,GY;
++    int GX,GY,made;
 +    GX=GetInputX();
 +    GY=GetInputY();
++    made=BuildUnit;
 +    
 +    if(GetKey()==27) 
 +    {
 +       BuildMode=0;
 +       Destroy(BuildModeText1);
 +    } 
-+    else if(GetKey()>='1' && GetKey()<='9')//a vehicle of a mod: that line of the box's page, at the cursor
++    else if(GetKey()=='0') BuildSideTurn();//the side of what is made (575)
++    else if(GetKey()>='1' && GetKey()<='9')//that line of the box's page: a function, or a thing to place
 +    {
-+       BuildModMake(BuildModPage*MOD_ROWS+GetKey()-'0',GX,GY);
++       BuildPick(BuildModPage*MOD_ROWS+GetKey()-'0');
 +    }
 +    else if(GetKey()==VK_PRIOR) BuildModTurn(-1);
 +    else if(GetKey()==VK_NEXT) BuildModTurn(1);
@@ -619,11 +741,13 @@
 +       BuildMode=0;
 +       Destroy(BuildModeText1);
 +    }
++    if(BuildUnit!=made && GetKey()>='a' && GetKey()<='z') BuildSideSet(BuildUnit);//a letter's thing: the side line's side (575)
 +    i=GetInputState()&INPUT_LCLICK;//the left button pressed now, not held since the box came
-+    if(BuildMode && i && !BuildModHeld) BuildModClick();
-+    BuildModHeld=i;
++    if(BuildMode==1 && i && !BuildModHeld) BuildModClick();
++    if(BuildMode!=2) BuildModHeld=i;
 +    if(!BuildMode && BuildModeText2){Destroy(BuildModeText2);BuildModeText2=0;}
 +  }
++  if(BuildMode) BuildTook=1;
 +}                             
 +int PrintDebug_text=0;
 +int PrintDebug_strnum=0;

@@ -44,6 +44,8 @@
 # -Game        the built game folder (build.py --target); read-only for the box, copied inside
 # -Tools       the tools folder whose test_game.ps1 / test_missions.ps1 run (default: this repository's),
 #              e.g. another worktree's, to test its build with its own scripts
+# -CallerName  who queues, for the turns between callers (default: the worktree this script is in) - for a
+#              session that queues through another worktree's rig.ps1 (give -Tools and -Out of its own too)
 # -TestArgs    parameters of tools\test_game.ps1 (-Job game) or tools\test_missions.ps1 (-Job missions);
 #              the box runs THIS repository's tools\ (a worktree's own scripts)
 # -Registry    values set under the guest's HKCU\SOFTWARE\Gromada\Locoland (or -RegistryKey) before
@@ -78,7 +80,8 @@
 # -DefaultResolution  the display a job that names none runs under (default 1920x1080, so the jobs of a
 #              busy round share one display; "" = the box's starting size, which follows the host's window)
 # -GamesGB     the guest keeps copies of game folders for the next job of the same build up to this
-#              many GB (default 16; set when it starts) - the guest's disk lives on the host's disk
+#              many GB (default 96; set when it starts) - the guest's disk lives on the host's disk. It must
+#              hold the copies of the builds in use: some twenty branches at once made 104 copies, about 72 GB
 # -MaxWait     minutes a job may wait in the queue before this script withdraws it (default 120)
 # -IdleMinutes the box shuts itself down after this long without a job (default 10; set when it starts)
 # -DgVoodoo    values set in the guest's copy of dgVoodoo.conf, e.g. @{ OutputAPI = "d3d11warp" } - since v0.2.15 a
@@ -87,6 +90,8 @@
 # -Warp        the same as -DgVoodoo @{ OutputAPI = "d3d11warp" }: Direct3D 11 in software (WARP). The box
 #              itself always has the GPU: Windows Sandbox 0.8 ignores <VGpu>Disable</VGpu>
 # -Status      the box, its agent, the running jobs and the queue with why each waits
+# -Withdraw <id>  take a job that is still WAITING out of the queue (never a running one: that ends normally or with
+#              its own -Timeout); its own waiting rig.ps1, if any, then stops saying so instead of queuing it again
 # -Monitors    the host's monitors and their scales
 # -Look        the guest's screen as a picture (taken every 5 s while a job runs), opened
 # -Peek        a window onto the box on YOUR desktop, minimised to a taskbar button (-Front: shown at once).
@@ -116,9 +121,9 @@ param(
   [string]$Script = "", [hashtable]$ScriptArgs = @{},
   [hashtable]$DgVoodoo = @{}, [switch]$Warp, [switch]$Sound, [int]$Parallel = 0, [int]$MemoryMB = 24576,
   [string]$Out = "", [double]$Timeout = 30, [switch]$Fresh, [int]$IdleMinutes = 10,
-  [switch]$Exclusive, [switch]$Shared, [int]$MaxJobs = 10, [int]$MaxGames = 12, [double]$GamesGB = 16, [string]$DefaultResolution = "1920x1080", [double]$MaxWait = 120,
-  [switch]$Status, [switch]$Monitors, [switch]$Look, [Alias("Show")][switch]$Peek, [switch]$Front, [switch]$Hide, [switch]$Stop, [switch]$Kill, [switch]$Restart,
-  [switch]$LinkBuild, [switch]$Network, [switch]$ShowWsb, [string]$ShowGuestPath = "", [string]$Place = ""
+  [switch]$Exclusive, [switch]$Shared, [int]$MaxJobs = 10, [int]$MaxGames = 12, [double]$GamesGB = 96, [string]$DefaultResolution = "1920x1080", [double]$MaxWait = 120,
+  [switch]$Status, [string]$Withdraw = "", [switch]$Monitors, [switch]$Look, [Alias("Show")][switch]$Peek, [switch]$Front, [switch]$Hide, [switch]$Stop, [switch]$Kill, [switch]$Restart,
+  [switch]$LinkBuild, [switch]$Network, [switch]$ShowWsb, [string]$ShowGuestPath = "", [string]$Place = "", [string]$CallerName = ""
 )
 $ErrorActionPreference = "Stop"
 $rigDir = $PSScriptRoot
@@ -133,6 +138,7 @@ if ((Test-Path -LiteralPath $dotGit -PathType Leaf) -and
     ("$(Get-Content -LiteralPath $dotGit -TotalCount 1)" -match '^gitdir:\s*(.+?)[\\/]\.git[\\/]worktrees[\\/][^\\/]+\s*$')) {
   $main = [IO.Path]::GetFullPath($Matches[1]); $caller = Split-Path $repo -Leaf
 }
+if ($CallerName) { $caller = $CallerName }   # a session queuing through another worktree's rig.ps1 keeps its own turn
 $hostRoot = Split-Path $main
 $steam = "C:\Program Files (x86)\Steam\steamapps\common\Locoland"   # mapped read-only as C:\steam
 $desktop = "OpenLocolandRig"
@@ -253,6 +259,7 @@ function WsbExe {
 }
 $wsbExe = WsbExe
 function BoxIds { if ($wsbExe) { @(& $wsbExe list 2>$null | Where-Object { $_ -match '^[0-9a-f-]{36}$' }) } else { @() } }
+$script:clientWait = 60   # seconds Attach-One waits for a client (300 after a restart this script asked for)
 function Clients { @(Get-Process WindowsSandboxRemoteSession -ErrorAction SilentlyContinue) }
 function BoxRunning { if ($wsbExe) { return [bool](BoxIds).Count } else { return [bool](Clients).Count } }
 # box.json read again a moment later when another rig.ps1 is writing it (a read in the middle of a write
@@ -293,23 +300,64 @@ function HiddenClient { [void][RigHost]::SandboxWindows($desktop); [RigHost]::Cl
 function UserClient { [RigHost]::ClientWindow($null) }
 function ClientWidth($h) { if ($h -eq [IntPtr]::Zero) { return 0 }; $c = New-Object RigHost+RECT; [void][RigHost]::GetClientRect($h, [ref]$c); return $c.R }
 
-# Makes sure a client is connected on the rig's desktop (wsb boxes). One that lost its session (the
-# "connection lost - reconnect?" box, 620x320) is closed and a new one connected. The user's own
-# window, when he has one open, is left alone: it holds the session.
-function Attach-Client {
+# What is wrong with the box's client, "" when nothing: the user's own window holds the session, or
+# exactly one client runs and its window on the rig's desktop is connected. Two clients or more take
+# the session from each other: the guest follows one of them, the window sized may be another, and
+# while the session is lost the guest has no sound device.
+function Client-Problem {
+  $n = (Clients).Count
+  if ($n -eq 1 -and (ClientWidth (HiddenClient)) -gt 700) { return "" }
+  if ((UserClient) -ne [IntPtr]::Zero) { return "" }
+  if ($n -gt 1) { return "$n clients of the box run at once (they take the session from each other)" }
+  return "the box has no connected client"
+}
+# Makes sure one client is connected on the rig's desktop (wsb boxes). One that lost its session (the
+# "connection lost - reconnect?" box, 620x320), or several at once, are closed and one connected. The
+# user's own window, when he has one open, is left alone: it holds the session. One rig.ps1 at a time
+# connects (client.lock): the others wait and look again (-NoWait: they go on at once).
+function Attach-Client([switch]$NoWait) {
   if (-not $wsbExe) { return }
-  $id = (BoxIds) | Select-Object -First 1; if (-not $id) { throw "no box" }
   if ((UserClient) -ne [IntPtr]::Zero) { Say "your own window onto the box is open: the box shows there, and the guest has that window's size and scale"; return }
-  if ((ClientWidth (HiddenClient)) -gt 700) { return }
+  if (-not (Client-Problem)) { return }
+  $lock = $null; $until = (Get-Date).AddSeconds(150)
+  try {
+    while (-not ($lock = Try-Lock "client.lock")) {
+      if ($NoWait -or -not (Client-Problem)) { return }   # another rig.ps1 connects it, or has
+      if ((Get-Date) -gt $until) { throw "the rig's client lock stayed held for 150 s (another rig.ps1 connecting the box's client)" }
+      Start-Sleep -Seconds 1
+    }
+    if ((UserClient) -ne [IntPtr]::Zero) { return }
+    $why = Client-Problem; if (-not $why) { return }
+    $id = (BoxIds) | Select-Object -First 1
+    if (-not $id) { if ($NoWait) { return }; throw "no box" }   # a box being restarted has none for a while: the waiting caller looks again
+    if ((Clients).Count -gt 1) { Say "$why - closing them and connecting one" }
+    Attach-One $id
+  } finally { if ($lock) { $lock.Dispose() } }
+}
+function Attach-One([string]$id) {
   Clients | Stop-Process -Force -ErrorAction SilentlyContinue   # none of them is the user's (checked above)
   Start-Sleep -Milliseconds 500
   $r = [RigHost]::Run($wsbExe, ('"' + $wsbExe + '" connect --id ' + $id), $desktop)
   if ($r -le 0) { throw "wsb connect did not start (error $(-$r))" }
-  $deadline = (Get-Date).AddSeconds(60)
-  do { Start-Sleep -Milliseconds 500; $h = HiddenClient } while ((ClientWidth $h) -le 700 -and (Get-Date) -lt $deadline)
-  if ((ClientWidth $h) -le 700) {
+  # 60 s for a box that runs; after a restart this script asked for, $script:clientWait (300 s: a new box's client
+  # took 90-120 s on 2026-12-22, and a caller that gave up at 60 s left its job dead first in the queue), with a
+  # line every 30 s, and once more from the start (a new connection, 120 s) before it gives up
+  $wait = $script:clientWait
+  foreach ($try in 1, 2) {
+    $start = Get-Date; $deadline = $start.AddSeconds($wait); $next = 30
+    do {
+      Start-Sleep -Milliseconds 500; $h = HiddenClient
+      $el = ((Get-Date) - $start).TotalSeconds
+      if ($wait -gt 60 -and $el -ge $next) { Say "  the box's client is not connected yet ($([int]$el) of $wait s)"; $next += 30 }
+    } while ((ClientWidth $h) -le 700 -and (Get-Date) -lt $deadline)
+    if ((ClientWidth $h) -gt 700) { break }
     if ($h -ne [IntPtr]::Zero) { [void][RigHost]::Capture($h, (Join-Path $home_ "client-error.png")) }
-    throw "the box's client did not connect in 60 s (its window: $home_\client-error.png)"
+    if ($try -eq 2) { throw "the box's client did not connect in $($script:clientWait) s, nor in 120 s more after connecting again (its window: $home_\client-error.png)" }
+    Say "the box's client did not connect in $wait s - connecting it again"
+    Clients | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 1
+    $r = [RigHost]::Run($wsbExe, ('"' + $wsbExe + '" connect --id ' + $id), $desktop)
+    if ($r -le 0) { throw "wsb connect did not start (error $(-$r))" }
+    $wait = 120
   }
   # a new client has the default size: the display the last job asked for is made again
   $b = Read-Box
@@ -396,13 +444,21 @@ function Start-Box {
   Set-Content $wsbFile $config -Encoding utf8
   [RigHost]::Watch($true)   # logs the user's desktop during the start, minimises any sandbox window there
   $t = Get-Date
+  # what the box sees of the host (a box started by an older rig.ps1 has neither: no C:\host2, game copies on its own
+  # disk) - written before the start, not after it: a start whose client step failed while the box came up left no
+  # box.json, and every display asked of that box then failed (2026-12-22)
+  $b = @{ started = $t.ToString("o"); vgpu = $gpu; wsb = [bool]$wsbExe; network = [bool]$Network }
+  if ($second) { $b.host2 = $second }
+  if ($gamesDir) { $b.games = $gamesDir }
+  Write-Box $b
   try {
     if ($wsbExe) {
       $out = (& $wsbExe start --config $config 2>&1) -join " "
       $id = ([regex]::Match($out, '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}')).Value
       if (-not $id) { throw "wsb start: $out" }
       Say "box $id started with no window (vGPU $gpu); its client goes on the rig's own desktop '$desktop'"
-      Attach-Client
+      $script:clientWait = 300
+      try { Attach-Client } finally { $script:clientWait = 60 }
     } else {
       $pid_ = [RigHost]::Start($wsbFile, $desktop)
       if ($pid_ -le 0) { throw "WindowsSandbox.exe did not start (error $(-$pid_))" }
@@ -421,11 +477,6 @@ function Start-Box {
     $h = HiddenClient; if ($h -ne [IntPtr]::Zero) { [void][RigHost]::Capture($h, (Join-Path $home_ "start-error.png")) }
     Kill-Box; throw "the box's agent did not come up in 180 s - box stopped (its window: $home_\start-error.png)"
   }
-  # what the box sees of the host (a box started by an older rig.ps1 has neither: no C:\host2, game copies on its own disk)
-  $b = @{ started = $t.ToString("o"); vgpu = $gpu; wsb = [bool]$wsbExe; network = [bool]$Network }
-  if ($second) { $b.host2 = $second }
-  if ($gamesDir) { $b.games = $gamesDir }
-  Write-Box $b
   Say "box up in $([int]((Get-Date) - $t).TotalSeconds) s"
 }
 
@@ -434,10 +485,15 @@ function Start-Box {
 # (guest\display.ps1 says why). So a resolution is made by sizing the window (it stays on the rig's
 # desktop, invisible) and a scale by putting it on a host monitor of that scale. The agent's heartbeat
 # says what the guest got; when that is not what was asked, the job is not run.
-function Set-BoxDisplay([string]$res, [int]$scale) {
+# -Idle (the agent's request): the window is sized only while no job runs - should a job start
+# meanwhile, nothing more is changed and OperationCanceledException is thrown.
+function Set-BoxDisplay([string]$res, [int]$scale, [switch]$Idle) {
   if ((UserClient) -ne [IntPtr]::Zero) { throw "your own window onto the box is open - the guest's display follows it; rig.ps1 -Hide first" }
+  $nc = (Clients).Count
+  if ($nc -gt 1) { throw "$nc clients of the box run at once: the guest follows only one of them and the window sized could be another - not sized (a waiting rig.ps1 closes them and connects one)" }
   $win = HiddenClient
   if ($win -eq [IntPtr]::Zero) { throw "the box's window was not found" }
+  function Still-Idle { if (-not $Idle) { return }; $st = AgentState; if ($st -and @($st.running | Where-Object { $_ }).Count) { throw (New-Object OperationCanceledException "a job started in the box meanwhile") } }
   $mons = [RigHost]::Monitors()
   $list = ($mons | ForEach-Object { $_.ToString() }) -join "; "
   # the primary monitor when it has the scale, else the first that has it; no scale asked means 100 %: the
@@ -452,7 +508,9 @@ function Set-BoxDisplay([string]$res, [int]$scale) {
   if ($res) { if ($res -notmatch '^(\d+)x(\d+)$') { throw "-Resolution '$res' is not WxH" }; $w = [int]$Matches[1]; $h = [int]$Matches[2] }
   else { $null = $s.screen -match '^(\d+)x(\d+)@'; $w = [int]$Matches[1]; $h = [int]$Matches[2] }
   $want = "${w}x${h}@$($mon.Dpi)"
+  Still-Idle
   $b = Read-Box
+  if (-not $b) { $b = [pscustomobject]@{} }   # no box.json (a box whose start did not write it): the display is the first entry
   $b | Add-Member display ([pscustomobject]@{ res = "${w}x$h"; scale = $scale }) -Force
   Write-Box $b
   # A display counts only once the guest has kept it for 3 s: the client changes its own size a
@@ -467,11 +525,12 @@ function Set-BoxDisplay([string]$res, [int]$scale) {
   # (WM_DPICHANGED) right after the move, so the size is set only once that is over.
   $tl = [RigHost]::TopLeft($win)
   if ($tl[0] -lt $mon.X -or $tl[0] -ge $mon.X + $mon.W -or $tl[1] -lt $mon.Y -or $tl[1] -ge $mon.Y + $mon.H) {
-    [RigHost]::Move($win, $mon.X, $mon.Y); Start-Sleep -Milliseconds 1500 }
+    Still-Idle; [RigHost]::Move($win, $mon.X, $mon.Y); Start-Sleep -Milliseconds 1500 }
   # The client area holds the guest's screen and the window's own title strip; both sizes are
   # corrected from what the guest gets.
   $cw = $w; $ch = $h + [int](33 * $mon.Dpi / 96); $placed = ""
   for ($try = 1; $try -le 5; $try++) {
+    Still-Idle
     $placed = [RigHost]::Place($win, $mon.X, $mon.Y, $cw, $ch)
     $deadline = (Get-Date).AddSeconds(10)
     do { Start-Sleep -Milliseconds 500; $s = AgentState } while ($s.screen -ne $want -and (Get-Date) -lt $deadline)
@@ -491,32 +550,56 @@ function Read-Json([string]$f) { try { return Get-Content $f -Raw -ErrorAction S
 # The agent asks for a display only while no job runs (agent\display-want.json); the answer goes to
 # agent\display-done.json.
 function Serve-Display {
+  # nothing asked, or a question seen answered already (neither file written since): nothing is parsed
+  $wi = Get-Item -LiteralPath (Join-Path $io "agent\display-want.json") -ErrorAction SilentlyContinue; if (-not $wi) { return }
+  $di = Get-Item -LiteralPath (Join-Path $io "agent\display-done.json") -ErrorAction SilentlyContinue
+  $key = "$($wi.LastWriteTimeUtc.Ticks)/$(if ($di) { $di.LastWriteTimeUtc.Ticks })"
+  if ($key -eq $script:displaySeen) { return }
   $w = Read-Json (Join-Path $io "agent\display-want.json"); if (-not $w) { return }
-  $d = Read-Json (Join-Path $io "agent\display-done.json"); if ($d -and [int]$d.n -eq [int]$w.n) { return }
+  $d = Read-Json (Join-Path $io "agent\display-done.json"); if ($d -and [int]$d.n -eq [int]$w.n) { $script:displaySeen = $key; return }
   # while the user's own window onto the box is open the guest has that window's display: the job
   # waits (it is not failed) until the window is closed
   if ((UserClient) -ne [IntPtr]::Zero) { if (-not $script:saidPeek) { Say "job $($w.for) waits for its display: your own window onto the box is open (close it, or rig.ps1 -Hide)"; $script:saidPeek = $true }; return }
   $l = Try-Lock "display.lock"; if (-not $l) { return }
   try {
     $d = Read-Json (Join-Path $io "agent\display-done.json"); if ($d -and [int]$d.n -eq [int]$w.n) { return }
+    # sized only with one connected client (else the window sized may not be the one the guest
+    # follows); until then the request stays unanswered and is tried again on the next pass
+    if (Client-Problem) { Attach-Client -NoWait; if (Client-Problem) { return } }
     $ok = $true
-    try { $text = Set-BoxDisplay $w.res $(if ([int]$w.scale -eq 100) { 0 } else { [int]$w.scale }) } catch { $ok = $false; $text = $_.Exception.Message }
+    try { $text = Set-BoxDisplay $w.res $(if ([int]$w.scale -eq 100) { 0 } else { [int]$w.scale }) -Idle }
+    catch [OperationCanceledException] { Say "the display for job $($w.for) was left as it is: $($_.Exception.Message) (the agent asks again once the box is empty)"; return }
+    catch {
+      # an error of this script (not one of the reasons above) names where it came from, not only PowerShell's words
+      $ok = $false; $text = $_.Exception.Message
+      if ($_.InvocationInfo -and $_.InvocationInfo.ScriptName -eq $PSCommandPath -and $_.FullyQualifiedErrorId -notmatch '^(System\.Management\.Automation\.)?RuntimeException$') {
+        $text = "the host's display step failed in rig.ps1 line $($_.InvocationInfo.ScriptLineNumber) ($($_.InvocationInfo.Line.Trim())): $text" }
+    }
     $f = Join-Path $io "agent\display-done.json"
     ([ordered]@{ n = [int]$w.n; ok = $ok; text = "$text"; by = $caller } | ConvertTo-Json -Compress) | Set-Content "$f.tmp" -Encoding utf8; Move-Item "$f.tmp" $f -Force
     Say "the display for job $($w.for): $text"
+    $script:served = $true
   } finally { $l.Dispose() }
 }
 # A job that needs a fresh Windows is next and the box is empty: the box is restarted (the queue
 # is kept, so the job runs first in the new box).
-function Serve-Fresh {
-  $s = AgentState; if (-not $s -or -not $s.needFresh -or @($s.running).Count) { return }
+function Serve-Fresh($s) {
+  # $s: the agent's state the caller has just read (read again under the lock)
+  if (-not $s -or -not $s.needFresh -or @($s.running).Count) { return }
   # a lock of its own: an older rig.ps1 holds the start lock while it waits for an empty queue, which
   # here would never come
   $l = Try-Lock "fresh.lock"; if (-not $l) { return }
   try {
     $s = AgentState; if (-not $s -or -not $s.needFresh -or @($s.running).Count) { return }
     Say "job $($s.needFresh) needs a fresh Windows and the box is empty - restarting the box (queued jobs wait for the new one): $(Stop-Box)"
-    Start-Box
+    try { Start-Box }
+    catch {
+      # a box that came up without its client yet is not a reason to give the job up: the waiting goes on, and the
+      # client watch below connects it; a box that did not come up ends this rig.ps1 (its job is withdrawn then)
+      if (-not (BoxUp)) { throw }
+      Say "the new box is up, but: $($_.Exception.Message) - waiting on; the client is connected again meanwhile"
+    }
+    $script:served = $true
   } finally { $l.Dispose() }
 }
 function Show-Status($s) {
@@ -571,6 +654,18 @@ if ($Restart) {
   } finally { if ($lock) { $lock.Dispose() } }
   return
 }
+if ($Withdraw) {
+  # a waiting job out of the queue - by its id, so a session or control need not find the waiting rig.ps1's process
+  $wq = Join-Path $io "queue\$Withdraw"
+  if (Test-Path (Join-Path $io "jobs\$Withdraw")) { Say "job $Withdraw has started (or ended) - not withdrawn: a running job is never taken out (it ends normally or by its -Timeout)"; return }
+  if (-not (Test-Path "$wq.json")) { Say "job $Withdraw is not in the queue - nothing withdrawn"; return }
+  New-Item -ItemType File -Force "$wq.withdrawn" | Out-Null   # its own rig.ps1 sees this and stops instead of queuing it again
+  Remove-Item "$wq.json", "$wq.alive" -ErrorAction SilentlyContinue
+  Start-Sleep -Seconds 3
+  if (Test-Path (Join-Path $io "jobs\$Withdraw")) { Say "job $Withdraw started in the moment it was withdrawn - it runs; let it end" }
+  else { Say "job $Withdraw withdrawn from the queue" }
+  return
+}
 if ($Status) {
   if (Test-Path -LiteralPath $placeFile -PathType Leaf) {
     $b = Read-Box
@@ -579,7 +674,8 @@ if ($Status) {
   if (-not (BoxRunning)) { Say "no box running$(if ((Clients).Count) { " ($((Clients).Count) client window(s) left - rig.ps1 -Stop closes them)" })"; return }
   $s = AgentState
   Say "box $((BoxIds) -join ','): $(if ($s) { "agent $($s.state)$(if ($s.job) { " ($($s.job))" }), $($s.done) job(s) done, fresh $($s.fresh), guest screen $($s.screen), up $($s.uptime) s, heartbeat $([int]$s.age) s ago" } else { 'no agent heartbeat' })"
-  Say "clients: rig's $(if ((ClientWidth (HiddenClient)) -gt 700) { 'connected' } else { 'not connected' }), yours $(if ((UserClient) -ne [IntPtr]::Zero) { 'OPEN' } else { 'none' })"
+  $yours = (UserClient) -ne [IntPtr]::Zero; $rigs = (Clients).Count - [int]$yours
+  Say "clients: rig's $(if ($rigs -gt 1) { "$rigs AT ONCE - they take the session from each other, the guest follows only one of them and a display asked of the host fails; the next waiting rig.ps1 closes them and connects one" } elseif ((ClientWidth (HiddenClient)) -gt 700) { 'connected' } else { 'not connected' }), yours $(if ($yours) { 'OPEN' } else { 'none' })"
   if ($s -and [int]$s.proto -ge 2) { Say "agent protocol $($s.proto): several jobs at once"; Show-Status $s }
   else {
     if ($s) { Say "agent protocol 1 (started by an older rig.ps1): one job at a time, in the order queued" }
@@ -624,7 +720,7 @@ if ($Scale -and -not ([RigHost]::Monitors() | Where-Object { $_.Scale -eq $Scale
 # One session at a time starts, replaces or re-attaches a box (the start lock). A box that is up with
 # its client connected needs none of that: the job is queued straight away.
 function Ensure-Box {
-  if ((BoxUp) -and ((UserClient) -ne [IntPtr]::Zero -or (ClientWidth (HiddenClient)) -gt 700)) { return }
+  if ((BoxUp) -and -not (Client-Problem)) { return }
   $lock = $null
   try {
     $deadline = (Get-Date).AddMinutes(40)
@@ -632,11 +728,24 @@ function Ensure-Box {
       $lock = Try-Lock "start.lock"
       if (-not $lock) {
         # someone else may be starting it meanwhile
-        if ((BoxUp) -and ((UserClient) -ne [IntPtr]::Zero -or (ClientWidth (HiddenClient)) -gt 700)) { return }
+        if ((BoxUp) -and -not (Client-Problem)) { return }
         if ((Get-Date) -gt $deadline) { throw "the rig's start lock was held for 40 min" }; Start-Sleep 1 }
     }
     Start-Box
   } finally { if ($lock) { $lock.Dispose() } }
+}
+# A job that runs alone (or in a fresh box) empties the box and holds every job queued after it. Where the rig is shared
+# by many sessions, <home>\alone-gate names (first line) a list file of the callers let through, one per line; while the
+# gate exists such a job of a caller not on the list is refused here, before a box is started or the job queued. No gate: no check.
+$gate = Join-Path $home_ "alone-gate"
+if (Test-Path -LiteralPath $gate) {
+  $why = if ($Job -eq "setup") { "-Job setup (a fresh box)" } elseif ($Fresh) { "-Fresh" } elseif ($Job -eq "script" -and -not $Shared) { "a script job without -Shared" } elseif ($Sound) { "-Sound" } elseif ($Exclusive) { "-Exclusive" }
+         elseif ($Job -eq "game" -and ($TestArgs.Visible -or $TestArgs.Screen -or "$($TestArgs.SetFull)" -eq "1" -or "$($TestArgs.Steps)" -match '(^|,)\s*[AQ]')) { "a visible game run" } else { "" }
+  if ($why) {
+    $list = (Get-Content -LiteralPath $gate -TotalCount 1 -ErrorAction SilentlyContinue | Out-String).Trim()
+    $ok = $list -and @(Get-Content -LiteralPath $list -ErrorAction SilentlyContinue | ForEach-Object { $_.Trim() }) -contains $caller
+    if (-not $ok) { throw "REFUSED: $why runs alone in the box and holds every job queued after it - it goes only when the rig's keeper has let '$caller' through (named in $(if ($list) { $list } else { 'the list the gate names' })). A script that drives its games by window messages only: add -Shared." }
+  }
 }
 Ensure-Box
 $agent = AgentState
@@ -718,20 +827,60 @@ Queue-Job
 Say "job $id queued$(if ((Queued).Count -gt 1) { " ($((Queued).Count - 1) other(s) in the queue)" })"
 $jobDir = Join-Path $io "jobs\$id"; $doneFile = Join-Path $jobDir "done.json"
 $queuedAt = Get-Date; $deadline = $null; $n = 0; $said = ""; $requeued = 0
-while (-not (Test-Path $doneFile)) {
+# A waiting rig.ps1 must cost next to nothing (twenty or thirty wait at once): the done file is looked
+# at every second; the agent's state is parsed every 2 s and only when the agent wrote it since; the
+# client every 2 s, the rig's desktop first (the user's has hundreds of windows); `wsb list` (20 s and
+# more on a loaded host) only when the agent's heartbeat has stalled for 30 s.
+# A waiting caller outlives a box that is down for a while - its own restart for a fresh-box job above all (the old
+# box stopping, the new one not up, no client yet): what fails meanwhile (no box, no client, the display not set) is
+# said and tried again on the next turns; only 300 s of failing in a row end it (2026-12-22: a -Fresh job's caller
+# died on "no box" in the restart it had asked for, and its job ran with nobody to receive it).
+$script:boxDown = $null; $script:boxDownSaid = 0
+function Box-Try([scriptblock]$what, [string]$doing) {
+  try { & $what; if ($script:boxDown) { Say "the box answers again ($doing)" }; $script:boxDown = $null; return $true }
+  catch {
+    if (-not $script:boxDown) { $script:boxDown = Get-Date; $script:boxDownSaid = -30 }
+    $el = [int]((Get-Date) - $script:boxDown).TotalSeconds
+    if ($el -gt 300) { throw "the box did not come back in 300 s ($doing): $($_.Exception.Message)" }
+    if ($el - $script:boxDownSaid -ge 30) { Say "the box is not ready (${doing}: $($_.Exception.Message)) - waiting on, $el of 300 s"; $script:boxDownSaid = $el }
+    return $false
+  }
+}
+$stateFile = Join-Path $io "agent\state.json"; $stateSeen = [datetime]::MinValue; $s = $null; $script:watch = $null
+try { while (-not (Test-Path $doneFile)) {
   Start-Sleep -Seconds 1; $n++
   if ($n % 5 -eq 0 -and (Test-Path "$q.json")) { try { (Get-Item "$q.alive" -ErrorAction Stop).LastWriteTime = Get-Date } catch { New-Item -ItemType File -Force "$q.alive" | Out-Null } }
-  if ($n % 10 -eq 0 -and -not (BoxRunning)) {
-    # the box went: while the job only waited, a new box takes it (the queue is kept); a job that ran is lost
-    if ((Test-Path "$q.json") -and -not (Test-Path $jobDir)) { Say "the box went away while job $id waited - starting a new one"; Ensure-Box; continue }
-    throw "the box went away during job $id"
+  if ($n % 10 -eq 0) {
+    $beat = (Get-Item -LiteralPath $stateFile -ErrorAction SilentlyContinue).LastWriteTime
+    if ((-not $beat -or ((Get-Date) - $beat).TotalSeconds -gt 30) -and -not (BoxRunning)) {
+      # the box went: while the job only waited, a new box takes it (the queue is kept); a job that ran is lost
+      if ((Test-Path "$q.json") -and -not (Test-Path $jobDir)) {
+        if (-not $script:boxDown) { Say "the box went away while job $id waited - starting a new one" }
+        if (Box-Try { Ensure-Box } "starting a new box") { $stateSeen = [datetime]::MinValue }
+        continue
+      }
+      throw "the box went away during job $id"
+    }
   }
   # the client must stay connected (a game cannot start in a disconnected session): when a peek window
-  # was closed, or the client lost its session, the rig's own is connected again at once
-  if ($n % 2 -eq 0 -and (UserClient) -eq [IntPtr]::Zero -and (ClientWidth (HiddenClient)) -le 700 -and (BoxRunning)) { Say "the box has no connected client - connecting the rig's own again"; Attach-Client }
-  $s = AgentState
-  if ($s -and [int]$s.proto -ge 2) { Serve-Display; Serve-Fresh; $s = AgentState }
+  # was closed, the client lost its session or several clients run, one is connected again at once.
+  # One waiting rig.ps1 watches it (client-watch.lock, held while it waits); the others take the
+  # watch over when that one is gone.
+  if ($n % 10 -eq 2 -and -not $script:watch) { $script:watch = Try-Lock "client-watch.lock" }
+  if ($n % 2 -eq 0 -and $script:watch) { $why = Client-Problem; if ($why -and (BoxRunning)) { if (-not $script:boxDown) { Say "$why - connecting the rig's own again" }; [void](Box-Try { Attach-Client -NoWait } "connecting the box's client") } }
+  if ($n % 2 -eq 0) {
+    $wt = (Get-Item -LiteralPath $stateFile -ErrorAction SilentlyContinue).LastWriteTime
+    if ($wt -ne $stateSeen) { $stateSeen = $wt; $s = AgentState }
+    if ($s -and [int]$s.proto -ge 2) {
+      $script:served = $false
+      [void](Box-Try { Serve-Display } "setting the box's display"); [void](Box-Try { Serve-Fresh $s } "restarting the box for a fresh-box job")
+      if ($script:served) { $s = AgentState }
+    }
+  }
   # an older rig.ps1 that started a new box empties the io folder: the job is queued again
+  if (-not (Test-Path "$q.json") -and -not (Test-Path $jobDir) -and (Test-Path "$q.withdrawn")) {
+    Remove-Item "$q.withdrawn" -ErrorAction SilentlyContinue; throw "job $id was withdrawn from the queue (rig.ps1 -Withdraw) - not run"
+  }
   if (-not (Test-Path "$q.json") -and -not (Test-Path $jobDir)) {
     if ($requeued -ge 3) { throw "job $id disappeared from the queue three times (an older rig.ps1 starting new boxes?) - giving up" }
     $requeued++; Say "job $id is no longer in the queue nor running (the io folder was emptied - an older rig.ps1 started a new box) - queued again"; Queue-Job; continue
@@ -753,6 +902,14 @@ while (-not (Test-Path $doneFile)) {
     if (-not (Test-Path $jobDir)) { throw "job $id waited $MaxWait min without starting - withdrawn from the queue ($said)" }
   }
   if ($deadline -and (Get-Date) -gt $deadline) { New-Item -ItemType File -Force (Join-Path $jobDir "cancel") | Out-Null; Say "job ${id} over its time - cancel asked"; $deadline = (Get-Date).AddMinutes(2) }
+} } finally {
+  if ($script:watch) { $script:watch.Dispose(); $script:watch = $null }
+  # stopped while its job still waited (Ctrl+C, the window closed, an error): the job goes out of the queue now, so
+  # the box does not start it with nobody to receive it (a killed process does not get here: the agent's 20 s rule)
+  if (-not (Test-Path $doneFile) -and -not (Test-Path $jobDir) -and (Test-Path "$q.json")) {
+    Remove-Item "$q.json", "$q.alive" -ErrorAction SilentlyContinue
+    if (-not (Test-Path $jobDir)) { Write-Host "[rig] job $id withdrawn from the queue: this rig.ps1 stopped before it started" }
+  }
 }
 Start-Sleep -Milliseconds 500
 Remove-Item "$q.alive" -ErrorAction SilentlyContinue

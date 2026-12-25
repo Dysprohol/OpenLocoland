@@ -24,6 +24,7 @@
 void window_to_logical(POINT& p);
 bool menu_background_shown();
 bool editor_level_held();
+bool edit_border_scroll_off();   // editor_edit.cpp (issue 512): the cursor over the editor's interface, or off the window's edge
 
 namespace {
 
@@ -103,7 +104,13 @@ void __fastcall UpdateScroll_hook(void* world_ptr, void* edx) {
                           (!g_test_mode && GetCapture() != g_drag.window)))
         end_drag();
     if (!g_drag.active) {
+        // the editor (issue 512): no scrolling at the border over its own interface, nor over the black beside a map
+        // drawn smaller than the window - the border's bit off for this frame (the arrows keep theirs)
+        unsigned& type = field<unsigned>(world, 0x30);
+        const bool off = (type & 1) && editor_level_held() && edit_border_scroll_off();
+        if (off) type &= ~1u;
         g_update_scroll(world_ptr, edx);
+        if (off) type |= 1u;   // back (the frame's other bits as it left them)
         return;
     }
     *reinterpret_cast<float*>(G_SCROLL_SPEED_X) = 0.0f;

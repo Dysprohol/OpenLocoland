@@ -56,8 +56,11 @@
 #include "perf.h"
 #include "profile.h"
 #include "soft_overlay.h"
+#include "draw_random.h"
 #include "editor_bridges.h"
+#include "editor_kinds.h"
 #include "editor_mirror.h"
+#include "editor_ranges.h"
 #include "editor_ground.h"
 #include "ground_rows.h"
 #include "editor_mission.h"
@@ -69,7 +72,10 @@
 #include "ground.h"
 #include "mirrored.h"
 #include "target_mark.h"
+#include "trigger_mark.h"
 #include "water_layers.h"
+#include "fog_strength.h"
+#include "water_spared.h"
 #include "mods.h"
 #include "shadow_bake.h"
 #include "rail_net.h"
@@ -77,7 +83,9 @@
 #include "editor_vid_colour.h"
 #include "editor_height_tag.h"
 #include "editor_height_rule.h"
+#include "editor_rows.h"
 #include <windowsx.h>
+#include <psapi.h>
 #include <ddraw.h>
 #include <algorithm>
 #include <chrono>
@@ -95,6 +103,7 @@
 #include <vector>
 
 void window_to_logical(POINT& p);   // screen_scaling.cpp
+bool edit_busy();                   // below: a drag, a stroke or the middle button's pan under way
 void window_size(int& w, int& h);
 bool zoom_view_split();             // zoom_view.cpp: a zoom's view in effect - the interface drawn in the window
 void zoom_view_to_window(float& x, float& y);   // a point of the zoom's view in the window's pixels
@@ -102,9 +111,12 @@ void zoom_editor_wheel(int notches);            // zoom.cpp: the wheel over the 
 void zoom_editor_reset();
 void zoom_editor_settle();                      // a glide under way to its step at once
 double zoom_relative();
+double zoom_now();   // zoom.cpp: the window's pixels to a map pixel now
 void army_gamma_from_script(uint32_t v, uint32_t& darken, uint32_t& brighten);   // army_colours.cpp
 int draw_vid_army(int army);   // army_colours.cpp: the army whose colours Graphics_DrawVid draws in
 void draw_vid_shift(uint32_t darken, uint32_t brighten);   // army_colours.cpp: ... and a colour shift of their own
+void draw_vid_state(int& army, uint32_t& darken, uint32_t& brighten);   // army_colours.cpp: both as they are now
+void recorder_draw_vid(const void* vid);   // recorder.cpp: the test's census of the VIDs drawn
 void edit_message_line(const std::string& text);           // below
 void delivery_mark_scene();    // delivery_mark.cpp: the car to bring's place shown in play
 const char* object_name(int nvid);  // editor_panel.cpp: the palette's names of the objects
@@ -122,12 +134,18 @@ void panel_set_palette_army(int which, int army);
 int palette_army(int nvid);   // editor_panel.cpp: the army the palette gives an object, -1 none
 std::vector<int> panel_group_nvids(const char* group);   // editor_panel.cpp: a group's objects (GroupDecals: the decals)
 void panel_strip(int which, std::vector<int>& nvids, std::vector<int>& armies, std::string& name,
-                 std::vector<std::string>& group_names);   // a palette's chosen group, or every vehicle
+                 std::vector<std::string>& group_names, std::vector<int>& looks);   // a palette's chosen group, or every vehicle
 void panel_choose_group(int which, const char* group);   // editor_panel.cpp: a palette's chosen group (its key)
-void edit_pick_object(int nvid, int army);   // below: the palette's pick
+// editor_panel.cpp's favourites (changes.md 492): Alt+digit picks place i, Alt+Shift+digit fills it, a strip's place's tip
+bool panel_favourite_pick(int i);
+bool panel_takes_text();   // editor_panel.cpp: the Help's or Mission settings' text typed (the favourites' keys wait)
+void panel_favourite_fill(int i, POINT mouse, int nvid, int look);
+std::string panel_favourite_tip(int i);
+void edit_pick_object(int nvid, int army, int look = -1);   // below: the palette's pick (look: a kind's first, editor_kinds.h)
 void load_palette();                                                    // editor_panel.cpp
 extern "C" void reset_palette_cache();                                  // editor_panel.cpp
 bool editor_level_held();           // editor.cpp
+uint8_t* light_look(uint8_t* v);     // light_looks.cpp: the kind as the time of day shown draws it
 std::string map_ground_image(const std::string& map);   // editor_newmap.cpp: the image file of a map's ground
 void editor_mission_settings();     // editor.cpp: File > Mission settings...
 void mission_panel_next_player();   // editor_mission_panel.cpp: the window opens next on its PLAYER page
@@ -154,6 +172,7 @@ void panel_open_mission();          // editor_panel.cpp: the Mission settings wi
 bool mission_panel_point(int x, int y, int z, bool second);   // editor_mission_panel.cpp: a start train's point picked
 std::string mission_panel_pick_status(int x, int y);           // and the status line while it is picked
 bool mission_panel_picking_exit();   // editor_mission_panel.cpp: the pick is the car to bring's exit (the exits shown)
+bool mission_panel_shown();          // editor_mission_panel.cpp: the window is open (the start view shown)
 void arrivals_reset();
 void factory_reset();   // editor_factory.cpp
 int arrivals_selected();
@@ -179,6 +198,7 @@ void map_picture_before(uint8_t* world);
 int map_picture_after(uint8_t* world, std::string& said);
 void map_picture_cancel();
 void editor_map_picture_box(uint8_t* world, bool saved, const std::string& file, int w, int h);   // editor.cpp
+bool remove_car_quietly(uint8_t* world, uint8_t* car);   // restart.cpp: a car's Delete(1), the World's script events off
 
 namespace {
 
@@ -232,7 +252,8 @@ constexpr size_t V_NVID = 0x04, V_CLASS = 0x10, V_FLAGS = 0x14, V_SIZE_X = 0x1c,
 constexpr size_t V_ND_DIR = 0x64, V_ANIM_FRAMES = 0x68, V_MOVE_MASK = 0x18, V_FRAME_COUNT = 0x2a4;
 constexpr size_t V_ANIM_FIRST = 0x2ac, V_ANIM_COUNT = 0x2f0;   // each animation's first frame and its frames a direction (Vid_Read)
 constexpr size_t V_SPRITE_TYPE = 0x0c;   // U_... of export.lgc
-constexpr uint32_t U_MENU = 16, U_CANNON = 512, U_SPRITE = 1024;
+constexpr size_t V_WEAPON_OF = 0x404;     // Vid.weapon (Weapon*)
+constexpr uint32_t U_UNIT = 4, U_MENU = 16, U_CANNON = 512, U_SPRITE = 1024;
 // VID flag 0x800: drawn in its own colours, without the scene's gamma (pickable, below); the name is older
 constexpr uint32_t VID_SCREEN = 0x800, VID_HIDDEN = 0x400;
 // classes (B_... of export.lgc)
@@ -354,9 +375,35 @@ template <typename F> void for_each_object(F f) {
 constexpr size_t O_LINK = 0x40;
 constexpr int VID_POST_HALO = 154;
 
+// The VID's own parts (changes.md 590; paulevs on the Discord, 2026-12-22: "rotating object on placement rotates it
+// together with linked nVid, while rotating it after placement - not"). Object_SetDirection turns a part with its
+// parent only when the part does not turn by itself (its VID's rotateSpeed 0: re\c Object_SetDirection); a turret
+// (a gun tower's, a mod's turning part) was moved round to its new place but kept facing the old way. Yet the part is
+// made facing its parent's direction - placed (the preview draws it so, draw_linked_in) and at every load, as a map
+// saves no part (Object_CreateLinked: CreateObject at the parent's direction). So the part turned in the editor is
+// what the next load would make; in play a turret aims by itself from there. Up to four deep, as draw_linked_in.
+constexpr size_t O_LINK_PART = 0x40, V_LINK_PART = 0x5c;
+void turn_parts(uint8_t* o, int direction) {
+    uint8_t* p = o;
+    for (int depth = 0; p && depth < 4; ++depth) {
+        uint8_t* part = at<uint8_t*>(p, O_LINK_PART);
+        if (!part || vid_of(part) != at<uint8_t*>(vid_of(p), V_LINK_PART)) break;   // a flag set on, a gun in a socket: not its VID's part
+        if ((at<int>(part, O_DIRECTION) & 0xff) != (direction & 0xff)) {
+            const int was = at<int>(part, O_DIRECTION);
+            reinterpret_cast<SetInt_t>(OBJECT_SET_DIRECTION)(part, nullptr, direction);
+            frozen::refresh(part);
+            if (g_test)
+                patch::log("edit: part VID %d of VID %d turned with it: direction %d -> %d", at<int>(vid_of(part), V_NVID),
+                           at<int>(vid_of(o), V_NVID), was, at<int>(part, O_DIRECTION));
+        }
+        p = part;
+    }
+}
+
 void set_direction(uint8_t* o, int direction) {
     reinterpret_cast<SetInt_t>(OBJECT_SET_DIRECTION)(o, nullptr, direction);
     frozen::refresh(o);   // a held animation shows its frame in the new direction
+    turn_parts(o, direction);
     uint8_t* halo = at<uint8_t*>(o, O_LINK);
     if (at<int>(vid_of(o), V_NVID) == VID_SEMAPHORE && halo && at<int>(vid_of(halo), V_NVID) == VID_POST_HALO)
         reinterpret_cast<SetInt_t>(OBJECT_SET_DIRECTION)(halo, nullptr, direction);
@@ -484,6 +531,9 @@ struct State {
     int rebuild = 0, rebuild_wait = 30;   // the order's REBUILT WHEN LOST
     int target = 0, wait = 0;             // its target's VID, its start
     int radius = 300, chase = 0;          // its area
+    std::vector<WayPoint> way;            // its route (the clipboard does not carry it: a copy's points are another place's)
+    Plan plan;                            // its plan's later steps (494; the clipboard does not carry them yet)
+    bool stays = false;                   // a fire at a point's OUT OF RANGE: STAYS
     // a region: its size, flags, fog and what it turns explosions into (regions, below)
     bool region = false;
     float region_w = 0, region_h = 0;
@@ -503,6 +553,7 @@ struct State {
     // drawn turned over left to right (mirrored.h): the mirror of an object whose pictures have no mirrored look
     bool mirrored = false;
     int goal_target = 0;   // a target of WIN CONDITIONS (target_mark.h), 0 none
+    int trigger = 0;       // a trigger's mark (trigger_mark.h's value), 0 none
     // its shadow baked into the ground's picture (shadow_bake.h, "baked shadows" below)
     bool baked = false;
     // a polar rat's route (rat_route_code), -1 none
@@ -594,6 +645,10 @@ struct Order {
     int wait = 0;     // it starts `wait` s after the level starts
     int radius = 300, chase = 0;   // TASK_AREA: the watched area round x, y (anywhere; the train stays put); 1 chases its target out of it
                                    // TASK_PATROL: 0 keeps its route (the enemy's: its AI's), 1 chases, 2 returns, 3 keeps its route
+                                   // TASK_POINT: a salvo every `radius` s, `chase` times (0 without end)
+    bool stays = false;            // TASK_POINT: out of range the train stays (its guns fire), else it drives into range
+    std::vector<WayPoint> way;     // TASK_DRIVE / TASK_PATROL: the route's way points (the ROUTE row; none: straight there)
+    Plan plan;                     // its plan's later steps, NEXT AFTER and AT THE END (494; no steps: today's order)
 };
 std::map<uint8_t*, Order> g_patrols;
 
@@ -688,6 +743,9 @@ State state_of(uint8_t* o) {
         s.wait = s.patrol ? order.wait : 0;
         s.radius = s.patrol ? order.radius : 300;
         s.chase = s.patrol ? order.chase : 0;
+        if (s.patrol) s.way = order.way;
+        if (s.patrol) s.plan = order.plan;
+        s.stays = s.patrol && order.stays;
         s.life = unit_state::life(o);
         s.shells = unit_state::shells(o);
         s.enemy_at = train_stance::value(o);
@@ -709,6 +767,7 @@ State state_of(uint8_t* o) {
     s.frozen = frozen::held(o);
     s.mirrored = mirrored::is(o);
     s.goal_target = target_mark::kind(o);
+    s.trigger = trigger_mark::value(o);
     s.baked = shadow_bake::is(o);
     s.rat = rat_route_code(o);
     s.water_mark = water::object_mark(o);
@@ -813,8 +872,10 @@ void restore_car(uint8_t* o, const State& s) {
     const bool has = order_of(o, now);
     if (has != s.patrol || now.x != s.patrol_x || now.y != s.patrol_y || now.z != s.patrol_z ||
         (has && (now.task != s.order || now.rebuild != s.rebuild || now.rebuild_wait != s.rebuild_wait || now.target != s.target ||
-                 now.wait != s.wait || now.radius != s.radius || now.chase != s.chase)))
-        set_order(o, s.patrol, {s.order, s.patrol_x, s.patrol_y, s.patrol_z, s.rebuild, s.rebuild_wait, s.target, s.wait, s.radius, s.chase});
+                 now.wait != s.wait || now.radius != s.radius || now.chase != s.chase || now.stays != s.stays || now.way != s.way ||
+                 now.plan != s.plan)))
+        set_order(o, s.patrol, {s.order, s.patrol_x, s.patrol_y, s.patrol_z, s.rebuild, s.rebuild_wait, s.target, s.wait, s.radius, s.chase, s.stays, s.way,
+                                s.plan});
     uint8_t* front = at<uint8_t*>(o, E_FRONT_DOT);
     uint8_t* rear = at<uint8_t*>(o, E_REAR_DOT);
     if (link_dot(front, at<int>(o, E_FRONT_DOT + POS_LINK)) && link_dot(rear, at<int>(o, E_REAR_DOT + POS_LINK)))
@@ -822,9 +883,29 @@ void restore_car(uint8_t* o, const State& s) {
     car_call(ENGINE_OCCUPY_DOTS, o);
 }
 
+// An object taken out of the world as the editor's delete takes it (ACT_UNDO_REMOVE: kept in memory, hidden, for an undo
+// or until the level goes). A car stands on no rail point after it: the act takes it off its points but leaves its ends
+// (RailPos) naming them, and the engine keeps a point whose last rail goes while an engine still in memory names it -
+// engine_acts.cpp car_on_dot walks every engine not yet destroyed, a hidden one too (dot_release, the rule of 3d9375a7
+// for play) -, so a point and its link stayed in the session's rail network with no rail and a rail laid again there
+// took the link to nowhere (F86). A car's ends are cleared here; put back by undo or redo it finds its points again by
+// their places (set_car_ends, as after a mirror). Every place the editor takes an object away goes through this one
+// (602): apply, a placing that does not stay, a paste's cars that do not fit, the history's deleted objects made again
+// after a load - not a trigger's hide in play (edit_trigger_hide: say there why). `site` names the place in the tests'
+// line.
+void take_out_of_world(uint8_t* o, const char* site) {
+    act(o, ACT_UNDO_REMOVE);
+    if (class_of(o) != B_ENGINE) return;
+    std::memset(o + E_FRONT_DOT, 0, 16);
+    std::memset(o + E_REAR_DOT, 0, 16);
+    if (g_test) patch::log("edit test: a car taken away holds no rail point (602, %s)", site);
+}
+
 void apply(uint8_t* o, const State& s) {
     const bool rail = class_of(o) == B_RAIL, car = class_of(o) == B_ENGINE;
-    const bool inserted = s.present && removed(o);
+    // a car's gun (an object linked to another) comes and goes with its car, never on its own (changes.md 460)
+    const bool linked = at<uint8_t*>(o, O_UPLINK) != nullptr;
+    const bool inserted = s.present && removed(o) && !linked;
     // ACT_UNDO_INSERT of a car occupies the points it has: the ones of the state, not the ones it
     // was taken away with
     if (inserted && car && s.car) set_car_ends(o, s);
@@ -845,6 +926,7 @@ void apply(uint8_t* o, const State& s) {
     if (s.present && s.frozen != frozen::held(o)) frozen::hold(o, s.frozen);
     if (s.present && s.mirrored != mirrored::is(o)) mirrored::set(o, s.mirrored);
     if (s.present && s.goal_target != target_mark::kind(o)) target_mark::set(o, s.goal_target);
+    if (s.present && s.trigger != trigger_mark::value(o)) trigger_mark::set_value(o, s.trigger);
     if (s.present && s.baked != shadow_bake::is(o)) shadow_bake::set(o, s.baked);
     if (s.present && s.water_mark != water::object_mark(o)) water::set_object_mark(o, s.water_mark);
     if (s.present && s.rat >= 0 && s.rat != rat_route_code(o)) give_rat_route_code(o, s.rat);   // its route, from where it stands (a save moves it along)
@@ -852,9 +934,9 @@ void apply(uint8_t* o, const State& s) {
         act(o, ACT_DELETE_ALL_ITEM);
         for (short n : s.items) act(o, ACT_ADD_ITEM, n);
     }
-    if (!s.present && !removed(o)) {
+    if (!s.present && !removed(o) && !linked) {
         if (rail) rail_take_out(o);
-        act(o, ACT_UNDO_REMOVE);
+        take_out_of_world(o, "a delete or an undo");
     }
 }
 
@@ -944,6 +1026,9 @@ struct GridChange {
 struct Change {
     uint8_t* object;
     State before, after;
+    // a step that took the selection away (Del, Ctrl+X): 1 the object was one of the selection's, 2 the one clicked
+    // last - its undo selects them again (651); kept with the change, so a Save under a new name's move keeps it
+    uint8_t selected = 0;
 };
 
 struct Operation {
@@ -963,6 +1048,8 @@ struct Operation {
     std::shared_ptr<const void> colours_before, colours_after;     // the colours of kinds (editor_vid_colour.cpp)
     uint32_t serial = 0;   // commit's number of the step (the baked shadows that follow it, below)
     int water = 0;         // a plan of the waters' (water_carry): the water it changed, by the plan's id
+    bool walls = false;    // the view walls changed (editor_mission.cpp, the View wall tool below)
+    std::vector<WallPoints> walls_before, walls_after;
 };
 
 std::vector<Operation> g_undo, g_redo;
@@ -1016,8 +1103,10 @@ size_t op_bytes(const Operation& op) {
              p.texture_before.size() + p.texture_after.size() + p.shaded_before.size() + p.shaded_after.size() +
              p.land_tiles.size() * sizeof(int) +
              (p.land_before.size() + p.land_after.size()) * sizeof(uint16_t) +
-             (p.shade_before.size() + p.shade_after.size()) * sizeof(short);
+             (p.shade_before.size() + p.shade_after.size()) * sizeof(short) + p.whole_bytes;
     }
+    for (const auto* walls : {&op.walls_before, &op.walls_after})
+        for (const WallPoints& w : *walls) n += sizeof w + w.size() * sizeof(POINT);
     return n;
 }
 
@@ -1204,6 +1293,19 @@ void commit_lines(const UiText& what, const std::vector<PushLine>& before) {
     g_dirty = true;
 }
 
+void view_walls_history_changed();   // the View wall tool's selection after an undo or a redo (below)
+// The same for the view walls.
+void commit_walls(const UiText& what, const std::vector<WallPoints>& before) {
+    Operation op{what, {}, {}, false, {}, {}};
+    op.walls = true;
+    op.walls_before = before;
+    op.walls_after = mission_view_walls();
+    g_undo.push_back(op);
+    g_redo.clear();
+    trim_history();
+    g_dirty = true;
+}
+
 std::vector<State> states(const std::vector<uint8_t*>& objects) {
     std::vector<State> s;
     for (uint8_t* o : objects) s.push_back(state_of(o));
@@ -1227,16 +1329,29 @@ bool raised_track(uint8_t* v, const TrackLevel& track, float& bed);
 void onto_raised_level(uint8_t* v, float sx, float sy, float& x, float& y);
 float crate_height(float x, float y, float ground);   // a money crate on a rail point, below
 extern bool g_crate_on_track;                         // its ONTO TRACK (placing helps, below)
-// A mine and the authors' marker of one go onto a rail point or nowhere: in play F086_0 closes the
-// rail point nearest to the mine for its army (SetSemaphore takes the nearest one however far it is),
-// and TrainsTact makes a marker such a mine. A mod's mine is one too: a type that takes 86's script events (its
-// events.tsv), so F086_0 runs it - the editor tells it by that, not by its number (mines, below).
-bool is_mine(int nvid) { return nvid == VID_MINE || (nvid > 0 && mods_events_of(nvid) == VID_MINE); }
+// A mine and the authors' marker of one go onto a rail point or nowhere: in play F086_0 sets a mine off
+// under another army's car within 30 px of it, so it works on the track only - every army's alike, and it closes no
+// rail point for its own army -, and F086_DESTROY opens the rail point nearest to it (SetSemaphore takes the nearest
+// one however far it is); TrainsTact makes a marker
+// such a mine. A mod's mine is one too: a type that takes 86's script events (its
+// events.tsv), so F086_0 runs it - the editor tells it by that, not by its number (mines, below): is_mine of
+// water_spared.h, which the drowning's IsMine shares.
 bool on_its_point(int nvid) { return is_mine(nvid) || nvid == VID_MINE_MARKER; }
 void give_building_line(uint8_t* o);
 struct PostOwners;
 bool take_building_lines(uint8_t* o, std::vector<uint8_t*>& posts, const PostOwners* owners = nullptr);
 bool take_buildings_lines(const std::vector<uint8_t*>& chosen, std::vector<uint8_t*>& posts);   // several, one answer of whose posts are
+struct LeftLine {   // a building's own line (through it, or any for a block) and that line's lights, before a move (647)
+    bool any = false;
+    PushLine line{};
+    std::vector<uint8_t*> posts;
+    uint8_t* building = nullptr;
+    std::vector<uint8_t*> in_block;   // its posts that went with a block (they go too when the line does)
+};
+LeftLine through_line_of(uint8_t* o, bool rule_too = false);
+std::vector<LeftLine> lines_left_by_block(const std::vector<uint8_t*>& src, const std::vector<int>& line_src);
+unsigned take_left_line(uint8_t* o, const LeftLine& left, std::vector<uint8_t*>& objects, std::vector<State>& before);
+int find_line(const PushLine& l);   // posts, below
 void resnap_on_track(uint8_t* o, float x, float y, int direction, const UiText& what, bool free = false);
 uint8_t* factory_door(uint8_t* v, float x, float y, uint8_t* self);   // placing, below
 bool rail_line_spot(float x, float y, float reach, bool diagonal, float& sx, float& sy, int& along, float* sz = nullptr);
@@ -1254,6 +1369,43 @@ void end_strokes(const char* why = nullptr);   // the mouse, below
 bool ground_paintable(bool quiet);   // the ground's picture, below
 void water_cover_forget();   // the Water tool's, below
 void tag_step(const Operation& op);   // the height tag of a height's step, below
+void plan_view_forget(uint8_t* gone = nullptr);   // the shown step of a train's plan, below
+std::vector<uint8_t*> selected_roots();   // the selection of several, below
+void select_several(const std::vector<uint8_t*>& roots, uint8_t* first);
+
+// An undo or a redo keeps the objects selected before it that are on the map after it (650: a map author on Discord, 23.12 -
+// three objects dragged, one of them by mistake: Ctrl+Z, Ctrl+click that one out, drag the rest). Until then every step
+// ended the selection. Selected again as they are after the step (a car's train, a host's guns and pieces found anew),
+// in their order, the one clicked last first; what the step took away (a placing or a paste undone, a deletion redone,
+// the rails a mirror laid) drops out. It makes no step: the history and "not saved" are the step's alone.
+// `again`: the objects a step took away out of the selection (Del, Ctrl+X), brought back by its undo (651).
+void keep_selection(const std::vector<uint8_t*>& roots, uint8_t* first, const char* why, bool again = false) {
+    std::vector<uint8_t*> left;
+    for (uint8_t* o : roots)
+        if (!removed(o)) left.push_back(o);
+    if (left.empty()) {
+        if (!roots.empty()) patch::log("edit: the %s took away the %u objects selected - nothing selected", why, static_cast<unsigned>(roots.size()));
+        return;
+    }
+    if (!first || removed(first)) first = left[0];
+    if (left.size() >= 2) select_several(left, first);
+    else select(left[0]);
+    std::string places;
+    for (uint8_t* o : left)
+        places += " VID " + std::to_string(nvid_of(o)) + " at " + std::to_string(std::lround(at<float>(o, O_X))) + "," +
+                  std::to_string(std::lround(at<float>(o, O_Y)));
+    patch::log(again ? "edit: %u of the %u objects the step took out of the selection selected again after the %s:%s"
+                     : "edit: %u of the %u objects selected kept after the %s:%s",
+               static_cast<unsigned>(left.size()), static_cast<unsigned>(roots.size()), why, places.c_str());
+}
+
+// Del and Ctrl+X: the step just made (if any - `steps` the history's length before) took the selection's `roots`
+// away, the one clicked last `first`: marked on its changes, so that its undo selects them again (651).
+void mark_taken_selection(const std::vector<uint8_t*>& roots, uint8_t* first, size_t steps) {
+    if (g_undo.size() <= steps || roots.empty()) return;
+    for (Change& c : g_undo.back().changes)
+        if (std::find(roots.begin(), roots.end(), c.object) != roots.end()) c.selected = c.object == first ? 2 : 1;
+}
 
 void undo(bool redo) {
     // a stroke under way is a step of its own first: what it keeps of the ground before it is the
@@ -1277,6 +1429,8 @@ void undo(bool redo) {
     Operation op = from.back();
     from.pop_back();
     const WaterKeep keep = water_keep_before(op);   // the water selected, found again after
+    const std::vector<uint8_t*> kept = selected_roots();   // the objects selected, kept after (keep_selection)
+    uint8_t* kept_first = kept.size() >= 2 ? g_selection[0] : nullptr;
     tag_step(op);   // a height's step: the height tag (before it is undone)
     // the cars leave their points before the rails under them go (RailDot_Release deletes a point no
     // rail uses, and a car taken away later would write into it) and come back after the rails
@@ -1313,6 +1467,10 @@ void undo(bool redo) {
     // came with the history): ready first, or the patch went nowhere and the old picture stayed
     if (op.paint && ground_paintable(true)) ground_apply(*op.paint, redo);
     if (op.lines) mission_push_lines() = redo ? op.lines_after : op.lines_before;
+    if (op.walls) {
+        mission_view_walls() = redo ? op.walls_after : op.walls_before;
+        view_walls_history_changed();
+    }
     if (op.arrivals) mission_arrivals() = redo ? op.arrivals_after : op.arrivals_before;
     if (op.factories) mission_factories() = redo ? op.factories_after : op.factories_before;
     if (op.start) mission_start() = redo ? op.start_after : op.start_before;
@@ -1325,7 +1483,22 @@ void undo(bool redo) {
     to.push_back(op);
     water_follow(op, redo ? "redo" : "undo");
     g_dirty = true;
-    select(nullptr);
+    select(nullptr);   // what the selection's end does (a water's frame, a push line of the Select tool), then the objects again
+    // the undo of a Del or a cut gives back the objects it took out of the selection selected - when nothing else is
+    // selected (the selection before it empty, or only of this step's objects) (651)
+    std::vector<uint8_t*> back;
+    uint8_t* back_first = nullptr;
+    for (const Change& c : op.changes)
+        if (!redo && c.selected && !removed(c.object)) {
+            back.push_back(c.object);
+            if (c.selected == 2) back_first = c.object;
+        }
+    const bool only_of_step = std::all_of(kept.begin(), kept.end(), [&](uint8_t* o) {
+        return std::any_of(op.changes.begin(), op.changes.end(), [o](const Change& c) { return c.object == o; });
+    });
+    if (!back.empty() && only_of_step) keep_selection(back, back_first, "undo", true);
+    else keep_selection(kept, kept_first, redo ? "redo" : "undo");
+    plan_view_forget();   // the shown step's train taken away by the step: step 1 for whatever is there later
     water_keep_after(keep, op);
     MESSAGE("MsgUndoRedo", "%s: %s", redo ? ui_text("WordRedo", "redo") : ui_text("WordUndo", "undo"), op.what.get());
 }
@@ -2157,7 +2330,7 @@ bool movable(uint8_t* o) { return class_of(o) != B_RAIL; }   // a car moves with
 
 // ---- the bar ----
 
-enum class Tool { Select, Delete, Place, Track, PushLine, Settings, Height, Decals, Paint, Water, Region, Arrivals, Bridges };
+enum class Tool { Select, Delete, Place, Track, PushLine, Settings, Height, Decals, Paint, Water, Region, Arrivals, Bridges, ViewWall };
 constexpr int PALETTE_NVID = -2;   // the entry that places what the palette panel picked (editor_panel.cpp)
 constexpr int VEHICLES_NVID = -3;  // the same for the vehicles' palette (the cars, below "trains")
 
@@ -2199,6 +2372,9 @@ const Entry ENTRIES[] = {
     {"ToolBridges", "Bridges", "", Tool::Bridges, -1, 958, 0, 0, false},   // VID 958 (make_editor_bridges), the Bridges tool below
     {"ToolArrivals", "Train arrivals", "", Tool::Arrivals, -1, VID_ICONS, 11, 0, false},
     {"ToolMission", "Mission settings", "", Tool::Settings, -1, VID_EDITOR_ICONS, 14, 0, false},   // the gear
+    // no cell of its own: the Region tool's DRAW row chooses it (REGION / VIEW WALL; the maintainer, 2026-12-22), and the
+    // Region cell stays lit while it is the tool
+    {"ToolViewWall", "Wall blocking fire / view", "", Tool::ViewWall, -1, VID_EDITOR_ICONS, 15, 0, false},
 };
 constexpr int ENTRY_COUNT = sizeof ENTRIES / sizeof ENTRIES[0];
 constexpr int SLOTS = 10;           // the slots of the base, then the strip
@@ -2277,9 +2453,11 @@ int place_army() { return place_nvid() == VID_CRATE ? CRATE_ARMY : entry_army(en
 // The palette whose army row an entry follows (0 All objects, 1 Vehicles), -1 none.
 int army_row_of(const Entry& e) { return is_palette(e) ? palette_of(e) : side_entry(e) ? 0 : -1; }
 // The name of what is placed: the palette's object by its name, the bar's entries by theirs.
+const char* kind_name(int nvid, int direction);   // below: an object's name by its kind (editor_kinds.h)
+bool unused_look(int nvid, int direction, int dirs);   // below: a look in none of its VID's kinds
 const char* place_label() {
     if (!is_palette(entry())) return label_of(entry());
-    const char* name = object_name(place_nvid());
+    const char* name = kind_name(place_nvid(), g_place_direction);
     return name && *name ? name : label_of(entry());
 }
 
@@ -2350,15 +2528,23 @@ Box bar() {
 }
 
 // The middle of an entry's cell.
+// An entry with no cell of its own: the view wall, chosen in the Region tool's DRAW row - its place is the Region cell's.
+bool hidden_entry(int i) { return i >= 0 && i < ENTRY_COUNT && ENTRIES[i].tool == Tool::ViewWall; }
 void entry_cell(int i, float& x, float& y) {
     const Box b = bar();
+    if (hidden_entry(i))
+        for (int k = 0; k < ENTRY_COUNT; ++k)
+            if (ENTRIES[k].tool == Tool::Region) {
+                i = k;
+                break;
+            }
     x = b.l + FIRST_SLOT_X + SLOT * (i % SLOTS);
     y = b.t + SLOT_Y - SLOT * (i / SLOTS);
 }
 
 int bar_entry_at(float x, float y) {
     for (int i = 0; i < ENTRY_COUNT; ++i) {
-        if (ENTRIES[i].icon < 0) continue;   // an empty slot
+        if (ENTRIES[i].icon < 0 || hidden_entry(i)) continue;   // an empty slot, the view wall (the Region cell)
         float cx, cy;
         entry_cell(i, cx, cy);
         if (std::fabs(x - cx) < SLOT / 2 && std::fabs(y - cy) < SLOT / 2) return i;
@@ -2380,6 +2566,9 @@ bool on_bar(float x, float y) {
 void close_context();   // the context panel, below
 void clear_ground_status();   // the brushes' status line, below
 
+void wall_tool_left();   // the View wall tool, below
+int g_tear = 0;   // the Water tool's TEAR OFF: the water its RECTANGLE takes from alone, 0 none (changes.md 546, tear_water)
+
 void choose_entry(int i) {
     if (i < 0 || i >= ENTRY_COUNT || ENTRIES[i].icon < 0) return;
     if (ENTRIES[i].tool == Tool::Arrivals) {   // a panel, not a tool
@@ -2387,6 +2576,8 @@ void choose_entry(int i) {
         return;
     }
     end_strokes("the tool changed");
+    if (entry().tool == Tool::ViewWall && ENTRIES[i].tool != Tool::ViewWall) wall_tool_left();
+    g_tear = 0;   // TEAR OFF ends with the tool
     end_line();
     clear_ground_status();
     g_push_started = false;
@@ -2396,7 +2587,7 @@ void choose_entry(int i) {
     if (is_palette(entry())) panel_open_palette(entry().nvid == VEHICLES_NVID);   // pick an object there
     if (tool() == Tool::Decals && is_palette(entry())) {   // the All objects entry with a decal (a gravel bed too): the brush
         g_selection.clear();
-        MESSAGE("MsgDecal", "decal: %s (VID %d)", object_name(decal_nvid()) ? object_name(decal_nvid()) : "?", decal_nvid());
+        MESSAGE("MsgDecal", "decal: %s (VID %d)", kind_name(decal_nvid(), g_place_direction) ? kind_name(decal_nvid(), g_place_direction) : "?", decal_nvid());
     } else if (tool() == Tool::Place) {
         g_selection.clear();
         if (place_nvid() > 0) MESSAGE("MsgPlace", "place: %s (VID %d)", place_label(), place_nvid());
@@ -2447,7 +2638,7 @@ void choose_decal(int k) {
     g_picked_nvid[0] = g_decals[g_decal];
     g_picked_army[0] = 0;
     panel_choose_group(0, "GroupDecals");
-    const char* name = object_name(decal_nvid());
+    const char* name = kind_name(decal_nvid(), g_place_direction);   // a kind: its name
     MESSAGE("MsgDecal", "decal: %s (VID %d)", name ? name : "?", decal_nvid());
 }
 
@@ -2585,9 +2776,38 @@ POINT logical(LPARAM l) {
     window_to_logical(p);
     return p;
 }
+// The mouse past the map's picture (issue 638). Zoomed out on a map smaller than the window, the black beside the map
+// lies past the view's edge, and the editor's plates, its status lines, the bar's ends and its panels stand there.
+// Windows asks the window what is under the cursor before it sends a button's message, and the engine answers HTCLIENT
+// only for a point of its view - past it, DefWindowProc judged the logical point as a screen point and answered "not the
+// game area", so no press and no move came at all (editor.cpp now answers HTCLIENT there). Coming now, such a point is
+// the interface's (ui_mouse: the window's pixels) and nobody's on the map: g_mouse is no mouse (-1), so no preview, hover
+// or hint follows it, and a press there acts only on the interface (edit_message). A drag or a stroke under way keeps
+// its logical point, as when the captured mouse left the window (the stroke's gap, the drags' own checks).
+bool g_mouse_past = false;   // the last mouse message's point lies past the map's picture
+POINT g_map_mouse_last = {-1, -1};   // the last point on the map: Ctrl+V's place with the cursor past it, as before 638
+// busy: a drag or a stroke under way (edit_busy - every drag the editor has, the strokes, the middle button's pan): its
+// point is kept past the picture whatever the mouse's capture or the message's button flags (a test's posted moves
+// carry none), up to and with its button's release, which ends it
+POINT map_mouse(POINT p, bool busy) {
+    g_mouse_past = !view().contains(static_cast<float>(p.x), static_cast<float>(p.y));
+    if (!g_mouse_past) g_map_mouse_last = p;
+    if (!g_mouse_past || busy) return p;
+    return {-1, -1};
+}
+// A key that acts at the mouse (C and its preview, R / E of the Place tool, Ctrl+V) with the cursor past the map's
+// picture (644): at the last point it stood on the map, as before 638 - the key and its preview alike, so the preview
+// shows what the key does. For the time it is in scope.
+struct AtLastMapPoint {
+    POINT kept = g_mouse;
+    AtLastMapPoint() {
+        if (g_mouse.x < 0 && g_mouse_past && g_map_mouse_last.x >= 0) g_mouse = g_map_mouse_last;
+    }
+    ~AtLastMapPoint() { g_mouse = kept; }
+};
 // The mouse of a message: g_mouse (logical) and g_win_mouse (the window's)
 void take_mouse(LPARAM l) {
-    g_mouse = logical(l);
+    g_mouse = map_mouse(logical(l), edit_busy());
     g_win_mouse = {GET_X_LPARAM(l), GET_Y_LPARAM(l)};
 }
 // A message's point in the interface's screen
@@ -2609,17 +2829,12 @@ void map_point(POINT p, uint8_t* vid, float& x, float& y, float& z) {
     if (!vid) return;
     const int cx = static_cast<int>(std::floor(x / 8));
     if (grid() && cx >= 0 && cx < grid_width()) {
-        int highest = 0;   // of the cells whose ground could show here (the ground is 0-400)
-        const int last = (std::min)(ground_rows() - 1, static_cast<int>((screen_y + 400) / 8) + 1);
-        for (int cy = (std::max)(0, static_cast<int>(screen_y / 8)); cy <= last; ++cy)
-            highest = (std::max)(highest, static_cast<int>(ground_cell(cx, cy)));
-        for (float wy = screen_y + highest + 8; wy >= screen_y - 8; wy -= 1) {
-            const float gz = ground_z(vid, x, wy);
-            if (wy - gz <= screen_y) {
-                z = gz;
-                y = screen_y + z;
-                return;
-            }
+        const int highest = ground::highest_under(screen_y, ground_rows(), [&](int cy) { return ground_cell(cx, cy); });
+        float gz;
+        if (ground::shown_at(screen_y, highest, [&](float wy) { return ground_z(vid, x, wy); }, gz)) {
+            z = gz;
+            y = screen_y + z;
+            return;
         }
     }
     z = ground_z(vid, x, y);
@@ -2715,6 +2930,9 @@ void select(uint8_t* o) {
             if (post_on_track(o)) text += ui_printf(ui_format("MsgPostFor", ", for the trains going %s"), way_name(at<int>(o, O_DIRECTION)));
             if (liftable(o))
                 text += ui_printf(ui_format("MsgAboveGround", ", %d above the ground"), static_cast<int>(std::lround(lift_of(o))));
+            // an object in a look of no kind draws nothing and takes no right click: what it is (editor_kinds.h)
+            if (uint8_t* v = vid_by_number(nvid_of(o)); v && unused_look(nvid_of(o), at<int>(o, O_DIRECTION), at<int>(v, V_ND_DIR)))
+                text += std::string(" - ") + kind_name(nvid_of(o), at<int>(o, O_DIRECTION));
             return text;
         });
     if (o && is_region(o)) {   // what the engine holds of a region, for the log
@@ -2788,8 +3006,9 @@ std::vector<uint8_t*> all_cars() {
 }
 
 // Where a RailPos is: its point, moved along its link by the distance (the link's length counts y
-// 1.5 times - the same measure as the distance).
-bool pos_point(uint8_t* pos, float& x, float& y, float& z) {
+// 1.5 times - the same measure as the distance), at most `reach` links' lengths (1: the link's other point; an end
+// put past a dead end's last point, END_OVER, reaches up to 1.5 - the rail's drawn end).
+bool pos_point(uint8_t* pos, float& x, float& y, float& z, float reach = 1.0f) {
     uint8_t* dot = at<uint8_t*>(pos, POS_DOT);
     if (!dot) return false;
     x = static_cast<float>(at<int>(dot, DOT_X));
@@ -2801,7 +3020,7 @@ bool pos_point(uint8_t* pos, float& x, float& y, float& z) {
     uint8_t* other = at<uint8_t*>(l, LINK_DOT);
     const int length = at<int>(l, LINK_LENGTH);
     if (!other || length <= 0) return true;
-    const float t = (std::min)(1.0f, static_cast<float>(at<int>(pos, POS_DISTANCE)) / length);
+    const float t = (std::min)(reach, static_cast<float>(at<int>(pos, POS_DISTANCE)) / length);
     x += (at<int>(other, DOT_X) - x) * t;
     y += (at<int>(other, DOT_Y) - y) * t;
     z += (at<int>(other, DOT_Z) - z) * t;
@@ -2893,6 +3112,7 @@ TrackSpot track_spot(float sx, float sy, float reach) {
 constexpr int WALK_TURN = 0x30;
 constexpr float CAR_FOLDED = 20, CAR_OVER = 24;   // a car's ends nearer than this: folded back; two cars' middles: one over the other
 constexpr float CAR_PAST_END = 12;                 // a car's middle this far from the middle of its ends: past a dead end
+constexpr float END_OVER = 0.5f;   // of a dead end's last link: from its last rail point to the rail's drawn end ("at a dead end")
 
 int angle_diff(int a, int b) {
     const int d = (a - b) & 255;
@@ -3127,14 +3347,15 @@ UiText lay_problem(const std::vector<uint8_t*>& train, const std::vector<uint8_t
     for (size_t i = 0; i < train.size(); ++i) {
         uint8_t* c = train[i];
         float fx, fy, fz, rx, ry, rz;
+        // an end may stand out to the rail's drawn end past a dead end's last point (END_OVER, "at a dead end")
         if (!link_dot(at<uint8_t*>(c, E_FRONT_DOT), at<int>(c, E_FRONT_DOT + POS_LINK)) ||
-            !link_dot(at<uint8_t*>(c, E_REAR_DOT), at<int>(c, E_REAR_DOT + POS_LINK)) || !pos_point(c + E_FRONT_DOT, fx, fy, fz) ||
-            !pos_point(c + E_REAR_DOT, rx, ry, rz))
+            !link_dot(at<uint8_t*>(c, E_REAR_DOT), at<int>(c, E_REAR_DOT + POS_LINK)) || !pos_point(c + E_FRONT_DOT, fx, fy, fz, 1 + END_OVER) ||
+            !pos_point(c + E_REAR_DOT, rx, ry, rz, 1 + END_OVER))
             return {"WhyLayOff", "a car would stand off the rails"};
         if (std::hypot(std::hypot(fx - rx, fy - ry), fz - rz) < CAR_FOLDED)
             return {"WhyLayShort", "the track from there is too short for the train (a dead end)"};
         // the engine stands a car between its two ends; one drawn away from them was pushed past the end of the track
-        // (its ends' distances beyond their links at a dead end: pos_point stops them at the last point)
+        // (its ends' distances beyond their links at a dead end: pos_point stops them at the rail's drawn end)
         if (std::hypot(at<float>(c, O_X) - (fx + rx) / 2, at<float>(c, O_Y) - (fy + ry) / 2) > CAR_PAST_END)
             return {"WhyLayShort", "the track from there is too short for the train (a dead end)"};
         for (size_t j = 0; j < i; ++j)
@@ -3326,6 +3547,633 @@ CarPlan plan_car_at(float sx, float sy) {
 
 void unlink_car(uint8_t* c);
 
+// Which end of the train `p.couple_to` the placed car couples at (place_car): its head's when p.couple_to is the head and
+// the train has more cars, for a single car the end of it nearer to the spot.
+bool couples_at_front(const CarPlan& p) {
+    const std::vector<uint8_t*> train = train_of(p.couple_to);
+    if (p.couple_to != train.front()) return false;
+    if (train.size() > 1) return true;
+    float fx, fy, fz, rx, ry, rz;
+    return pos_point(p.couple_to + E_FRONT_DOT, fx, fy, fz) && pos_point(p.couple_to + E_REAR_DOT, rx, ry, rz) &&
+           std::hypot(fx - p.spot.x, fy - p.spot.y) < std::hypot(rx - p.spot.x, ry - p.spot.y);
+}
+
+// Where the click lays a car that couples (issue 596: the preview drew it at the cursor's spot, on top of the train's
+// last car, while the click laid it behind that car - and at a switch on the branch the switch is set to). Not worked
+// out again here: the placing itself is tried - the car made at the spot and coupled as place_car couples it
+// (join_trains, then a train at a dead end settled as commit_cars settles it), its place and way read, every car put
+// back and the car taken away, as the drag's picture tries trains (drag_show_update). Once for each train end, type and
+// direction, spot's link and army while the cars stand as they did (g_couple_tried); false when the try does not couple it (the preview
+// then stays at the spot, as before).
+bool keep_on_spot(uint8_t* c, const TrackSpot& s, int direction);   // below
+bool settle_at_end(uint8_t* any, bool pasted);                       // below
+void occupy_all();                                                   // below
+extern bool g_trial;                                                 // below
+uint8_t* create(int nvid, float x, float y, float z, int direction, int army);
+UiText join_trains(uint8_t* stay, bool at_front, const std::vector<uint8_t*>& incoming, std::vector<uint8_t*> allowed);
+struct CoupleTried {
+    uint8_t* to = nullptr;
+    bool front = false;
+    int nvid = -1, direction_in = -1, army = -1;
+    uint8_t* from = nullptr;   // the spot's link (the points the coupling may use go from it)
+    uint8_t* link_to = nullptr;
+    long spot_x = 0, spot_y = 0;   // a try that did not keep the car: for this spot only (it may stay at the next one)
+    uint64_t cars = 0;   // every car's place and coupling, as one number
+    bool ok = false;
+    float x = 0, y = 0, z = 0;
+    int direction = 0;
+};
+CoupleTried g_couple_tried;
+unsigned g_couple_asked = 0, g_couple_runs = 0;   // test mode's count line: the coupled previews asked, the tries made for them
+unsigned g_trial_freed = 0;                       // the tries' cars deleted (test mode's count line)
+float g_ghost_logged[3] = {0, 0, -1};   // the last coupled preview's place written to the log (test mode)
+uint64_t cars_signature(const std::vector<uint8_t*>& cars) {
+    uint64_t h = 1469598103934665603ull;
+    auto mix = [&](const void* data, size_t n) {
+        for (size_t i = 0; i < n; ++i) h = (h ^ static_cast<const uint8_t*>(data)[i]) * 1099511628211ull;
+    };
+    for (uint8_t* c : cars) {
+        mix(&c, sizeof c);
+        mix(c + E_FRONT_DOT, 32);
+        mix(&car_prev(c), sizeof(uint8_t*));
+        mix(&car_next(c), sizeof(uint8_t*));
+    }
+    return h;
+}
+// Test mode (596): everything a ghost's try may touch, as one number each - the cars (place, couplings, ends, order),
+// the rail points (place, cars on them, links), the objects in the world, the history, the map's changed mark and the
+// selection. The try is to leave each as it found it; the log says which differ.
+struct TryWorld {
+    uint64_t cars = 0, points = 0;
+    int objects = 0, points_n = 0;
+    size_t undo = 0, redo = 0;
+    bool dirty = false;
+    std::vector<uint8_t*> selection;
+    std::vector<std::pair<uint8_t*, State>> each;   // the cars one by one (what differs is named)
+    std::vector<uint8_t*> ordered;                  // the objects the trains' orders are kept with (625)
+};
+TryWorld try_world() {
+    TryWorld w;
+    uint64_t h = 1469598103934665603ull;
+    auto mix = [&](const void* data, size_t n) {
+        for (size_t i = 0; i < n; ++i) h = (h ^ static_cast<const uint8_t*>(data)[i]) * 1099511628211ull;
+    };
+    const std::vector<uint8_t*> cars_now = all_cars();
+    const std::vector<State> st = states(cars_now);
+    for (size_t i = 0; i < st.size(); ++i) w.each.push_back({cars_now[i], st[i]});
+    for (const State& c : st) {
+        mix(&c.x, sizeof c.x), mix(&c.y, sizeof c.y), mix(&c.z, sizeof c.z), mix(&c.direction, sizeof c.direction);
+        mix(&c.army, sizeof c.army), mix(&c.present, sizeof c.present), mix(&c.prev, sizeof c.prev), mix(&c.next, sizeof c.next);
+        mix(&c.car_flags, sizeof c.car_flags), mix(c.front, sizeof c.front), mix(c.rear, sizeof c.rear);
+        mix(&c.front_to, sizeof c.front_to), mix(&c.rear_to, sizeof c.rear_to), mix(&c.patrol, sizeof c.patrol);
+        mix(&c.patrol_x, sizeof c.patrol_x), mix(&c.patrol_y, sizeof c.patrol_y), mix(&c.order, sizeof c.order);
+    }
+    w.cars = h;
+    h = 1469598103934665603ull;
+    const int count = at<int>(reinterpret_cast<void*>(G_RAIL_MAP), RAIL_MAP_COUNT);
+    uint8_t** dots = at<uint8_t**>(reinterpret_cast<void*>(G_RAIL_MAP), RAIL_MAP_ITEMS);
+    for (int i = 0; i < count && dots; ++i) {
+        uint8_t* d = dots[i];
+        if (!d) continue;
+        ++w.points_n;
+        mix(&d, sizeof d);
+        mix(d, 4);   // its cars (refs)
+        mix(d + DOT_X, 12);
+        const int links = links_of(d);
+        mix(&links, sizeof links);
+        for (int k = 0; k < links; ++k) mix(link_at(d, k), DOT_LINK_SIZE);
+    }
+    w.points = h;
+    for_each_object([&](uint8_t* o) { if (!removed(o)) ++w.objects; });
+    w.undo = g_undo.size(), w.redo = g_redo.size(), w.dirty = g_dirty, w.selection = g_selection;
+    for (const auto& kept : g_patrols) w.ordered.push_back(kept.first);
+    return w;
+}
+std::string try_world_differs(const TryWorld& a, const TryWorld& b) {
+    std::string d;
+    if (a.cars != b.cars) {
+        d += " the cars:";
+        for (const auto& [o, x] : a.each) {
+            const State* y = nullptr;
+            for (const auto& [p, z] : b.each)
+                if (p == o) y = &z;
+            if (!y) { d += ui_printf(" VID %d gone;", nvid_of(o)); continue; }
+            std::string f;
+            if (x.x != y->x || x.y != y->y || x.z != y->z) f += ui_printf(" place %.2f,%.2f,%.2f -> %.2f,%.2f,%.2f", x.x, x.y, x.z, y->x, y->y, y->z);
+            if (x.direction != y->direction) f += ui_printf(" direction %d -> %d", x.direction, y->direction);
+            if (x.prev != y->prev || x.next != y->next) f += " couplings";
+            if (x.car_flags != y->car_flags) f += ui_printf(" flags %x -> %x", x.car_flags, y->car_flags);
+            if (std::memcmp(x.front, y->front, sizeof x.front)) f += ui_printf(" front %d,%d,%d,%d -> %d,%d,%d,%d", x.front[0], x.front[1], x.front[2], x.front[3], y->front[0], y->front[1], y->front[2], y->front[3]);
+            if (std::memcmp(x.rear, y->rear, sizeof x.rear)) f += ui_printf(" rear %d,%d,%d,%d -> %d,%d,%d,%d", x.rear[0], x.rear[1], x.rear[2], x.rear[3], y->rear[0], y->rear[1], y->rear[2], y->rear[3]);
+            if (x.front_to != y->front_to || x.rear_to != y->rear_to) f += " the links' points";
+            if (x.patrol != y->patrol || x.patrol_x != y->patrol_x || x.patrol_y != y->patrol_y || x.order != y->order) f += " the order";
+            if (x.army != y->army || x.present != y->present) f += " army / present";
+            if (!f.empty()) d += ui_printf(" VID %d%s;", nvid_of(o), f.c_str());
+        }
+        if (b.each.size() != a.each.size()) d += ui_printf(" %zu cars -> %zu;", a.each.size(), b.each.size());
+    }
+    if (a.points != b.points || a.points_n != b.points_n) d += ui_printf(" the rail points (%d -> %d)", a.points_n, b.points_n);
+    if (a.objects != b.objects) d += ui_printf(" the objects (%d -> %d)", a.objects, b.objects);
+    if (a.undo != b.undo || a.redo != b.redo) d += " the history";
+    if (a.dirty != b.dirty) d += " the map's changed mark";
+    if (a.selection != b.selection) d += " the selection";
+    if (a.ordered != b.ordered) d += ui_printf(" the trains' orders (%zu kept -> %zu)", a.ordered.size(), b.ordered.size());
+    return d;
+}
+bool coupled_place(const CarPlan& p, int nvid, int army, float& x, float& y, float& z, int& direction) {
+    const bool front = couples_at_front(p);
+    const std::vector<uint8_t*> cars = all_cars();
+    CoupleTried key;
+    key.to = p.couple_to, key.front = front, key.nvid = nvid, key.direction_in = p.direction, key.army = army;
+    key.from = p.spot.from, key.link_to = p.spot.to;
+    key.spot_x = std::lround(p.spot.x), key.spot_y = std::lround(p.spot.y);
+    key.cars = cars_signature(cars);
+    CoupleTried& t = g_couple_tried;
+    ++g_couple_asked;
+    if (!(t.to == key.to && t.front == key.front && t.nvid == key.nvid && t.direction_in == key.direction_in && t.from == key.from && t.link_to == key.link_to && t.army == key.army && t.cars == key.cars &&
+          (t.ok || (t.spot_x == key.spot_x && t.spot_y == key.spot_y)))) {
+        t = key;
+        ++g_couple_runs;
+        const double began = ground_clock();
+        const TryWorld world_before = g_test ? try_world() : TryWorld{};
+        const char* outcome = "not made";
+        const std::vector<State> before = states(cars);
+        // The trains' orders as they were (625): a car coupled at a train's front is its new first car, and the join gives
+        // it the train's order (settle_order); restore_states puts back only the cars that were there before, so the
+        // trial car's order stayed in g_patrols after the car was deleted - a key to freed memory that a save, Check
+        // the track and a mirror walk, and that the next object given the same address would find as its own order.
+        const std::map<uint8_t*, Order> orders_before = g_patrols;
+        double made_ms = 0, deleted_ms = 0;   // test mode: the try's parts
+        g_trial = true;
+        for (uint8_t* c : cars) car_call(ENGINE_LEAVE_DOTS, c);
+        const double making = ground_clock();
+        uint8_t* const made = create(nvid, p.spot.x, p.spot.y, p.spot.z, p.direction, army);
+        made_ms = ground_clock() - making;
+        if (uint8_t* o = made) {
+            unlink_car(o);
+            if (keep_on_spot(o, p.spot, p.direction)) {
+                std::vector<uint8_t*> allowed = p.path;   // as place_car allows it
+                for (uint8_t* d : rail_walk(spot_starts(p.spot), LAY_WALK, {}).walked) allowed.push_back(d);
+                allowed.push_back(p.spot.from);
+                allowed.push_back(p.spot.to);
+                if (!join_trains(p.couple_to, front, {o}, allowed).english[0]) {
+                    settle_at_end(o, false);
+                    t.ok = true, t.x = at<float>(o, O_X), t.y = at<float>(o, O_Y), t.z = at<float>(o, O_Z), t.direction = at<int>(o, O_DIRECTION);
+                    outcome = "coupled";
+                } else {
+                    outcome = "not coupled";
+                }
+            } else {
+                outcome = "not kept on the spot";
+                t.ok = false;   // not kept at this spot (a crossing too close): tried again at the next one (spot_x, spot_y)
+            }
+            restore_states(cars, before);   // every car as it was, its order too
+            g_patrols = orders_before;      // and no order kept with the trial car (625)
+            car_call(ENGINE_LEAVE_DOTS, o);
+            unlink_car(o);
+            // Deleted for real (the engine's Delete(1), as RemoveCar takes a car away; occupy_all below puts every car on
+            // its points again). Taken out of the world as the editor's delete takes it (ACT_UNDO_REMOVE, 602's
+            // take_out_of_world) it stayed in memory, hidden and in no list, until the game ended - one car for every
+            // try, which nothing would ever undo.
+            const double deleting = ground_clock();
+            const bool freed = remove_car_quietly(world(), o);
+            deleted_ms = ground_clock() - deleting;
+            if (freed) ++g_trial_freed;
+            if (g_test) {   // the destructor clears every rail point still naming the car (script_refs.cpp)
+                constexpr size_t DOT_OCCUPANT = 0xdc;
+                int naming = 0;
+                const int count = at<int>(reinterpret_cast<void*>(G_RAIL_MAP), RAIL_MAP_COUNT);
+                uint8_t** dots = at<uint8_t**>(reinterpret_cast<void*>(G_RAIL_MAP), RAIL_MAP_ITEMS);
+                for (int i = 0; i < count && dots; ++i)
+                    if (dots[i] && at<uint8_t*>(dots[i], DOT_OCCUPANT) == o) ++naming;
+                patch::log("edit test: a ghost's trial car %s - %d rail points name it", freed ? "deleted" : "NOT DELETED", naming);
+            }
+            if (!freed) take_out_of_world(o, "a ghost's trial car");
+        }
+        occupy_all();
+        // restore_car's Engine_UpdatePosition works a car's direction out again from its ends, and for a car whose
+        // stored direction is a step off that (129 placed, 128 worked out - rig h2A, 2026-12-23) the try turned it: the
+        // direction the car had is written back, as the try is to leave the map as it found it
+        for (size_t i = 0; i < cars.size(); ++i)
+            if (before[i].present && !removed(cars[i]) && at<int>(cars[i], O_DIRECTION) != before[i].direction)
+                at<int>(cars[i], O_DIRECTION) = before[i].direction;
+        g_trial = false;
+        t.cars = cars_signature(all_cars());   // (the cars as they stand again)
+        if (g_test) {   // each try, once (596): what it gave, its time in the frame, and that it left the map as it was
+            const double ms = ground_clock() - began;
+            const TryWorld after = try_world();
+            const std::string differs = try_world_differs(world_before, after);
+            patch::log("edit: car preview tried at %.1f,%.1f coupled to VID %d: %s - %zu cars on the map, %.2f ms (the car made %.2f ms, "
+                       "deleted %.2f ms)", p.spot.x, p.spot.y, nvid_of(p.couple_to), outcome, cars.size(), ms, made_ms, deleted_ms);
+            if (differs.empty())
+                patch::log("edit test: the try left the map as it was - %d objects, %d rail points, %zu steps of the history, %u selected",
+                           after.objects, after.points_n, after.undo, static_cast<unsigned>(after.selection.size()));
+            else
+                patch::log("edit test: the try CHANGED%s", differs.c_str());
+        }
+    }
+    if (!t.ok) return false;
+    x = t.x, y = t.y, z = t.z, direction = t.direction;
+    return true;
+}
+
+// ---- at a dead end ----
+//
+// The rail network ends at a dead end's last rail point, and that point lies a quarter of the last rail inside the
+// rail as it is drawn - half a link: 17.75 px on a level track, 12.5 px (18.75 in the links' measure) on an upright
+// one, 17.75 x 12.5 px on a diagonal one. Engine_PutOnRails stands a car with one end at the rail point nearest to
+// where it is put and the other a car's length (Weapon.length, 48; the stone 63) along the link toward it, so a car
+// put at the end of a track stood with its end on the last point, 12-22 px short of the rail's end; put a little
+// inside, on the far side of the last link's middle, the same call stood it with its end on the point before and its
+// other end past the last point (12.5 px on a level track) - nearer than the end aimed at (rig 2026-12-22: the
+// maintainer's and a map maker's "at a track's end they can only be put too far away", 484). A train the game drives
+// to a dead end stops with its first car's end on the last point too. So within the reach of a dead end the car's
+// middle follows the cursor along the last link, out to where its outer end stands at the rail's drawn end (END_OVER
+// of the last link past the point) and no farther - nothing hangs past the rail -, its two ends written as RailPos
+// (put_at_end: the front inward, the rear's distance past the last link's length, as Engine_UpdateRear lays it; the
+// map keeps it, RailPos_Save writes the distance as it is). Elsewhere, for a car coupled there and for a train of
+// several, the engine's placing as before.
+constexpr size_t WP_LENGTH = 0x08;  // Weapon.length
+
+float car_half(uint8_t* vid) {   // half a car's length: Weapon.length / 2 (48 for every car, the stone 63)
+    uint8_t* w = vid ? at<uint8_t*>(vid, V_WEAPON_OF) : nullptr;
+    return w && at<float>(w, WP_LENGTH) > 0 ? at<float>(w, WP_LENGTH) / 2 : 24;
+}
+
+// The car's two ends (in 3D) closer than CAR_FOLDED: Engine_PutOnRails stood it folded onto itself (its ends as far
+// along one link from the same point, e.g. 24 and 48 - 24), and Engine_UpdatePosition turns such a car by the
+// direction of a vector of nearly no length - it stood across its track (a map maker's picture, 2026-12-22).
+bool folded(uint8_t* c) {
+    float fx, fy, fz, rx, ry, rz;
+    return pos_point(c + E_FRONT_DOT, fx, fy, fz, 1 + END_OVER) && pos_point(c + E_REAR_DOT, rx, ry, rz, 1 + END_OVER) &&
+           std::hypot(std::hypot(fx - rx, fy - ry), fz - rz) < CAR_FOLDED;
+}
+
+struct EndPlace {
+    bool ok = false;
+    uint8_t* before = nullptr;   // the point before the last one
+    uint8_t* last = nullptr;     // the dead end's last point
+    int to_last = 0;             // the link of `before` to `last`
+    int back = -1;               // the link of `before` away from it (an inner end behind `before`)
+    float middle = 0;            // the car's middle from `before` toward `last`, in the links' measure
+    float half = 24;
+    float x = 0, y = 0, z = 0;   // the car's middle on the map
+};
+
+// Where a car of half length `half` stands when put at the spot `s` under the screen point (sx, sy): within the reach
+// of a dead end (its middle nearer the end than where the engine's placing stands it) the place nearest the cursor
+// whose outer end does not pass the rail's drawn end; not ok elsewhere (the engine's placing).
+EndPlace end_place(const TrackSpot& s, float sx, float sy, float half, const std::vector<uint8_t*>& others) {
+    EndPlace e;
+    e.half = half;
+    if (!s.found || !s.from || !s.to) return e;
+    if (links_of(s.to) == 1) {
+        e.before = s.from, e.last = s.to, e.to_last = s.link;
+    } else if (links_of(s.from) == 1) {
+        const int k = at<int>(link_at(s.from, s.link), 0x8);   // RailLink.backLink: from `to` back to `from`
+        if (k < 0 || k >= links_of(s.to) || at<uint8_t*>(link_at(s.to, k), LINK_DOT) != s.from) return e;
+        e.before = s.to, e.last = s.from, e.to_last = k;
+    } else {
+        return e;
+    }
+    uint8_t* l = link_at(e.before, e.to_last);
+    const float length = static_cast<float>(at<int>(l, LINK_LENGTH));
+    if (length <= 0) return e;
+    // the cursor along the last link from `before`, not stopped at the last point (track_spot's t is)
+    const float ax = static_cast<float>(at<int>(e.before, DOT_X)), ay = static_cast<float>(at<int>(e.before, DOT_Y) - at<int>(e.before, DOT_Z));
+    const float ux = at<int>(e.last, DOT_X) - ax, uy = static_cast<float>(at<int>(e.last, DOT_Y) - at<int>(e.last, DOT_Z)) - ay;
+    const float len2 = ux * ux + uy * uy;
+    if (len2 <= 0) return e;
+    const float at_cursor = ((sx - ax) * ux + (sy - ay) * uy) / len2 * length;
+    if (at_cursor <= length - half) return e;   // where the engine stands it (its end on the last point) or farther in
+    e.middle = (std::min)(at_cursor, length * (1 + END_OVER) - half);
+    if (e.middle - half < 0) {   // the inner end behind `before`: on the link that goes on straight from it
+        const int heading = (at<uint8_t>(l, LINK_DIRECTION) + 128) & 255;
+        int best = WALK_TURN + 1;
+        for (int k = 0; k < links_of(e.before); ++k) {
+            const int d = angle_diff(at<uint8_t>(link_at(e.before, k), LINK_DIRECTION), heading);
+            if (k != e.to_last && at<uint8_t*>(link_at(e.before, k), LINK_DOT) && d < best) best = d, e.back = k;
+        }
+        if (e.back < 0 || at<int>(link_at(e.before, e.back), LINK_LENGTH) < half - e.middle) return e;
+    }
+    const float t = e.middle / length;
+    e.x = at<int>(e.before, DOT_X) + (at<int>(e.last, DOT_X) - at<int>(e.before, DOT_X)) * t;
+    e.y = at<int>(e.before, DOT_Y) + (at<int>(e.last, DOT_Y) - at<int>(e.before, DOT_Y)) * t;
+    e.z = at<int>(e.before, DOT_Z) + (at<int>(e.last, DOT_Z) - at<int>(e.before, DOT_Z)) * t;
+    for (uint8_t* k : others)   // a car there already: the engine's placing (a car put at it couples or is refused)
+        if (std::hypot(at<float>(k, O_X) - e.x, at<float>(k, O_Y) - e.y) < 2 * half) return e;
+    e.ok = true;
+    return e;
+}
+
+// The car `c` (on the spot's track already) laid at the place `e`: its outer end out there, the other a car's length
+// behind; it looks as it did. A car the engine stood folded (its
+// ends at one place - `direction`, the one asked, across the track: R before placing on a level track, 2026-12-22)
+// faces the way of the track nearer to `direction`, of two as near the one the engine's placing takes elsewhere
+// (the asked direction less a quarter: 128 -> 64, 0 -> 192).
+extern bool g_trial;   // the picture of a drag (move_train, below): no line in the log for each try
+void put_at_end(uint8_t* c, const EndPlace& e, int direction = -1) {
+    float fx, fy, fz, rx, ry, rz;
+    if (!pos_point(c + E_FRONT_DOT, fx, fy, fz, 1 + END_OVER) || !pos_point(c + E_REAR_DOT, rx, ry, rz, 1 + END_OVER)) return;
+    const float lx = static_cast<float>(at<int>(e.last, DOT_X)), ly = static_cast<float>(at<int>(e.last, DOT_Y));
+    bool front_out = std::hypot(fx - lx, fy - ly) <= std::hypot(rx - lx, ry - ly);
+    if (direction >= 0 && folded(c)) {
+        const int out = at<uint8_t>(link_at(e.before, e.to_last), LINK_DIRECTION);   // the way out to the dead end
+        const int d_out = angle_diff(out, direction & 255), d_in = angle_diff((out + 128) & 255, direction & 255);
+        front_out = d_out != d_in ? d_out < d_in : out == ((direction - 64) & 255);
+    }
+    // the look it keeps: the direction it stands in, or for a folded car the way of the track chosen above
+    const int out_way = at<uint8_t>(link_at(e.before, e.to_last), LINK_DIRECTION);
+    const int look = direction >= 0 && folded(c) ? (front_out ? out_way : (out_way + 128) & 255) : at<int>(c, O_DIRECTION);
+    uint8_t* g = at<uint8_t*>(c, O_LINK);   // its gun: kept as it was
+    if (g && removed(g)) g = nullptr;
+    const int gun = g ? at<int>(g, O_DIRECTION) : 0;
+    // the outer end at most at the drawn end (rounded down), the inner one a car's length behind it
+    const int out_distance = static_cast<int>(std::floor(e.middle + e.half + 0.001f));
+    const int in_distance = out_distance - static_cast<int>(std::lround(2 * e.half));
+    // Train_Update moves a front toward its link's other point (the distance grows) and takes one past a point of one
+    // link as arrived: put back to the point, speed 0, a move's or patrol's order ended. So a front cannot stand past
+    // the last point, only the rear can (rig 2026-12-22: a front written past the point either did not drive away or
+    // was put back at the level's start). The front is the inner end, going in from the last point (from the point
+    // before on along `back` when the inner end lies behind it). The rear counts from a point on the car's front side
+    // along a link toward its back (train_fold.cpp): from the point before toward the last point, the distance past
+    // the link's length - Engine_UpdateRear lays it so again each frame (its branch three, or two when the front is
+    // on `before`), and Engine_UpdatePosition runs the line on past the point. A rear counted from the last point is
+    // laid by branch two forward over the car, folded, and the fold fix puts the car back on the point. A car that
+    // looks out to the end gets the "stands backwards" bit, as Train_Reverse gives it (the load sets it again from
+    // its direction).
+    const int length = at<int>(link_at(e.before, e.to_last), LINK_LENGTH);
+    const int back_link = at<int>(link_at(e.before, e.to_last), 0x8);   // RailLink.backLink: from `last` to `before`
+    uint8_t* front = c + E_FRONT_DOT;
+    uint8_t* rear = c + E_REAR_DOT;
+    if (in_distance >= 0) {
+        at<uint8_t*>(front, POS_DOT) = e.last;
+        at<int>(front, POS_DISTANCE) = length - in_distance;
+        at<int>(front, POS_LINK) = back_link;
+    } else {
+        at<uint8_t*>(front, POS_DOT) = e.before;
+        at<int>(front, POS_DISTANCE) = -in_distance;
+        at<int>(front, POS_LINK) = e.back;
+    }
+    at<int>(front, 0x8) = 0;   // RailPos.fraction
+    at<uint8_t*>(rear, POS_DOT) = e.before;
+    at<int>(rear, POS_DISTANCE) = out_distance;
+    at<int>(rear, 0x8) = 0;
+    at<int>(rear, POS_LINK) = e.to_last;
+    car_call(ENGINE_UPDATE_POSITION, c);
+    if (angle_diff(at<int>(c, O_DIRECTION), look) > 64) {
+        at<uint32_t>(c, E_FLAGS) ^= 1;
+        car_call(ENGINE_UPDATE_POSITION, c);
+    }
+    if (g) reinterpret_cast<SetInt_t>(OBJECT_SET_DIRECTION)(g, nullptr, gun);
+    if (!g_trial)
+        patch::log("edit: VID %d at the dead end %s: its middle %.1f along the last link (%d) from %s, its ends %d and %s%d, at %.1f,%.1f direction %d",
+               nvid_of(c), dot_name(e.last).c_str(), e.middle, at<int>(link_at(e.before, e.to_last), LINK_LENGTH), dot_name(e.before).c_str(),
+               out_distance, in_distance >= 0 ? "" : "back ", in_distance >= 0 ? in_distance : -in_distance, at<float>(c, O_X), at<float>(c, O_Y),
+               at<int>(c, O_DIRECTION));
+}
+
+// The place at a dead end of the car to place, the plan `p` made for the cursor at `mouse` (not ok: a coupling, or
+// not within a dead end's reach - the engine's placing).
+EndPlace car_end_place(const CarPlan& p, POINT mouse) {
+    if (!p.ok || p.couple_to) return {};
+    uint8_t* w = world();
+    return end_place(p.spot, at<float>(w, W_CAMERA_X) + mouse.x, at<float>(w, W_CAMERA_Y) + mouse.y, car_half(vid_by_number(place_nvid())),
+                     all_cars());
+}
+
+// ---- a train at a dead end ----
+//
+// The engine lays a train from its first car: each frame Train_MoveCars puts every following car's front on the rear
+// of the car in front and Engine_UpdateRear lays its rear a car's length behind (train_fold.cpp), so only the first
+// car's front is the train's own - and Train_Update takes it, past a point of one link, as arrived (put back, speed 0,
+// its order ended). So a train stands at a dead end with its LAST car there, that car's rear past the last point out
+// to the rail's drawn end (the fold fix lays a rear past a buffer stop on the line of its link), the others coupled in
+// front of it at their spacing; a train whose first car is at the end is turned in its chain (Train_Reverse alone: the
+// cars keep their looks, as a train the game turns round does). A train the editor laid with its outer end at the
+// last point (the engine's placing: a drag, a placed car coupled, a paste, R, C) is moved out to the drawn end: its
+// first car's front back along the rails by the distance missing, every car laid again from it as Train_MoveCars lays
+// them standing. A car alone keeps its place (end_place, put_at_end), only written the engine's way when its front is
+// past the last point (R); pasted alone at a dead end, it goes out to the drawn end too.
+void occupy_all();   // below
+constexpr uintptr_t ENGINE_UPDATE_REAR = 0x40a310;   // Engine method (previous front RailPos*), train_fold.cpp's hook on it
+constexpr uintptr_t DOT_LINK_TOWARDS = 0x433f50;     // RailDot method (direction): the link nearest to it
+using UpdateRear_t = void(__fastcall*)(uint8_t* car, void* edx, uint8_t* previous);
+using LinkTowards_t = int(__fastcall*)(uint8_t* dot, void* edx, int direction);
+
+struct EndHit {
+    bool ok = false;
+    uint8_t* before = nullptr;
+    uint8_t* last = nullptr;
+    int to_last = 0;
+    float length = 0;   // the last link's
+    float along = 0;    // the end from `before` toward `last`, in the links' measure
+};
+
+// The end `pos` (a RailPos) on a dead end's last link at its last point or past it.
+EndHit end_hit(uint8_t* pos) {
+    EndHit h;
+    uint8_t* dot = at<uint8_t*>(pos, POS_DOT);
+    const int k = at<int>(pos, POS_LINK);
+    if (!dot || k < 0 || k >= links_of(dot)) return h;
+    uint8_t* l = link_at(dot, k);
+    uint8_t* other = at<uint8_t*>(l, LINK_DOT);
+    const int length = at<int>(l, LINK_LENGTH);
+    if (!other || length <= 0) return h;
+    const float d = static_cast<float>(at<int>(pos, POS_DISTANCE));
+    if (links_of(other) == 1 && links_of(dot) != 1) {
+        h.before = dot, h.last = other, h.to_last = k, h.along = d;
+    } else if (links_of(dot) == 1 && links_of(other) != 1) {
+        const int back = at<int>(l, 0x8);   // RailLink.backLink: from `other` to `dot`
+        if (back < 0 || back >= links_of(other)) return h;
+        h.before = other, h.last = dot, h.to_last = back, h.along = length - d;
+    } else {
+        return h;
+    }
+    h.length = static_cast<float>(length);
+    h.ok = h.along >= length - 1;
+    return h;
+}
+
+// The first car's front `d` along its link from its point, moved back (toward its own rear) by `s`; false when the
+// track behind has no room.
+bool front_back(uint8_t* head, float s) {
+    uint8_t* pos = head + E_FRONT_DOT;
+    uint8_t* dot = at<uint8_t*>(pos, POS_DOT);
+    const int k = at<int>(pos, POS_LINK);
+    if (!dot || k < 0 || k >= links_of(dot)) return false;
+    const int d = at<int>(pos, POS_DISTANCE);
+    const int step = static_cast<int>(std::lround(s));
+    if (d >= step) {
+        at<int>(pos, POS_DISTANCE) = d - step;
+        return true;
+    }
+    const int kb = reinterpret_cast<LinkTowards_t>(DOT_LINK_TOWARDS)(dot, nullptr, (at<uint8_t>(link_at(dot, k), LINK_DIRECTION) + 128) & 255);
+    if (kb < 0 || kb >= links_of(dot) || kb == k) return false;
+    uint8_t* lb = link_at(dot, kb);
+    uint8_t* p = at<uint8_t*>(lb, LINK_DOT);
+    const int length = at<int>(lb, LINK_LENGTH), back = at<int>(lb, 0x8);
+    if (!p || back < 0 || back >= links_of(p) || length < step - d) return false;
+    at<uint8_t*>(pos, POS_DOT) = p;
+    at<int>(pos, POS_DISTANCE) = length - (step - d);
+    at<int>(pos, POS_LINK) = back;
+    return true;
+}
+
+// The first car's front moved forward (toward its link's point and on) by `s`; false when the track ahead has no room.
+bool front_on(uint8_t* head, float s) {
+    uint8_t* pos = head + E_FRONT_DOT;
+    uint8_t* dot = at<uint8_t*>(pos, POS_DOT);
+    const int k = at<int>(pos, POS_LINK);
+    if (!dot || k < 0 || k >= links_of(dot)) return false;
+    uint8_t* l = link_at(dot, k);
+    const int d = at<int>(pos, POS_DISTANCE), length = at<int>(l, LINK_LENGTH);
+    const int step = static_cast<int>(std::lround(s));
+    if (d + step <= length) {
+        at<int>(pos, POS_DISTANCE) = d + step;
+        return true;
+    }
+    uint8_t* p = at<uint8_t*>(l, LINK_DOT);
+    if (!p) return false;
+    const int kn = reinterpret_cast<LinkTowards_t>(DOT_LINK_TOWARDS)(p, nullptr, at<uint8_t>(l, LINK_DIRECTION));
+    if (kn < 0 || kn >= links_of(p) || kn == at<int>(l, 0x8)) return false;
+    if (at<int>(link_at(p, kn), LINK_LENGTH) < d + step - length) return false;
+    at<uint8_t*>(pos, POS_DOT) = p;
+    at<int>(pos, POS_DISTANCE) = d + step - length;
+    at<int>(pos, POS_LINK) = kn;
+    return true;
+}
+
+// Every car of the train laid again from its first car's front, as Train_MoveCars lays a train standing: each next
+// car's front on the rear of the car in front, each rear by Engine_UpdateRear from its own front (its point, the link
+// back from it).
+void relay_train(const std::vector<uint8_t*>& train) {
+    uint8_t* prev = nullptr;
+    for (uint8_t* car : train) {
+        if (prev) {
+            uint8_t* r = prev + E_REAR_DOT;
+            uint8_t* rd = at<uint8_t*>(r, POS_DOT);
+            const int rk = at<int>(r, POS_LINK);
+            if (!rd || rk < 0 || rk >= links_of(rd)) return;
+            uint8_t* l = link_at(rd, rk);
+            at<uint8_t*>(car, E_FRONT_DOT + POS_DOT) = at<uint8_t*>(l, LINK_DOT);
+            at<int>(car, E_FRONT_DOT + POS_DISTANCE) = at<int>(l, LINK_LENGTH) - at<int>(r, POS_DISTANCE);
+            at<int>(car, E_FRONT_DOT + 0x8) = 0;
+            at<int>(car, E_FRONT_DOT + POS_LINK) = at<int>(l, 0x8);
+        }
+        uint8_t* fd = at<uint8_t*>(car, E_FRONT_DOT + POS_DOT);
+        const int fk = at<int>(car, E_FRONT_DOT + POS_LINK);
+        if (!fd || fk < 0 || fk >= links_of(fd)) return;
+        at<uint8_t*>(car, E_REAR_DOT + POS_DOT) = fd;
+        at<int>(car, E_REAR_DOT + POS_LINK) =
+            reinterpret_cast<LinkTowards_t>(DOT_LINK_TOWARDS)(fd, nullptr, (at<uint8_t>(link_at(fd, fk), LINK_DIRECTION) + 128) & 255);
+        uint8_t previous[16];
+        std::memcpy(previous, car + E_FRONT_DOT, sizeof previous);
+        reinterpret_cast<UpdateRear_t>(ENGINE_UPDATE_REAR)(car, nullptr, previous);
+        car_call(ENGINE_UPDATE_POSITION, car);
+        prev = car;
+    }
+}
+
+// The train of `any`, at a dead end, as it stands there (above); `pasted`: a car alone goes out to the drawn end too.
+// False when nothing changed (not at a dead end, or no room: put back as it was).
+bool settle_at_end(uint8_t* any, bool pasted = false) {
+    if (!any || removed(any) || !is_car(any)) return false;
+    std::vector<uint8_t*> train = train_of(any);
+    if (train.empty()) return false;
+    uint8_t* head = train.front();
+    uint8_t* tail = train.back();
+    if (train.size() == 1) {
+        const EndHit f = end_hit(head + E_FRONT_DOT), r = end_hit(head + E_REAR_DOT);
+        if (f.ok == r.ok) return false;
+        const EndHit& h = f.ok ? f : r;
+        // the engine's place (its outer end on the last point): out to the drawn end when pasted; a front past the
+        // point (R, E): written the engine's way where it stands
+        const bool at_point = h.along <= h.length + 0.5f;
+        if (!(pasted && at_point) && !(f.ok && !at_point)) return false;
+        EndPlace e;
+        e.before = h.before, e.last = h.last, e.to_last = h.to_last, e.half = car_half(vid_of(head));
+        e.middle = (at_point ? std::floor(h.length * (1 + END_OVER)) : h.along) - e.half;
+        if (e.middle - e.half < 0) {   // the inner end behind `before`: the link on straight from it
+            const int heading = (at<uint8_t>(link_at(e.before, e.to_last), LINK_DIRECTION) + 128) & 255;
+            int best = WALK_TURN + 1;
+            for (int k = 0; k < links_of(e.before); ++k) {
+                const int dd = angle_diff(at<uint8_t>(link_at(e.before, k), LINK_DIRECTION), heading);
+                if (k != e.to_last && at<uint8_t*>(link_at(e.before, k), LINK_DOT) && dd < best) best = dd, e.back = k;
+            }
+            if (e.back < 0) return false;
+        }
+        e.ok = true;
+        put_at_end(head, e);
+        return true;
+    }
+    const EndHit hf = end_hit(head + E_FRONT_DOT), tr = end_hit(tail + E_REAR_DOT);
+    if (hf.ok == tr.ok) return false;   // neither end at a dead end, or both (a stub it fills)
+    std::vector<uint8_t*> cars = all_cars();
+    std::vector<uint8_t*> guns;
+    for (uint8_t* k : train)
+        if (uint8_t* g = at<uint8_t*>(k, O_LINK))
+            if (!removed(g)) guns.push_back(g);
+    std::vector<uint8_t*> objects = cars;
+    objects.insert(objects.end(), guns.begin(), guns.end());
+    const std::vector<State> was = states(objects);
+    std::vector<int> gun_ways;
+    for (uint8_t* g : guns) gun_ways.push_back(at<int>(g, O_DIRECTION));
+    for (uint8_t* k : train) car_call(ENGINE_LEAVE_DOTS, k);
+    bool turned = false;
+    if (hf.ok) {   // its first car at the end: the chain turned, the cars' looks kept, the train's order on its new first car
+        Order order{};
+        bool has = false;
+        for (uint8_t* k : train)
+            if (!has && order_of(k, order)) has = true;
+        car_call(TRAIN_REVERSE, head);
+        turned = true;
+        train = train_of(any);
+        head = train.front();
+        tail = train.back();
+        if (has) {
+            for (uint8_t* k : train) set_order(k, false, {});
+            set_order(head, true, order);
+        }
+    }
+    const EndHit h = end_hit(tail + E_REAR_DOT);
+    const float target = std::floor(h.length * (1 + END_OVER));
+    // out to the drawn end from the point, or in to it from past it (a car laid behind another placed a little out)
+    const float s = h.ok && (h.along <= h.length + 0.5f || h.along > target + 0.5f) ? target - h.along : 0;
+    if (!turned && std::fabs(s) <= 0.5f) {   // at the drawn end already, or only near the point (put by hand there): as it is
+        occupy_all();
+        return false;
+    }
+    bool ok = h.ok;
+    if (ok && s > 0.5f) ok = front_back(head, s);
+    else if (ok && s < -0.5f) ok = front_on(head, -s);
+    if (ok) relay_train(train);
+    // the rears are the engine's (Engine_UpdateRear, a car's length on the line of its links): on a link that is not
+    // level its outer end can come a link unit or two off the distance moved - moved again by what is missing
+    for (int again = 0; ok && again < 2; ++again) {
+        const EndHit now = end_hit(tail + E_REAR_DOT);
+        if (!now.ok || std::fabs(target - now.along) <= 0.5f) break;
+        ok = target > now.along ? front_back(head, target - now.along) : front_on(head, now.along - target);
+        if (ok) relay_train(train);
+    }
+    for (size_t i = 0; i < guns.size(); ++i) reinterpret_cast<SetInt_t>(OBJECT_SET_DIRECTION)(guns[i], nullptr, gun_ways[i]);
+    const EndHit after = end_hit(tail + E_REAR_DOT);
+    UiText problem = ok ? lay_problem(train, {}) : UiText{"WhyLayShort", "no room"};
+    if (!problem.english[0] && !(after.ok && after.along <= target + 0.5f)) problem = {"WhyLayShort", "not at the end"};
+    if (!g_trial)
+        patch::log("edit: the train of %u (VID %d first) at the dead end %s:%s its last car VID %d, its outer end %.0f -> %.0f along the last "
+                   "link (%.0f)%s",
+                   static_cast<unsigned>(train.size()), nvid_of(head), dot_name(h.last).c_str(), turned ? " turned in its chain," : "",
+                   nvid_of(tail), h.along, after.along, h.length, problem.english[0] ? ui_printf(" - %s: put back", problem.english).c_str() : "");
+    if (problem.english[0]) {
+        restore_states(objects, was);
+        occupy_all();
+        return false;
+    }
+    occupy_all();
+    return true;
+}
+
 // A car just made or moved onto a spot of the track (Engine_PutOnRails takes the rail point nearest to
 // it in 3D, which beside a crossing or a close parallel track may be the other track's): on the spot's
 // track, else put again nearer to the spot's nearer point. False when it does not get there.
@@ -3336,10 +4184,10 @@ bool keep_on_spot(uint8_t* c, const TrackSpot& s, int direction) {
     auto on_spot = [&] {
         for (uint8_t* d : car_dots(c))
             if (std::find(around.begin(), around.end(), d) == around.end()) return false;
-        return !car_dots(c).empty();
+        return !car_dots(c).empty() && !folded(c);
     };
     if (on_spot()) return true;
-    patch::log("edit: VID %d put on the rails at %s, off the spot's track (%s - %s) - put again", nvid_of(c), car_dots_text(c).c_str(),
+    if (!g_trial) patch::log("edit: VID %d put on the rails at %s, off the spot's track (%s - %s) - put again", nvid_of(c), car_dots_text(c).c_str(),
                dot_name(s.from).c_str(), dot_name(s.to).c_str());
     for (const float toward : {0.25f, 0.1f, 0.02f}) {   // nearer and nearer to the spot's nearer point
         const float k = s.t < 0.5f ? toward : 1 - toward;
@@ -3353,7 +4201,7 @@ bool keep_on_spot(uint8_t* c, const TrackSpot& s, int direction) {
         unlink_car(c);
         if (on_spot()) return true;
     }
-    patch::log("edit: VID %d stays off the spot's track (%s)", nvid_of(c), car_dots_text(c).c_str());
+    if (!g_trial) patch::log("edit: VID %d stays off the spot's track (%s)", nvid_of(c), car_dots_text(c).c_str());
     return false;
 }
 
@@ -3422,6 +4270,20 @@ void occupy_all() {
 
 void commit_cars(const UiText& what, const std::vector<uint8_t*>& cars, const std::vector<State>& before,
                  uint8_t* made = nullptr) {
+    // a train the operation laid at a dead end stands there as the engine can hold it ("a train at a dead end")
+    std::set<uint8_t*> seen;
+    for (size_t i = 0; i < cars.size() && i < before.size(); ++i) {
+        uint8_t* c = cars[i];
+        if (!is_car(c) || removed(c) || seen.count(c)) continue;
+        const State& b = before[i];
+        const bool moved = !b.present || b.prev != car_prev(c) || b.next != car_next(c) ||
+                           std::memcmp(b.front, c + E_FRONT_DOT, sizeof b.front) != 0 || std::memcmp(b.rear, c + E_REAR_DOT, sizeof b.rear) != 0 ||
+                           b.car_flags != at<uint32_t>(c, E_FLAGS);
+        if (!moved) continue;
+        for (uint8_t* k : train_of(c)) seen.insert(k);
+        settle_at_end(c);
+    }
+    if (made && is_car(made) && !removed(made) && !seen.count(made)) settle_at_end(made);
     std::vector<uint8_t*> objects = cars;
     std::vector<State> was = before;
     if (made) {
@@ -3582,6 +4444,7 @@ void place_car(POINT mouse) {
     }
     const std::vector<uint8_t*> cars = all_cars();
     const std::vector<State> before = states(cars);
+    const EndPlace end = car_end_place(p, mouse);   // as near a dead end as the cursor ("at a dead end")
     for (uint8_t* c : cars) car_call(ENGINE_LEAVE_DOTS, c);   // Engine_PutOnRails couples only where it is told
     uint8_t* o = create(nvid, p.spot.x, p.spot.y, p.spot.z, p.direction, place_army());
     if (!o) {
@@ -3590,15 +4453,19 @@ void place_car(POINT mouse) {
         return;
     }
     unlink_car(o);
-    if (!keep_on_spot(o, p.spot, p.direction)) {
+    // at a dead end the place is written whole (put_at_end), so a car the engine stood folded there goes to it too
+    const bool kept = keep_on_spot(o, p.spot, p.direction) || (end.ok && !car_dots(o).empty());
+    if (kept && end.ok) put_at_end(o, end, p.direction);
+    if (!kept || folded(o)) {
         car_call(ENGINE_LEAVE_DOTS, o);
-        act(o, ACT_UNDO_REMOVE);   // taken away as a deletion does it, not kept in the history
+        take_out_of_world(o, "a placing that does not stay");   // not kept in the history
         occupy_all();
         MESSAGE("MsgCarOffTrack", "%s: the car does not stay on this track here (a crossing too close) - not placed", place_label());
         return;
     }
-    patch::log("edit: car VID %d placed on the link %s - %s (%.1f px from the cursor, the next link apart %.1f px): %s", nvid,
-               dot_name(p.spot.from).c_str(), dot_name(p.spot.to).c_str(), p.spot.gap, p.spot.next, car_dots_text(o).c_str());
+    patch::log("edit: car VID %d placed on the link %s - %s (%.1f px from the cursor, the next link apart %.1f px): %s (ends %d, %d along)",
+               nvid, dot_name(p.spot.from).c_str(), dot_name(p.spot.to).c_str(), p.spot.gap, p.spot.next, car_dots_text(o).c_str(),
+               at<int>(o, E_FRONT_DOT + POS_DISTANCE), at<int>(o, E_REAR_DOT + POS_DISTANCE));
     UiText refused;
     bool joined = false;   // coupled in the train's army, not the one the missions give the type
     if (p.other_army)
@@ -3628,6 +4495,9 @@ void place_car(POINT mouse) {
         } else {
             patch::log("edit: car VID %d coupled to VID %d, %.0f px along the rails: %s", nvid, nvid_of(p.couple_to), p.couple_cost,
                        car_dots_text(o).c_str());
+            if (g_test)   // beside the preview's line (596): the place it was drawn at
+                patch::log("edit: car VID %d laid at %.1f,%.1f,%.1f direction %d", nvid, at<float>(o, O_X), at<float>(o, O_Y), at<float>(o, O_Z),
+                           at<int>(o, O_DIRECTION));
             if (army_of(o) != own_army) {   // the army left to the game: the train's (couples_with)
                 patch::log("edit: car VID %d takes the train's army %d (the army left as in the missions: %d)", nvid, army_of(o), own_army);
                 faction_behave(o);
@@ -3978,6 +4848,8 @@ CouplingStep coupling_now() {
         if (applies) return s;
     }
     if (g_selection.empty() || !is_car(g_selection[0])) return {};
+    const AtLastMapPoint at_last;   // the cursor past the map's picture: at its last point on the map (644)
+    if (g_mouse.x < 0) return {};   // no point on the map at all: no end is nearest
     uint8_t* w = world();
     return step_for(g_selection[0], at<float>(w, W_CAMERA_X) + g_mouse.x, at<float>(w, W_CAMERA_Y) + g_mouse.y);
 }
@@ -4144,7 +5016,7 @@ void turn_car(uint8_t* c) {
 // `why` says why. False (nothing changed) then and off the track.
 bool g_trial = false;   // the picture of a drag tries the trains' places (below): no line in the log for each try
 bool move_train(uint8_t* c, float sx, float sy, UiText* why = nullptr) {
-    const TrackSpot spot = track_spot(sx, sy, CAR_REACH);
+    TrackSpot spot = track_spot(sx, sy, CAR_REACH);
     if (!spot.found) {
         if (why) *why = {"WhyLayNoTrack", "no track where the car was dropped"};
         return false;
@@ -4153,6 +5025,22 @@ bool move_train(uint8_t* c, float sx, float sy, UiText* why = nullptr) {
     const std::vector<State> before = states(cars);
     const std::vector<uint8_t*> train = train_of(c);
     const size_t k = std::find(train.begin(), train.end(), c) - train.begin();
+    // a train's outer car dropped on a dead end's last link nearer the end than the engine lays a car whole (its ends
+    // would be counted both from the last point - folded): laid first with its outer end on that point (the engine's place),
+    // settle_at_end then takes the train out to the drawn end
+    if (train.size() > 1 && (k == 0 || k + 1 == train.size()) && spot.from && spot.to &&
+        (links_of(spot.to) == 1) != (links_of(spot.from) == 1)) {
+        const float length = static_cast<float>(at<int>(link_at(spot.from, spot.link), LINK_LENGTH));
+        const bool to_end = links_of(spot.to) == 1;
+        const float in = (std::max)(0.0f, length - car_half(vid_of(c)));   // its outer end on the last point
+        if (length > 0 && (to_end ? spot.t * length : (1 - spot.t) * length) > in) {
+            spot.t = to_end ? in / length : 1 - in / length;
+            spot.x = at<int>(spot.from, DOT_X) + (at<int>(spot.to, DOT_X) - at<int>(spot.from, DOT_X)) * spot.t;
+            spot.y = at<int>(spot.from, DOT_Y) + (at<int>(spot.to, DOT_Y) - at<int>(spot.from, DOT_Y)) * spot.t;
+            spot.z = at<int>(spot.from, DOT_Z) + (at<int>(spot.to, DOT_Z) - at<int>(spot.from, DOT_Z)) * spot.t;
+            spot.dot = spot.t < 0.5f ? spot.from : spot.to;
+        }
+    }
     std::vector<uint32_t> backwards;   // each car's way in the train
     for (uint8_t* t : train) backwards.push_back(at<uint32_t>(t, E_FLAGS) & 1);
     // the way along the train at `c` (its facing, less its own backwards bit)
@@ -4169,12 +5057,23 @@ bool move_train(uint8_t* c, float sx, float sy, UiText* why = nullptr) {
     unlink_car(c);   // not coupled to whatever stands there
     UiText problem;
     if (!keep_on_spot(c, spot, direction)) problem = {"WhyLayOff", "a car would stand off the rails"};
+    // a single car dropped within a dead end's reach: as near it as the cursor ("at a dead end"; a train of several
+    // takes its cars' places from its first car's front each frame - the engine's placing as before)
+    EndPlace end;
+    if (!problem.english[0] && train.size() == 1) {
+        std::vector<uint8_t*> others;
+        for (uint8_t* t : cars)
+            if (t != c) others.push_back(t);
+        end = end_place(spot, sx, sy, car_half(vid_of(c)), others);
+    }
     if (!problem.english[0]) {
         for (size_t i = k + 1; i < train.size(); ++i) attach_car(train[i], c, false);
         for (size_t i = k; i-- > 0;) attach_car(train[i], c, i + 1 == k);   // the first one at the front, then behind
         if (train_of(c).front() != train.front()) car_call(TRAIN_REVERSE, c);   // the order it had
         for (size_t i = 0; i < train.size(); ++i) at<uint32_t>(train[i], E_FLAGS) = (at<uint32_t>(train[i], E_FLAGS) & ~1u) | backwards[i];
         for (uint8_t* t : train_of(c)) car_call(ENGINE_UPDATE_POSITION, t);
+        if (end.ok) put_at_end(c, end);   // as it looks now, its "backwards" bit as the end place needs it
+        else if (train.size() > 1) settle_at_end(c);   // a train at a dead end: out to the drawn end (the drag's picture too)
         std::vector<uint8_t*> allowed = rail_walk(spot_starts(spot), 60.0f * static_cast<float>(train.size()) + 80, {}).walked;
         allowed.push_back(spot.from);
         allowed.push_back(spot.to);
@@ -4197,15 +5096,108 @@ bool move_train(uint8_t* c, float sx, float sy, UiText* why = nullptr) {
     return true;
 }
 
-std::string order_problem(uint8_t* car, int task, int x, int y);   // the trains' orders and the one-way lines, below
+std::string order_problem(uint8_t* car, int task, int x, int y, int step = 0);   // the trains' orders and the one-way lines, below
 bool train_order(uint8_t* c, Order& out);   // below
 
 // The train's patrol: kept in its first car, to the rail point under the cursor.
 uint8_t* g_patrol_train = nullptr;   // a car whose train gets the next click's point
 int g_order_task = TASK_PATROL;      // and the order it gets
 
+// A train's plan in its panel (494; editor-mission.md "A train's route and plan - the design"): the step its rows show
+// and change - 0 the order itself (step 1), k its plan's steps[k - 1] - kept for one train, the one whose first car
+// is g_plan_train; any other train shows step 1. A step's view is the order with the step's kind, point, target,
+// numbers and route in place of the order's (its start, REBUILT and plan the order's), stored back the same way.
+uint8_t* g_plan_train = nullptr;
+int g_plan_step = 0;
+// The shown step forgotten when its train goes: `gone` deleted (its first car), or with none after an undo / redo, when
+// that car is removed now. A deleted car stays in memory (REMOVED, for undo) until a level is loaded (edit_reset, which
+// forgets it too), so another train's car never has its address before then; forgotten anyway, not to rest on that.
+void plan_view_forget(uint8_t* gone) {
+    if (!g_plan_train || (gone ? gone != g_plan_train : !removed(g_plan_train))) return;
+    patch::log("edit: plan: the shown step %d forgotten - its train %s", g_plan_step + 1, gone ? "deleted" : "taken away");
+    g_plan_train = nullptr;
+    g_plan_step = 0;
+}
+int shown_step(uint8_t* c, const Order& order) {
+    if (!c || g_plan_train != train_of(c).front()) return 0;
+    return (std::max)(0, (std::min)(g_plan_step, static_cast<int>(order.plan.steps.size())));
+}
+Order step_view(const Order& o, int k) {
+    if (k <= 0 || k > static_cast<int>(o.plan.steps.size())) return o;
+    const PlanStep& st = o.plan.steps[k - 1];
+    Order v = o;
+    v.task = st.task, v.x = st.x, v.y = st.y, v.z = st.z, v.target = st.target;
+    v.radius = st.radius, v.chase = st.chase, v.stays = st.stays, v.way = st.way;
+    return v;
+}
+void step_store(Order& o, int k, const Order& v) {
+    if (k <= 0 || k > static_cast<int>(o.plan.steps.size())) {
+        const Plan plan = o.plan;
+        o = v;
+        o.plan = plan;
+        return;
+    }
+    PlanStep& st = o.plan.steps[k - 1];
+    st.task = v.task, st.x = v.x, st.y = v.y, st.z = v.z, st.target = v.target;
+    st.radius = v.radius, st.chase = v.chase, st.stays = v.stays, st.way = v.way;
+}
+// Where step `step`'s route begins (494): the point of the nearest step before it that drives to one (a drive, a
+// patrol, a guard, a target) - false for step 1, or when none does (then where the train stands). The drawing,
+// the ROUTE row's tip and Check the track the same.
+bool step_start(const Order& whole, int step, int& x, int& y) {
+    for (int k = (std::min)(step, static_cast<int>(whole.plan.steps.size())) - 1; k >= 0; --k) {
+        const Order before = step_view(whole, k);
+        if (before.task == TASK_DRIVE || before.task == TASK_PATROL || before.task == TASK_GUARD || before.task == TASK_TARGET) {
+            x = before.x, y = before.y;
+            return true;
+        }
+    }
+    return false;
+}
+// The train's order as its panel shows it (the shown step's view); a car's, and a car's stored back.
+bool train_step(uint8_t* c, Order& out) {
+    Order real;
+    if (!train_order(c, real)) return false;
+    out = step_view(real, shown_step(c, real));
+    return true;
+}
+bool step_of(uint8_t* k, Order& out) {
+    Order real;
+    if (!order_of(k, real)) return false;
+    out = step_view(real, shown_step(k, real));
+    return true;
+}
+void set_step(uint8_t* k, const Order& v) {
+    Order real;
+    if (!order_of(k, real)) return;
+    step_store(real, shown_step(k, real), v);
+    set_order(k, true, real);
+}
+
+constexpr int POINT_EVERY = 10, POINT_EVERY_MAX = 600, POINT_TIMES_MAX = 99;   // FIRES AT A POINT: the seconds between salvos, the times
+
+// FIRES AT A POINT: whether a gun of the train of c reaches the map point x, y from where it stands (its weapon's
+// battleRange, the engine's Train_GetAttackRange), else the gun of the longest range: its place shown (x, y - z) and range.
+struct PointReach {
+    bool reached = false;
+    int guns = 0;
+    float x = 0, y = 0, range = 0;
+};
+bool weapon_ranges(uint8_t* o, float& detect, float& battle);   // the Select tool's RANGES (below): a car's turret's too
+PointReach point_reach(uint8_t* c, int x, int y) {
+    PointReach r;
+    for (uint8_t* k : train_of(c)) {   // each car with a gun of its own or a turret (its linked object, at the car's place)
+        float detect = 0, range = 0;
+        if (!weapon_ranges(k, detect, range) || range <= 0) continue;
+        ++r.guns;
+        if (std::hypot(at<float>(k, O_X) - x, at<float>(k, O_Y) - y) <= range) r.reached = true;
+        if (range > r.range) r.range = range, r.x = at<float>(k, O_X), r.y = at<float>(k, O_Y) - at<float>(k, O_Z);
+    }
+    return r;
+}
+
 // The train's order: `task` (0 none; the attack needs no point), its point the rail point at the
-// screen point sx, sy.
+// screen point sx, sy (an area's and a fire's: the ground shown there).
 void set_train_order(uint8_t* c, int task, float sx, float sy) {
     Order order{task, 0, 0, 0};
     if (task == TASK_TARGET) {   // the object under the cursor: a unit of another army (a host's first gun)
@@ -4219,7 +5211,7 @@ void set_train_order(uint8_t* c, int task, float sx, float sy) {
         order.y = static_cast<int>(std::lround(at<float>(t, O_Y) - at<float>(t, O_Z)));
         order.z = static_cast<int>(std::lround(at<float>(t, O_Z)));
         order.target = nvid_of(t);
-    } else if (task == TASK_AREA && !track_spot(sx, sy, CAR_REACH).found) {   // the watched area: any point of the map
+    } else if (task == TASK_POINT || (task == TASK_AREA && !track_spot(sx, sy, CAR_REACH).found)) {   // the watched area, a fire's point: any point of the map
         uint8_t* w = world();
         float x = 0, y = 0, z = 0;
         map_point({static_cast<LONG>(std::lround(sx - at<float>(w, W_CAMERA_X))), static_cast<LONG>(std::lround(sy - at<float>(w, W_CAMERA_Y)))},
@@ -4227,7 +5219,7 @@ void set_train_order(uint8_t* c, int task, float sx, float sy) {
         order.x = static_cast<int>(std::lround(x));
         order.y = static_cast<int>(std::lround(y - z));
         order.z = static_cast<int>(std::lround(z));
-    } else if (task && task != TASK_ATTACK) {
+    } else if (task && task != TASK_ATTACK && task != TASK_WAIT) {
         const TrackSpot spot = track_spot(sx, sy, CAR_REACH);
         if (!spot.found || !spot.dot) {
             MESSAGE("MsgPatrolTrack", "patrol: click a point of the track");
@@ -4237,18 +5229,39 @@ void set_train_order(uint8_t* c, int task, float sx, float sy) {
         order.y = at<int>(spot.dot, DOT_Y) - at<int>(spot.dot, DOT_Z);
         order.z = at<int>(spot.dot, DOT_Z);
     }
-    Order old;
-    if (train_order(c, old)) {   // the new order keeps whether the train is built again, and its start
+    Order real, old;
+    const bool had = train_order(c, real);
+    const int step = had && task ? shown_step(c, real) : 0;   // a later step of its plan shown in its panel (494)
+    if (had) old = step_view(real, step);
+    if (had) {   // the new order keeps whether the train is built again, and its start
         order.rebuild = old.rebuild;
         order.rebuild_wait = old.rebuild_wait;
         order.wait = old.wait;
         order.radius = old.radius;
         order.chase = old.task == order.task ? old.chase : 0;   // an area's CHASES is not a patrol's (patrol_fight_row)
+        if ((task == TASK_DRIVE || task == TASK_PATROL) && (old.task == TASK_DRIVE || old.task == TASK_PATROL))
+            order.way = old.way;   // its route: a new point for a DRIVE TO or a PATROL keeps the way there
+        order.plan = old.plan;     // its plan's other steps: the first step changed
+        order.stays = old.stays;
+        if ((old.task == TASK_POINT) != (task == TASK_POINT)) {   // a fire's seconds and times are no area's radius nor chase
+            order.radius = task == TASK_POINT ? POINT_EVERY : 300;
+            order.chase = 0;
+            order.stays = false;
+        }
+    } else if (task == TASK_POINT) {
+        order.radius = POINT_EVERY;   // a new fire: a salvo every 10 s, without end, driving into range
     }
     const std::vector<uint8_t*> cars = all_cars();
     const std::vector<State> before = states(cars);
+    Order whole = order;   // a later step: the order with that step changed
+    if (step) {
+        whole = real;
+        step_store(whole, step, order);
+        if (task == TASK_WAIT && whole.plan.steps[step - 1].next <= 0) whole.plan.steps[step - 1].next = 10;
+        if (old.task == TASK_WAIT && task != TASK_WAIT) whole.plan.steps[step - 1].next = 0;   // a WAIT's time is no NEXT AFTER
+    }
     for (uint8_t* k : train_of(c)) set_order(k, false, {});
-    if (task) set_order(train_of(c).front(), true, order);
+    if (task) set_order(train_of(c).front(), true, whole);
     commit_cars({"OpPatrol", "patrol"}, cars, before);
     g_selection = group_of(c);
     if (task == TASK_PATROL) MESSAGE("MsgPatrol", "patrol: the train goes to and fro between where it stands and %d,%d", order.x, order.y);
@@ -4259,22 +5272,98 @@ void set_train_order(uint8_t* c, int task, float sx, float sy) {
     else if (task == TASK_ATTACK) MESSAGE("MsgOrderHunt", "orders: the train hunts the nearest hostile train, one after another");
     else if (task == TASK_AREA)
         MESSAGE("MsgOrderArea", "orders: the train stays where it stands and defends the area of %d px round %d,%d", order.radius, order.x, order.y);
+    else if (task == TASK_WAIT)
+        MESSAGE("MsgPlanWait", "plan: step %d - the train stands %d s, then its next step", step + 1,
+                step ? whole.plan.steps[step - 1].next : 10);
     else if (task == TASK_TARGET)
         MESSAGE("MsgOrderTarget", "orders: the train attacks %s (VID %d) at %d,%d", object_name(order.target) ? object_name(order.target) : "",
                 order.target, order.x, order.y);
+    else if (task == TASK_POINT) {
+        const PointReach reach = point_reach(c, order.x, order.y + order.z);
+        if (!reach.guns) MESSAGE("MsgPointNoGun", "orders: the train has no gun - it fires at nothing");
+        else if (!reach.reached)
+            MESSAGE("MsgPointFar", "orders: no gun of the train reaches %d,%d from here (the ring: %d px) - DRIVES INTO RANGE drives, STAYS never fires",
+                    order.x, order.y, static_cast<int>(reach.range));
+        else MESSAGE("MsgOrderPoint", "orders: the train fires at %d,%d every %d s - see SALVOS and OUT OF RANGE", order.x, order.y, order.radius);
+    } else if (had && !real.plan.steps.empty())   // 637: NONE takes the whole plan
+        MESSAGE("MsgPlanNone", "orders: none - the plan's other %d steps went with it (undo brings them back)",
+                static_cast<int>(real.plan.steps.size()));
     else MESSAGE("MsgPatrolNone", "patrol: none");
-    if (task && task != TASK_TARGET) {
-        const std::string problem = order_problem(c, task, order.x, order.y);
+    if (task && task != TASK_TARGET && task != TASK_POINT && task != TASK_WAIT) {
+        const std::string problem = order_problem(c, task, order.x, order.y, step);
         if (!problem.empty()) MESSAGE("MsgOrderWarn", "orders: %s", problem.c_str());
     }
-    int patrols, posts, start, queue;
-    mission_ai_use(patrols, posts, start, queue);
-    if (army_of(c) == 1 && mission_arrivals().on &&
-        ((task == TASK_PATROL && patrols > 10) || (task == TASK_GUARD && posts > 10)))
-        MESSAGE("MsgOrderOver", "orders: over 10 patrols or posts - the AI makes the rest attack");
+    int patrols, posts, start, queue, own_posts = 0;
+    mission_ai_use(patrols, posts, start, queue, &own_posts);
+    if (army_of(c) == 1 && mission_arrivals().on) {
+        if (task == TASK_PATROL && patrols > 10)
+            MESSAGE("MsgOrderOver", "orders: over 10 patrols or posts - the AI makes the rest attack");
+        else if (task == TASK_GUARD && posts + own_posts > 10)   // 637
+            MESSAGE("MsgOrderPostsOver", "orders: %d posts on the map, the AI has 10 - a train's GUARD past the tenth (the "
+                                         "trains' orders and steps come last) keeps its point by the runner's guard, 150 px round it",
+                    posts + own_posts);
+    }
 }
 
 void set_train_patrol(uint8_t* c, bool on, float sx, float sy) { set_train_order(c, on ? g_order_task : 0, sx, sy); }
+
+// A train's route (493, the ROUTE row of a DRIVE TO or a PATROL; editor-mission.md "A train's route and plan - the
+// design"): its way points, kept in its order. ROUTE_PICK is g_order_task while + POINTS... takes them: each click on
+// the track appends the rail point under it, until Esc, the right button, a click on the order's own point or the
+// ROUTE_POINTS-th point ends it.
+constexpr int ROUTE_PICK = 1000;
+void end_train_pick();   // below open_context
+
+void set_train_route(uint8_t* c, const std::vector<WayPoint>& way) {
+    Order order;
+    if (!train_order(c, order)) return;
+    const int step = shown_step(c, order);   // a later step's route (494)
+    Order v = step_view(order, step);
+    v.way = way;
+    step_store(order, step, v);
+    const std::vector<uint8_t*> cars = all_cars();
+    const std::vector<State> before = states(cars);
+    for (uint8_t* k : train_of(c)) set_order(k, false, {});
+    set_order(train_of(c).front(), true, order);
+    commit_cars({"OpRoute", "route"}, cars, before);
+    g_selection = group_of(c);
+}
+
+std::string route_problem(uint8_t* car, const Order& order, int step = -1);   // below, by order_problem
+
+// A click while the route's points are picked: the rail point under it appended (the pick goes on).
+void route_click(uint8_t* c, float sx, float sy) {
+    Order order;
+    if (!train_step(c, order) || (order.task != TASK_DRIVE && order.task != TASK_PATROL)) {
+        g_patrol_train = nullptr;
+        g_order_task = TASK_NONE;
+        return;
+    }
+    const TrackSpot spot = track_spot(sx, sy, CAR_REACH);
+    if (!spot.found || !spot.dot) {
+        MESSAGE("MsgRouteTrack", "route: click a point of the track (Esc, the right button or the order's own point ends the pick)");
+        return;
+    }
+    const WayPoint w{at<int>(spot.dot, DOT_X), at<int>(spot.dot, DOT_Y) - at<int>(spot.dot, DOT_Z), at<int>(spot.dot, DOT_Z)};
+    if (w.x == order.x && w.y == order.y) {   // the order's own point: the route is done
+        end_train_pick();
+        MESSAGE("MsgRouteDone", "route: %d points - the train drives through them, then to its point", static_cast<int>(order.way.size()));
+        return;
+    }
+    if (!order.way.empty() && order.way.back() == w) return;   // the same point twice: once
+    order.way.push_back(w);
+    set_train_route(c, order.way);
+    const std::string problem = route_problem(c, order);
+    if (order.way.size() >= ROUTE_POINTS) {
+        end_train_pick();
+        MESSAGE("MsgRouteFull", "route: %d points, the most a route has - the pick ends", static_cast<int>(ROUTE_POINTS));
+    } else if (!problem.empty()) {
+        MESSAGE("MsgOrderWarn", "orders: %s", problem.c_str());
+    } else {
+        MESSAGE("MsgRoutePoint", "route: point %d at %d,%d - click the next one; Esc, the right button or the order's own point ends it",
+                static_cast<int>(order.way.size()), w.x, w.y);
+    }
+}
 
 // The train's order, if it has one.
 bool train_order(uint8_t* c, Order& out) {
@@ -4285,7 +5374,7 @@ bool train_order(uint8_t* c, Order& out) {
 
 bool train_patrol(uint8_t* c, int& x, int& y) {
     Order o;
-    if (!train_order(c, o) || o.task == TASK_ATTACK) return false;
+    if (!train_step(c, o) || o.task == TASK_ATTACK || o.task == TASK_WAIT) return false;
     x = o.x;
     y = o.y;
     return true;
@@ -4556,6 +5645,7 @@ void drop_drag() {
             const std::vector<uint8_t*> guns = guns_on(o);   // in their sockets before the turn
             const std::vector<uint8_t*> pieces = pieces_on(o);
             reinterpret_cast<SetInt_t>(OBJECT_SET_DIRECTION)(o, nullptr, direction);
+            turn_parts(o, direction);   // its VID's parts face it (changes.md 590)
             const std::vector<Socket> sockets = sockets_at(o, direction);
             for (size_t i = 0; i < guns.size() && i < sockets.size(); ++i)
                 if (guns[i]) {
@@ -4678,7 +5768,8 @@ void resnap_on_track(uint8_t* o, float x, float y, int direction, const UiText& 
     const std::vector<PushLine> lines_before = mission_push_lines();
     std::vector<uint8_t*> objects{o};
     const int own = own_line(o);   // a post's, found at its old place
-    const bool lines_changed = take_building_lines(o, objects) || own >= 0;
+    const LeftLine left = through_line_of(o);   // its own line through it, found at its old place (647)
+    bool lines_changed = take_building_lines(o, objects) || own >= 0;
     std::vector<State> before = states(objects);
     for (size_t i = 1; i < objects.size(); ++i) {
         State gone = before[i];
@@ -4688,6 +5779,9 @@ void resnap_on_track(uint8_t* o, float x, float y, int direction, const UiText& 
     reinterpret_cast<MoveTo_t>(OBJECT_MOVE_TO)(o, nullptr, x, y, p.z);
     set_direction(o, direction);
     remake_own_line(o, own);
+    const unsigned left_posts = take_left_line(o, left, objects, before);   // the line it left, with its lights
+    const bool line_left = left.any && find_line(left.line) < 0;
+    lines_changed |= line_left;
     commit(what, objects, before);
     if (lines_changed) {
         Operation& op = g_undo.back();
@@ -4702,6 +5796,10 @@ void resnap_on_track(uint8_t* o, float x, float y, int direction, const UiText& 
                 shift || loose ? "" : why.get());
     else if (nvid_of(o) == VID_DEPOT || nvid_of(o) == VID_WORKSHOP) give_building_line(o);
     else MESSAGE("MsgMovedTrack", "moved VID %d to %.0f,%.0f direction %d", nvid_of(o), x, y, direction);
+    if (line_left)
+        MESSAGE("MsgBuildingLineLeft", "%s moved off its push line %d,%d -> %d,%d: that line and its %u semaphores were removed, the building has a new line here",
+                nvid_of(o) == VID_DEPOT ? ui_text("WordFactory", "factory") : ui_text("WordRepairPoint", "repair point"), left.line.bx,
+                left.line.by, left.line.ex, left.line.ey, left_posts);
 }
 
 // ---- several selected: Ctrl+click, a box; a click again on the same spot ----
@@ -4868,6 +5966,72 @@ int to_step(int direction, int dirs) { return direction_of_frame(frame_of(dirs, 
 
 int turn_step(int direction, int steps, int dirs) { return direction_of_frame(frame_of(dirs, direction) + steps, dirs); }
 
+// The kinds of one VID (editor_kinds.h, issue 485): the kind that holds a direction's look; false - the VID has none,
+// every look is the object.
+bool kind_at(int nvid, int direction, int dirs, LookKind& kind) { return dirs > 1 && palette_kind(nvid, frame_of(dirs, direction), kind); }
+int kind_index(const LookKind& kind, int look) {
+    return static_cast<int>(std::find(kind.looks.begin(), kind.looks.end(), look) - kind.looks.begin());
+}
+// A look in none of the kinds of a VID that has them: an unused, empty picture (168's looks 16 and 17, editor_kinds.h).
+bool unused_look(int nvid, int direction, int dirs) {
+    LookKind k;
+    return dirs > 1 && palette_has_kinds(nvid) && !kind_at(nvid, direction, dirs, k);
+}
+// The looks of all the kinds of such a VID, in the VID's order.
+std::vector<int> kinds_looks(int nvid, int dirs) {
+    std::vector<int> looks;
+    LookKind k;
+    for (int f = 0; f < dirs; ++f)
+        if (palette_kind(nvid, f, k)) looks.push_back(f);
+    return looks;
+}
+// A kind of one look (a small mushroom's colour, the lava's pool): R / E have nothing to turn it to.
+bool one_look_kind(int nvid, int direction, int dirs) {
+    LookKind k;
+    return kind_at(nvid, direction, dirs, k) && k.looks.size() == 1;
+}
+// A step of R / E: through the looks of the direction's kind in their order, else through all the VID's looks.
+int kind_turn_step(int nvid, int direction, int steps, int dirs) {
+    LookKind k;
+    if (!kind_at(nvid, direction, dirs, k)) {
+        if (!unused_look(nvid, direction, dirs)) return turn_step(direction, steps, dirs);
+        // from an unused look (an object a map has in it): to the next look of a kind that way, never another unused one
+        int f = frame_of(dirs, direction);
+        for (int s = 0; s < (std::abs)(steps); ++s)
+            for (int tries = 0; tries < dirs; ++tries) {
+                f = ((f + (steps < 0 ? -1 : 1)) % dirs + dirs) % dirs;
+                if (palette_kind(nvid, f, k)) break;
+            }
+        return direction_of_frame(f, dirs);
+    }
+    const int n = static_cast<int>(k.looks.size());
+    const int i = kind_index(k, frame_of(dirs, direction));
+    return direction_of_frame(k.looks[static_cast<size_t>(((i + steps) % n + n) % n)], dirs);
+}
+// A turn drawn at random (0 .. 255, TURN: RANDOM, a scatter) for an object placed as `now`: one of the looks of now's
+// kind, each as often; the turn itself where the VID has no kinds.
+int kind_random(int nvid, int random, int now, int dirs) {
+    LookKind k;
+    if (!kind_at(nvid, now, dirs, k)) {
+        if (!unused_look(nvid, now, dirs)) return random;
+        const std::vector<int> looks = kinds_looks(nvid, dirs);   // placed from an unused look: one of the kinds' looks
+        return looks.empty() ? now : direction_of_frame(looks[static_cast<size_t>((random & 255) * static_cast<int>(looks.size()) / 256)], dirs);
+    }
+    return direction_of_frame(k.looks[static_cast<size_t>((random & 255) * static_cast<int>(k.looks.size()) / 256)], dirs);
+}
+// The name of an object of `nvid` turned to `direction`: its kind's, where the VID has kinds (the palette's otherwise).
+const char* kind_name(int nvid, int direction) {
+    uint8_t* v = vid_by_number(nvid);
+    const int dirs = v ? at<int>(v, V_ND_DIR) : 0;
+    if (dirs > 1 && unused_look(nvid, direction, dirs)) {   // what it is: the VID in a look of no kind, an empty picture
+        static std::string text;
+        const char* name = object_name(nvid);
+        text = ui_printf(ui_format("NameUnusedLook", "%s - an empty look (%d), nothing drawn"), name ? name : "?", frame_of(dirs, direction));
+        return text.c_str();
+    }
+    return dirs > 1 ? palette_kind_name(nvid, frame_of(dirs, direction)) : object_name(nvid);
+}
+
 void push_change(int key);   // push lines, below
 bool turn_free(int nvid);    // placing helps, below
 void roll_turn();
@@ -4915,11 +6079,11 @@ void turn(int steps) {
     if (tool() == Tool::Decals) {   // the decal to place: a step of its looks, as the Place tool's preview
         uint8_t* v = vid_by_number(decal_nvid());
         const int dirs = v ? looks_of(v) : 1;
-        if (dirs <= 1) {
+        if (dirs <= 1 || one_look_kind(decal_nvid(), g_place_direction, dirs)) {
             MESSAGE("MsgOneDirection", "VID %d has one direction only", decal_nvid());
             return;
         }
-        g_place_direction = turn_step(g_place_direction, steps, dirs);
+        g_place_direction = kind_turn_step(decal_nvid(), g_place_direction, steps, dirs);   // within its kind (editor_kinds.h)
         MESSAGE("MsgDirection", "direction %d", g_place_direction);
         return;
     }
@@ -4928,6 +6092,8 @@ void turn(int steps) {
         return;
     }
     if (tool() == Tool::Place) {
+        const AtLastMapPoint at_last;   // the cursor past the map's picture: turned as at its last point on the map (644)
+        const bool point = g_mouse.x >= 0;   // none at all: turned as where no track is
         float sx, sy, wx, wy, wz;
         int wd;
         mouse_on_map(sx, sy);
@@ -4939,12 +6105,12 @@ void turn(int steps) {
             return;
         }
         if ((v && at<int>(v, V_CLASS) == B_ENGINE) ||   // a car one way or the other on the rails
-            wreck_spot(place_nvid(), sx, sy, g_place_direction, wx, wy, wz, wd)) {   // on the track: round
+            (point && wreck_spot(place_nvid(), sx, sy, g_place_direction, wx, wy, wz, wd))) {   // on the track: round
             g_place_direction = (g_place_direction + 128) & 255;
             MESSAGE("MsgDirection", "direction %d", g_place_direction);
             return;
         }
-        if (v && place_nvid() == VID_WORKSHOP) {   // a repair point: round along its leg
+        if (v && point && place_nvid() == VID_WORKSHOP) {   // a repair point: round along its leg
             float x, y, z;
             map_point(g_mouse, v, x, y, z);
             int direction = g_place_direction;
@@ -4963,16 +6129,16 @@ void turn(int steps) {
         if (on_track_vid(place_nvid()) && place_nvid() != VID_FORT && place_nvid() != VID_MINE_BUILDING &&
             dirs > 1) {   // turned as chosen where it stays free (Shift, no track near); a fort, a mining plant: any way
 
-            g_place_direction = turn_step(g_place_direction, steps, dirs);
+            g_place_direction = kind_turn_step(place_nvid(), g_place_direction, steps, dirs);
             MESSAGE("MsgPlaceByTrackFree", "%s: direction %d where it stays free - near the track its track turns it", place_label(),
                     g_place_direction);
             return;
         }
-        if (dirs <= 1) {
+        if (dirs <= 1 || one_look_kind(place_nvid(), g_place_direction, dirs)) {
             MESSAGE("MsgOneDirection", "VID %d has one direction only", place_nvid());
             return;
         }
-        g_place_direction = turn_step(g_place_direction, steps, dirs);
+        g_place_direction = kind_turn_step(place_nvid(), g_place_direction, steps, dirs);
         MESSAGE("MsgDirection", "direction %d", g_place_direction);
         return;
     }
@@ -5020,14 +6186,14 @@ void turn(int steps) {
     }
     const bool turn_round = wreck_on_track(o);   // a wreck on the track: round, along the track as it stood
     const int dirs = looks_of(vid_of(o));
-    if (dirs <= 1) {
+    if (dirs <= 1 || (!turn_round && one_look_kind(nvid_of(o), at<int>(o, O_DIRECTION), dirs))) {
         MESSAGE("MsgOneDirection", "VID %d has one direction only", nvid_of(o));
         return;
     }
     const std::vector<State> before = states(g_selection);
     const std::vector<uint8_t*> guns = guns_on(o);   // in their sockets before the turn
     const std::vector<uint8_t*> pieces = pieces_on(o);
-    const int direction = turn_round ? (at<int>(o, O_DIRECTION) + dirs / 2 * (256 / dirs)) & 255 : turn_step(at<int>(o, O_DIRECTION), steps, dirs);
+    const int direction = turn_round ? (at<int>(o, O_DIRECTION) + dirs / 2 * (256 / dirs)) & 255 : kind_turn_step(nvid_of(o), at<int>(o, O_DIRECTION), steps, dirs);
     set_direction(o, direction);
     arrange_pieces(o, pieces);   // a station's flag to its ridge, a chimney's smoke to its top
     const std::vector<Socket> sockets = sockets_at(o, direction);
@@ -5438,6 +6604,7 @@ bool crate_left(uint8_t* crate);
 
 void delete_objects(const std::vector<uint8_t*>& chosen) {
     if (chosen.empty()) return;
+    for (uint8_t* o : chosen) plan_view_forget(o);
     std::vector<uint8_t*> objects = chosen;   // with the beds of the rails
     for (uint8_t* o : chosen)
         if (class_of(o) == B_RAIL)
@@ -5872,12 +7039,32 @@ int g_random_direction = 0;      // the turn drawn for the next object
 bool g_random_mirror = false;
 // RANDOM HEIGHT (GitHub issue #23 point 5: "a random height offset within small user defined bounds, when
 // placing bushes with scatter"): what scatters gets its height above the ground (HEIGHT) plus a whole number
-// drawn from -range to +range; the first one of a stroke, where the preview stands, the one drawn in
-// advance (the preview shows it, as TURN: RANDOM's), each of the others its own. Off at first.
+// drawn from -DOWN to +UP; the first one of a stroke, where the preview stands, the one drawn in
+// advance (the preview shows it, as TURN: RANDOM's), each of the others its own. Off at first. UP and DOWN
+// apart since changes.md 429 (Kuro's request: a range up and another down) - one +-n until then, which is
+// UP = DOWN = n, as they start (8 each); either may be 0 (only up, only down).
 bool g_random_lift_on = false;
-int g_random_lift_range = 8;
-constexpr int MIN_RANDOM_LIFT = 1, MAX_RANDOM_LIFT = 64, RANDOM_LIFT_STEP = 1;
+int g_random_lift_up = 8, g_random_lift_down = 8;
+constexpr int MIN_RANDOM_LIFT = 0, MAX_RANDOM_LIFT = 64, RANDOM_LIFT_STEP = 1;
 int g_random_lift = 0;           // drawn for the next object
+// HEIGHT: ABOVE GROUND / FIXED LEVEL (Ctrl+L; paulevs's request, changes.md 428: pieces of a cliff side by side on a
+// slope, their tops on one line): ABOVE GROUND is HEIGHT over the ground under each object, as before; FIXED LEVEL
+// puts every object placed at one height of the map, g_place_level, whatever the ground under it - its z is the level,
+// so its lift over the ground there is the level less that ground, kept within a lift's limits (MIN_LIFT, MAX_LIFT).
+// RANDOM HEIGHT goes up and down from the level. The two numbers are kept apart: switching back finds each as it was.
+// The saved map is unchanged: an object's z has always been its height on the map, the ground's or not.
+bool g_place_fixed = false;
+int g_place_level = 0;
+bool g_place_level_set = false;   // the first switch takes the level the preview stands at
+constexpr int MIN_LEVEL = MIN_LIFT, MAX_LEVEL = 400 + MAX_LIFT;   // the ground is 0-400
+int& place_height() { return g_place_fixed ? g_place_level : g_place_lift; }
+void set_place_fixed(bool on);   // the row's buttons and Ctrl+L (below, by the height tag)
+// The z of an object placed where the ground (or the track's line) is `ground`, `spread` RANDOM HEIGHT's.
+float placed_z(float ground, float spread) {
+    if (!g_place_fixed) return ground + static_cast<float>(g_place_lift) + spread;
+    const float above = static_cast<float>(g_place_level) + spread - ground;
+    return ground + (std::max)(static_cast<float>(MIN_LIFT), (std::min)(static_cast<float>(MAX_LIFT), above));
+}
 constexpr char MUSIC_KEY[] = "SOFTWARE\\Gromada\\Locoland";   // LocoFix's settings (RegPath of Locoland.cfg)
 // X: the choice made for a VID where it is not its class's default - kept between runs of the game
 // (issue #6) as EditorScatter next to EditorHints: "<vid>:<0|1>" separated by spaces
@@ -5903,7 +7090,7 @@ void grid_snap(float& x, float& y) {
 }
 
 void roll_turn() { g_random_direction = random_below(256); }
-int random_lift_draw() { return random_below(2 * g_random_lift_range + 1) - g_random_lift_range; }
+int random_lift_draw() { return random_below(g_random_lift_up + g_random_lift_down + 1) - g_random_lift_down; }
 void roll_lift() { g_random_lift = random_lift_draw(); }
 bool scatter_on(int nvid);
 // RANDOM HEIGHT applies to every object placed that can be lifted (own_height), one by one or scattered:
@@ -6080,14 +7267,16 @@ int bridge_direction(int nvid, int along) {
     return way >= 48 && way <= 80 ? 0 : way > 80 && way <= 112 ? 64 : way >= 16 && way < 48 ? 192 : -1;
 }
 
-// ONTO THE TRACK (N): a mod's type stands its VID's altitude above the track's line (paulevs's suggestion on the
-// project's Discord, "use altitude as an offset when object is snapped to rails": a bridge or a ramp of a mod), HEIGHT
-// on top of it as before. Only where the engine reads nothing of the altitude for the object: not an Avia or a
-// Balloon (their flight height), a Cannon, a CivRobot (the step it climbs), a Rail (its points' height), nor a type
-// that moves (Object_Move, Object_FindObstacle: the step it climbs) or bobs (P_Wave, GroundVid_Draw: the swing).
-// The game's own types keep their place: the plain ones with an altitude are the gravel beds 612, 615-617, which the
-// track lays. Only the moment of placing: a map saved keeps its heights.
-float altitude_on_track(int nvid, uint8_t* v) {
+// A mod's standing type is placed its VID's altitude above the ground, or ONTO THE TRACK (N) above the track's line
+// (paulevs's suggestion on the project's Discord, "use altitude as an offset when object is snapped to rails": a
+// bridge or a ramp of a mod; on the ground since change 523, the maintainer's word after a modder asked why the editor
+// ignores it - a mod's fireflies stood at the ground), HEIGHT and RANDOM HEIGHT on top; FIXED LEVEL's level replaces
+// it. Only where the engine reads nothing of the altitude for the object: not an Avia or a Balloon (their flight
+// height), a Cannon, a CivRobot (the step it climbs), a Rail (its points' height), nor a type that moves (Object_Move,
+// Object_FindObstacle: the step it climbs) or bobs (P_Wave, GroundVid_Draw: the swing). The game's own types keep
+// their place: the plain ones with an altitude are the gravel beds 612, 615-617, which the track lays. Only the moment
+// of placing: a map saved keeps its heights, a drag or a paste the object's own.
+float own_altitude(int nvid, uint8_t* v) {
     constexpr size_t VID_ALTITUDE = 0x60, VID_CAN_MOVE = 0x410;
     constexpr int B_CANNON = 5;
     constexpr uint32_t P_WAVE = 0x10000;
@@ -6106,7 +7295,7 @@ PlacePlan plan_place(POINT p, int nvid, uint8_t* v) {
         pl.z = ground_z(v, pl.x, pl.y);
     }
     const int dirs = (std::max)(1, at<int>(v, V_ND_DIR));
-    pl.direction = to_step(g_random_turn && turn_free(nvid) ? g_random_direction : g_place_direction, dirs);
+    pl.direction = to_step(g_random_turn && turn_free(nvid) ? kind_random(nvid, g_random_direction, g_place_direction, dirs) : g_place_direction, dirs);
     float sx, sy;
     mouse_on_map(sx, sy);
     const bool free = shift_down();
@@ -6160,7 +7349,7 @@ PlacePlan plan_place(POINT p, int nvid, uint8_t* v) {
                 if (o.nvid == nvid) below = o.below_points;
             pl.x = spot.x;
             pl.y = spot.y;
-            pl.z = spot.z - below + altitude_on_track(nvid, v);   // a mod's altitude above the line
+            pl.z = spot.z - below + own_altitude(nvid, v);   // a mod's altitude above the line
             pl.how = Placed::Track;
             // turned by the link under it, as the track's buildings: along it to the nearest of its own directions (R / E
             // the way), an arched bridge by the missions' table (bridge_direction)
@@ -6177,9 +7366,12 @@ PlacePlan plan_place(POINT p, int nvid, uint8_t* v) {
         }
     }
     if (nvid == VID_CRATE) pl.z += CRATE_LIFT;   // a step over its rail point or the ground
-    // the height set before placing (PgUp / PgDn / Home), not for what the track or a flag decides
-    if (g_place_lift && own_height(nvid, v) && pl.how != Placed::Socket) pl.z += g_place_lift;
-    if (random_lift_for(nvid) && own_height(nvid, v) && pl.how != Placed::Socket) pl.z += g_random_lift;   // RANDOM HEIGHT's next
+    // a mod's standing type on the ground (Shift, ONTO TRACK off or no track near): its altitude above it
+    if (pl.how != Placed::Track && pl.how != Placed::Socket && pl.how != Placed::Slot && pl.how != Placed::Pole) pl.z += own_altitude(nvid, v);
+    // the height set before placing (PgUp / PgDn / Home), not for what the track or a flag decides: HEIGHT above the
+    // ground (or the track's line, ONTO TRACK), or FIXED LEVEL's level of the map; RANDOM HEIGHT's next on top
+    if (own_height(nvid, v) && pl.how != Placed::Socket)
+        pl.z = placed_z(pl.z, random_lift_for(nvid) ? static_cast<float>(g_random_lift) : 0.0f);
     if (pl.how != Placed::Slot && factory_door(pl.how == Placed::Pole ? vid_by_number(VID_FLAGPOLE) : v, pl.x, pl.y, nullptr)) {
         pl.why = {"PlaceDoor", "the factory's door - the factory deletes what stands there when it builds a unit"};
         return pl;
@@ -6192,7 +7384,7 @@ PlacePlan plan_place(POINT p, int nvid, uint8_t* v) {
 // ONTO THE TRACK), and its direction there: R / E turn it round along the track, as a repair point to place.
 bool placed_along_track(int& direction) {
     uint8_t* v = vid_by_number(place_nvid());
-    if (!v || shift_down() || bridge_vid(place_nvid()) ||
+    if (!v || g_mouse.x < 0 || shift_down() || bridge_vid(place_nvid()) ||   // (no point on the map: no track there)
         (on_track_vid(place_nvid()) && place_nvid() != VID_FORT && place_nvid() != VID_MINE_BUILDING))
         return false;
     const PlacePlan pl = plan_place(g_mouse, place_nvid(), v);
@@ -6303,8 +7495,12 @@ void place(POINT p) {
     } else if (is_gun(made)) {
         patch::log("edit: VID %d on its own at %.0f,%.0f,%.0f army %d", made, pl.x, pl.y, pl.z, army_of(o));
     }
-    if (pl.how == Placed::Track && !on_track_vid(made) && altitude_on_track(made, v) != 0)
-        patch::log("edit: VID %d onto the track at z %.0f: %.0f above the line (its altitude)", made, pl.z, altitude_on_track(made, v));
+    if (own_altitude(made, v) != 0 && !(g_place_fixed && own_height(made, v)) && (pl.how == Placed::Track ? !on_track_vid(made) : pl.how != Placed::Socket))
+        patch::log(pl.how == Placed::Track ? "edit: VID %d onto the track at z %.0f: %.0f above the line (its altitude)"
+                                           : "edit: VID %d at z %.0f: %.0f above the ground (its altitude)", made, pl.z, own_altitude(made, v));
+    if (g_place_fixed && own_height(nvid, v) && pl.how != Placed::Socket)
+        patch::log("edit: VID %d at %.0f,%.0f, FIXED LEVEL %d: z %.0f, %.0f above the ground there", made, pl.x, pl.y, g_place_level, pl.z,
+                   pl.z - ground_z(v, pl.x, pl.y));
     objects.push_back(o);
     if (entry().red) set_red(o, true);
     bake_new(o);   // a plant's, a stone's shadow into the ground (with the step's commit)
@@ -6717,9 +7913,11 @@ bool clip_of(const std::vector<uint8_t*>& chosen, Copy& copy, std::vector<uint8_
             if (uint8_t* d = post_dot(o)) c.post = point(d);
         c.for_cars = for_cars && (for_cars->count(o) || (bed_host[i] >= 0 && for_cars->count(kept[static_cast<size_t>(bed_host[i])])));
         c.mod = mods_name_of(c.nvid);
+        c.state.way.clear();   // a route's points are the copied place's: a paste leaves the train with no route (paste_orders)
+        c.state.plan = {};     // so are a plan's steps': a copy is a train of one step, its order (494)
         // a train's order: its point as one of the copy's rail points when it is one, a watched area's middle from the
         // copy's first object (it goes with the train); a target and the hunt as they are
-        if (c.state.patrol && c.state.order == TASK_AREA) {
+        if (c.state.patrol && (c.state.order == TASK_AREA || c.state.order == TASK_POINT)) {   // a fire's point too
             c.state.patrol_x -= static_cast<int>(std::lround(bx));
             c.state.patrol_y -= static_cast<int>(std::lround(by));
         } else if (c.state.patrol && c.state.order != TASK_ATTACK && c.state.order != TASK_TARGET) {
@@ -6856,7 +8054,7 @@ std::string clip_bytes(const Copy& copy) {
     w.put(CLIP_MORE);
     for (const Clip& c : copy.objects) {
         const State& st = c.state;
-        w.put(static_cast<uint8_t>((c.for_cars ? 1 : 0) | (st.patrol ? 2 : 0)));
+        w.put(static_cast<uint8_t>((c.for_cars ? 1 : 0) | (st.patrol ? 2 : 0) | (st.patrol && st.stays ? 4 : 0)));   // 4: STAYS (an older reader leaves it)
         if (st.patrol) {
             for (int v : {st.order, st.patrol_x, st.patrol_y, st.patrol_z, st.rebuild, st.rebuild_wait, st.target, st.wait, st.radius, st.chase})
                 w.put(static_cast<int32_t>(v));
@@ -7019,6 +8217,7 @@ int clip_from_clipboard(Copy& copy, bool& other) {
             const uint8_t flags = r.get<uint8_t>();
             c.for_cars = (flags & 1) != 0;
             st.patrol = (flags & 2) != 0;
+            st.stays = st.patrol && (flags & 4) != 0;
             if (st.patrol) {
                 int* fields[] = {&st.order, &st.patrol_x, &st.patrol_y, &st.patrol_z, &st.rebuild, &st.rebuild_wait, &st.target, &st.wait, &st.radius, &st.chase};
                 for (int* f : fields) *f = r.get<int32_t>();
@@ -7429,6 +8628,39 @@ std::vector<RailObject> map_rails() {
     return out;
 }
 
+// The save keeps the rails' order (553, F77): Level_Save writes a layer list from its end and a load lays the rails in
+// the file's order, so every save turned the order the rails were laid in round - and with it every join only one
+// rail's look-out makes (an end on a curve's centre: linked, then a near miss, then linked again). Called before and
+// after Level_Save (editor.cpp write_map_files, as water::reverse_tiles_for_save): the rails - every kind, one list
+// (checked in the test rig: 610 600 613 611 601 614 interleaved came out of a save exactly reversed) - swapped round
+// among their own slots, so the file holds them in the list's order and a load lays them as this session had them;
+// every other object keeps its place. Twice is none. It allocates nothing and throws nothing: the turn back runs from a
+// scope guard however the save is left (editor.cpp write_map_files), so the session's list is never left turned round.
+void reverse_rails_for_save() noexcept {
+    uint8_t* w = world();
+    int moved = 0;
+    const auto rail = [](uint8_t* o) { return o && vid_of(o) && !removed(o) && class_of(o) == B_RAIL; };
+    for (int layer = 0; w && layer < LAYERS; ++layer) {
+        uint8_t* list = w + W_LAYERS + layer * LIST_SIZE;
+        const int n = at<int>(list, LIST_COUNT);
+        uint8_t** items = at<uint8_t**>(list, LIST_ITEMS);
+        if (!items) continue;
+        // the first rail with the last, the second with the one before it, ... (two indices meeting in the middle)
+        for (int a = 0, b = n - 1;; ++a, --b) {
+            while (a < b && !rail(items[a])) ++a;
+            while (a < b && !rail(items[b])) --b;
+            if (a >= b) {
+                if (a == b && rail(items[a])) ++moved;
+                break;
+            }
+            std::swap(items[a], items[b]);
+            moved += 2;
+        }
+    }
+    if (g_test && moved) patch::log("edit test: save: %d rails turned round for the save (the file keeps their order)", moved);
+    if (g_test) patch::log("edit test: save: a car taken away holds no rail point (602)");   // the build's mark for the tests
+}
+
 std::vector<rail::Rail> rails_of(const std::vector<RailObject>& objects) {
     std::vector<rail::Rail> out;
     for (const RailObject& r : objects) out.push_back(r.rail);
@@ -7464,7 +8696,9 @@ struct TrackJoints {
     std::vector<rail::Problem> report;   // with the loose ends
     std::vector<float> draw_z;           // the height each is drawn at (its rail's z at that end)
     int loose = 0, look = 0, twice = 0;  // the ends of track; the places to look at (not the rails laid twice); those
-    int counts[7] = {};                  // by rail::Joint
+    int middle = 0;                      // the branches off a rail's middle (rail::Joint::Middle: no fault, a notice)
+    int one_sided = 0;                   // ... joined by the order of laying alone (rail::Joint::OneSided: a notice, orange)
+    int counts[9] = {};                  // by rail::Joint
     rail::Network net;                   // the map's rails laid in its order (the preview lays its run on it)
     int live_differs = -1;               // rail ends where g_railMap answers otherwise (the order of laying in this session)
 } g_joints;
@@ -7605,17 +8839,21 @@ const TrackJoints& track_joints() {
         ++j.counts[static_cast<int>(p.kind)];
         if (p.kind == rail::Joint::Loose) ++j.loose;
         else if (p.kind == rail::Joint::Twice) ++j.twice;
+        else if (p.kind == rail::Joint::Middle) ++j.middle;
+        else if (p.kind == rail::Joint::OneSided) ++j.one_sided;
         else ++j.look;
         const int nvid = p.rail >= 0 ? nvid_of(objects[static_cast<size_t>(p.rail)].object) : VID_RAIL;
         j.draw_z.push_back(static_cast<float>(p.z - rail_altitude(nvid)));   // map_rails' height of a swamp rail's point is its own
     }
     QueryPerformanceCounter(&t1);
     QueryPerformanceFrequency(&hz);
-    if (j.loose != g_joints.loose || j.look != g_joints.look || j.twice != g_joints.twice || !g_joints.valid)
+    if (j.loose != g_joints.loose || j.look != g_joints.look || j.twice != g_joints.twice || j.middle != g_joints.middle ||
+        j.one_sided != g_joints.one_sided || !g_joints.valid)
         patch::log("edit: track joints: %u rails, %d ends of track, %d to look at (%d near, %d at two heights, %d dead ends, %d V, %d over 6 links), "
-                   "%d laid twice (%.2f ms)", static_cast<unsigned>(objects.size()), j.loose, j.look, j.counts[static_cast<int>(rail::Joint::Near)],
-                   j.counts[static_cast<int>(rail::Joint::Heights)], j.counts[static_cast<int>(rail::Joint::DeadEnd)],
-                   j.counts[static_cast<int>(rail::Joint::Sharp)], j.counts[static_cast<int>(rail::Joint::Links)], j.twice,
+                   "%d laid twice, %d joining a rail's middle, %d of them by the order of laying (%.2f ms)", static_cast<unsigned>(objects.size()),
+                   j.loose, j.look, j.counts[static_cast<int>(rail::Joint::Near)], j.counts[static_cast<int>(rail::Joint::Heights)],
+                   j.counts[static_cast<int>(rail::Joint::DeadEnd)], j.counts[static_cast<int>(rail::Joint::Sharp)],
+                   j.counts[static_cast<int>(rail::Joint::Links)], j.twice, j.middle + j.one_sided, j.one_sided,
                    (t1.QuadPart - t0.QuadPart) * 1000.0 / static_cast<double>(hz.QuadPart));
     g_joints = std::move(j);
     return g_joints;
@@ -8453,20 +9691,31 @@ bool bridge_aim(rail::Point& p, int& level) {
 // A new line started on a deck (start_line, draw_track's start): its point and level.
 bool bridge_line_start(rail::Point& p, int& level) { return bridge_aim(p, level); }
 
-// A rail laid on a bridge's deck (its z 4 below the deck's top, its middle over the deck's stretch): it gets no
-// gravel bed (lay_step) - the deck is its bed; a bed's decal showed as a band of gravel along the deck.
-bool on_bridge_deck(float x, float y, float rail_z) {
-    bool on = false;
+// The pieces of the level's rail bridges (the decks rails are laid on), for on_bridge_deck.
+std::vector<uint8_t*> rail_bridge_pieces() {
+    std::vector<uint8_t*> out;
     for_each_object([&](uint8_t* o) {
-        if (on) return;
         const bridges::Kind* k = bridges::kind_of(nvid_of(o));
-        if (!k || !k->rails) return;
-        const int look = piece_look(o, *k);
-        if (look < 0 || std::fabs(at<float>(o, O_Z) + k->deck - 4 - rail_z) > 2) return;
-        on = bridges::from_deck(k->looks[look], at<float>(o, O_X), at<float>(o, O_Y), x, y) < DECK_REACH;
+        if (k && k->rails) out.push_back(o);
     });
-    return on;
+    return out;
 }
+
+// A rail laid on a bridge's deck (its z 4 below the deck's top, its middle over the deck's stretch): it gets no
+// gravel bed (lay_step) - the deck is its bed; a bed's decal showed as a band of gravel along the deck. `pieces`:
+// rail_bridge_pieces, taken once for many rails - the Track tool's preview asks for every rail of its run in every
+// frame, and a walk over all the level's objects for each rail grew with the map (458).
+bool on_bridge_deck(const std::vector<uint8_t*>& pieces, float x, float y, float rail_z) {
+    for (uint8_t* o : pieces) {
+        const bridges::Kind* k = bridges::kind_of(nvid_of(o));
+        const int look = piece_look(o, *k);
+        if (look < 0 || std::fabs(at<float>(o, O_Z) + k->deck - 4 - rail_z) > 2) continue;
+        if (bridges::from_deck(k->looks[look], at<float>(o, O_X), at<float>(o, O_Y), x, y) < DECK_REACH) return true;
+    }
+    return false;
+}
+
+bool on_bridge_deck(float x, float y, float rail_z) { return on_bridge_deck(rail_bridge_pieces(), x, y, rail_z); }
 
 // A run aimed at a deck (next_step): the line's level for its planning is the deck's while it lasts, and the
 // run's target the deck's line under the cursor.
@@ -9974,6 +11223,8 @@ void height_step(bool again = false) {
     height_dab(centre);
 }
 
+void stroke_objects_follow(std::vector<uint8_t*>& moved, std::vector<State>& moved_before);   // below
+
 void end_height_stroke() {
     if (!g_stroke.active) return;
     relief_flush();
@@ -10001,6 +11252,22 @@ void end_height_stroke() {
     }
     std::vector<uint8_t*> moved;
     std::vector<State> moved_before;
+    stroke_objects_follow(moved, moved_before);
+    commit({"OpHeight", "ground height"}, moved, moved_before);
+    g_undo.back().grid = changes;
+    step_paint(relief);
+    if (g_stroke.track_kept.empty())
+        MESSAGE("MsgGround", "ground: %s - %u cells, %u objects on them", brush_name(g_stroke.brush),
+                static_cast<unsigned>(changes.size()), static_cast<unsigned>(moved.size()));
+    else
+        MESSAGE("MsgGroundTrackKept", "ground: %s - %u cells, %u objects on them; %u cells of the track kept as they were (TRACK: NOT COVERED - COVERED changes them too)",
+                brush_name(g_stroke.brush), static_cast<unsigned>(changes.size()), static_cast<unsigned>(moved.size()),
+                static_cast<unsigned>(g_stroke.track_kept.size()));
+}
+
+// The objects of the stroke (g_stroke.objects, taken at its start with their height over the ground) put on the ground
+// as it is now - the Ground height tool's end, an import of the ground.
+void stroke_objects_follow(std::vector<uint8_t*>& moved, std::vector<State>& moved_before) {
     // The objects stand on the new ground, but a gun in its host's socket and a piece of a whole go by
     // their host - up or down as far as it went, or not at all when the host stayed (issue #14: the
     // ground raised under a mining plant's gun lifted the gun alone, a gap above its tower)
@@ -10039,16 +11306,6 @@ void end_height_stroke() {
                        at<float>(o, O_X), at<float>(o, O_Y), at<float>(o, O_Z), b.second, now);
     }
     if (kept) patch::log("edit: ground: %u bridge pieces kept their height over the ground the stroke changed", kept);
-    commit({"OpHeight", "ground height"}, moved, moved_before);
-    g_undo.back().grid = changes;
-    step_paint(relief);
-    if (g_stroke.track_kept.empty())
-        MESSAGE("MsgGround", "ground: %s - %u cells, %u objects on them", brush_name(g_stroke.brush),
-                static_cast<unsigned>(changes.size()), static_cast<unsigned>(moved.size()));
-    else
-        MESSAGE("MsgGroundTrackKept", "ground: %s - %u cells, %u objects on them; %u cells of the track kept as they were (TRACK: NOT COVERED - COVERED changes them too)",
-                brush_name(g_stroke.brush), static_cast<unsigned>(changes.size()), static_cast<unsigned>(moved.size()),
-                static_cast<unsigned>(g_stroke.track_kept.size()));
 }
 
 // The picture's patch of the step just recorded. When there was no memory to keep it (ground_stroke_end
@@ -10206,14 +11463,17 @@ void decal_step(bool first) {
             continue;
         }
         // the look shown (R / E) or drawn (Q), or - scattered - one of its looks at random
-        int direction = dirs <= 1 ? 0 : scatter ? random_below(dirs) * 256 / dirs
-                                                : to_step(g_random_turn ? g_random_direction : g_place_direction, dirs);
+        // (an object of a kind: a look of its kind, editor_kinds.h)
+        int direction = dirs <= 1 ? 0 : scatter ? kind_random(nvid, random_below(dirs) * 256 / dirs, g_place_direction, dirs)
+                                                : to_step(g_random_turn ? kind_random(nvid, g_random_direction, g_place_direction, dirs) : g_place_direction, dirs);
         // a gravel bed scattered: one of its flat looks - its frames are the rails' 37 shapes, and the 24 ramps (12-35)
         // stand up at one end, a heap of mounds among the bands (seen in the test rig)
         if (scatter && bed_kind_of(nvid) >= 0 && dirs > BED_FLAT_LOOKS) direction = direction_of_frame(random_below(BED_FLAT_LOOKS), dirs);
         // RANDOM HEIGHT: the first one where the preview shows it, the others drawn each
         const float spread = random_lift_for(nvid) && lift_ok ? static_cast<float>(scatter ? random_lift_draw() : g_random_lift) : 0.0f;
-        float pz = (std::max)(static_cast<float>(MIN_LIFT), (std::min)(static_cast<float>(MAX_LIFT), lift + spread)) + ground_z(v, px, py) -
+        const float ground = ground_z(v, px, py) + own_altitude(nvid, v);   // a mod's standing type: its altitude above it
+        float pz = (lift_ok && g_place_fixed ? placed_z(ground, spread)   // FIXED LEVEL: the level wherever it falls
+                                             : (std::max)(static_cast<float>(MIN_LIFT), (std::min)(static_cast<float>(MAX_LIFT), lift + spread)) + ground) -
                    decal_sink(nvid);
         if (!decal && !scatter) {   // an object's first one: where the preview shows it (the grid, the track)
             const PlacePlan pl = plan_place(g_mouse, nvid, v);
@@ -10334,7 +11594,7 @@ void lay_pipe_line() {
     g_pipe.active = false;
     uint8_t* v = vid_by_number(VID_PIPE);
     if (!v) return;
-    const float lift = vid_liftable(v) ? static_cast<float>(g_place_lift) : 0.0f;
+    const bool lifts = vid_liftable(v);
     const std::vector<PipePiece> pieces = pipe_pieces(g_pipe.ax, g_pipe.ay, g_pipe.bx, g_pipe.by);
     if (pieces.empty()) {
         g_stroke.nvid = VID_PIPE;
@@ -10342,7 +11602,8 @@ void lay_pipe_line() {
         return;
     }
     for (const PipePiece& p : pieces)
-        if (uint8_t* o = create(VID_PIPE, p.x, p.y, ground_z(v, p.x, p.y) + lift, direction_of_frame(p.frame, at<int>(v, V_ND_DIR)), 0)) {
+        if (uint8_t* o = create(VID_PIPE, p.x, p.y, lifts ? placed_z(ground_z(v, p.x, p.y), 0) : ground_z(v, p.x, p.y),
+                                direction_of_frame(p.frame, at<int>(v, V_ND_DIR)), 0)) {
             bake_new(o);
             g_stroke.made.push_back(o);
         }
@@ -10362,9 +11623,9 @@ void draw_pipe_line() {
     if (!v) return;
     uint8_t* w = world();
     const float cam_x = at<float>(w, W_CAMERA_X), cam_y = at<float>(w, W_CAMERA_Y);
-    const float lift = vid_liftable(v) ? static_cast<float>(g_place_lift) : 0.0f;
+    const bool lifts = vid_liftable(v);
     for (const PipePiece& p : pipe_pieces(g_pipe.ax, g_pipe.ay, g_pipe.bx, g_pipe.by))
-        draw_vid_in(v, p.frame, p.x - cam_x, p.y - cam_y, ground_z(v, p.x, p.y) + lift, 0);
+        draw_vid_in(v, p.frame, p.x - cam_x, p.y - cam_y, lifts ? placed_z(ground_z(v, p.x, p.y), 0) : ground_z(v, p.x, p.y), 0);
 }
 
 void end_decal_stroke() {
@@ -10386,7 +11647,13 @@ void end_decal_stroke() {
         std::string lifts;
         for (uint8_t* o : g_stroke.made)
             lifts += " " + std::to_string(static_cast<int>(std::lround(at<float>(o, O_Z) - ground_z(vid_of(o), at<float>(o, O_X), at<float>(o, O_Y)))));
-        patch::log("edit: random height +-%d over %d: above the ground%s", g_random_lift_range, g_place_lift, lifts.c_str());
+        patch::log("edit: random height +%d / -%d over %s%d: above the ground%s", g_random_lift_up, g_random_lift_down,
+                   g_place_fixed ? "the fixed level " : "", place_height(), lifts.c_str());
+    }
+    if (g_place_fixed && !g_stroke.made.empty()) {   // FIXED LEVEL: the heights they stand at, for the log
+        std::string zs;
+        for (uint8_t* o : g_stroke.made) zs += " " + std::to_string(static_cast<int>(std::lround(at<float>(o, O_Z))));
+        patch::log("edit: fixed level %d: z%s", g_place_level, zs.c_str());
     }
     if (g_random_mirror && !is_decal(nvid) && !g_stroke.made.empty()) {   // RANDOM MIRROR: how many were turned over, for the log
         size_t turned = 0;
@@ -10415,9 +11682,17 @@ const char* ground_texture_name(int i);
 void open_context(uint8_t* o);
 int g_texture = 0;              // Paint: the texture ([ and ], editor\textures.tsv's order)
 int g_water_kind = 0;           // Water: WATER_KINDS (W)
-// Water: BED - the kind's bed texture painted under the brush's strokes; off by default (the maintainer's decision 2 of
-// 2026-12-16: the bed is a choice, the lake's ground keeps its own colours)
-bool g_water_bed = false;
+// Water: BED - the kind's bed texture painted under the brush's strokes; on by default since change 660 (the
+// maintainer's choice of 2026-12-24; his decision 2 of 2026-12-16 had it off, the lake's ground keeping its own colours,
+// which OFF still does). Kept while the editor runs, never saved.
+bool g_water_bed = true;
+// Water: EFFECTS - whether the brush's stroke scatters its kind's generators over the new water (water circles 504 and
+// noise 510, swamp bubbles 206 and circles 337, lava eruptions 441): ON, the default, as before; OFF lays the water,
+// its bed and its splash region without them (change 659: a lake without its circles - the map maker's choice). The
+// generators already on the map stay either way (the eraser takes them with their water; one alone: select its mark, Del).
+// RECTANGLE and THE WHOLE MAP lay none at all (the missions' sheets have none), so the row is the brush's. Kept while the
+// editor runs, never saved.
+bool g_water_effects = true;
 // Water: ERASER - what the right button (Shift) takes: WATER ONLY, the default (the maintainer, 2026-12-19: the eraser gave
 // back the ground from before the lake and wiped what he had shaped since), takes the tiles and leaves the ground as it is
 // now; GROUND BACK TOO gives the land back as well (the original under the lake, <map>.lakes), as it did before
@@ -10471,6 +11746,7 @@ struct GroundStroke {
     bool gap = false;                        // the cursor went over the bar or the rows: no dabs from there
     int level = 0, bed = 0;                  // Water: the water's level, its bed (GRID levels)
     int kind = 0;                            // Water: its kind (W during the stroke is for the next one)
+    bool effects = true;                     // Water: its generators scattered (EFFECTS at its start)
     std::map<rail::Cell, short> grid_before;
     std::set<std::pair<int, int>> tiles;     // Water: the 128 squares with a tile of the kind
     std::set<std::pair<int, int>> held;      // Water: the squares left to another kind's water (not all of it gone over)
@@ -10700,15 +11976,21 @@ int water_level_of(int nvid) {
     return level;
 }
 
-// The level the missions' drowning rule takes (WATER_Z, gametact.lgc: a unit below it takes damage every second, as
-// in l11, l16, l17): the highest level of the map's water - its light, dark and swamp water, not the lava, whose
-// robots die at once (lava_robots.cpp) -, or -1 when the map has none. editor_mission.cpp writes it.
+// The map's WATER_Z: the highest level of the map's water - its light, dark and swamp water, not the lava, whose
+// robots die at once (lava_robots.cpp) -, or -1 when the map has none. editor_mission.cpp writes it; it turns on the
+// drowning rule of gametact.lgc, which under the WATER_Z_LOCAL the editor writes with it measures a unit's depth from
+// the water over the unit itself (GetUnitWaterZ, water_depth.cpp), where l11, l16 and l17 take their WATER_Z for the
+// whole map.
 }  // namespace
 
 int map_water_z() {
     int z = -1;
     for (const WaterKind& k : WATER_KINDS)
         if (k.splash == 1) z = (std::max)(z, water_level_of(k.nvid));
+    // a 750 region's light water is water too (changes.md 510): a map with only such water drowns by it as well
+    for_each_object([&](uint8_t* o) {
+        if (!removed(o) && nvid_of(o) == VID_REGION_WATER) z = (std::max)(z, static_cast<int>(std::floor(at<float>(o, O_Z) + 0.5f)));
+    });
     return z;
 }
 
@@ -10998,6 +12280,7 @@ void start_ground_stroke(bool water, bool erase = false) {
         g_gstroke.ground_back = g_gstroke.erase && g_water_ground_back;
         ground_bed_bottom(grid_height() * 8.0f);   // no bed past the frame's bottom line: no water lies there
         g_gstroke.kind = g_water_kind;
+        g_gstroke.effects = g_water_effects;
         const WaterKind& k = WATER_KINDS[g_water_kind];
         const WaterSquares m = water_squares();
         for (const water::Layer& l : water::held().all()) g_gstroke.marked_any = g_gstroke.marked_any || (l.touched && !l.from_region);
@@ -11798,9 +13081,9 @@ void end_ground_stroke() {
             ++gone;
         };
         if (!g_gstroke.erase) {
-            // its generators over the water, as far apart as the missions have them
+            // its generators over the water, as far apart as the missions have them (EFFECTS: OFF, none)
             for (const auto& e : {std::make_pair(k.effect, k.effect_spacing), std::make_pair(k.second, k.second_spacing)}) {
-                if (!e.first) continue;
+                if (!e.first || !g_gstroke.effects) continue;
                 const float s = static_cast<float>(e.second);
                 // the places to try: the brush's own (in the water whatever its width), then a grid
                 std::vector<std::pair<float, float>> places = g_gstroke.dabs;
@@ -12060,10 +13343,11 @@ void level_under_track() {
     std::map<rail::Cell, short> original;
     std::vector<GridChange> all;
     unsigned rails = 0;
+    const std::vector<uint8_t*> decks = rail_bridge_pieces();
     for (const RailObject& o : map_rails()) {
         if (uint8_t* b = bed_of(o.object))
             if (nvid_of(b) == VID_EMBANKMENT) continue;   // the swamp's supports: the ground stays as it is
-        if (on_bridge_deck(at<float>(o.object, O_X), at<float>(o.object, O_Y), at<float>(o.object, O_Z))) continue;
+        if (on_bridge_deck(decks, at<float>(o.object, O_X), at<float>(o.object, O_Y), at<float>(o.object, O_Z))) continue;
         const rail::Rail& q = o.rail;
         const bool down = q.z0 > q.z1;   // a ramp: from its lower end up
         const rail::Point e0 = rail::end_of(q, 0), e1 = rail::end_of(q, 1);
@@ -12546,10 +13830,16 @@ std::vector<FloodGate> map_flood_gates(int to, int shut, int& missed) {
     std::vector<FloodGate> gates;
     missed = 0;
     const std::vector<uint8_t*> dots = rail_dots();
-    for (uint8_t* d : dots)
+    // each link once, from its point earlier in the rail map's list (the map's order, the same on every run and machine) -
+    // not by the points' addresses, which made the gates' order and their point on a link differ from save to save
+    std::unordered_map<const uint8_t*, size_t> index;
+    for (size_t i = 0; i < dots.size(); ++i) index.emplace(dots[i], i);
+    for (size_t i = 0; i < dots.size(); ++i) {
+        uint8_t* d = dots[i];
         for (int k = 0; k < dot_links(d); ++k) {
             uint8_t* o = dot_link(d, k);
-            if (!o || o < d) continue;   // each link once
+            const auto j = o ? index.find(o) : index.end();
+            if (j == index.end() || j->second < i) continue;
             const int level = (std::max)(at<int>(d, DOT_Z), at<int>(o, DOT_Z));   // a car on it stands at its points' z
             if (level + shut > to) continue;   // the water never stands that far over it
             bool found = false;
@@ -12565,6 +13855,7 @@ std::vector<FloodGate> map_flood_gates(int to, int shut, int& missed) {
             }
             missed += !found;
         }
+    }
     return gates;
 }
 
@@ -12817,8 +14108,10 @@ uint8_t* car_dot(uint8_t* car) {
 }
 
 // What stands in the way of a train's order, in words for the status line ("" none): pushed along a
-// line first (the order starts at its end), a point it cannot reach past a one-way line.
-std::string order_problem(uint8_t* car, int task, int x, int y) {
+// line first (the order starts at its end), a point it cannot reach past a one-way line. `step` (637): the plan's step
+// the point is of - a later one is checked from where it starts (step_start, as route_problem and the drawing), a WAIT
+// has no point.
+std::string order_problem(uint8_t* car, int task, int x, int y, int step) {
     const std::vector<LineWay> ways = line_ways();
     std::string out;
     uint8_t* start = car_dot(car);
@@ -12826,11 +14119,16 @@ std::string order_problem(uint8_t* car, int task, int x, int y) {
     for (uint8_t* k : train_of(car))
         if (uint8_t* end = pushed_to_end(k, ways, &on)) {
             start = end;
-            out = ui_printf(ui_format("MsgOrderPushed", "it stands on the line %d,%d -> %d,%d, which pushes it to %d,%d first - its order starts there"),
-                            on.bx, on.by, on.ex, on.ey, at<int>(end, DOT_X), screen_y(end));
+            if (step <= 0)
+                out = ui_printf(ui_format("MsgOrderPushed", "it stands on the line %d,%d -> %d,%d, which pushes it to %d,%d first - its order starts there"),
+                                on.bx, on.by, on.ex, on.ey, at<int>(end, DOT_X), screen_y(end));
             break;
         }
-    if (task && task != TASK_ATTACK && task != TASK_TARGET) {
+    Order whole;
+    int sx = 0, sy = 0;
+    if (step > 0 && train_order(car, whole) && step_start(whole, step, sx, sy))
+        if (uint8_t* from = nearest_dot(sx, sy)) start = from;
+    if (task && task != TASK_ATTACK && task != TASK_TARGET && task != TASK_POINT && task != TASK_WAIT) {   // a fire's point is no place to drive to
         uint8_t* goal = nearest_dot(x, y);
         PushLine block{};
         bool blocked = false;
@@ -12846,6 +14144,56 @@ std::string order_problem(uint8_t* car, int task, int x, int y) {
         }
     }
     return out;
+}
+
+// The first leg of a train's route that cannot be driven, in words ("" none): from where it starts (as order_problem:
+// the end of a line that pushes it) through the way points to the order's point, a patrol's back the same way. `order`
+// is the view of the plan's step `step` (494; -1: the step the panel shows): a later step's route starts at the point of
+// the step before it that drives to one (step_start), as the runner drives it and the map draws it.
+std::string route_problem(uint8_t* car, const Order& order, int step) {
+    if (order.way.empty() || (order.task != TASK_DRIVE && order.task != TASK_PATROL)) return {};
+    const std::vector<LineWay> ways = line_ways();
+    uint8_t* start = car_dot(car);
+    for (uint8_t* k : train_of(car))
+        if (uint8_t* end = pushed_to_end(k, ways)) {
+            start = end;
+            break;
+        }
+    Order whole;
+    if (train_order(car, whole)) {
+        int sx = 0, sy = 0;
+        if (step_start(whole, step < 0 ? shown_step(car, whole) : step, sx, sy)) start = nearest_dot(sx, sy);
+    }
+    std::vector<uint8_t*> stops{start};
+    for (size_t i = 0; i < order.way.size(); ++i) {   // a point more than 4 px from a rail point: its rail is gone
+        const WayPoint& w = order.way[i];
+        uint8_t* d = nearest_dot(w.x, w.y);
+        if (!d || std::abs(dot_screen(d).x - w.x) > 4 || std::abs(dot_screen(d).y - w.y) > 4)
+            return ui_printf(ui_format("MsgRouteOffTrack", "point %d at %d,%d is no longer on the track - remove it or pick the route again"),
+                             static_cast<int>(i) + 1, w.x, w.y);
+        stops.push_back(d);
+    }
+    stops.push_back(nearest_dot(order.x, order.y));
+    const size_t legs = stops.size() - 1;
+    auto name = [&](size_t i) -> std::string {
+        if (i == 0) return ui_text("WordRouteStart", "the start");
+        if (i == legs) return ui_text("WordRouteEnd", "its point");
+        return ui_printf(ui_format("WordRoutePoint", "point %d"), static_cast<int>(i));
+    };
+    std::vector<std::pair<size_t, size_t>> pairs;
+    for (size_t i = 0; i < legs; ++i) pairs.push_back({i, i + 1});
+    if (order.task == TASK_PATROL)
+        for (size_t i = legs; i > 0; --i) pairs.push_back({i, i - 1});
+    for (const auto& [a, b] : pairs) {
+        PushLine block{};
+        if (!stops[a] || !stops[b] || reachable(stops[a], stops[b], army_of(car), ways, &block)) continue;
+        return block.bx || block.by || block.ex || block.ey
+                   ? ui_printf(ui_format("MsgRouteBlocked", "from %s to %s the train cannot get through: the one-way line %d,%d -> %d,%d is in the way"),
+                               name(a).c_str(), name(b).c_str(), block.bx, block.by, block.ex, block.ey)
+                   : ui_printf(ui_format("MsgRouteNoWay", "from %s to %s the train cannot get through: no track leads there"), name(a).c_str(),
+                               name(b).c_str());
+    }
+    return {};
 }
 
 bool push_lines_editable() {
@@ -13644,7 +14992,7 @@ bool building_line(uint8_t* o, PushLine& line) {
 // the player turned it with R or laid track on past the factory's dead end - is the map maker's: no move,
 // turn or deletion of the building takes or erases it, and the building, having no line, makes a new one
 // at its next move and takes nothing. One line is at most one building's: when it is the rule line of two
-// (one standing on the other's place), it is neither's. Until 2026-11-14 the line was guessed from its
+// (one standing on the other's place), it is the first's by place (647; until then neither's). Until 2026-11-14 the line was guessed from its
 // shape (through the middle, so far out) and how well it fitted (nearest the dead end, longest): each
 // guess gave some building a line the map maker had drawn, and the move erased it (the three reviews of
 // this fix: a 350 px hand line through a repair point, a pasted copy taking its neighbour's line, a line
@@ -13676,14 +15024,19 @@ int rule_line_index(uint8_t* o) { return rule_line_index(o, mission_push_lines()
 //    whose end was moved; on a line through several buildings the first one met from its begin,
 // unless its panel says BUILDING'S: NO (PushLine::no_building, kept in the script). A building has one line:
 // its rule line first, else the first line through it (the editor's order, which a save keeps). A line of
-// two buildings' rule (one standing on the other's place) is neither's, as before. A line through a building
+// two buildings' rule (one standing on the other's place) is the first's by place (x, then y, then the objects'
+// order; 647 - until then neither's, and a second red light was put on it). A line through a building
 // is the building's even when a post stands at its end as if it owned it (owns): a factory's exit with its
 // red light at the end has that shape - POLIGON's own, and every exit whose end was dragged with its light -,
 // so the building comes first, as for a rule line, and the post has no line of its own (own_line leaves the
 // buildings' lines out). What a line through a building does not change: the
-// building's move, turn or deletion takes only its rule line (and the lights of it) - a line drawn or
-// changed by the map maker is never erased by a building (the rule of 2026-11-14), its lights stay with
-// it - and a building moved or placed where a line runs through it keeps that line and gets no second one.
+// building's turn or deletion takes only its rule line (and the lights of it) - a line drawn or changed by the
+// map maker is not erased by them (the rule of 2026-11-14), its lights stay with it - and a building moved or
+// placed where a line runs through it keeps that line and gets no second one. Its move takes its rule line, and
+// (647) its own line through it too when after the move that line runs through it no more and is no other
+// building's - with its lights, in the move's step (through_line_of, take_left_line): until then the line and
+// its two lights stayed on the track the building had left, a second set beside the new one. A block moved with
+// its rails takes any line of it its rails do not carry, rule or through (lines_left_by_block).
 // The runner gets the answer as push_of_x/y[] (edit_line_buildings): its OwnLine is the line of a
 // factory's plan exit (PlanExit) and of the capture (CaptureTact).
 
@@ -13711,15 +15064,15 @@ std::vector<uint8_t*> line_buildings_now(const std::vector<PushLine>& lines) {
         if (removed(o)) return;
         if (nvid_of(o) == VID_DEPOT || nvid_of(o) == VID_WORKSHOP) buildings.push_back(o);
     });
-    std::sort(buildings.begin(), buildings.end(), [](uint8_t* a, uint8_t* b) {   // ties by place, not the objects' order
+    std::stable_sort(buildings.begin(), buildings.end(), [](uint8_t* a, uint8_t* b) {   // ties by place, then the objects' order
         return at<float>(a, O_X) != at<float>(b, O_X) ? at<float>(a, O_X) < at<float>(b, O_X) : at<float>(a, O_Y) < at<float>(b, O_Y);
     });
     std::map<int, std::vector<uint8_t*>> rules;
     for (uint8_t* b : buildings)
         if (const int r = rule_line_index(b, lines); r >= 0) rules[r].push_back(b);
     std::set<uint8_t*> has_line;
-    for (const auto& [r, of] : rules)
-        if (of.size() == 1 && !lines[r].no_building) {
+    for (const auto& [r, of] : rules)   // the rule line of several (one dropped on another's place): the first's by place (647)
+        if (!of.empty() && !lines[r].no_building) {
             out[r] = of[0];
             has_line.insert(of[0]);
         }
@@ -14092,6 +15445,76 @@ bool take_buildings_lines(const std::vector<uint8_t*>& chosen, std::vector<uint8
     bool changed = false;
     for (uint8_t* o : chosen) changed |= take_building_lines(o, posts, &owners);
     return changed;
+}
+
+// A building moved off its own line through it (the maintainer, 2026-12-23: "the lights duplicate when moved along the
+// tracks, or come off the repair point or the factory"). Its own line is its rule line or, else, a line through it
+// (line_buildings_now): a line drawn by hand, one whose end was dragged, a line of a map from an older editor (a repair
+// point's of 350 px), some of a mission's (l05: a repair point and both factories). A move takes the rule line with its lights; until 647 it left
+// the line through it where it was, so a building moved away got the editor's line and lights at its new place and
+// the old line stayed with its two lights on the track it had left - a second set, no building's. Now, when after the
+// move that line no longer runs through it and is no other building's, it goes with its lights in the move's step of
+// the history (Ctrl+Z brings them back), as the rule line would. A line that still runs through the building (a short
+// move along it) stays its own, as before. The line's lights are the posts post_owners gives that line (as any line's).
+// `rule_too`: its rule line too (a block's move, which take_building_lines does not see).
+LeftLine through_line_of(uint8_t* o, bool rule_too) {
+    LeftLine out;
+    if (!o || (nvid_of(o) != VID_DEPOT && nvid_of(o) != VID_WORKSHOP) || !mission_managed()) return out;
+    const std::vector<int> mine = lines_of(o);
+    if (mine.empty() || (!rule_too && mine[0] == rule_line_index(o))) return out;
+    out.any = true;
+    out.building = o;
+    out.line = mission_push_lines()[mine[0]];
+    const PostOwners owners = post_owners();
+    for (const auto& [post, l] : owners.line_of)
+        if (same_line(l, out.line)) out.posts.push_back(post);
+    for (const auto& [post, b] : owners.building)
+        if (b == o) out.posts.push_back(post);
+    return out;
+}
+
+// A block moved, turned or mirrored with its rails (change_selection): a factory or repair point in it goes with the
+// rails, its line only when the block's rails hold both its ends (line_src). Until 647 any other line stayed with its
+// lights where it was and the building came to its new place with none - the same leftover as a single move's. Those
+// lines (rule or through), found before anything moves; take_left_line takes them after, give_building_line gives new.
+std::vector<LeftLine> lines_left_by_block(const std::vector<uint8_t*>& src, const std::vector<int>& line_src) {
+    std::vector<LeftLine> out;
+    for (uint8_t* o : src) {
+        LeftLine l = through_line_of(o, true);
+        if (!l.any || std::find(line_src.begin(), line_src.end(), find_line(l.line)) != line_src.end()) continue;
+        for (uint8_t* p : l.posts)
+            if (std::find(src.begin(), src.end(), p) != src.end()) l.in_block.push_back(p);
+        l.posts.erase(std::remove_if(l.posts.begin(), l.posts.end(), [&](uint8_t* p) { return std::find(src.begin(), src.end(), p) != src.end(); }),
+                      l.posts.end());   // (already the step's)
+        out.push_back(l);
+    }
+    return out;
+}
+
+// After `o` moved: the line `left` (through_line_of before the move) and its lights are taken (into `objects` and
+// `before`, the posts gone, the line out of the editor's lines) when it runs through `o` no more and is no other
+// building's line; the count of posts taken.
+unsigned take_left_line(uint8_t* o, const LeftLine& left, std::vector<uint8_t*>& objects, std::vector<State>& before) {
+    if (!left.any) return 0;
+    const int i = find_line(left.line);   // (-1: gone with the rails it ran on, a block's move - its lights go)
+    const std::vector<uint8_t*> of = line_buildings();
+    if (i >= 0 && i < static_cast<int>(of.size()) && of[i]) return 0;   // still its line (it runs through it), or another building's now
+    unsigned taken = 0;
+    for (uint8_t* p : left.posts) {
+        if (removed(p) || std::find(objects.begin(), objects.end(), p) != objects.end()) continue;
+        const State was = state_of(p);
+        objects.push_back(p);
+        before.push_back(was);
+        State gone = was;
+        gone.present = false;
+        apply(p, gone);
+        ++taken;
+    }
+    if (i >= 0) mission_push_lines().erase(mission_push_lines().begin() + i);
+    g_push_selected = -1;
+    patch::log("edit: VID %d moved off its push line %d,%d -> %d,%d - the line and %u semaphores go with it", nvid_of(o), left.line.bx,
+               left.line.by, left.line.ex, left.line.ey, taken);
+    return taken;
 }
 
 // ---- what goes with deleted rails (delete_objects) ----
@@ -14478,6 +15901,14 @@ void give_building_line(uint8_t* o) {
     if (!building_line(o, line)) return;
     const Trace t = trace(line);
     if (t.error) return;
+    // its rule line is there already as another building's (it stands on that one's place): that line and its lights
+    // serve both - no second set (647: until then the line was neither's and a second red light was put on the first)
+    if (const int i = find_line(line); i >= 0)
+        if (uint8_t* b = line_buildings()[static_cast<size_t>(i)]; b && b != o) {
+            MESSAGE("MsgMovedTrack", "moved VID %d to %.0f,%.0f direction %d", nvid_of(o), at<float>(o, O_X), at<float>(o, O_Y),
+                    at<int>(o, O_DIRECTION));
+            return;
+        }
     Operation& op = g_undo.back();
     if (!op.lines) {
         op.lines = true;
@@ -14658,8 +16089,10 @@ bool put_car_ends(uint8_t* car, const Clip& c, const std::vector<uint8_t*>& of) 
         const int link = link_to(ends[e], to[e]);
         if (link < 0) return false;
         const int length = at<int>(link_at(ends[e], link), LINK_LENGTH);
+        // a car's end past a dead end's last point, out to the rail's drawn end ("at a dead end") keeps its distance
+        const int reach = links_of(to[e]) == 1 ? static_cast<int>(std::floor(length * (1 + END_OVER))) : length;
         pos[e][POS_DOT / 4] = static_cast<int>(reinterpret_cast<uintptr_t>(ends[e]));
-        pos[e][POS_DISTANCE / 4] = (std::max)(0, (std::min)(length, was[e][POS_DISTANCE / 4]));
+        pos[e][POS_DISTANCE / 4] = (std::max)(0, (std::min)(reach, was[e][POS_DISTANCE / 4]));
         pos[e][2] = 0;   // RailPos.fraction
         pos[e][POS_LINK / 4] = link;
     }
@@ -14832,7 +16265,7 @@ TrainPut put_copy_train(const Copy& copy, const std::vector<int>& train, size_t 
         uint8_t* gone = made[--hi];
         car_call(ENGINE_LEAVE_DOTS, gone);
         unlink_car(gone);
-        act(gone, ACT_UNDO_REMOVE);   // taken away as a deletion does it, not kept in the history
+        take_out_of_world(gone, "a pasted train's car that does not fit");   // not kept in the history
         ++out.left;
         for (const bool flip : {false, true}) {
             for (const size_t anchor : {(std::min)(k, hi - 1), size_t{0}, hi - 1})
@@ -14847,7 +16280,7 @@ TrainPut put_copy_train(const Copy& copy, const std::vector<int>& train, size_t 
         for (size_t i = lo; i < hi; ++i) {
             car_call(ENGINE_LEAVE_DOTS, made[i]);
             unlink_car(made[i]);
-            act(made[i], ACT_UNDO_REMOVE);
+            take_out_of_world(made[i], "a pasted train with no room");   // not kept in the history
             ++out.left;
         }
         out.why = why;
@@ -14878,9 +16311,9 @@ unsigned paste_orders(const Copy& copy, const std::vector<uint8_t*>& made_of, fl
         o.task = c.state.order;
         o.x = c.state.patrol_x, o.y = c.state.patrol_y, o.z = c.state.patrol_z;
         o.rebuild = c.state.rebuild, o.rebuild_wait = c.state.rebuild_wait, o.target = c.state.target, o.wait = c.state.wait;
-        o.radius = c.state.radius, o.chase = c.state.chase;
+        o.radius = c.state.radius, o.chase = c.state.chase, o.stays = c.state.stays;
         bool keep = true;
-        if (o.task == TASK_AREA) {
+        if (o.task == TASK_AREA || o.task == TASK_POINT) {
             o.x += static_cast<int>(std::lround(x));
             o.y += static_cast<int>(std::lround(y));
         } else if (o.task == TASK_TARGET) {
@@ -14966,6 +16399,7 @@ void paste_at(const Copy& copy, float x, float y, const UiText& what, Aim aim) {
         st.present = true;
         st.car = false;
         st.goal_target = 0;   // a copy is no target of WIN CONDITIONS (target_mark.h)
+        st.trigger &= trigger_mark::LEVEL_MASK;   // nor a trigger, nor one's object (trigger_mark.h) - its ON LEVELS goes with it
         if (!copy.baked_known) st.baked = bake_new(o);   // from an editor that did not say: as a new object
         else if (st.baked && !ground_paintable(true)) st.baked = false;   // no picture to bake into: its own shadow
         apply(o, st);
@@ -15010,7 +16444,7 @@ void paste_at(const Copy& copy, float x, float y, const UiText& what, Aim aim) {
             car_call(ENGINE_LEAVE_DOTS, o);
             at<uint32_t>(o, E_FLAGS) = (at<uint32_t>(o, E_FLAGS) & ~1u) | (c.state.car_flags & 1);   // backwards on its ends, or not
             if (!put_car_ends(o, c, made_of)) {
-                act(o, ACT_UNDO_REMOVE);   // taken away as a deletion does it, not kept in the history
+                take_out_of_world(o, "a pasted car off its copied rails");   // not kept in the history
                 ++cars_out;
                 continue;
             }
@@ -15052,6 +16486,9 @@ void paste_at(const Copy& copy, float x, float y, const UiText& what, Aim aim) {
         for (uint8_t* o : made)
             if (is_car(o) && !removed(o)) joined += join_touching(o, &touch_note, &pasted);
     }
+    if (onto)   // a train (or a car alone) pasted at a dead end: out to the rail's drawn end ("a train at a dead end")
+        for (uint8_t* o : made)
+            if (is_car(o) && !removed(o)) settle_at_end(o, true);
     if (made.empty() && onto && cars_why.english[0]) {   // the track there has no room for a car (another train stands there)
         occupy_all();
         MESSAGE("MsgPasteNoRoom", "the train is not put onto this track here: %s", cars_why.get());
@@ -15298,7 +16735,7 @@ struct Look {
 //    half turn among them.
 // `no_far_side`: an object of one look mirrored top-bottom - that mirror shows the side the picture does not
 // have (what was its back), so the picture stays as it is: its left is still its left.
-Look mirrored_look(int nvid, Look now, mirror::Axis a, bool* no_far_side = nullptr) {
+Look mirrored_look_whole(int nvid, Look now, mirror::Axis a, bool* no_far_side) {
     if (no_far_side) *no_far_side = false;
     uint8_t* v = vid_by_number(nvid);
     const int dirs = v ? (std::max)(1, at<int>(v, V_ND_DIR)) : 1;
@@ -15363,6 +16800,21 @@ Look mirrored_look(int nvid, Look now, mirror::Axis a, bool* no_far_side = nullp
     return {direction_of_frame(half_on(frame), dirs), can_turn};
 }
 
+// One kind of a VID of two (editor_kinds.h): the look the whole VID's rule gives where it is of the same kind (the fence's
+// wall rising is the falling wall's mirror image), else the look of its kind that faces the mirrored way.
+Look mirrored_look(int nvid, Look now, mirror::Axis a, bool* no_far_side = nullptr) {
+    const Look whole = mirrored_look_whole(nvid, now, a, no_far_side);
+    uint8_t* v = vid_by_number(nvid);
+    const int dirs = v ? at<int>(v, V_ND_DIR) : 0;
+    LookKind kind;
+    if (!kind_at(nvid, now.direction, dirs, kind)) return unused_look(nvid, now.direction, dirs) ? now : whole;   // an unused look stays
+    if (std::find(kind.looks.begin(), kind.looks.end(), frame_of(dirs, whole.direction)) != kind.looks.end()) return whole;
+    const int n = static_cast<int>(kind.looks.size()), over = kind.half_turn ? 2 * n : n;   // the kind's looks as a VID's
+    const int i = kind_index(kind, frame_of(dirs, now.direction));
+    const int j = frame_of(over, mirror::direction(direction_of_frame(i, over), a)) % n;
+    return {direction_of_frame(kind.looks[static_cast<size_t>(j)], dirs), now.turned};
+}
+
 int mirrored_piece_direction(int nvid, int direction) { return mirrored_look(nvid, {direction, false}, mirror::Axis::LeftRight, nullptr).direction; }
 
 // The look of an object of `nvid` turned by `quarters` quarter turns with a block (R / E, editor_mirror.h "turning"):
@@ -15373,13 +16825,35 @@ int mirrored_piece_direction(int nvid, int direction) { return mirrored_look(nvi
 //    shapes, looks_in_mirror): there is no picture of it from another side (`kept`);
 //  - the rest a quarter of its looks on: 64 added to its direction where its looks are a multiple of 4 (the look
 //    nDir / 4 further on, exactly - so four turns, or an E after an R, give back the very direction it had), 128
-//    where its looks cover half a turn (the fence 626); a picture drawn turned over faces the mirror image of its
+//    where its looks cover half a turn, 64 within its half where they are two kinds of half a turn each (the fence
+//    626: halves_of_kinds); a picture drawn turned over faces the mirror image of its
 //    look's way, so it goes the other way round. The lattice is not square on the screen, so the angle that is
 //    honestly a quarter turn of a diagonal way is 50 or 78 and not 64 (mirror::turned_direction): a step of the
 //    looks is the nearest that stays one look for one look (a unit facing along a diagonal track faces along the
 //    turned track within a look or two); a car takes its way from its rails anyway. Of looks not a multiple of 4,
 //    the look nearest to the turned angle; a host of guns of such looks, the turn whose sockets are the turned ones.
 // Unlike a mirror, a turn never turns a picture over: every turned look is the authors' own.
+//
+// Looks that cover half a turn may be two kinds of a thing, each over half a turn: the fence 626 is a wall's four ways
+// (looks 0-3: down, rising, across, falling) and a picket fence's (4-7). Then each look's mirror image is in its own
+// half (look 1's is 3, 5's is 7), and a quarter turn is two looks on within that half - a wall stays a wall (changes.md
+// 453: 128 added made every wall a picket fence along the same line and every picket fence a wall). Looks over half a
+// turn of one thing have mirror images in the other half.
+bool halves_of_kinds(int nvid, int dirs) {
+    static std::map<int, bool> memo;
+    if (const auto it = memo.find(nvid); it != memo.end()) return it->second;
+    int inside = 0, across = 0;
+    for (int k = 0; dirs % 4 == 0 && dirs <= 16 && k < dirs; ++k) {
+        const MirrorLooks m = looks_in_mirror(nvid, k);
+        if (!m.ok || m.lr < 0 || m.lr == k) continue;
+        ++(m.lr / (dirs / 2) == k / (dirs / 2) ? inside : across);
+    }
+    const bool kinds = inside > 0 && across == 0;
+    patch::log("edit: turn: VID %d - %d looks, mirror images %d in their own half, %d in the other: %s", nvid, dirs, inside, across,
+               kinds ? "two kinds of half a turn each" : "one thing");
+    return memo[nvid] = kinds;
+}
+
 Look turned_look(int nvid, Look now, int quarters, bool* kept = nullptr) {
     if (kept) *kept = false;
     const mirror::Change turn = mirror::Change::turning(quarters);
@@ -15399,6 +16873,21 @@ Look turned_look(int nvid, Look now, int quarters, bool* kept = nullptr) {
     if (dirs <= 1) {
         if (kept) *kept = true;
         return now;
+    }
+    // one kind of a VID of two (editor_kinds.h): a quarter of its own looks on (half of them where they cover half a
+    // turn) - the fence's wall stays a wall, the platform's stairs stairs; a kind whose looks do not split so keeps it
+    if (unused_look(nvid, direction, dirs)) {   // an unused look (editor_kinds.h) stays as it is, only moves
+        if (kept) *kept = true;
+        return now;
+    }
+    if (LookKind kind; palette_kind(nvid, frame_of(dirs, direction), kind)) {
+        const int n = static_cast<int>(kind.looks.size()), per = kind.half_turn ? n / 2 : n / 4;
+        if (per < 1 || n % (kind.half_turn ? 2 : 4)) {
+            if (kept) *kept = true;
+            return now;
+        }
+        const int i = kind_index(kind, frame_of(dirs, direction)) + (now.turned ? -per : per) * quarters;
+        return {direction_of_frame(kind.looks[static_cast<size_t>((i % n + n) % n)], dirs), now.turned};
     }
     // a step of `per` (64: a quarter of the looks, 128: half of them) for each quarter; turned over, the other way
     auto steps = [&](int per) { return Look{(direction + (now.turned ? -per : per) * quarters) & 255, now.turned}; };
@@ -15442,6 +16931,10 @@ Look turned_look(int nvid, Look now, int quarters, bool* kept = nullptr) {
     if (looks.ok && !looks.turning) {   // kinds of a thing, not turns of it: as an object of one picture
         if (kept) *kept = true;
         return now;
+    }
+    if (looks.ok && looks.half_turn && dirs % 4 == 0 && halves_of_kinds(nvid, dirs)) {   // two kinds of half a turn each: a quarter in its own half
+        const int per = (now.turned ? -64 : 64) * quarters;
+        return {(direction & 128) | ((direction + per) & 127), now.turned};
     }
     if (looks.ok && looks.half_turn && dirs % 2 == 0) return steps(128);   // its looks cover half a turn: a quarter is half of them
     if (quarter_looks) return steps(64);
@@ -15517,7 +17010,7 @@ void change_copy(Copy& copy, const mirror::Change& change, unsigned* one = nullp
             c.state.region_h = w * static_cast<float>(rail::HALF_Y / rail::HALF_X);
         }
         for (ClipEnd* e : {&c.front, &c.front_to, &c.rear, &c.rear_to, &c.post, &c.order_at}) turn_end(*e);
-        if (c.state.patrol && c.state.order == TASK_AREA) {   // a watched area's middle, from the copy's first object (clip_of)
+        if (c.state.patrol && (c.state.order == TASK_AREA || c.state.order == TASK_POINT)) {   // an area's middle, a fire's point (clip_of)
             if (turn) {
                 double px = c.state.patrol_x, py = c.state.patrol_y;
                 mirror::turn_offset(px, py, change.quarters);
@@ -15725,6 +17218,139 @@ Block gather_block(const std::vector<uint8_t*>& roots) {
     return block;
 }
 
+// The things of the track in a turned or mirrored block (issue 552: a crusher selected with a wall and turned went round
+// the block's middle like a building - off its rail, in the form of another way of track, its drums on what stood
+// there). One stands on a track now when placing would put it where it stands: snap - the placing test itself - at
+// its own place, within TRACK_THING_SLACK; its track is the rail whose way passes nearest to the point snap went to.
+// With that rail in the block it goes with the block and is snapped again on the turned rails (track_things_snap);
+// without it, it stays where it is with its pieces, guns and line. A thing of the track standing free (a fort away
+// from the track, a crate on the ground) turns as any object.
+constexpr float TRACK_THING_SLACK = 3;
+uint8_t* host_holding(uint8_t* part) {
+    if (class_of(part) == B_RAIL || is_car(part) || !is_piece(nvid_of(part))) return nullptr;
+    for (const Held& h : held_near(at<float>(part, O_X), at<float>(part, O_Y)))
+        if (h.part == part) return h.host;
+    return nullptr;
+}
+// `rail`: its track's rail (nullptr: none near the point snap went to).
+bool stands_on_track(uint8_t* o, uint8_t*& rail) {
+    rail = nullptr;
+    const int nvid = nvid_of(o);
+    if (!on_track_vid(nvid)) return false;
+    const float ox = at<float>(o, O_X), oy = at<float>(o, O_Y);
+    float x = ox, y = oy;
+    int direction = at<int>(o, O_DIRECTION);
+    UiText why;
+    TrackLevel track;
+    if (!snap(nvid, x, y, direction, why, &track) || std::hypot(x - ox, y - oy) > TRACK_THING_SLACK) return false;
+    const float sx = track.x || track.y ? track.x : x, sy = track.x || track.y ? track.y : y;
+    float best = 24;
+    for (const RailObject& r : map_rails()) {
+        const rail::Point a = rail::end_of(r.rail, 0), b = rail::end_of(r.rail, 1);
+        const float ax = static_cast<float>(a.x), ay = static_cast<float>(a.y), ux = static_cast<float>(b.x - a.x),
+                    uy = static_cast<float>(b.y - a.y);
+        const float len2 = ux * ux + uy * uy;
+        const float t = len2 > 0 ? (std::max)(0.0f, (std::min)(1.0f, ((sx - ax) * ux + (sy - ay) * uy) / len2)) : 0;
+        const float d = std::hypot(sx - (ax + ux * t), sy - (ay + uy * t));
+        if (d < best) best = d, rail = r.object;
+    }
+    return true;
+}
+struct TrackSnapped {
+    uint8_t* o = nullptr;
+    int end = 0;           // a crusher's end
+    float against = NAN;   // a factory's or repair point's height against its rail points, kept (as a drag keeps it)
+};
+struct TrackThings {
+    std::vector<uint8_t*> roots;            // what goes into the block
+    std::vector<uint8_t*> stayed;           // things of the track whose track is not in it
+    std::vector<TrackSnapped> snapped;      // those whose track is
+};
+TrackThings sort_track_things(const std::vector<uint8_t*>& roots, const std::vector<uint8_t*>& block_rails) {
+    TrackThings t;
+    const std::set<uint8_t*> in_block(block_rails.begin(), block_rails.end());
+    for (uint8_t* r : roots) {
+        uint8_t* o = r;
+        if (uint8_t* host = host_holding(r); host && on_track_vid(nvid_of(host))) o = host;   // a drum: its crusher
+        uint8_t* rail = nullptr;
+        if (class_of(o) == B_RAIL || is_car(o) || !stands_on_track(o, rail)) {
+            t.roots.push_back(r);
+            continue;
+        }
+        const bool goes = rail && in_block.count(rail);
+        if (goes) {
+            if (std::find(t.roots.begin(), t.roots.end(), o) == t.roots.end()) t.roots.push_back(o);
+            const int nvid = nvid_of(o);
+            if (nvid != VID_CRATE && !on_its_point(nvid) &&   // (those follow their rail points: gather_block)
+                std::none_of(t.snapped.begin(), t.snapped.end(), [&](const TrackSnapped& s) { return s.o == o; })) {
+                TrackSnapped one{o, nvid == VID_CRUSHER ? crusher_end(o) : 0};
+                float sx = at<float>(o, O_X), sy = at<float>(o, O_Y);
+                int sd = at<int>(o, O_DIRECTION);
+                TrackLevel level;
+                UiText none;
+                if (building_vid(nvid) && snap(nvid, sx, sy, sd, none, &level) && !std::isnan(level.level))
+                    one.against = at<float>(o, O_Z) - level.level;
+                t.snapped.push_back(one);
+            }
+        } else if (std::find(t.stayed.begin(), t.stayed.end(), o) == t.stayed.end()) {
+            t.stayed.push_back(o);
+        }
+        patch::log("edit: %s - VID %d at %.0f,%.0f stands on a track, %s", "turn / mirror", nvid_of(o), at<float>(o, O_X),
+                   at<float>(o, O_Y), goes ? "its rail in the block: it goes with it" : "its rail not in the block: it stays");
+    }
+    // a thing that stays takes out the roots of its own whole (a drum selected with its crusher)
+    t.roots.erase(std::remove_if(t.roots.begin(), t.roots.end(),
+                                 [&](uint8_t* r) {
+                                     if (std::find(t.stayed.begin(), t.stayed.end(), r) != t.stayed.end()) return true;
+                                     uint8_t* host = host_holding(r);
+                                     return host && std::find(t.stayed.begin(), t.stayed.end(), host) != t.stayed.end();
+                                 }),
+                  t.roots.end());
+    return t;
+}
+// The things of the track that went with their rails, onto the turned rails as placing puts them: the place and the
+// way that track gives (a crusher keeps its end), its guns in their sockets, its pieces at their places, not turned over.
+unsigned track_things_snap(const std::vector<TrackSnapped>& things) {
+    unsigned off = 0;
+    for (const TrackSnapped& thing : things) {
+        uint8_t* o = thing.o;
+        const int end = thing.end;
+        if (removed(o)) continue;
+        float x = at<float>(o, O_X), y = at<float>(o, O_Y);
+        int direction = at<int>(o, O_DIRECTION);
+        UiText why;
+        TrackLevel track;
+        if (!snap(nvid_of(o), x, y, direction, why, &track)) {
+            ++off;
+            patch::log("edit: VID %d went with its rails but finds no track at %.0f,%.0f: %s", nvid_of(o), x, y, why.english);
+            continue;
+        }
+        const std::vector<uint8_t*> guns = guns_on(o);   // in their sockets for the way it was turned to
+        const std::vector<uint8_t*> pieces = pieces_on(o);
+        direction += 8 * end;
+        const float was_z = at<float>(o, O_Z);
+        float z = track_object_z(vid_of(o), x, y, track);
+        if (!std::isnan(thing.against) && !std::isnan(track.level)) z = track.level + thing.against;   // the track seen through it
+        if (g_test)
+            patch::log("edit test: VID %d onto the turned track: z %.1f -> %.1f (the ground %.1f, the rail points %.1f)", nvid_of(o), was_z, z,
+                       ground_z(vid_of(o), x, y), track.level);
+        reinterpret_cast<MoveTo_t>(OBJECT_MOVE_TO)(o, nullptr, x, y, z);
+        if (mirrored::is(o)) mirrored::set(o, false);
+        set_direction(o, direction);
+        const std::vector<Socket> sockets = sockets_at(o, direction);
+        for (size_t i = 0; i < guns.size() && i < sockets.size(); ++i)
+            if (guns[i]) {
+                reinterpret_cast<MoveTo_t>(OBJECT_MOVE_TO)(guns[i], nullptr, x + sockets[i].dx, y + sockets[i].dy, at<float>(o, O_Z) + sockets[i].dz);
+                set_direction(guns[i], direction);
+            }
+        for (uint8_t* p : pieces)
+            if (p && mirrored::is(p) && (nvid_of(p) < 770 || nvid_of(p) > 774)) mirrored::set(p, false);
+        arrange_pieces(o, pieces);
+        patch::log("edit: VID %d snapped onto the turned track at %.1f,%.1f direction %d", nvid_of(o), x, y, direction);
+    }
+    return off;
+}
+
 void change_selection(const mirror::Change& change, const Shift* shift) {
     const mirror::Axis a = change.axis;
     const bool turn = !shift && change.turn();
@@ -15739,6 +17365,24 @@ void change_selection(const mirror::Change& change, const Shift* shift) {
     }
     const bool lr = !turn && a == mirror::Axis::LeftRight;
     Block block = gather_block(roots);
+    // the things of the track (issue 552): with their rails in the block they go with it and are snapped onto them
+    // again below; without them they stay (a drag of several has its own rule: drop_several)
+    TrackThings things;
+    if (!shift && block.ok) {
+        things = sort_track_things(roots, block.rails);
+        if (!things.stayed.empty()) {
+            if (things.roots.empty()) {
+                if (turn)
+                    MESSAGE("MsgTurnTrackStays", "nothing turned: the selected objects of the track (%u) stand on a track that is not selected - select it with them (BOX TAKES: WITH RAILS)",
+                            static_cast<unsigned>(things.stayed.size()));
+                else
+                    MESSAGE("MsgMirrorTrackStays", "nothing mirrored: the selected objects of the track (%u) stand on a track that is not selected - select it with them (BOX TAKES: WITH RAILS)",
+                            static_cast<unsigned>(things.stayed.size()));
+                return;
+            }
+        }
+        if (things.roots != roots) block = gather_block(things.roots);   // (a drum stands for its crusher)
+    }
     const std::vector<uint8_t*>& rails = block.rails;
     const std::vector<uint8_t*>& ride = block.ride;
     const std::vector<uint8_t*>& doomed = block.doomed;
@@ -15763,8 +17407,9 @@ void change_selection(const mirror::Change& change, const Shift* shift) {
         const rail::Rail q = rail_shape_of(nvid_of(r), at<float>(r, O_X), at<float>(r, O_Y), at<float>(r, O_Z), at<int>(r, O_DIRECTION));
         for (int e = 0; e < 2; ++e) span(rail::end_of(q, e).x, rail::end_of(q, e).y);
     }
+    // without rails: the middle of the objects that turn - not of a thing of the track that stays where it stands (627)
     if (rails.empty())
-        for (uint8_t* r : roots)
+        for (uint8_t* r : things.roots.empty() ? roots : things.roots)
             if (!is_car(r)) span(at<float>(r, O_X), at<float>(r, O_Y));
     const float ax = at<float>(src[0], O_X), ay = at<float>(src[0], O_Y);
     float ox = lr ? static_cast<float>(lo_x + hi_x - ax) : ax, oy = lr ? ay : static_cast<float>(lo_y + hi_y - ay);
@@ -15804,22 +17449,33 @@ void change_selection(const mirror::Change& change, const Shift* shift) {
         piece.marks.push_back(it->second);
         follows.push_back({&x, &y, z, piece.marks.size() - 1});
     };
-    std::vector<std::pair<uint8_t*, uint8_t*>> targets;   // a car whose order is to attack a mirrored object, that object
-    std::vector<uint8_t*> areas;                           // the mirrored trains' cars that watch an area
-    for (auto& [car, order] : g_patrols) {
-        if (removed(car)) continue;
-        if (order.task == TASK_AREA) {
-            if (std::find(ride.begin(), ride.end(), car) != ride.end()) areas.push_back(car);
-        } else if (order.target) {
+    // a point of an order or of a plan's step (494) by its own kind: the object it is to attack (a mirrored one), the
+    // area's middle a mirrored train watches, else a rail point and its route's points (493)
+    struct Spot {
+        int* x;
+        int* y;
+        int* z;
+        uint8_t* target;   // nullptr: an area's middle
+    };
+    std::vector<Spot> targets, areas;
+    auto follow_task = [&](uint8_t* car, int task, int target, int& x, int& y, int& z, std::vector<WayPoint>& way) {
+        if (task == TASK_AREA || task == TASK_POINT) {
+            if (std::find(ride.begin(), ride.end(), car) != ride.end()) areas.push_back({&x, &y, &z, nullptr});
+        } else if (target) {
             for (uint8_t* o : src)
-                if (nvid_of(o) == order.target && std::fabs(at<float>(o, O_X) - order.x) < 12 &&
-                    std::fabs(at<float>(o, O_Y) - at<float>(o, O_Z) - order.y) < 12) {
-                    targets.push_back({car, o});
+                if (nvid_of(o) == target && std::fabs(at<float>(o, O_X) - x) < 12 && std::fabs(at<float>(o, O_Y) - at<float>(o, O_Z) - y) < 12) {
+                    targets.push_back({&x, &y, &z, o});
                     break;
                 }
         } else {
-            follow(order.x, order.y, &order.z);
+            follow(x, y, &z);
+            for (WayPoint& w : way) follow(w.x, w.y, &w.z);
         }
+    };
+    for (auto& [car, order] : g_patrols) {
+        if (removed(car)) continue;
+        follow_task(car, order.task, order.target, order.x, order.y, order.z, order.way);
+        for (PlanStep& st : order.plan.steps) follow_task(car, st.task, st.target, st.x, st.y, st.z, st.way);
     }
     for (Arrival& arrival : mission_arrivals().list) {
         if (arrival.entry) follow(arrival.x, arrival.y, &arrival.z);
@@ -15886,6 +17542,7 @@ void change_selection(const mirror::Change& change, const Shift* shift) {
     if (!rails.empty() || !targets.empty())   // (a car's order is part of its state: an order that follows is undone with the step)
         for (uint8_t* c : all_cars())
             if (std::find(touched.begin(), touched.end(), c) == touched.end()) touched.push_back(c);
+    const std::vector<LeftLine> left = lines_left_by_block(src, line_src);   // (647) found before anything moves
     const std::vector<State> before = states(touched);
     const std::vector<PushLine> lines_before = mission_push_lines();
     std::vector<POINT> ok_before = rails.empty() ? std::vector<POINT>() : lines_ok();   // the lines' ends before the rails go
@@ -15938,6 +17595,8 @@ void change_selection(const mirror::Change& change, const Shift* shift) {
                        before[i].z, before[i].direction, before[i].mirrored ? " turned over" : "", at<float>(o, O_X), at<float>(o, O_Y),
                        at<float>(o, O_Z), at<int>(o, O_DIRECTION), mirrored::is(o) ? " turned over" : "", c.host >= 0 ? " (on its host)" : "");
     }
+    // the things of the track that went with their rails: onto the turned / mirrored rails as placing puts them
+    const unsigned off_track = track_things_snap(things.snapped);
     // the trains onto the new rails' points, their orders to those points with them
     unsigned cars_lost = 0;
     for (size_t i = 0; i < src.size(); ++i) {
@@ -15959,27 +17618,24 @@ void change_selection(const mirror::Change& change, const Shift* shift) {
             if (f.z) *f.z = at<int>(d, DOT_Z);
             ++followed;
         }
-    for (const auto& [car, target] : targets) {
-        const auto order = g_patrols.find(car);
-        if (order == g_patrols.end() || removed(target)) continue;
-        order->second.x = static_cast<int>(std::lround(at<float>(target, O_X)));
-        order->second.y = static_cast<int>(std::lround(at<float>(target, O_Y) - at<float>(target, O_Z)));
-        order->second.z = static_cast<int>(std::lround(at<float>(target, O_Z)));
+    for (const Spot& s : targets) {
+        if (removed(s.target)) continue;
+        *s.x = static_cast<int>(std::lround(at<float>(s.target, O_X)));
+        *s.y = static_cast<int>(std::lround(at<float>(s.target, O_Y) - at<float>(s.target, O_Z)));
+        *s.z = static_cast<int>(std::lround(at<float>(s.target, O_Z)));
         ++followed;
     }
-    for (uint8_t* car : areas) {   // the area a mirrored train watches: its middle in the mirror (a screen point and its height)
-        const auto order = g_patrols.find(car);
-        if (order == g_patrols.end()) continue;
+    for (const Spot& s : areas) {   // the area a mirrored train watches: its middle in the mirror (a screen point and its height)
         if (shift) {
-            order->second.x += static_cast<int>(std::lround(ox - ax));
-            order->second.y += static_cast<int>(std::lround(oy - ay));
+            *s.x += static_cast<int>(std::lround(ox - ax));
+            *s.y += static_cast<int>(std::lround(oy - ay));
         } else if (turn) {   // its middle on the map (the screen point's y + its height) turned around the turn's middle
-            double dx = order->second.x - tx, dy = order->second.y + order->second.z - ty;
+            double dx = *s.x - tx, dy = *s.y + *s.z - ty;
             mirror::turn_offset(dx, dy, change.quarters);
-            order->second.x = static_cast<int>(std::lround(tx + dx));
-            order->second.y = static_cast<int>(std::lround(ty + dy - order->second.z));
-        } else if (lr) order->second.x = static_cast<int>(std::lround(lo_x + hi_x - order->second.x));
-        else order->second.y = static_cast<int>(std::lround(lo_y + hi_y - (order->second.y + order->second.z) - order->second.z));
+            *s.x = static_cast<int>(std::lround(tx + dx));
+            *s.y = static_cast<int>(std::lround(ty + dy - *s.z));
+        } else if (lr) *s.x = static_cast<int>(std::lround(lo_x + hi_x - *s.x));
+        else *s.y = static_cast<int>(std::lround(lo_y + hi_y - (*s.y + *s.z) - *s.z));
         ++followed;
     }
     // the push lines of the mirrored rails to their new points; the others that lost their way go
@@ -16001,6 +17657,19 @@ void change_selection(const mirror::Change& change, const Shift* shift) {
         }
         lines_gone = remove_broken_lines(ok_before, script_lines);
     }
+    std::vector<uint8_t*> left_posts;
+    std::vector<State> left_was;
+    for (const LeftLine& l : left) {
+        const bool had = find_line(l.line) >= 0;
+        take_left_line(l.building, l, left_posts, left_was);
+        if (!had || find_line(l.line) < 0)   // the line went (or had gone with its rails): its lights moved in the block go too
+            for (uint8_t* p : l.in_block)
+                if (!removed(p)) {
+                    State gone = state_of(p);
+                    gone.present = false;
+                    apply(p, gone);
+                }
+    }
     // one step of the history: the old rails first, in the map's order - an undo lays them again in it
     std::vector<size_t> in_order(touched.size());
     for (size_t i = 0; i < in_order.size(); ++i) in_order[i] = i;
@@ -16020,6 +17689,8 @@ void change_selection(const mirror::Change& change, const Shift* shift) {
         was.push_back(state_of(m));
         was.back().present = false;
     }
+    objects.insert(objects.end(), left_posts.begin(), left_posts.end());
+    was.insert(was.end(), left_was.begin(), left_was.end());
     commit(shift ? UiText{"OpMove", "move"} : turn ? UiText{"OpTurn", "turn"} : UiText{"OpMirror", "mirror"}, objects, was);
     Operation& op = g_undo.back();
     float box[4];
@@ -16033,6 +17704,8 @@ void change_selection(const mirror::Change& change, const Shift* shift) {
         op.lines_before = lines_before;
         op.lines_after = mission_push_lines();
     }
+    for (const LeftLine& l : left)   // the building that left its line gets the editor's at its new place, in this step
+        if (!removed(l.building) && lines_of(l.building).empty()) give_building_line(l.building);
     if (!rails.empty()) edit_arrivals_track_gone(mission_arrivals());   // an entry or a task point whose rail point went and did not come back
     if (!(mission_arrivals() == arrivals_before)) {
         op.arrivals = true;
@@ -16110,6 +17783,11 @@ void change_selection(const mirror::Change& change, const Shift* shift) {
             text += ui_printf(ui_format("MsgMirrorCarsGone", " - %u train cars taken away: their train stood only partly on the mirrored rails"),
                               static_cast<unsigned>(doomed.size()) + cars_lost);
         if (cars_stay) text += ui_printf(ui_format("MsgMirrorCarsStay", " - %u train cars stay: they stand on no rails"), cars_stay);
+        if (!things.stayed.empty())
+            text += ui_printf(ui_format("MsgTrackThingsStay", " - objects of the track that stayed where they stand, their track not selected: %u"),
+                              static_cast<unsigned>(things.stayed.size()));
+        if (off_track)
+            text += ui_printf(ui_format("MsgTrackThingsOff", " - objects of the track that found no track of their kind on the turned rails: %u"), off_track);
         if (lines_gone || script_lines)
             text += ui_printf(ui_format("MsgMirrorLinesGone", " - %u push lines lost their way and went, %u of the script have none now"), lines_gone,
                               script_lines);
@@ -16295,6 +17973,11 @@ void merge_steps(unsigned n, const UiText& what) {
             if (!merged.lines) merged.lines_before = op.lines_before;
             merged.lines = true;
             merged.lines_after = op.lines_after;
+        }
+        if (op.walls) {
+            if (!merged.walls) merged.walls_before = op.walls_before;
+            merged.walls = true;
+            merged.walls_after = op.walls_after;
         }
         if (op.arrivals) {
             if (!merged.arrivals) merged.arrivals_before = op.arrivals_before;
@@ -16766,9 +18449,15 @@ bool water_drag_on();             // a water dragged (the waters as things of th
 void end_water_drag(bool drop);
 bool water_rect_on();             // the Water tool's rectangle under way (below)
 void end_water_rect(bool drop);
+bool wall_drag_on();              // a view wall's point dragged (the View wall tool, below)
+void end_wall_drag(bool drop);
+bool tear_drag_on();              // TEAR OFF's drag with the right button (below)
+void end_tear_drag(bool drop);
+void tear_drag_to();
 bool stroke_under_way() {
     return g_stroke.active || g_gstroke.active || g_drag.active || g_sweep.active || g_region_drag || g_entry_drag.active ||
-           g_line_drag.active || bridge_drag_on() || g_box.active || water_drag_on() || water_rect_on();
+           g_line_drag.active || bridge_drag_on() || g_box.active || water_drag_on() || water_rect_on() || wall_drag_on() ||
+           tear_drag_on();
 }
 
 const char* stroke_kind() {
@@ -16777,7 +18466,8 @@ const char* stroke_kind() {
          : g_gstroke.active ? (g_gstroke.water ? "water" : g_gstroke.gravel ? "gravel bed" : "paint")
          : g_drag.active ? "drag" : g_sweep.active ? "delete sweep" : g_entry_drag.active ? "entry drag"
          : g_line_drag.active ? "line end drag" : bridge_drag_on() ? "bridges" : g_box.active ? "select box"
-         : water_drag_on() ? "water drag" : water_rect_on() ? "water rectangle" : "region";
+         : water_drag_on() ? "water drag" : water_rect_on() ? "water rectangle" : wall_drag_on() ? "view wall point"
+         : tear_drag_on() ? "tear off" : "region";
 }
 
 // The cursor is over the game's view (always in test mode, whose mouse is the messages' own).
@@ -16804,6 +18494,7 @@ void end_strokes(const char* why) {
     end_drag();
     end_water_drag(why && std::strcmp(why, "the button let go") == 0);   // dropped only where the button is let go
     end_water_rect(why && std::strcmp(why, "the button let go") == 0);   // the same
+    end_tear_drag(why && std::strcmp(why, "the button let go") == 0);    // the same
     end_sweep();
     if (g_stroke.active && tool() == Tool::Height) {
         if (g_stroke.brush == Brush::Ramp) ramp_apply();
@@ -16848,6 +18539,7 @@ void end_strokes(const char* why) {
             g_line_drag = LineDrag();
         }
     }
+    if (wall_drag_on()) end_wall_drag(why && std::strcmp(why, "the button let go") == 0);   // a view wall's point: the same
     if (!g_test && GetCapture()) ReleaseCapture();
     // let go outside the window: the brush's outline does not stay where the cursor left it
     if (g_view_window && !cursor_in_window(g_view_window)) no_mouse();
@@ -16924,6 +18616,7 @@ soft_overlay::Overlay g_overlays[2] = {soft_overlay::Overlay("the editor's overl
 soft_overlay::Overlay* g_current = nullptr;   // installed: backBufferBits is its first pass
 int g_last = 0;                               // the overlay used last (a zoom draws at two sizes a frame)
 bool g_window = false;       // the overlay's part of the frame
+bool g_keep = false;         // ... and its batches may be kept (changes.md 482): only while the editor holds the level
 int g_scopes = 0;            // SoftwareLocks open on ours
 bool g_real_ours = false;    // the back buffer locked by the engine's way inside such a SoftwareLock, to its end
 bool g_depth_ours = false;   // the depth buffer locked for ours
@@ -16982,6 +18675,280 @@ bool install(uint8_t* g) {
     return true;
 }
 
+// The passes' pixels found and put on the picture; false: nothing drawn.
+bool put_drawn(uint8_t* g, soft_overlay::Overlay& o, IDirectDrawSurface7* back, bool& put) {
+    put = false;
+    if (!o.collect()) return false;
+    put = o.put(g, back);
+    if (!put) {   // the engine's way: the pixels into a lock of the picture
+        int pitch = 0;
+        if (auto* bits = static_cast<uint16_t*>(reinterpret_cast<Lock_t>(SURFACE_LOCK_FN)(back, &pitch, 0))) {
+            o.write_into(bits, pitch / 2);
+            unlock(back);
+        }
+    }
+    return true;
+}
+
+// ---- the batches kept from frame to frame (changes.md 482; overlay_cache.h, editor-ui.md "The overlay's pixels kept
+// from frame to frame") ----
+//
+// A batch - the pictures one flush puts - is offered to its overlay's cache call by call (draw, below). While its calls
+// are the start of a kept batch's they are not drawn; at its end (flush_cached) a whole match whose VIDs, scene and
+// depth are the same puts the kept pixels again. Otherwise what was not drawn is drawn now, against a depth of the
+// cache's own, and the batch is kept when the scene's depth lets its pixels be the engine's.
+constexpr uintptr_t DEPTH_SCALE = 0x475364;   // SpriteVid_Draw: a picture's depth is its z times this float (8)
+constexpr uintptr_t DRAW_CLIP[4] = {0x5d3a64, 0x5d3a68, 0x47f810, 0x47f814};   // g_drawClipLeft, Top, Right, Bottom
+constexpr uintptr_t REAL_TIME = 0x4a9d68;     // g_realTime
+constexpr uintptr_t SET_RENDER_STATE = 0x40f050;   // Graphics_SetRenderState (cached: no call when unchanged)
+constexpr size_t G_LIGHT = 0xba0;             // Graphics' gamma, the map's light
+constexpr size_t W_FLAGS = 0x04, W_CAMERA = 0x44;
+constexpr size_t VID_SPRITE_TYPE = 0x0c, VID_LINK = 0x5c, VID_BIRTH_SFX = 0xac + 14 * 4, VID_BIRTH_CHILD = 0x200 + 14 * 4;
+constexpr size_t VID_WIDTH = 0x2a6, VID_FRAMES = 0x2a4, VID_ARMY_GAMMA = 0x398, VID_DESTROY_SCRIPT = 0x3fc, VID_LAST_CREATE = 0x400;
+constexpr size_t VID_NEEDS_TIMER = 0x414, VID_NOT_CREATE_AS_CHILD = 0x418, SV_FRAME_OFFSETS = 0x41c, SV_DATA_SIZE = 0x420, SV_DATA = 0x424;
+constexpr int SLOT_PALETTE_SIZE = 11;   // SpriteVid: a palette's bytes
+
+// A picture whose drawing does nothing but its pixels - the only kind a kept batch holds. Graphics_DrawVid makes a
+// stand-in object (Object_Construct 0x4457e0) and frees it; for these VIDs that leaves behind only the random numbers
+// it took (counted: overlay_cache.cpp) and the VID's lastCreateTime (set for a hit: hit_effects). Not: placed at random
+// (VID flag 0x100), on the ground (0x200), raising the ground (8), in the map's hash (0x40, units: spriteType & 0xc),
+// hidden by army (0x20000), bobbing with the game's time (0x10000), with a link object, a birth's child or sound, a
+// timer's extra or a destroy script. In editor mode (World.flags 1) no birth is played anyway.
+bool keepable(const uint8_t* v) {
+    uint8_t* u = const_cast<uint8_t*>(v);
+    const uint32_t f = at<uint32_t>(u, V_FLAGS);
+    const int destroy = at<int>(u, VID_DESTROY_SCRIPT);
+    return !(f & (0x8 | 0x40 | 0x100 | 0x200 | 0x10000 | 0x20000)) && !(at<uint32_t>(u, VID_SPRITE_TYPE) & 0xc) &&
+           (!at<void*>(u, VID_LINK) || at<int>(u, VID_NOT_CREATE_AS_CHILD)) && !at<void*>(u, VID_BIRTH_CHILD) &&
+           at<int>(u, VID_BIRTH_SFX) <= 0 && !at<int>(u, VID_NEEDS_TIMER) && (destroy == 0 || destroy == -1);
+}
+
+soft_overlay::Call call_of(const uint8_t* v, int frame, float x, float y, float z) {
+    soft_overlay::Call c;
+    c.vid = v;
+    c.frame = frame;
+    c.x = x;
+    c.y = y;
+    c.z = z;
+    c.vid_flags = at<uint32_t>(const_cast<uint8_t*>(v), V_FLAGS);
+    draw_vid_state(c.army, c.darken, c.brighten);
+    uint8_t* w = world();
+    c.camera_x = w ? at<float>(w, W_CAMERA) : 0;
+    c.camera_y = w ? at<float>(w, W_CAMERA + 4) : 0;
+    for (int k = 0; k < 4; ++k) c.clip[k] = *reinterpret_cast<const int*>(DRAW_CLIP[k]);
+    return c;
+}
+
+// The depth SpriteVid_Draw tests and writes for the kinds drawn twice (0x450fcb ...: z x 8, VID flag 0x8000 on top
+// of the scene, + 0x400, at most 0x7fff). z x 8 is exact in any precision, so the truncation is the engine's.
+int depth_of(const soft_overlay::Call& c) {
+    int d = static_cast<int>(static_cast<double>(c.z) * *reinterpret_cast<const float*>(DEPTH_SCALE));
+    if ((c.vid_flags & 0x8000) && d <= 0x3ffe) d += 0x3fff;
+    return (std::min)(d + 0x400, 0x7fff);
+}
+
+// What a VID's pixels are made of besides the call - every byte SpriteVid_Draw reads for them. Frame -1: its palettes
+// (painted again by the light, a kind's colour, the bar's side), armyGamma (added to a picture without palettes), where
+// its frames are and how many, its size and image flags. A frame: that frame's bytes, from its offset to the next
+// frame's start (or the data's end) - so a picture rewritten in place, at the same address and size, is a miss too.
+uint64_t vid_content(const uint8_t* v, int frame) {
+    uint8_t* u = const_cast<uint8_t*>(v);
+    uint64_t h = 1469598103934665603ull;
+    // Four lanes of 8 bytes each step, independent of one another (a panel's big frames are hundreds of KB, hashed every
+    // frame of a hit), folded into h; the rest one byte at a time. Every byte changes the result.
+    auto add = [&h](const void* p, size_t n) {
+        constexpr uint64_t PRIME = 1099511628211ull;
+        const uint8_t* b = static_cast<const uint8_t*>(p);
+        uint64_t lane[4] = {h, h ^ 0x9e3779b97f4a7c15ull, h ^ 0xc2b2ae3d27d4eb4full, h ^ 0x165667b19e3779f9ull};
+        for (; n >= 32; n -= 32, b += 32)
+            for (int k = 0; k < 4; ++k) {
+                uint64_t w;
+                std::memcpy(&w, b + 8 * k, 8);
+                lane[k] = ((lane[k] ^ w) * PRIME) ^ (lane[k] >> 31);
+            }
+        for (int k = 0; k < 4; ++k) h = (h ^ lane[k]) * PRIME;
+        for (; n; --n, ++b) h = (h ^ *b) * PRIME;
+    };
+    const uint8_t* data = at<uint8_t*>(u, SV_DATA);
+    const int* offsets = at<int*>(u, SV_FRAME_OFFSETS);
+    const int size = at<int>(u, SV_DATA_SIZE), frames = at<short>(u, VID_FRAMES);
+    if (frame >= 0) {
+        if (!data || !offsets || frame >= frames || offsets[frame] < 0 || offsets[frame] >= size) return 0;
+        int end = size;
+        for (int k = 0; k < frames; ++k)
+            if (offsets[k] > offsets[frame] && offsets[k] < end) end = offsets[k];
+        add(&offsets[frame], 4);
+        add(data + offsets[frame], static_cast<size_t>(end - offsets[frame]));
+        return h;
+    }
+    const uint16_t image = at<uint16_t>(u, VID_IMAGE_FLAGS);
+    if ((image & 8) && data) {   // the palettes drawn with: one per army with 0x400, then one (data's start)
+        const int bytes = reinterpret_cast<int(__fastcall*)(void*, void*)>(at<void**>(u, 0)[SLOT_PALETTE_SIZE])(u, nullptr);
+        if (bytes > 0 && bytes <= 0x400) add(data, static_cast<size_t>(bytes) * ((image & 0x400) ? 5 : 1));
+    }
+    add(u + VID_ARMY_GAMMA, 32);
+    add(u + SV_FRAME_OFFSETS, 12);   // where the frames' offsets and data are, how big
+    add(u + VID_IMAGE_FLAGS, 2);
+    add(u + VID_FRAMES, 2);
+    add(u + VID_WIDTH, 4);
+    return h;
+}
+
+soft_overlay::Cache::Scene scene_of(uint8_t* g) {
+    soft_overlay::Cache::Scene s;
+    s.light[0] = at<uint32_t>(g, G_LIGHT);
+    s.light[1] = at<uint32_t>(g, G_LIGHT + 4);
+    uint8_t* w = world();
+    s.world_flags = w ? at<uint32_t>(w, W_FLAGS) & 0x21 : 0;
+    return s;
+}
+
+// A picture into both passes, against `depth` (the cache's own) or the scene's.
+void draw_twice(uint8_t* g, soft_overlay::Overlay& o, uint8_t* v, int frame, float x, float y, float z, uint16_t* depth) {
+    void* const scene_depth = at<void*>(g, DEPTH_BITS);
+    const int scene_pitch = at<int>(g, DEPTH_PITCH);
+    if (depth) {
+        at<void*>(g, DEPTH_BITS) = depth;
+        at<int>(g, DEPTH_PITCH) = o.width();
+    }
+    at<int>(g, BACK_PITCH) = o.width();   // also when called from a flush, which has given the engine its own back
+    for (int k = 0; k < 2; ++k) {
+        at<void*>(g, BACK_BITS) = o.pass(k);
+        reinterpret_cast<DrawVid_t>(DRAW_VID)(g, nullptr, v, frame, x, y, z);
+    }
+    at<void*>(g, BACK_BITS) = o.pass(0);
+    at<void*>(g, DEPTH_BITS) = scene_depth;
+    at<int>(g, DEPTH_PITCH) = scene_pitch;
+}
+
+// A call of the batch drawn after it was offered (it stopped matching a kept one): with its own inputs back.
+void draw_call(uint8_t* g, soft_overlay::Overlay& o, const soft_overlay::Call& c, uint16_t* depth) {
+    uint8_t* v = const_cast<uint8_t*>(c.vid);
+    const uint32_t flags = at<uint32_t>(v, V_FLAGS);
+    int army;
+    uint32_t darken, brighten;
+    draw_vid_state(army, darken, brighten);
+    uint8_t* w = world();
+    const float cx = w ? at<float>(w, W_CAMERA) : 0, cy = w ? at<float>(w, W_CAMERA + 4) : 0;
+    int clip[4];
+    for (int k = 0; k < 4; ++k) clip[k] = *reinterpret_cast<int*>(DRAW_CLIP[k]);
+    at<uint32_t>(v, V_FLAGS) = c.vid_flags;
+    draw_vid_army(c.army);
+    draw_vid_shift(c.darken, c.brighten);
+    if (w) {
+        at<float>(w, W_CAMERA) = c.camera_x;
+        at<float>(w, W_CAMERA + 4) = c.camera_y;
+    }
+    for (int k = 0; k < 4; ++k) *reinterpret_cast<int*>(DRAW_CLIP[k]) = c.clip[k];
+    draw_twice(g, o, v, c.frame, c.x, c.y, c.z, depth);
+    for (int k = 0; k < 4; ++k) *reinterpret_cast<int*>(DRAW_CLIP[k]) = clip[k];
+    if (w) {
+        at<float>(w, W_CAMERA) = cx;
+        at<float>(w, W_CAMERA + 4) = cy;
+    }
+    draw_vid_shift(darken, brighten);
+    draw_vid_army(army);
+    at<uint32_t>(v, V_FLAGS) = flags;
+}
+
+// What drawing a hit's pictures does besides their pixels: Graphics_DrawVid's render states for layers 2-4 (blending
+// off, z writes on), each VID's lastCreateTime, the test's census.
+void hit_effects(uint8_t* g, const std::vector<soft_overlay::Call>& calls) {
+    using State_t = void(__fastcall*)(void*, void*, int, unsigned);
+    reinterpret_cast<State_t>(SET_RENDER_STATE)(g, nullptr, 0x1b, 0);
+    reinterpret_cast<State_t>(SET_RENDER_STATE)(g, nullptr, 0xe, 1);
+    const int now = *reinterpret_cast<const int*>(REAL_TIME);
+    for (const soft_overlay::Call& c : calls) {
+        at<int>(const_cast<uint8_t*>(c.vid), VID_LAST_CREATE) = now;
+        recorder_draw_vid(c.vid);
+    }
+}
+
+void flush_cached(uint8_t* g, soft_overlay::Overlay& o, IDirectDrawSurface7* back) {
+    soft_overlay::Cache& cache = o.cache();
+    auto* depth = at<uint16_t*>(g, DEPTH_BITS);   // the scene's, locked by install
+    const int pitch = at<int>(g, DEPTH_PITCH);
+    const soft_overlay::Cache::Scene scene = scene_of(g);
+    const int64_t began = prof::on() ? prof::now() : 0;
+    // a hit has drawn nothing: a pass written means something else wrote into the back buffer's bits - drawn as before
+    const soft_overlay::Put* kept = o.passes_written() ? nullptr : cache.hit(scene, &vid_content, depth, pitch);
+    if (kept) {
+        if (began) prof::add_put_stage(prof::PS_CACHE, prof::now() - began);
+        if (soft_overlay::Cache::checking()) {   // the test's check: the batch drawn as before and compared with the kept one
+            uint16_t* own = cache.own_depth(o.width(), o.height());
+            const uint32_t random = draw_random_state();
+            for (const soft_overlay::Call& c : cache.calls()) draw_call(g, o, c, own);
+            const bool any = o.collect();
+            const bool pixels = any && o.same_as(*kept);
+            cache.check_hit(pixels, any ? o.drawn() : RECT{0, 0, 0, 0}, random, o.check_note_);
+            o.clear();
+            draw_random_set(random);   // hit_put moves it by the kept steps
+        }
+        if (o.put_kept(g, back, *kept)) {
+            const int64_t written = prof::on() ? prof::now() : 0;
+            cache.hit_put(depth, pitch);
+            hit_effects(g, cache.calls());
+            if (written) prof::add_put_stage(prof::PS_CACHE, prof::now() - written);
+            return;
+        }
+    }
+    // drawn: what was not yet, against the cache's depth
+    uint16_t* own = cache.own_depth(o.width(), o.height());
+    const std::vector<soft_overlay::Call>& calls = cache.calls();
+    const int64_t drawing = prof::on() ? prof::now() : 0;
+    for (size_t i = cache.drawn_count(); i < calls.size(); ++i) draw_call(g, o, calls[i], own);
+    cache.drawn(calls.size());
+    if (drawing) prof::add_put_stage(prof::PS_DRAW, prof::now() - drawing);
+    const bool any = o.collect();
+    const RECT drawn = any ? o.drawn() : RECT{0, 0, 0, 0};
+    if (any && !cache.drawn_fits(drawn, depth, pitch)) {
+        // a pixel of the scene in front of the batch's lowest picture: drawn again against the scene's depth, the
+        // engine's way, and not kept. Seen (editor-ui.md "The depth buffer"): the editor's bar in sandbox, the scene's
+        // depth 3 steps above the bar's base at its left. Each picture is then drawn four times that frame.
+        static bool told = false;
+        if (!told) {   // once: which pictures, where the scene stood in front of them
+            told = true;
+            std::map<int, int> vids;
+            float z0 = 1e30f, z1 = -1e30f;
+            for (const soft_overlay::Call& c : calls) {
+                ++vids[at<int>(const_cast<uint8_t*>(c.vid), V_NVID)];
+                z0 = (std::min)(z0, c.z);
+                z1 = (std::max)(z1, c.z);
+            }
+            std::string list;
+            for (const auto& [id, count] : vids) list += (list.empty() ? "" : ", ") + std::to_string(id) + " x" + std::to_string(count);
+            int x, y, scene_at, lowest;   // the scene's depth at the first pixel in front
+            const int pixels = cache.in_front(drawn, depth, pitch, x, y, scene_at, lowest);
+            patch::log("the editor's overlay: a batch of %u pictures behind the scene's depth - drawn against it (VIDs %s; "
+                       "z %.0f-%.0f, box %ld,%ld-%ld,%ld; the scene in front at %d pixels, the first at %d,%d: its depth %d, the "
+                       "batch's lowest %d)", static_cast<unsigned>(calls.size()), list.c_str(), z0, z1, drawn.left, drawn.top,
+                       drawn.right, drawn.bottom, pixels, x, y, scene_at, lowest);
+        }
+        cache.close(drawn);
+        o.clear();
+        for (const soft_overlay::Call& c : calls) draw_call(g, o, c, nullptr);
+        bool put;
+        put_drawn(g, o, back, put);
+        o.clear();
+        return;
+    }
+    if (any) {
+        cache.write_depths(drawn, depth, pitch);
+        const bool put = o.put(g, back);
+        if (!put) {   // the engine's way: the pixels into a lock of the picture
+            int lock_pitch = 0;
+            if (auto* bits = static_cast<uint16_t*>(reinterpret_cast<Lock_t>(SURFACE_LOCK_FN)(back, &lock_pitch, 0))) {
+                o.write_into(bits, lock_pitch / 2);
+                unlock(back);
+            }
+        }
+        soft_overlay::Put taken;
+        if (put && !o.foreign() && cache.keepable() && o.take_put(taken)) cache.keep(taken, scene, &vid_content, draw_random_state());
+    }
+    cache.close(drawn);
+    o.clear();
+}
+
 // What ours drew put on the picture (where the engine would unlock).
 void flush() {
     if (!g_current) return;
@@ -16991,14 +18958,18 @@ void flush() {
     at<void*>(g, BACK_BITS) = nullptr;
     at<int>(g, BACK_PITCH) = g_kept_pitch;
     auto* back = at<IDirectDrawSurface7*>(g, BACK_BUFFER);
-    if (o.collect() && !o.put(g, back)) {   // the engine's way: the pixels into a lock of the picture
-        int pitch = 0;
-        if (auto* bits = static_cast<uint16_t*>(reinterpret_cast<Lock_t>(SURFACE_LOCK_FN)(back, &pitch, 0))) {
-            o.write_into(bits, pitch / 2);
-            unlock(back);
-        }
+    if (o.cache().open()) {
+        flush_cached(g, o, back);
+    } else {
+        bool put;
+        put_drawn(g, o, back, put);
+        o.clear();
     }
-    o.clear();
+    // flush_cached may draw the batch's waiting pictures (a miss, the scene's depth, the test's check): draw_twice
+    // leaves backBufferBits on our pass - the engine gets its own back again here, or what writes the back buffer
+    // next (the minimap's points, Graphics_PutPoint) would write into our pass, invisible or put out of order
+    at<void*>(g, BACK_BITS) = nullptr;
+    at<int>(g, BACK_PITCH) = g_kept_pitch;
     unlock_depth(g);
 }
 
@@ -17024,11 +18995,30 @@ bool draw(uint8_t* v, int frame, float x, float y, float z) {
     if (sw && twice(v) && install(g)) {
         soft_overlay::Overlay& o = *g_current;
         const int64_t began = prof::on() ? prof::now() : 0;
-        for (int k = 0; k < 2; ++k) {
-            at<void*>(g, BACK_BITS) = o.pass(k);
-            reinterpret_cast<DrawVid_t>(DRAW_VID)(g, nullptr, v, frame, x, y, z);
+        soft_overlay::Cache& cache = o.cache();
+        uint16_t* own = g_keep && soft_overlay::Cache::enabled() ? cache.own_depth(o.width(), o.height()) : nullptr;
+        if (!own) {
+            draw_twice(g, o, v, frame, x, y, z, nullptr);
+        } else {
+            const soft_overlay::Call c = call_of(v, frame, x, y, z);
+            const bool keep = keepable(v);
+            if (!keep && g_test) {   // the test's log: which VIDs keep their batches from being kept (each once, the first 32)
+                static const uint8_t* told[32];
+                static int count = 0;
+                if (count < 32 && std::find(told, told + count, v) == told + count) {
+                    told[count++] = v;
+                    patch::log("the editor's overlay: VID %d is drawn every frame (flags 0x%08x, spriteType 0x%x, link %p, timer %d, "
+                               "destroy script %d)", at<int>(v, V_NVID), at<uint32_t>(v, V_FLAGS), at<uint32_t>(v, VID_SPRITE_TYPE),
+                               at<void*>(v, VID_LINK), at<int>(v, VID_NEEDS_TIMER), at<int>(v, VID_DESTROY_SCRIPT));
+                }
+            }
+            if (!cache.offer(c, keep, depth_of(c), draw_random_state())) {   // not (any more) a kept batch's
+                const std::vector<soft_overlay::Call>& calls = cache.calls();
+                for (size_t i = cache.drawn_count(); i + 1 < calls.size(); ++i) draw_call(g, o, calls[i], own);
+                draw_twice(g, o, v, frame, x, y, z, own);
+                cache.drawn(calls.size());
+            }
         }
-        at<void*>(g, BACK_BITS) = o.pass(0);
         if (began) prof::add_put_stage(prof::PS_DRAW, prof::now() - began);
         if (g_scopes == 0) flush();   // a picture of its own: the engine locked and unlocked around it
         return true;
@@ -17045,11 +19035,21 @@ bool draw(uint8_t* v, int frame, float x, float y, float z) {
     return false;
 }
 
-struct Window {   // the overlay's part of a frame
-    Window() { g_window = true; }
+struct Window {   // the overlay's part of a frame; `keep`: the editor holds the level (not one running from it)
+    explicit Window(bool keep) {
+        g_window = true;
+        // Not in full screen (Graphics.flags 0x80) until a real Alt+Tab there - surfaces lost and restored with
+        // batches kept - is proven in a visible run; the test rig's hidden runs never lose the screen. The test's
+        // LOCOFIX_TEST_OVERLAY_CACHE=full / full-check lets it run there for that run.
+        const uint8_t* gr = static_cast<const uint8_t*>(graphics());
+        g_keep = keep && gr &&
+                 (!(*reinterpret_cast<const uint32_t*>(gr) & 0x80) || soft_overlay::Cache::full_screen_too());
+    }
     ~Window() {
         release(static_cast<uint8_t*>(graphics()), false);
         g_window = false;
+        g_keep = false;
+        for (soft_overlay::Overlay& o : g_overlays) o.cache().part_ends();   // the batches not met let go
     }
 };
 
@@ -17262,6 +19262,15 @@ void mark(float x, float y, float z, uint32_t argb) {
 
 std::string g_track_status;   // the status line's part for the Track tool
 
+// Test mode: the Track tool's status line to LocoFix.log whenever it changes ("edit test: track status: ..."), so a
+// test reads what the tool said of a run (the dot's words) as well as what it laid (D).
+void log_track_status() {
+    static std::string logged;
+    if (!g_test || g_track_status == logged) return;
+    logged = g_track_status;
+    patch::log("edit test: track status: %s", logged.c_str());
+}
+
 void fill_diamond(float x, float y, float r, uint32_t argb);
 
 // What the end of the rails a click lays will be (issue #7: the dot while laying; issue #24: the network's
@@ -17274,6 +19283,8 @@ struct RunEnd {
     int z = 0;
     double px = 0;
     rail::End start = rail::End::Linked;   // the run's start, where the line starts on a lying rail (run_start_state)
+    bool middle = false;                   // Linked where no rail ends: into the middle of a rail (a switch there)
+    bool one_sided = false;                // ... by its own look-out only (rail::links_both_ways): lost when the map is saved
 };
 
 RunEnd run_end_now(const std::vector<RailObject>& rails, const TrackStep& s);
@@ -17318,6 +19329,17 @@ RunEnd run_end_now(const std::vector<RailObject>& rails, const TrackStep& s) {
     if (g_line_on_rail) out.start = run_start_state(there, s.segments, s.points, s.level);
     for (size_t k = 0; k + 1 < s.segments.size(); ++k)
         there.push_back({s.segments[k].x, s.segments[k].y, s.segments[k].shape, s.segments[k].z0, s.segments[k].z1});
+    // joined where no rail ends: into another rail's point, a branch off its middle (the switch the engine makes there;
+    // a player's report of 2026-12-22 took the plain "joins" of a curve's middle for a false one)
+    out.middle = out.state == rail::End::Linked && rail::ends_at(there, s.to).empty();
+    if (out.middle) {   // the save writes the rails in the reverse order: a link only the new end's look-out makes goes (F77)
+        const rail::Rail laid{last.x, last.y, last.shape, last.z0, last.z1};
+        bool both = false;
+        for (const rail::Rail& r : there)
+            if (!(r.shape == laid.shape && rail::close(r.x, laid.x) && rail::close(r.y, laid.y)) && rail::links_both_ways(laid, at0 ? 0 : 1, r))
+                both = true;
+        out.one_sided = !both;
+    }
     out.px = 1e9;
     for (const rail::Rail& r : there) out.px = (std::min)(out.px, rail::way_distance(s.to, r));
     return out;
@@ -17326,7 +19348,11 @@ RunEnd run_end_now(const std::vector<RailObject>& rails, const TrackStep& s) {
 // The words of the run's end for the status line (after "Track: a -> b").
 std::string run_end_words(const RunEnd& e) {
     switch (e.state) {
-    case rail::End::Linked: return ui_text("RunEndJoins", "ok, the end joins the track there (green)");
+    case rail::End::Linked:
+        if (e.one_sided)
+            return ui_text("RunEndOneSided", "ok, the end joins a rail's middle only because of the order it is laid in - deleting and putting back that rail loses it (orange)");
+        return e.middle ? ui_text("RunEndMiddle", "ok, the end joins a rail in its middle, not at an end - the game makes a switch there (green)")
+                        : ui_text("RunEndJoins", "ok, the end joins the track there (green)");
     case rail::End::Near:
         return ui_printf(ui_format("RunEndNear", "ok, but the end stops %d px from a rail without joining it (orange)"),
                          static_cast<int>(std::lround(e.px)));
@@ -17337,6 +19363,13 @@ std::string run_end_words(const RunEnd& e) {
     }
     return ui_text("WordOk", "ok");
 }
+
+struct VidDraw {   // a picture for draw_vid
+    uint8_t* v;
+    int frame;
+    float x, y, z;
+};
+void draw_vids_locked(const std::vector<VidDraw>& pictures);   // below, after SoftwareLock
 
 void draw_track() {
     uint8_t* w = world();
@@ -17360,6 +19393,7 @@ void draw_track() {
                       : deck   ? ui_text("StatusRailDeck", ", on a bridge's deck")
                                : "");
         g_track_status = std::string(text) + ui_text("StatusTrackKeys", " - the right button cancels, a middle click deletes the rail under the cursor");
+        log_track_status();
         return;
     }
     // the rails the click lays, always drawn - wherever the cursor is, also over the bar - the end
@@ -17373,27 +19407,33 @@ void draw_track() {
     const float step = static_cast<float>(g_ramp * rail::RAMP);
     // what goes under them first, as lay_step lays it: the bed, the supports (notes of 2026-11-30: the preview showed the
     // rails alone), the bridge's pieces under the straights
+    // The pictures go into a list and are drawn in its order by draw_vids_locked: the rails and their beds are software
+    // sprites, and Graphics_DrawVid locked the back and the depth buffer around each of them - two locks a rail and two a
+    // bed, each a sync with the GPU (458: a run of 15 rails on an ice bed, 47 -> 6 fps at 1920 x 1080).
+    std::vector<VidDraw> pictures;
     UnderPieces bridge;
     if (g_under == Under::Bridge) {
         UnderChain chain = g_under_chain;
         bridge = bridge_under_run(s.segments, s.points, s.level, g_ramp, chain);
         if (uint8_t* bv = vid_by_number(under_bridge_kind().nvid))
-            for (const BridgePiece& p : bridge.pieces) draw_vid(bv, frame_for(bv, p.direction), p.x - cam_x, p.y - cam_y, p.z);
+            for (const BridgePiece& p : bridge.pieces) pictures.push_back({bv, frame_for(bv, p.direction), p.x - cam_x, p.y - cam_y, p.z});
     } else if (g_under == Under::Supports || g_under == Under::Bed) {
         const int under = g_under == Under::Supports ? VID_EMBANKMENT : g_bed;
         const float depth = g_under == Under::Supports ? supports_depth(nvid) : BED_DEPTH - static_cast<float>(rail_altitude(nvid) - rail::ALTITUDE);
+        const std::vector<uint8_t*> decks = g_under == Under::Bed ? rail_bridge_pieces() : std::vector<uint8_t*>();
         if (uint8_t* uv = vid_by_number(under))
             for (size_t k = 0; k < s.segments.size() && k + 1 < s.points.size(); ++k) {
                 const float rz = z + step * k - (g_ramp < 0 ? rail::RAMP : 0);
-                if (g_under == Under::Bed && on_bridge_deck(static_cast<float>(s.segments[k].x), static_cast<float>(s.segments[k].y), rz)) continue;
-                draw_vid(uv, frame_for(uv, step_direction(s.segments[k], s.points[k], g_ramp)), static_cast<float>(s.segments[k].x) - cam_x,
-                         static_cast<float>(s.segments[k].y) - cam_y, rz - depth);
+                if (g_under == Under::Bed && on_bridge_deck(decks, static_cast<float>(s.segments[k].x), static_cast<float>(s.segments[k].y), rz)) continue;
+                pictures.push_back({uv, frame_for(uv, step_direction(s.segments[k], s.points[k], g_ramp)), static_cast<float>(s.segments[k].x) - cam_x,
+                                    static_cast<float>(s.segments[k].y) - cam_y, rz - depth});
             }
     }
     if (uint8_t* v = vid_by_number(nvid))
         for (size_t k = 0; k < s.segments.size() && k + 1 < s.points.size(); ++k)
-            draw_vid(v, frame_for(v, step_direction(s.segments[k], s.points[k], g_ramp)), static_cast<float>(s.segments[k].x) - cam_x,
-                     static_cast<float>(s.segments[k].y) - cam_y, z + step * k - (g_ramp < 0 ? rail::RAMP : 0));
+            pictures.push_back({v, frame_for(v, step_direction(s.segments[k], s.points[k], g_ramp)), static_cast<float>(s.segments[k].x) - cam_x,
+                                static_cast<float>(s.segments[k].y) - cam_y, z + step * k - (g_ramp < 0 ? rail::RAMP : 0)});
+    draw_vids_locked(pictures);
     // the points of the run small and light, its end the dot: green where it joins the track, orange where it
     // stops at a rail without joining it, light where it is a new end of track; all red when refused
     const RunEnd end = s.valid ? run_end(rails, s) : RunEnd();
@@ -17403,7 +19443,7 @@ void draw_track() {
     {
         const size_t k = s.points.size() - 1;
         const float ex = static_cast<float>(s.points[k].x) - cam_x, ey = static_cast<float>(s.points[k].y) - (z + step * k) - cam_y;
-        const uint32_t dot = !s.valid ? 0xf0ff2020 : end.state == rail::End::Linked ? 0xf020e020 : end.state == rail::End::Loose ? 0xe0f0f0f0 : 0xf0ff9010;
+        const uint32_t dot = !s.valid ? 0xf0ff2020 : end.state == rail::End::Linked && !end.one_sided ? 0xf020e020 : end.one_sided ? 0xf0ff9010 : end.state == rail::End::Loose ? 0xe0f0f0f0 : 0xf0ff9010;
         fill_diamond(ex, ey, 10, 0xd0000000);
         fill_diamond(ex, ey, 7, dot);
     }
@@ -17433,6 +19473,7 @@ void draw_track() {
                                                        : std::string(ui_text("StatusTrackOne", " - a click lays this rail"))) +
                      (s.ways > 1 ? ui_printf(ui_format("StatusTrackWays", " - way %d of %d (R / E: another way)"), s.way + 1, s.ways) : std::string()) +
                      ui_text("StatusTrackKeys", " - the right button cancels, a middle click deletes the rail under the cursor");
+    log_track_status();
 }
 
 
@@ -17477,6 +19518,12 @@ void draw_track_marks() {
             if (p.kind == rail::Joint::Loose) {
                 fill_rect(x - 4, y - 4, x + 4, y + 4, 0xb0000000);
                 fill_rect(x - 2.5f, y - 2.5f, x + 2.5f, y + 2.5f, 0xe0f0d030);
+            } else if (p.kind == rail::Joint::Middle) {   // no fault: a small green diamond, the switch the engine makes there
+                fill_diamond(x, y, 7, 0xb0000000);
+                fill_diamond(x, y, 4.5f, 0xe020e020);
+            } else if (p.kind == rail::Joint::OneSided) {   // a notice: small orange, joined by the order of laying alone
+                fill_diamond(x, y, 7, 0xb0000000);
+                fill_diamond(x, y, 4.5f, 0xf0ff9010);
             } else {
                 fill_diamond(x, y, 10, 0xd0000000);
                 fill_diamond(x, y, 7, 0xf0ff3020);
@@ -17490,8 +19537,13 @@ std::string joints_status() {
     const TrackJoints& j = track_joints();
     std::string text = ui_printf(ui_format("StatusJoints", "track ends: %d (yellow)"), j.loose);
     const std::string twice = j.twice ? ui_printf(ui_format("StatusJointsTwice", " - rails laid twice: %d"), j.twice) : std::string();
-    const std::string check = j.look || j.twice ? ui_text("StatusJointsCheck", " - Menu, CHECK THE TRACK: one by one") : "";
-    if (!j.look) return text + ui_text("StatusJointsFine", " - nothing to look at") + twice + check;
+    const std::string middle = j.middle ? ui_printf(ui_format("StatusJointsMiddle", " - branches off a rail's middle: %d (small green)"), j.middle)
+                                        : std::string();
+    const std::string one_sided = j.one_sided ? ui_printf(ui_format("StatusJointsOneSided", " - joined by the order of laying: %d (small orange)"),
+                                                          j.one_sided)
+                                              : std::string();
+    const std::string check = j.look || j.twice || j.middle || j.one_sided ? ui_text("StatusJointsCheck", " - Menu, CHECK THE TRACK: one by one") : "";
+    if (!j.look) return text + ui_text("StatusJointsFine", " - nothing to look at") + twice + middle + one_sided + check;
     struct Kind {
         rail::Joint kind;
         const char* key;
@@ -17505,7 +19557,7 @@ std::string joints_status() {
     std::string kinds;
     for (const Kind& k : KINDS)
         if (const int n = j.counts[static_cast<int>(k.kind)]) kinds += (kinds.empty() ? "" : ", ") + ui_printf(ui_format(k.key, k.english), n);
-    return text + ui_printf(ui_format("StatusJointsLook", " - to look at: %d (red: %s)"), j.look, kinds.c_str()) + twice + check;
+    return text + ui_printf(ui_format("StatusJointsLook", " - to look at: %d (red: %s)"), j.look, kinds.c_str()) + twice + middle + one_sided + check;
 }
 
 // ---- Check the track (issue #7; the Menu's CHECK THE TRACK) ----
@@ -17528,9 +19580,12 @@ rail::Problem g_check_problem{rail::Joint::Loose, {0, 0}};
 std::string g_check_status;
 
 std::vector<size_t> check_list(const TrackJoints& j) {
-    std::vector<size_t> out;
+    std::vector<size_t> out;   // the faults, then the notices (the branches off a rail's middle)
     for (size_t n = 0; n < j.report.size(); ++n)
-        if (j.report[n].kind != rail::Joint::Loose) out.push_back(n);
+        if (j.report[n].kind != rail::Joint::Loose && j.report[n].kind != rail::Joint::Middle && j.report[n].kind != rail::Joint::OneSided)
+            out.push_back(n);
+    for (size_t n = 0; n < j.report.size(); ++n)
+        if (j.report[n].kind == rail::Joint::Middle || j.report[n].kind == rail::Joint::OneSided) out.push_back(n);
     return out;
 }
 
@@ -17545,7 +19600,17 @@ std::string problem_words(const rail::Problem& p) {
     case rail::Joint::Heights: return ui_printf(ui_format("CheckHeights", "rails meet at two heights (%d and %d) - they do not join"), p.z, p.value);
     case rail::Joint::Sharp: return ui_text("CheckSharp", "the rails link here only at a sharp angle (a V, or an end linked into a rail's side) - trains can only turn round here");
     case rail::Joint::DeadEnd: return ui_text("CheckDeadEnd", "rails meet at an angle the game does not join - trains stop here");
-    case rail::Joint::Near: return ui_text("CheckNear", "a rail end stops a few px from another rail and does not join it");
+    case rail::Joint::Near:
+        if (p.value)   // its rail laid again joins it (rail_net.h: a join a save by an older editor turned round, F77)
+            return ui_text("CheckNearRelay", "a rail end stops at another rail's middle and does not join it - delete that end's rail and lay it "
+                                             "again: it then joins (a save by an older editor turned the rails' order round)");
+        return ui_text("CheckNear", "a rail end stops a few px from another rail and does not join it");
+    case rail::Joint::Middle:
+        return ui_text("CheckMiddle", "a notice, no fault: a rail end joins another rail in its middle, not at an end - the game makes a switch "
+                                      "there and trains pass");
+    case rail::Joint::OneSided:
+        return ui_text("CheckOneSided", "a notice: a rail end joins another rail's middle only because of the order the rails were laid in - "
+                                        "deleting and putting back the other rail loses it; a join at a rail's end holds always");
     case rail::Joint::Loose: break;
     }
     return "";
@@ -17619,6 +19684,59 @@ void check_track_start() {
     }
     std::string mission_targets_problem();   // editor_mission_panel.cpp: DESTROY / DEFEND THE TARGETS with no target left
     if (const std::string targets = mission_targets_problem(); !targets.empty()) message_by([&] { return targets; });
+    int mission_check_types();   // editor_mission.cpp: a train type the script declares twice, or one of the editor's (580)
+    const int types = mission_check_types();
+    // a car standing on a rail link that leads to no rail (604): its end names a link its point does not have (a load that
+    // said "RAIL: Read error") or a link to a point no rail has (a point kept under a car whose rail went - F86, before 602).
+    // The save writes it so, and the map loads with the read error; with the car's front end so the game ended at the
+    // level's first frames. Every such car logged, the first shown - after the targets and the train types, before the
+    // push lines, the arrivals, the routes and the track's places, as the one that can end the game.
+    uint8_t* link_car = nullptr;
+    int links_bad = 0;
+    {
+        std::set<uint8_t*> railed;   // the points a rail of the map has
+        for_each_object([&](uint8_t* o) {
+            if (removed(o) || class_of(o) != B_RAIL) return;
+            for (int i : {0, 1})
+                if (uint8_t* n = rail_node(o, i)) railed.insert(n);
+        });
+        for (uint8_t* c : all_cars()) {
+            if (removed(c)) continue;
+            for (size_t end : {E_FRONT_DOT, E_REAR_DOT}) {
+                uint8_t* d = at<uint8_t*>(c, end + POS_DOT);
+                if (!d) continue;   // on no point at all: the load's car check puts it on the rails (car_guard.cpp, 597)
+                uint8_t* other = link_dot(d, at<int>(c, end + POS_LINK));
+                if (other && railed.count(d) && railed.count(other)) continue;
+                ++links_bad;
+                patch::log("edit: check the track: the car VID %d at %.0f,%.0f - its %s end on the rail point %d,%d by %s", nvid_of(c),
+                           at<float>(c, O_X), at<float>(c, O_Y), end == E_FRONT_DOT ? "front" : "rear", at<int>(d, DOT_X), at<int>(d, DOT_Y),
+                           other ? (std::string("a link to ") + std::to_string(at<int>(other, DOT_X)) + "," + std::to_string(at<int>(other, DOT_Y)) +
+                                    (railed.count(other) ? "" : ", a point no rail has") + (railed.count(d) ? "" : " (its own point has no rail)")).c_str()
+                                 : "a link the point does not have");
+                if (!link_car) link_car = c;
+                break;   // each car once
+            }
+        }
+    }
+    if (link_car) {
+        const int lx = static_cast<int>(std::lround(at<float>(link_car, O_X)));
+        const int ly = static_cast<int>(std::lround(at<float>(link_car, O_Y) - at<float>(link_car, O_Z)));
+        MESSAGE("MsgCheckCarLink", "check the track: %d car(s) stand on a rail link that leads to no rail - the first at %d,%d; saved so, the "
+                                   "map loads with a rail read error and may end the game: delete the car and put it on the track again",
+                links_bad, lx, ly);
+        if (list.empty() && !closed) {
+            g_check_on = false;
+            g_check_status.clear();
+            if (uint8_t* w = world()) reinterpret_cast<SetPosition_t>(SET_POSITION)(w, nullptr, static_cast<float>(lx), static_cast<float>(ly), 0);
+            panel_notice(ui_text("CheckCarLinkTitle", "A CAR STANDS OFF THE TRACK"),
+                         ui_printf(ui_format("CheckCarLinkLine", "the car at %d,%d stands on a rail link that leads to no rail - delete it and "
+                                                                 "put it on the track again"),
+                                   lx, ly),
+                         4000);
+            check_ground_depth();
+            return;
+        }
+    }
     // a push line with no way between its ends: the game leaves it out; the first one shown
     POINT pl{};
     if (const int ways = edit_push_lines_no_way(&pl)) {
@@ -17663,6 +19781,39 @@ void check_track_start() {
             return;
         }
     }
+    // a train's route (493) that cannot be driven or whose point left the track: each logged, the first one shown
+    uint8_t* route_car = nullptr;
+    std::string route_why;
+    int routes_bad = 0;
+    std::set<uint8_t*> trains_seen;   // each train once, whichever of its cars holds the order
+    for (const auto& [c, order] : g_patrols) {
+        if (removed(c) || !trains_seen.insert(train_of(c).front()).second) continue;
+        std::string why;   // the order's route, then each later step's (494) from the point of the step before
+        for (int k = 0; why.empty() && k <= static_cast<int>(order.plan.steps.size()); ++k) {
+            why = route_problem(c, step_view(order, k), k);
+            if (!why.empty() && k) why = ui_printf(ui_format("CheckRouteStep", "step %d: %s"), k + 1, why.c_str());
+        }
+        if (why.empty()) continue;
+        ++routes_bad;
+        patch::log("edit: check the track: the route of the train at %d,%d: %s", static_cast<int>(std::lround(at<float>(c, O_X))),
+                   static_cast<int>(std::lround(at<float>(c, O_Y))), why.c_str());
+        if (!route_car) route_car = c, route_why = why;
+    }
+    if (route_car) {
+        const int rx = static_cast<int>(std::lround(at<float>(route_car, O_X)));
+        const int ry = static_cast<int>(std::lround(at<float>(route_car, O_Y) - at<float>(route_car, O_Z)));
+        MESSAGE("MsgCheckRoute", "check the track: %d train route(s) cannot be driven - the first, the train at %d,%d: %s", routes_bad, rx,
+                ry, route_why.c_str());
+        if (list.empty() && !closed) {
+            g_check_on = false;
+            g_check_status.clear();
+            if (uint8_t* w = world()) reinterpret_cast<SetPosition_t>(SET_POSITION)(w, nullptr, static_cast<float>(rx), static_cast<float>(ry), 0);
+            panel_notice(ui_text("CheckRouteTitle", "A ROUTE CANNOT BE DRIVEN"),
+                         ui_printf(ui_format("CheckRouteLine", "the train at %d,%d: %s"), rx, ry, route_why.c_str()), 4000);
+            check_ground_depth();
+            return;
+        }
+    }
     if (list.empty() && closed) {
         g_check_on = false;
         g_check_status.clear();
@@ -17677,7 +19828,7 @@ void check_track_start() {
     if (list.empty()) {
         g_check_on = false;
         g_check_status.clear();
-        if (!uncovered) MESSAGE("MsgCheckNothing", "check the track: nothing to report - every rail end joins the track or ends it, no rail is laid twice");
+        if (!uncovered && !types) MESSAGE("MsgCheckNothing", "check the track: nothing to report - every rail end joins the track or ends it, no rail is laid twice");
         check_ground_depth();
         panel_notice(ui_text("CheckFineTitle", "THE TRACK IS FINE"),
                      ui_printf(ui_format("CheckFineLine", "%d rails checked: every joint holds, no rail is laid twice"),
@@ -17687,7 +19838,22 @@ void check_track_start() {
     }
     g_check_on = true;
     put_tool_down();
-    MESSAGE("MsgCheckStart", "check the track: %d places to look at (J: the next)", static_cast<int>(list.size()));
+    if (link_car)   // the car said in the last message, with the count of places (the status line shows the last message only)
+        MESSAGE("MsgCheckStartCarLink", "check the track: %d places to look at (J: the next) - and %d car(s) stand on a rail link that "
+                                        "leads to no rail, the first at %d,%d: delete it and put it on the track again",
+                static_cast<int>(list.size()), links_bad, static_cast<int>(std::lround(at<float>(link_car, O_X))),
+                static_cast<int>(std::lround(at<float>(link_car, O_Y) - at<float>(link_car, O_Z))));
+    else if (route_car)   // the route said in the last message, with the count of places (the status line shows the last message only)
+        MESSAGE("MsgCheckStartRoute", "check the track: %d places to look at (J: the next) - and %d train route(s) cannot be driven, the "
+                                      "first: the train at %d,%d: %s",
+                static_cast<int>(list.size()), routes_bad, static_cast<int>(std::lround(at<float>(route_car, O_X))),
+                static_cast<int>(std::lround(at<float>(route_car, O_Y) - at<float>(route_car, O_Z))), route_why.c_str());
+    else if (j.middle || j.one_sided)
+        MESSAGE("MsgCheckStartNotices", "check the track: %d places to look at, %d of them only notices - branches off a rail's middle, which "
+                                        "trains pass (J: the next)",
+                static_cast<int>(list.size()), j.middle + j.one_sided);
+    else
+        MESSAGE("MsgCheckStart", "check the track: %d places to look at (J: the next)", static_cast<int>(list.size()));
     check_ground_depth();
     check_show(j, list, 0);
 }
@@ -17796,6 +19962,14 @@ void draw_regions() {
 // overlay, never in play.
 bool g_flood_preview = false;
 
+// What gametact.lgc's drowning walks: FirstUnit(U_UNIT) - an object of sprite type U_Unit (cars, robots, guns, the
+// armies' buildings; a U_Object with hit points, the scenery's houses, is not in that list: record.txt of l01 and l05)
+// with hit points, not spared (WATER_Z_ARRAY, IsMine: water_spared.h). changes.md 546.
+bool drowns_in_play(uint8_t* o) {
+    uint8_t* v = vid_of(o);
+    return (at<uint32_t>(v, V_SPRITE_TYPE) & U_UNIT) && at<int>(v, V_MAX_HP) > 0 && !spared_from_water(nvid_of(o));
+}
+
 struct FloodCount {
     unsigned rails = 0, units = 0;
 };
@@ -17811,7 +19985,7 @@ template <typename F> FloodCount each_flooded(int to, F f) {
         if (class_of(o) == B_RAIL) {
             ++n.rails;
             f(o, true);
-        } else if (at<int>(vid_of(o), V_MAX_HP) > 0 && !is_mine(nvid) && nvid != 250 && nvid != 418) {   // gametact.lgc's WATER_Z_ARRAY, l15's mine
+        } else if (drowns_in_play(o)) {   // gametact.lgc's unit list, WATER_Z_ARRAY and IsMine (water_spared.h)
             ++n.units;
             f(o, false);
         }
@@ -17821,8 +19995,52 @@ template <typename F> FloodCount each_flooded(int to, F f) {
 
 float draw_text(int font, float x, float y, const char* text, bool right, int step);   // below
 
+// The still water's drowning (no rising water, the map has water: WATER_Z_LOCAL, changes.md 441 / 510): every unit
+// with hit points that gametact.lgc will drown - below the water over its own place, the tiles' or a 750 region's
+// (water_surface_at, the same answer as GetUnitWaterZ in play), not spared (water_spared.h).
+template <typename F> unsigned each_drowning(F f) {
+    unsigned n = 0;
+    bool first = true;
+    for_each_object([&](uint8_t* o) {
+        if (removed(o) || is_region(o) || is_water_tile(nvid_of(o)) || class_of(o) == B_RAIL) return;
+        if (!drowns_in_play(o)) return;
+        const int wz = water_surface_at(at<float>(o, O_X), at<float>(o, O_Y), first);
+        first = false;
+        if (wz > 0 && at<float>(o, O_Z) < wz) {
+            ++n;
+            f(o);
+        }
+    });
+    return n;
+}
+
+bool still_water_preview() { return !mission_flood().on && map_water_z() >= 0; }
+
+}  // namespace
+
+// The units the still water will drown (the save's log line, editor_mission.cpp), 0 with rising water or no water.
+unsigned map_drowning_units() { return still_water_preview() ? each_drowning([](uint8_t*) {}) : 0; }
+
+namespace {
+
+void unit_mark(uint8_t* o, float cam_x, float cam_y, const Box& v) {   // a frame round the unit's place
+    const float x = at<float>(o, O_X) - cam_x, y = at<float>(o, O_Y) - at<float>(o, O_Z) - cam_y;
+    if (x < v.l - 12 || x > v.r + 12 || y < v.t - 12 || y > v.b + 12) return;
+    fill_rect(x - 9, y - 9, x + 9, y + 9, 0xd0000000);
+    fill_rect(x - 8, y - 8, x + 8, y + 8, 0xf0ff3030);
+    fill_rect(x - 6, y - 6, x + 6, y + 6, 0x60000000);
+}
+
 void draw_flood_preview() {
     const Flood& f = mission_flood();
+    if (g_flood_preview && !f.on && still_water_preview()) {
+        uint8_t* w = world();
+        const float cam_x = at<float>(w, W_CAMERA_X), cam_y = at<float>(w, W_CAMERA_Y);
+        const Box v = view();
+        FillBatch batch;
+        each_drowning([&](uint8_t* o) { unit_mark(o, cam_x, cam_y, v); });
+        return;
+    }
     if (!g_flood_preview || !f.on) return;
     uint8_t* w = world();
     const float cam_x = at<float>(w, W_CAMERA_X), cam_y = at<float>(w, W_CAMERA_Y);
@@ -17863,10 +20081,8 @@ void draw_flood_preview() {
         if (rail) {
             fill_diamond(x, y, 5, 0xe0000000);
             fill_diamond(x, y, 3.5f, 0xf0ff3030);
-        } else {   // a frame round the unit's place
-            fill_rect(x - 9, y - 9, x + 9, y + 9, 0xd0000000);
-            fill_rect(x - 8, y - 8, x + 8, y + 8, 0xf0ff3030);
-            fill_rect(x - 6, y - 6, x + 6, y + 6, 0x60000000);
+        } else {
+            unit_mark(o, cam_x, cam_y, v);
         }
     });
     int rx = 0, ry = 0;
@@ -17885,6 +20101,15 @@ void draw_flood_preview() {
 
 void flood_preview_toggle() {
     const Flood& f = mission_flood();
+    if (!f.on && still_water_preview()) {   // the still water's drowning: the units it takes
+        g_flood_preview = !g_flood_preview;
+        if (g_flood_preview)
+            MESSAGE("MsgWaterPreview", "water's drowning (F): on - red: %u units below the water over them, they drown in play",
+                    each_drowning([](uint8_t*) {}));
+        else
+            MESSAGE("MsgWaterPreviewOff", "water's drowning (F): off");
+        return;
+    }
     if (!f.on) {
         g_flood_preview = false;
         MESSAGE("MsgFloodNone", "rising water's preview (F): the map has no rising water - Mission settings");
@@ -18111,6 +20336,533 @@ void draw_push_lines(bool tool) {
         reinterpret_cast<FillRect_t>(FILL_RECT)(graphics(), nullptr, sx - 6, sy - 6, sx + 6, sy + 6, 0xe000ffff);
     }
     g_push_status = text;
+}
+
+// ---- view walls: the View wall tool (editor-mission.md "View walls") ----
+//
+// A view wall is a line of points on the map (map pixels: x, y on the ground) that units on one side do not see across
+// (view_walls.cpp). The tool lays one point by a click - on the grid with Ctrl+G, Shift in 45-degree steps from the
+// point before, onto a wall's point under the cursor exactly -; a click on its last point, Enter, the right button or Esc
+// ends it, a click on its first point closes it round, a click on another wall's end joins the two into one, Backspace
+// (or Del) takes the last point back. Not laying: a press on a point selects it and drags it, a press on the line
+// between two points adds a point there once the mouse moves (a click alone selects the wall), Del deletes the point
+// selected and Shift+Del the whole wall, and with a wall's end selected a click on the map goes on from that end. Every
+// change is one step of the history. Drawn only in the held level (the editor): a translucent violet curtain standing
+// WALL_HEIGHT px over the ground along the line, a light dotted top edge, a bright line with a dark edge on the ground
+// (readable over busy ground and at night), square points; the script's own walls (outside the editor's block) grey
+// and not editable. Never drawn in play, nor in Run the level.
+constexpr uint32_t WALL_BASE = 0xf0c070ff, WALL_LIT = 0xfff0d8ff, WALL_EDGE = 0xe0200030, WALL_CURTAIN = 0x50a050f0,
+                   WALL_TOP = 0xe0ecd8ff, WALL_SCRIPT_BASE = 0xd0a090c0, WALL_SCRIPT_CURTAIN = 0x38807898;
+constexpr float WALL_HEIGHT = 24, WALL_STEP = 8, WALL_POINT_REACH = 9, WALL_LINE_REACH = 7;
+
+struct WallTool {
+    bool laying = false;
+    WallPoints points;     // the wall being laid (map pixels)
+    int extends = -1;      // laying goes on from an end of this wall of mission_view_walls() (its points first in `points`)
+    int selected = -1;     // the selected wall
+    int point = -1;        // its selected point, -1 none (the wall as a whole)
+};
+WallTool g_wall;
+struct WallDrag {
+    bool active = false, moved = false, insert = false, inserted = false;
+    int wall = -1, point = -1;   // the point dragged (insert: a new one after `point` once the mouse moves)
+    POINT press = {};            // the mouse at the press (the view)
+    std::vector<WallPoints> before;
+};
+WallDrag g_wall_drag;
+std::string g_wall_status, g_wall_hover;
+
+bool same_points(const WallPoints& a, const WallPoints& b) {
+    if (a.size() != b.size()) return false;
+    for (size_t i = 0; i < a.size(); ++i)
+        if (a[i].x != b[i].x || a[i].y != b[i].y) return false;
+    return true;
+}
+bool same_walls(const std::vector<WallPoints>& a, const std::vector<WallPoints>& b) {
+    if (a.size() != b.size()) return false;
+    for (size_t i = 0; i < a.size(); ++i)
+        if (!same_points(a[i], b[i])) return false;
+    return true;
+}
+// No point twice in a row, and no wall of fewer than two points.
+WallPoints tidy_wall(const WallPoints& w) {
+    WallPoints t;
+    for (const POINT p : w)
+        if (t.empty() || t.back().x != p.x || t.back().y != p.y) t.push_back(p);
+    return t;
+}
+
+uint8_t* wall_vid() { return vid_by_number(VID_SEMAPHORE); }   // a point's ground, as the posts' (map_point)
+
+// A map point on the screen (the view): lifted by the ground there, as the picture is (x, y - z).
+void wall_screen(POINT p, float& sx, float& sy) {
+    uint8_t* w = world();
+    const float x = static_cast<float>(p.x), y = static_cast<float>(p.y);
+    sx = x - at<float>(w, W_CAMERA_X);
+    sy = y - ground_z(wall_vid(), x, y) - at<float>(w, W_CAMERA_Y);
+}
+
+// The screen points of a segment a - b along the ground, a WALL_STEP of the map apart.
+void wall_samples(POINT a, POINT b, std::vector<std::pair<float, float>>& out) {
+    out.clear();
+    const float len = std::hypot(static_cast<float>(b.x - a.x), static_cast<float>(b.y - a.y));
+    const int n = (std::max)(1, static_cast<int>(std::ceil(len / WALL_STEP)));
+    for (int i = 0; i <= n; ++i) {
+        const POINT p = {a.x + static_cast<LONG>(std::lround((b.x - a.x) * static_cast<float>(i) / n)),
+                         a.y + static_cast<LONG>(std::lround((b.y - a.y) * static_cast<float>(i) / n))};
+        float sx, sy;
+        wall_screen(p, sx, sy);
+        out.push_back({sx, sy});
+    }
+}
+
+float segment_distance(float px, float py, float ax, float ay, float bx, float by) {
+    const float dx = bx - ax, dy = by - ay, len2 = dx * dx + dy * dy;
+    const float t = len2 > 0 ? (std::max)(0.0f, (std::min)(1.0f, ((px - ax) * dx + (py - ay) * dy) / len2)) : 0;
+    return std::hypot(px - (ax + dx * t), py - (ay + dy * t));
+}
+
+// The editor's wall under a point of the view: its point (within WALL_POINT_REACH on the screen), else its line.
+struct WallHit {
+    int wall = -1, point = -1, segment = -1;
+};
+WallHit wall_at(POINT m, const std::vector<WallPoints>& walls) {
+    WallHit best;
+    float reach = WALL_POINT_REACH;
+    for (int i = 0; i < static_cast<int>(walls.size()); ++i)
+        for (int k = 0; k < static_cast<int>(walls[i].size()); ++k) {
+            float sx, sy;
+            wall_screen(walls[i][k], sx, sy);
+            const float d = std::hypot(sx - m.x, sy - m.y);
+            if (d < reach) reach = d, best = {i, k, -1};
+        }
+    if (best.wall >= 0) return best;
+    reach = WALL_LINE_REACH;
+    std::vector<std::pair<float, float>> s;
+    for (int i = 0; i < static_cast<int>(walls.size()); ++i)
+        for (int k = 0; k + 1 < static_cast<int>(walls[i].size()); ++k) {
+            wall_samples(walls[i][k], walls[i][k + 1], s);
+            for (size_t j = 0; j + 1 < s.size(); ++j) {
+                const float d = segment_distance(static_cast<float>(m.x), static_cast<float>(m.y), s[j].first, s[j].second, s[j + 1].first,
+                                                 s[j + 1].second);
+                if (d < reach) reach = d, best = {i, -1, k};
+            }
+        }
+    return best;
+}
+WallHit wall_at(POINT m) { return wall_at(m, mission_view_walls()); }
+
+// The map point under the cursor for a wall's point: onto a wall's point under it exactly (so walls meet), else on the
+// grid (Ctrl+G); with Shift, along one of the eight ways from `from` (the point before), the grid's snap first.
+POINT wall_mouse(const POINT* from, int skip_wall = -1, int skip_point = -1) {
+    float x, y, z;
+    map_point(g_mouse, wall_vid(), x, y, z);
+    if (!(from && shift_down())) {
+        const WallHit h = wall_at(g_mouse);
+        if (h.wall >= 0 && h.point >= 0 && !(h.wall == skip_wall && h.point == skip_point)) return mission_view_walls()[h.wall][h.point];
+    }
+    grid_snap(x, y);
+    if (from && shift_down()) {
+        const float dx = x - from->x, dy = y - from->y;
+        const int way = (static_cast<int>(std::lround(std::atan2(dy, dx) / 0.78539816f)) + 8) % 8;
+        if (way % 4 == 0) y = static_cast<float>(from->y);
+        else if (way % 4 == 2) x = static_cast<float>(from->x);
+        else {
+            const float m = (std::fabs(dx) + std::fabs(dy)) / 2;
+            x = from->x + (dx < 0 ? -m : m);
+            y = from->y + (dy < 0 ? -m : m);
+        }
+    }
+    if (uint8_t* w = world()) {   // on the map: a point past its edges (the held camera may look past them) to the edge
+        x = (std::max)(0.0f, (std::min)(x, at<float>(w, W_MAP_WIDTH)));
+        y = (std::max)(0.0f, (std::min)(y, at<float>(w, W_MAP_HEIGHT)));
+    }
+    return {static_cast<LONG>(std::lround(x)), static_cast<LONG>(std::lround(y))};
+}
+
+bool walls_editable() {
+    if (mission_managed()) return true;
+    if (mission_own_script())
+        MESSAGE("MsgWallsOwnScript", "this map's script is the author's own: the editor does not write it, so its view walls stay as the script has them");
+    else
+        MESSAGE("MsgWallsNoBlocks", "this map's script has no editor blocks: save the map under a new name to draw view walls");
+    return false;
+}
+
+void wall_select(int wall, int point) {
+    g_wall.selected = wall;
+    g_wall.point = point;
+}
+
+// The wall being laid ends: into the map as one step (a new wall, or the wall it went on from), joined with the wall
+// `join` when its end `join_first` (its first point, else its last) was clicked.
+void finish_wall(int join = -1, bool join_first = false) {
+    if (!g_wall.laying) return;
+    g_wall.laying = false;
+    std::vector<WallPoints>& walls = mission_view_walls();
+    const std::vector<WallPoints> before = walls;
+    WallPoints pts = g_wall.points;
+    const int extends = g_wall.extends < static_cast<int>(walls.size()) ? g_wall.extends : -1;
+    g_wall.extends = -1;
+    g_wall.points.clear();
+    if (join >= 0 && join < static_cast<int>(walls.size()) && join != extends) {
+        WallPoints other = walls[join];
+        if (!join_first) std::reverse(other.begin(), other.end());   // the end clicked next to the last point laid
+        pts.insert(pts.end(), other.begin(), other.end());
+    } else {
+        join = -1;
+    }
+    pts = tidy_wall(pts);
+    if (pts.size() < 2) {
+        if (extends < 0) MESSAGE("MsgViewWallShort", "a view wall needs two points: none made");
+        return;
+    }
+    int index = extends;
+    if (extends >= 0) walls[extends] = pts;
+    else walls.push_back(pts), index = static_cast<int>(walls.size()) - 1;
+    if (join >= 0) {
+        walls.erase(walls.begin() + join);
+        if (join < index) --index;
+    }
+    if (same_walls(walls, before)) return;
+    commit_walls(join >= 0 ? UiText{"OpViewWallJoin", "view walls joined"}
+                 : extends >= 0 ? UiText{"OpViewWallLonger", "view wall made longer"} : UiText{"OpViewWall", "view wall"},
+                 before);
+    wall_select(index, -1);
+    MESSAGE("MsgViewWall", "view wall %d, points: %u%s", index + 1, static_cast<unsigned>(pts.size()),
+            join >= 0 ? ui_text("MsgViewWallJoined", " (two walls joined into one)") : "");
+}
+
+// A point added to the wall being laid; at VIEW_WALL_POINTS it ends.
+void wall_add(POINT p) {
+    if (!g_wall.points.empty() && g_wall.points.back().x == p.x && g_wall.points.back().y == p.y) return;
+    if (g_wall.points.size() >= VIEW_WALL_POINTS) {
+        MESSAGE("MsgViewWallFull", "a view wall has at most %d points: this one ends here - go on with another from its end", static_cast<int>(VIEW_WALL_POINTS));
+        finish_wall();
+        return;
+    }
+    g_wall.points.push_back(p);
+}
+
+// Laying goes on from the selected wall's end `point` (its first or last).
+void wall_continue(int wall, int point) {
+    const WallPoints& w = mission_view_walls()[wall];
+    g_wall.laying = true;
+    g_wall.extends = wall;
+    g_wall.points = w;
+    if (point == 0) std::reverse(g_wall.points.begin(), g_wall.points.end());   // the end clicked last
+}
+
+// A left click while a wall is laid.
+void wall_lay_click() {
+    WallPoints& pts = g_wall.points;
+    // its own points: the last one ends it, the first one closes it round
+    float sx, sy;
+    wall_screen(pts.back(), sx, sy);
+    if (std::hypot(sx - g_mouse.x, sy - g_mouse.y) < WALL_POINT_REACH) {
+        finish_wall();
+        return;
+    }
+    wall_screen(pts.front(), sx, sy);
+    if (pts.size() >= 3 && std::hypot(sx - g_mouse.x, sy - g_mouse.y) < WALL_POINT_REACH) {
+        wall_add(pts.front());
+        finish_wall();
+        return;
+    }
+    const WallHit h = wall_at(g_mouse);
+    if (h.wall >= 0 && h.point >= 0 && h.wall != g_wall.extends) {
+        const WallPoints& o = mission_view_walls()[h.wall];
+        if (h.point == 0 || h.point + 1 == static_cast<int>(o.size())) {   // another wall's end: the two become one
+            if (pts.size() + o.size() > VIEW_WALL_POINTS) {
+                MESSAGE("MsgViewWallJoinFull", "not joined: the two walls would have %u points, at most %d - the point is added, the walls stay two",
+                        static_cast<unsigned>(pts.size() + o.size()), static_cast<int>(VIEW_WALL_POINTS));
+                wall_add(o[h.point]);
+                return;
+            }
+            finish_wall(h.wall, h.point == 0);
+            return;
+        }
+    }
+    wall_add(wall_mouse(&pts.back()));
+}
+
+// A left press of the tool (the map, not the bar).
+void wall_press() {
+    if (!walls_editable()) return;
+    if (g_wall.laying) {
+        wall_lay_click();
+        return;
+    }
+    std::vector<WallPoints>& walls = mission_view_walls();
+    const WallHit h = wall_at(g_mouse);
+    if (h.wall >= 0) {   // a point: selected and dragged; the line: the wall selected, a point added there if it is dragged
+        wall_select(h.wall, h.point);
+        g_wall_drag = WallDrag();
+        g_wall_drag.active = true;
+        g_wall_drag.wall = h.wall;
+        g_wall_drag.point = h.point >= 0 ? h.point : h.segment;
+        g_wall_drag.insert = h.point < 0;
+        g_wall_drag.press = g_mouse;
+        g_wall_drag.before = walls;
+        return;
+    }
+    const bool end = g_wall.selected >= 0 && g_wall.selected < static_cast<int>(walls.size()) && g_wall.point >= 0 &&
+                     (g_wall.point == 0 || g_wall.point + 1 == static_cast<int>(walls[g_wall.selected].size()));
+    if (end) {   // a wall's end selected: it goes on from there
+        wall_continue(g_wall.selected, g_wall.point);
+        wall_add(wall_mouse(&g_wall.points.back()));
+        return;
+    }
+    wall_select(-1, -1);
+    g_wall.laying = true;
+    g_wall.extends = -1;
+    g_wall.points.clear();
+    wall_add(wall_mouse(nullptr));
+}
+
+bool wall_drag_on() { return g_wall_drag.active; }
+
+// The mouse moved with a point held: the point follows it (a press on the line adds its point at the first move).
+void wall_drag_move() {
+    WallDrag& d = g_wall_drag;
+    if (!d.active) return;
+    if (!d.moved && std::abs(g_mouse.x - d.press.x) + std::abs(g_mouse.y - d.press.y) < 4) return;
+    std::vector<WallPoints>& walls = mission_view_walls();
+    if (d.wall < 0 || d.wall >= static_cast<int>(walls.size())) {
+        d = WallDrag();
+        return;
+    }
+    WallPoints& w = walls[d.wall];
+    if (!d.moved) {
+        d.moved = true;
+        if (d.insert) {
+            if (w.size() >= VIEW_WALL_POINTS) {
+                MESSAGE("MsgViewWallFull2", "a view wall has at most %d points: none added (split it into two walls)", static_cast<int>(VIEW_WALL_POINTS));
+                d = WallDrag();
+                return;
+            }
+            w.insert(w.begin() + d.point + 1, w[d.point]);
+            ++d.point;
+            d.insert = false;
+            d.inserted = true;
+        }
+        wall_select(d.wall, d.point);
+    }
+    const POINT before = d.point > 0 ? w[d.point - 1] : w.size() > 1 ? w[1] : w[0];
+    w[d.point] = wall_mouse(&before, d.wall, d.point);
+}
+
+// The button let go (drop) or the drag ended otherwise (put back as it was).
+void end_wall_drag(bool drop) {
+    WallDrag d = g_wall_drag;
+    g_wall_drag = WallDrag();
+    if (!d.active || !d.moved) return;   // a click: selected only
+    std::vector<WallPoints>& walls = mission_view_walls();
+    if (!drop) {
+        walls = d.before;
+        patch::log("edit: view wall point drag cancelled");
+        return;
+    }
+    for (WallPoints& w : walls) w = tidy_wall(w);
+    // the wall dragged down to one point goes: the walls after it move up one, so its index would name the next one
+    const bool gone = d.wall >= 0 && d.wall < static_cast<int>(walls.size()) && walls[d.wall].size() < 2;
+    walls.erase(std::remove_if(walls.begin(), walls.end(), [](const WallPoints& w) { return w.size() < 2; }), walls.end());
+    if (same_walls(walls, d.before)) return;
+    commit_walls(d.inserted ? UiText{"OpViewWallPointAdd", "view wall point added"} : UiText{"OpViewWallPoint", "view wall point moved"}, d.before);
+    if (gone) {
+        wall_select(-1, -1);
+        MESSAGE("MsgViewWallDeleted", "view wall %d deleted - %u left", d.wall + 1, static_cast<unsigned>(walls.size()));
+        return;
+    }
+    if (g_wall.selected < 0 || g_wall.selected >= static_cast<int>(walls.size())) wall_select(-1, -1);
+    else if (d.point >= static_cast<int>(walls[g_wall.selected].size())) g_wall.point = -1;
+    else g_wall.point = d.point;   // the point dragged stays selected: Del deletes it
+    const WallPoints& w = d.wall < static_cast<int>(walls.size()) ? walls[d.wall] : WallPoints();
+    MESSAGE("MsgViewWallPoint", "view wall %d, points: %u", d.wall + 1, static_cast<unsigned>(w.size()));
+}
+
+// Del / Backspace: while laying the last point back; else the selected point (`whole`: the selected wall).
+void wall_delete(bool whole) {
+    if (g_wall.laying) {
+        if (!g_wall.points.empty()) g_wall.points.pop_back();
+        if (g_wall.points.size() <= 1 && g_wall.extends < 0) {
+            g_wall.laying = false;
+            g_wall.points.clear();
+        } else if (g_wall.points.size() <= 1) {
+            finish_wall();
+        }
+        return;
+    }
+    std::vector<WallPoints>& walls = mission_view_walls();
+    if (g_wall.selected < 0 || g_wall.selected >= static_cast<int>(walls.size()) || !walls_editable()) return;
+    const int i = g_wall.selected;
+    if (!whole && (g_wall.point < 0 || g_wall.point >= static_cast<int>(walls[i].size()))) {   // no point chosen: nothing
+        MESSAGE("MsgViewWallNoPoint", "no point selected: click a point of the wall to delete it - Shift+Del deletes the whole wall");
+        return;
+    }
+    const std::vector<WallPoints> before = walls;
+    if (!whole && g_wall.point >= 0 && g_wall.point < static_cast<int>(walls[i].size()) && walls[i].size() > 2) {
+        walls[i].erase(walls[i].begin() + g_wall.point);
+        walls[i] = tidy_wall(walls[i]);
+        if (walls[i].size() >= 2) {
+            commit_walls(UiText{"OpViewWallPointDelete", "view wall point deleted"}, before);
+            wall_select(i, -1);
+            MESSAGE("MsgViewWallPointDeleted", "view wall %d: a point deleted, %u left", i + 1, static_cast<unsigned>(walls[i].size()));
+            return;
+        }
+    }
+    walls = before;
+    walls.erase(walls.begin() + i);
+    commit_walls(UiText{"OpViewWallDelete", "view wall deleted"}, before);
+    wall_select(-1, -1);
+    MESSAGE("MsgViewWallDeleted", "view wall %d deleted - %u left", i + 1, static_cast<unsigned>(walls.size()));
+}
+
+// After an undo or a redo the walls are another list: nothing laid or dragged goes on, the selection only if it is there.
+void view_walls_history_changed() {
+    g_wall.laying = false;
+    g_wall.extends = -1;
+    g_wall.points.clear();
+    g_wall_drag = WallDrag();
+    if (g_wall.selected >= static_cast<int>(mission_view_walls().size())) wall_select(-1, -1);
+    g_wall.point = -1;
+}
+
+// The tool put down (another tool, a window): a wall being laid ends as it is.
+void wall_tool_left() {
+    if (g_wall_drag.active) end_wall_drag(false);
+    finish_wall();
+}
+
+void wall_tool_reset() {
+    g_wall = WallTool();
+    g_wall_drag = WallDrag();
+    g_wall_status.clear();
+    g_wall_hover.clear();
+}
+
+// A band along a - b on the screen, `half` each side.
+void wall_band(float ax, float ay, float bx, float by, float half, uint32_t argb) {
+    const float len = std::hypot(bx - ax, by - ay);
+    if (len < 0.5f) {
+        fill_rect(ax - half, ay - half, ax + half, ay + half, argb);
+        return;
+    }
+    const float nx = -(by - ay) / len * half, ny = (bx - ax) / len * half;
+    fill_triangle_batched(ax + nx, ay + ny, bx + nx, by + ny, bx - nx, by - ny, argb);
+    fill_triangle_batched(ax + nx, ay + ny, bx - nx, by - ny, ax - nx, ay - ny, argb);
+}
+
+// One wall: its curtain, its line on the ground, its points (`handles`: the editor's, with the selected and hovered
+// ones marked).
+void draw_wall(const WallPoints& w, bool script, bool lit, bool handles, int selected_point, int hover_point) {
+    if (w.empty()) return;
+    const Box v = view();
+    const float vw = v.r - v.l, vh = v.b - v.t;
+    std::vector<std::pair<float, float>> s;
+    const uint32_t base = script ? WALL_SCRIPT_BASE : lit ? WALL_LIT : WALL_BASE, curtain = script ? WALL_SCRIPT_CURTAIN : WALL_CURTAIN;
+    for (size_t k = 0; k + 1 < w.size(); ++k) {
+        float ax, ay, bx, by;   // a first look at the ends: a segment far off the view is left
+        wall_screen(w[k], ax, ay);
+        wall_screen(w[k + 1], bx, by);
+        if ((ax < -64 && bx < -64) || (ax > vw + 64 && bx > vw + 64) || (ay < -64 && by < -64) || (ay > vh + 480 && by > vh + 480)) continue;
+        wall_samples(w[k], w[k + 1], s);
+        for (size_t j = 0; j + 1 < s.size(); ++j) {   // the curtain over the ground
+            const float x0 = s[j].first, y0 = s[j].second, x1 = s[j + 1].first, y1 = s[j + 1].second;
+            fill_triangle_batched(x0, y0, x1, y1, x1, y1 - WALL_HEIGHT, curtain);
+            fill_triangle_batched(x0, y0, x1, y1 - WALL_HEIGHT, x0, y0 - WALL_HEIGHT, curtain);
+        }
+        for (size_t j = 0; j + 1 < s.size(); ++j) wall_band(s[j].first, s[j].second, s[j + 1].first, s[j + 1].second, 3.0f, WALL_EDGE);
+        for (size_t j = 0; j + 1 < s.size(); ++j) wall_band(s[j].first, s[j].second, s[j + 1].first, s[j + 1].second, 1.5f, base);
+        if (!script)
+            for (size_t j = 0; j < s.size(); j += 2)   // the top edge, dotted
+                fill_rect(s[j].first - 1.5f, s[j].second - WALL_HEIGHT - 1.5f, s[j].first + 1.5f, s[j].second - WALL_HEIGHT + 1.5f, WALL_TOP);
+    }
+    if (!handles) return;
+    for (int k = 0; k < static_cast<int>(w.size()); ++k) {
+        float x, y;
+        wall_screen(w[k], x, y);
+        const bool sel = k == selected_point, hov = k == hover_point;
+        const float r = sel ? 6.0f : hov ? 5.5f : 4.0f;
+        fill_rect(x - r - 1.5f, y - r - 1.5f, x + r + 1.5f, y + r + 1.5f, 0xf0200030);
+        fill_rect(x - r, y - r, x + r, y + r, sel ? 0xffffe040 : hov ? 0xff40ffff : lit ? 0xffffffff : 0xffe8d8ff);
+    }
+}
+
+void draw_view_walls(bool tool) {
+    g_wall_hover.clear();
+    const std::vector<WallPoints>& walls = mission_view_walls();
+    const std::vector<WallPoints>& script = mission_script_view_walls();
+    if (walls.empty() && script.empty() && !(tool && g_wall.laying)) {
+        if (tool) g_wall_status = ui_text("StatusViewWallNone", "Wall blocking fire / view: click on the map for its first point, then the next ones; its last point again, Enter or the right button ends it");
+        return;
+    }
+    const bool point = g_mouse.x >= 0;   // past the map's picture no wall is under the cursor (644)
+    const WallHit hover = tool && point && !g_wall_drag.active && !mouse_on_bar() ? wall_at(g_mouse) : WallHit();
+    FillBatch batch;
+    for (const WallPoints& w : script) draw_wall(w, true, false, false, -1, -1);
+    for (int i = 0; i < static_cast<int>(walls.size()); ++i) {
+        if (tool && g_wall.laying && i == g_wall.extends) continue;   // drawn as the wall being laid
+        const bool sel = i == g_wall.selected, hov = i == hover.wall;
+        draw_wall(walls[i], false, sel || hov, tool, sel ? g_wall.point : -1, hov ? hover.point : -1);
+    }
+    if (tool && g_wall.laying && !g_wall.points.empty()) {
+        draw_wall(g_wall.points, false, true, true, static_cast<int>(g_wall.points.size()) - 1, -1);
+        if (!mouse_on_bar()) {   // the next point under the cursor, dashed from the last one
+            const POINT next = wall_mouse(&g_wall.points.back());
+            float ax, ay, bx, by;
+            wall_screen(g_wall.points.back(), ax, ay);
+            wall_screen(next, bx, by);
+            const float len = std::hypot(bx - ax, by - ay);
+            for (float d = 0; d < len; d += 12) {
+                const float e = (std::min)(len, d + 7);
+                wall_band(ax + (bx - ax) * d / len, ay + (by - ay) * d / len, ax + (bx - ax) * e / len, ay + (by - ay) * e / len, 1.5f, WALL_LIT);
+            }
+            fill_rect(bx - 4, by - 4, bx + 4, by + 4, 0xe040ffff);
+        }
+    }
+    // the one under the cursor (any tool: the editor's or the script's), for the status line
+    const WallHit any = hover.wall >= 0 ? hover : point ? wall_at(g_mouse) : WallHit();
+    const WallHit own_script = any.wall < 0 && point ? wall_at(g_mouse, script) : WallHit();
+    if (any.wall >= 0 || own_script.wall >= 0) {
+        const bool is_script = any.wall < 0;
+        const WallPoints& w = is_script ? script[own_script.wall] : walls[any.wall];
+        g_wall_hover = ui_printf(ui_format("StatusViewWallHover", "view wall %d, points: %u, %ld,%ld to %ld,%ld - units on its two sides do not see, choose or fire at each other (aircraft do)"),
+                                 (is_script ? own_script.wall : any.wall) + 1, static_cast<unsigned>(w.size()), w.front().x, w.front().y, w.back().x, w.back().y);
+        if (is_script) g_wall_hover += ui_text("StatusViewWallScript", " - the script's own (read only)");
+    }
+    if (!tool) return;
+    if (g_wall.laying)
+        g_wall_status = ui_printf(ui_format("StatusViewWallLaying", "Laying a wall, points: %u (at most %d) - click the next; its last point, Enter or the right button ends it, another wall's end joins them, Backspace takes one back; Shift: 45-degree steps, Ctrl+G: the grid"),
+                                  static_cast<unsigned>(g_wall.points.size()), static_cast<int>(VIEW_WALL_POINTS));
+    else if (g_wall.selected >= 0 && g_wall.selected < static_cast<int>(walls.size()))
+        g_wall_status = ui_printf(ui_format("StatusViewWallSelected", "Wall %d selected (points: %u): drag a point to move it, drag its line to add one; Del deletes the point clicked, Shift+Del the wall; with an end clicked, a click on the map goes on from it"),
+                                  g_wall.selected + 1, static_cast<unsigned>(walls[g_wall.selected].size()));
+    else
+        g_wall_status = ui_printf(ui_format("StatusViewWallTool", "Wall blocking fire / view: a click begins a wall, a click on a point or line selects it (walls: %u)"),
+                                  static_cast<unsigned>(walls.size()));
+}
+
+// The walls on the editor's minimap: violet lines (the editor's), grey ones (the script's).
+void draw_minimap_walls(float ml, float mt, float mw, float mh, int size) {
+    const std::vector<WallPoints>& walls = mission_view_walls();
+    const std::vector<WallPoints>& script = mission_script_view_walls();
+    if (walls.empty() && script.empty()) return;
+    uint8_t* wd = world();
+    const float sx = mw / at<float>(wd, W_MAP_WIDTH), sy = mh / at<float>(wd, W_MAP_HEIGHT), k = static_cast<float>(size);
+    auto draw = [&](const WallPoints& w, uint32_t argb) {
+        for (size_t i = 0; i + 1 < w.size(); ++i) {
+            const float ax = ml + w[i].x * sx, ay = mt + w[i].y * sy, bx = ml + w[i + 1].x * sx, by = mt + w[i + 1].y * sy;
+            const int n = (std::max)(1, static_cast<int>(std::hypot(bx - ax, by - ay) / k));
+            for (int j = 0; j <= n; ++j) {
+                const float x = ax + (bx - ax) * j / n, y = ay + (by - ay) * j / n;
+                if (x < ml || y < mt || x > ml + mw || y > mt + mh) continue;
+                reinterpret_cast<FillRect_t>(FILL_RECT)(graphics(), nullptr, x - k, y - k, x + k, y + k, argb);
+            }
+        }
+    };
+    for (const WallPoints& w : script) draw(w, 0xffa090c0);
+    for (const WallPoints& w : walls) draw(w, 0xffd080ff);
 }
 
 // The enemy's trains of the script (start_trains, level_queue: the AI makes them while the level
@@ -18351,8 +21103,8 @@ void draw_ground_tool(bool heights) {
         if (pipe_line_on()) draw_pipe_line();   // the pipeline's line being dragged: its pieces
         else if (v && !shift_down())   // in army 0, the decals' (Stroke.army)
             draw_vid_in(v, frame_for(v, to_step(g_random_turn ? g_random_direction : g_place_direction, at<int>(v, V_ND_DIR))), px - cam_x, py - cam_y,
-                        ground_z(v, px, py) + (vid_liftable(v) ? g_place_lift + (random_lift_for(decal_nvid()) ? g_random_lift : 0) : 0) -
-                            decal_sink(decal_nvid()), 0);
+                        (vid_liftable(v) ? placed_z(ground_z(v, px, py) + own_altitude(decal_nvid(), v), random_lift_for(decal_nvid()) ? static_cast<float>(g_random_lift) : 0.0f)
+                                         : ground_z(v, px, py) + own_altitude(decal_nvid(), v)) - decal_sink(decal_nvid()), 0);
         const char* name = object_name(decal_nvid());
         std::snprintf(text, sizeof text,
                       wheel_words(ui_format("StatusDecals", "Decals: %s, VID %d ([ ]), direction %d (R / E), radius %d (Ctrl+wheel, + -), spacing %d px (< >) - Shift takes away")),
@@ -18525,6 +21277,10 @@ void draw_paint_tool() {
             std::snprintf(text + used, sizeof text - used, "%s",
                           ui_text("StatusWaterKeeps", " - the other water stays: paint over all of it in a square to change it"));
         }
+        if (!(g_gstroke.active && g_gstroke.water ? g_gstroke.effects : g_water_effects)) {   // EFFECTS: OFF
+            const size_t used = std::strlen(text);
+            std::snprintf(text + used, sizeof text - used, "%s", ui_text("StatusWaterNoEffects", " - no effects"));
+        }
     }
     g_ground_status = text;
 }
@@ -18617,6 +21373,22 @@ struct SoftwareLock {
     }
     ~SoftwareLock() { unlock(); }
 };
+
+// Pictures drawn in their order (draw_vid), each run of software sprites (layers 2-4) in it under one SoftwareLock
+// instead of a lock of the back and the depth buffer each; a Direct3D picture between them is drawn with nothing locked,
+// as before. The same pixels: what is drawn and in what order is unchanged, only where the locks are.
+void draw_vids_locked(const std::vector<VidDraw>& pictures) {
+    for (size_t k = 0; k < pictures.size();) {
+        if (!pictures[k].v || !soft::software(pictures[k].v)) {
+            draw_vid(pictures[k].v, pictures[k].frame, pictures[k].x, pictures[k].y, pictures[k].z);
+            ++k;
+            continue;
+        }
+        SoftwareLock locked;
+        for (; k < pictures.size() && pictures[k].v && soft::software(pictures[k].v); ++k)
+            draw_vid(pictures[k].v, pictures[k].frame, pictures[k].x, pictures[k].y, pictures[k].z);
+    }
+}
 
 // ---- the picture of a drag ----
 //
@@ -19339,7 +22111,7 @@ void draw_bar() {
     // character: 60 locks a frame without it)
     for (int i = 0; i < ENTRY_COUNT; ++i) {
         const Entry& e = ENTRIES[i];
-        if (e.icon < 0) continue;   // an empty slot
+        if (e.icon < 0 || hidden_entry(i)) continue;   // an empty slot, the view wall (the Region cell)
         float x, ey;
         entry_cell(i, x, ey);
         draw_text(FONT_KEYS, x + 18, ey + 9, e.key, true, 4);
@@ -19353,7 +22125,7 @@ void draw_bar() {
     locked.unlock();
     for (int i = 0; i < ENTRY_COUNT; ++i) {
         const Entry& e = ENTRIES[i];
-        if (e.icon < 0) continue;   // an empty slot
+        if (e.icon < 0 || hidden_entry(i)) continue;   // an empty slot, the view wall (the Region cell)
         float x, ey;
         entry_cell(i, x, ey);
         if (vid_by_number(e.atlas)) {
@@ -19421,12 +22193,28 @@ bool on_minimap(float x, float y) {
     return p.frame && x * s >= p.left && x * s < p.left + p.w && y * s >= p.top && y * s < p.top + p.h;
 }
 
+constexpr uint32_t START_VIEW_COLOUR = 0xe0f0f0e0;   // the start view's frame (below, "where the view starts")
+bool start_view_frame(float& l, float& t, float& w, float& h);
+
 void draw_minimap() {
     const MinimapPlace p = minimap_place();
     if (!p.frame) return;
     const float z = FRONT + 4;
     draw_vid(p.frame, 0, p.left + p.w / 2, p.top + p.h / 2 + z, z);
     minimap_editor_draw(p.ml, p.mt, p.mw, p.mh, p.size);
+    draw_minimap_walls(p.ml, p.mt, p.mw, p.mh, p.size);   // the view walls (above)
+    float l = 0, t = 0, w = 0, h = 0;   // Mission settings open: the start view's frame on it too
+    if (start_view_frame(l, t, w, h)) {
+        uint8_t* wd = world();
+        const float sx = p.mw / at<float>(wd, W_MAP_WIDTH), sy = p.mh / at<float>(wd, W_MAP_HEIGHT);
+        const float fl = p.ml + l * sx, ft = p.mt + t * sy, fr = p.ml + (l + w) * sx, fb = p.mt + (t + h) * sy;
+        const float k = static_cast<float>(p.size);   // the line as thick as the frame's picture is big
+        auto fill = [](float a, float b, float c, float d) { reinterpret_cast<FillRect_t>(FILL_RECT)(graphics(), nullptr, a, b, c, d, START_VIEW_COLOUR); };
+        fill(fl, ft, fr, ft + k);
+        fill(fl, fb - k, fr, fb);
+        fill(fl, ft, fl + k, fb);
+        fill(fr - k, ft, fr, fb);
+    }
 }
 
 // A left click on the frame: true when it was there (inside the map's rectangle the view moves there).
@@ -19799,6 +22587,9 @@ bool music_click(POINT m) {
     if (!on_music(static_cast<float>(m.x), static_cast<float>(m.y))) return false;
     for (const MusicHit& h : g_music_hits)
         if (m.x >= h.l && m.x < h.r && m.y >= h.t && m.y < h.b) {
+            static const char* const NAMES[6] = {"MUSIC |<", "MUSIC (the name)", "MUSIC >|", "MUSIC > (play / stop)", "VOLUME -", "VOLUME +"};
+            patch::log("edit: plate %s pressed (%s the map's picture)", h.what >= -1 && h.what <= 4 ? NAMES[h.what + 1] : "?",
+                       g_mouse_past ? "past" : "over");
             if (h.what == 2) music_toggle();
             else if (h.what >= 3) music_volume_step(h.what == 3 ? -1 : 1);
             else music_choose(h.what);
@@ -19942,6 +22733,9 @@ bool daytime_click(POINT m) {
     if (!on_daytime(static_cast<float>(m.x), static_cast<float>(m.y))) return false;
     for (const DaytimeHit& h : g_daytime_hits)
         if (m.x >= h.l && m.x < h.r && m.y >= h.t && m.y < h.b) {
+            static const char* const NAMES[4] = {"DAY", "EVENING", "NIGHT", "MORNING"};
+            patch::log("edit: plate %s pressed (%s the map's picture)", h.time >= 1 && h.time <= 4 ? NAMES[h.time - 1] : "?",
+                       g_mouse_past ? "past" : "over");
             daytime_choose(h.time);
             break;
         }
@@ -20061,7 +22855,8 @@ const char* hint_of(Tool t) {
         return water_rect_shape() ? ui_text("HintWaterRect", "drag: a rectangle of water, Shift: take away, W: kind, S: brush")
                                   : ui_text("HintWater", "drag: water, Shift: take away, W: kind");
     case Tool::Bridges: return ui_text("HintBridges", "drag along its line: a chain, R / E: turn, B: bridge, N: at the track");
-    case Tool::Region: return ui_text("HintRegion", "drag: its rectangle, right on it: its panel");
+    case Tool::Region: return ui_text("HintRegion", "drag: its rectangle, right on it: its panel; the DRAW row: view walls");
+    case Tool::ViewWall: return ui_text("HintViewWall", "clicks: a wall's points, Enter: its end");
     // the strip's two panels (the tester found no hint on them, the last two of its upper row)
     case Tool::Arrivals: return ui_text("HintArrivals", "click: the trains that come during the mission (a panel)");
     case Tool::Settings: return ui_text("HintSettings", "click: the mission's settings - texts, money, weather, music");
@@ -20191,9 +22986,10 @@ void toggle_scatter() {
 // The status line of the placing helps (the Place tool, the Decals tool's decals).
 std::string helps_status() {
     const int nvid = helps_nvid();
-    std::string t = ui_printf(ui_format("StatusHelps", "grid (Ctrl+G): %s, onto track (N): %s, height %d (PgUp / PgDn, Home), turn (Q): %s"),
+    std::string t = ui_printf(g_place_fixed ? ui_format("StatusHelpsLevel", "grid (Ctrl+G): %s, onto track (N): %s, FIXED LEVEL %d (Ctrl+L; PgUp / PgDn, Home: the ground's level here), turn (Q): %s")
+                                            : ui_format("StatusHelps", "grid (Ctrl+G): %s, onto track (N): %s, height %d (PgUp / PgDn, Home), turn (Q): %s"),
                               g_grid_on ? ui_printf("%d px", g_grid_size).c_str() : ui_text("WordOff", "off"),
-                              snap_choice(tool() == Tool::Place ? nvid : 0) ? ui_text("WordOn", "on") : ui_text("WordOff", "off"), g_place_lift,
+                              snap_choice(tool() == Tool::Place ? nvid : 0) ? ui_text("WordOn", "on") : ui_text("WordOff", "off"), place_height(),
                               g_random_turn ? ui_text("WordRandom", "at random") : ui_text("WordAsShown", "as shown (R / E)"));
     if (scatter_able(nvid))
         t += ui_printf(ui_format("StatusScatter", ", X: %s"), scatter_on(nvid) ? ui_printf(ui_format("WordScatterRadius", "scatter, radius %d, spacing %d px"), g_radius, g_spacing).c_str()
@@ -20222,11 +23018,16 @@ struct OptionItem {
     int colour = -1;        // or a colour, 0xRRGGBB (the Track tool's COLOUR: a kind's colour)
     int rail = 0;           // or a kind of rail, its icon (the Track tool)
     int object = 0;         // or an object of the strip, its palette icon (-1 an empty cell)
+    int look = -1;          // the object's kind (its first look, editor_kinds.h)
     int icon = -1;          // a text button's picture before its words: a frame of VID 944 (a kind of water)
+    int digit = 0;          // a favourite's place (1-9) at its cell's top left; its object -1 an empty place, -2 a greyed one
     int atlas = 0, frame = 0;   // or a frame of an atlas of 40 px cells (the Bridges tool's pictures)
+    int texture = -1;           // or a texture's own sample shrunk to a 40 px tile (the Water tool's BED, change 663)
+    bool dim = false;           // that tile dimmed: not in use
     bool lit = false, button = false;
     std::function<void()> act;
     const char* tip = nullptr;   // a text button's tip above it (draw_row_tip), as the pictures have their names
+    NumberInput input;           // a value: a click on it types a number (changes.md 589)
 };
 using OptionGroup = std::vector<OptionItem>;
 
@@ -20234,6 +23035,7 @@ struct OptionHit {
     float l, t, r, b;
     std::function<void()> act;
     int object = 0;   // the object of a strip's icon
+    int look = -1;    // its kind (its first look, editor_kinds.h)
     int rail = 0;     // or a kind of rail of the Track tool's row
     const char* tip = nullptr;   // or a text button's tip
 };
@@ -20245,7 +23047,7 @@ constexpr float SWATCH = 15;
 bool strip_tool() { return tool() == Tool::Decals || (tool() == Tool::Place && is_palette(entry())); }
 // The bar's Money crate: the placing helps' rows without a strip (its own ONTO TRACK, HEIGHT, ...).
 bool crate_entry() { return tool() == Tool::Place && entry().nvid == VID_CRATE; }
-bool options_tool() { return crate_entry() || tool() == Tool::Select || tool() == Tool::Delete || tool() == Tool::Height || tool() == Tool::Paint || tool() == Tool::Water || tool() == Tool::Track || tool() == Tool::Bridges || strip_tool(); }
+bool options_tool() { return crate_entry() || tool() == Tool::Region || tool() == Tool::ViewWall || tool() == Tool::Select || tool() == Tool::Delete || tool() == Tool::Height || tool() == Tool::Paint || tool() == Tool::Water || tool() == Tool::Track || tool() == Tool::Bridges || strip_tool(); }
 constexpr float DECAL_ICON = 40;  // a palette icon (VID 944), also a kind of rail's
 int g_strip_page = 0;             // the page of the strip above the bar
 int g_strip_shown = -1;           // the object the page was last set for
@@ -20297,17 +23099,22 @@ OptionItem option_value(int v) {
     return i;
 }
 
-// - value + (a click on - or +, `step` a click, within the limits)
+// - value + (a click on - or +, `step` a click, with Shift 1 - the finer step in every panel -, within the limits; a
+// click on the value types it, held to the limits with the message: changes.md 589)
 OptionGroup option_number(UiText label, int& value, int low, int high, int step, const char* key, const char* english) {
     OptionGroup g{option_label(label)};
     int* v = &value;
     g.push_back(option_button({nullptr, "-"}, false, [=] {
-        *v = (std::max)(low, *v - step);
+        *v = (std::max)(low, *v - (shift_down() ? 1 : step));
         message_by([&] { return ui_printf(ui_format(key, english), *v); });
     }));
     g.push_back(option_value(value));
+    g.back().input = {key, value, low, high, false, [=](int n) {
+                          *v = (std::max)(low, (std::min)(high, n));
+                          message_by([&] { return ui_printf(ui_format(key, english), *v); });
+                      }};
     g.push_back(option_button({nullptr, "+"}, false, [=] {
-        *v = (std::min)(high, *v + step);
+        *v = (std::min)(high, *v + (shift_down() ? 1 : step));
         message_by([&] { return ui_printf(ui_format(key, english), *v); });
     }));
     return g;
@@ -20332,6 +23139,8 @@ void choose_decal(int k);   // the Decals tool's decal, below
 // the Vehicles entry every vehicle, group after group.
 struct Strip {
     std::vector<int> nvids, armies;
+    std::vector<int> looks;            // a kind's first look (editor_kinds.h), -1 a whole VID
+    int chosen_look = -1;              // the kind of what is placed
     std::string name;                  // the group's (VEHICLES for the vehicles)
     std::vector<std::string> groups;   // each object's group, for the label
     int chosen = 0;                    // the nvid framed
@@ -20339,19 +23148,26 @@ struct Strip {
 
 Strip strip() {
     Strip s;
-    panel_strip(palette_of(entry()), s.nvids, s.armies, s.name, s.groups);
+    panel_strip(palette_of(entry()), s.nvids, s.armies, s.name, s.groups, s.looks);
     s.chosen = g_picked_nvid[palette_of(entry())];
+    LookKind kind;
+    uint8_t* v = s.chosen > 0 ? vid_by_number(s.chosen) : nullptr;
+    if (v && kind_at(s.chosen, g_place_direction, at<int>(v, V_ND_DIR), kind)) s.chosen_look = kind.looks[0];
     return s;
 }
 
 int strip_index(const Strip& s) {   // the chosen object's place in the strip, -1 when it is not there
-    const auto found = std::find(s.nvids.begin(), s.nvids.end(), s.chosen);
-    return found == s.nvids.end() ? -1 : static_cast<int>(found - s.nvids.begin());
+    if (s.chosen <= 0) return -1;   // nothing chosen is never FAVOURITES' empty or greyed place (-1, -2)
+    for (size_t k = 0; k < s.nvids.size(); ++k)
+        if (s.nvids[k] == s.chosen && s.looks[k] == s.chosen_look) return static_cast<int>(k);
+    for (size_t k = 0; k < s.nvids.size(); ++k)   // the whole VID's entry (the decals' list of a VID with kinds)
+        if (s.nvids[k] == s.chosen && s.looks[k] < 0) return static_cast<int>(k);
+    return -1;
 }
 
 void strip_pick(const Strip& s, int k) {   // the strip's object k picked, as the palette picks it
     if (k < 0 || k >= static_cast<int>(s.nvids.size())) return;
-    edit_pick_object(s.nvids[k], s.armies[k]);
+    edit_pick_object(s.nvids[k], s.armies[k], s.looks[static_cast<size_t>(k)]);
 }
 
 // The strip above the bar: GROUP n / m: (the chosen object's group and its place in the strip - for the
@@ -20389,12 +23205,24 @@ OptionGroup strip_group() {
         return [pages, step] { g_strip_page = (g_strip_page + step + pages) % pages; };
     };
     if (pages > 1) g.push_back(option_button({nullptr, "<"}, false, page(-1)));
+    // FAVOURITES (changes.md 492): the nine places with their digits, an empty or a greyed one (its mod not in use) too
+    const bool favourites = s.name == ui_text("GroupFavourites", "FAVOURITES");
+    static std::string place_tips[9];
     for (int k = g_strip_page * per; k < (std::min)(n, (g_strip_page + 1) * per); ++k) {
         OptionItem i;
         i.object = s.nvids[k];
+        i.look = s.looks[static_cast<size_t>(k)];
         i.lit = k == chosen;
         i.button = true;
         i.act = [s, k] { strip_pick(s, k); };
+        if (favourites && k < 9) {
+            i.digit = k + 1;
+            if (i.object <= 0) {
+                place_tips[k] = panel_favourite_tip(k);
+                i.tip = place_tips[k].c_str();
+                i.act = [k] { panel_favourite_pick(k); };   // says why it picks nothing
+            }
+        }
         g.push_back(i);
     }
     if (pages > 1)   // the last page as wide as the others, so the arrows stay where they are
@@ -20621,8 +23449,10 @@ OptionGroup bridge_height_group() {
                        option_button({"OptBridgeAtTrack", "AT THE TRACK"}, g_bridge_height == BridgeHeight::Track, [] { set_bridge_height(BridgeHeight::Track); }),
                        option_button({"OptBridgeAbove", "ABOVE GROUND"}, g_bridge_height == BridgeHeight::Above, [] { set_bridge_height(BridgeHeight::Above); }),
                        option_button({"OptBridgeOnGround", "ON THE GROUND"}, g_bridge_height == BridgeHeight::Ground, [] { set_bridge_height(BridgeHeight::Ground); }),
-                       option_button({nullptr, "-"}, false, [] { set_bridge_lift(g_bridge_lift - 4); }), option_value(g_bridge_lift),
-                       option_button({nullptr, "+"}, false, [] { set_bridge_lift(g_bridge_lift + 4); })};
+                       option_button({nullptr, "-"}, false, [] { set_bridge_lift(g_bridge_lift - (shift_down() ? 1 : 4)); }),
+                       option_value(g_bridge_lift),
+                       option_button({nullptr, "+"}, false, [] { set_bridge_lift(g_bridge_lift + (shift_down() ? 1 : 4)); })};
+    height[5].input = {"MsgBridgeLift", g_bridge_lift, -512, 400, false, [](int v) { set_bridge_lift(v); }};   // typed (589)
     height[1].tip = ui_text("TipBridgeAtTrack", "near a track: on its line, the deck at the rails' level (N)");
     height[2].tip = ui_text("TipBridgeAbove", "the pillars on the ground under the chain; over water the deck stands above it (N)");
     height[3].tip = ui_text("TipBridgeOnGround", "one height for the chain: the ground where the press is (N)");
@@ -20840,8 +23670,13 @@ void bake_selected(bool on) {
                 static_cast<unsigned>(objects.size()));
 }
 
-// The Select tool's row: what a box takes, the mirror (of the selection; with nothing selected, of the copy) and the
-// shadows (of the selection; with nothing selected, of the whole map, after a question).
+// The weapons' ranges on the map (the Select tool's RANGES; editor-objects.md "The weapons' ranges"): 0 none, 1 the
+// selected units' and buildings', 2 every armed unit's and building's of the map - drawn by draw_ranges, never saved.
+int g_ranges = 0;
+const char* rows_text(const std::string& text);   // below: a text kept as long as the game runs
+
+// The Select tool's row: what a box takes, the mirror (of the selection; with nothing selected, of the copy), the
+// shadows (of the selection; with nothing selected, of the whole map, after a question) and the weapons' ranges.
 std::vector<OptionGroup> select_groups() {
     auto takes = [](bool track) {
         return [track] {
@@ -20867,7 +23702,21 @@ std::vector<OptionGroup> select_groups() {
                                                "the whole map's (it asks first)");
     shadows[2].tip = ui_text("TipShadowsLive", "the selected objects cast their own shadows again - with nothing selected, the whole map's "
                                                "(it asks first)");
-    return {box, mirrored, shadows};
+    auto ranges_to = [](int how) {
+        return [how] {
+            g_ranges = how;
+            patch::log("edit: the weapons' ranges shown: %s", how == 0 ? "none" : how == 1 ? "the selected" : "every armed unit");
+        };
+    };
+    OptionGroup ranges{option_label({"OptRanges", "RANGES:"}), option_button({"OptRangesOff", "OFF"}, g_ranges == 0, ranges_to(0)),
+                       option_button({"OptRangesSelected", "SELECTED"}, g_ranges == 1, ranges_to(1)),
+                       option_button({"OptRangesAll", "ALL"}, g_ranges == 2, ranges_to(2))};
+    // short: a status line of 1024 x 768 holds about 125 characters (battleRange and detectRange are named on help page 59)
+    const char* rings = ui_text("TipRangesRings", "solid line: how far it fires, dashed line: how far it looks for a target");
+    ranges[1].tip = ui_text("TipRangesOff", "no weapons' ranges on the map");
+    ranges[2].tip = rows_text(std::string(ui_text("TipRangesSelected", "ranges of the selected")) + " - " + rings);
+    ranges[3].tip = rows_text(std::string(ui_text("TipRangesAll", "ranges of every armed one")) + " - " + rings);
+    return {box, mirrored, shadows, ranges};
 }
 
 // The Track tool's COLOUR (the maintainer's wish of 2026-12-16: a rail kind's colour "shown in the Track tool too,
@@ -20907,12 +23756,13 @@ std::vector<OptionGroup> rail_colour_groups(int nvid) {
                                                     name.c_str(), rail_kind_name(nvid)))
                               : rows_text(name + " - " + row.tip.get());
                 g.push_back(i);
-            } else if (act) {
+            } else if (act && !c.input) {
                 g.push_back(option_button(c.text, c.current, act));
                 g.back().tip = rows_text(row.tip.get());
-            } else {   // a note or a value: words, not a button
+            } else {   // a note, or a value - a click on it types one, as in the object's panel (changes.md 589)
                 OptionItem i;
                 i.value = name;
+                i.input = c.input;
                 g.push_back(i);
             }
         }
@@ -20969,13 +23819,26 @@ std::vector<OptionGroup> option_groups() {
             groups.push_back({option_label({"OptTurn", "TURN:"}),
                               option_button({"OptAsShown", "AS SHOWN"}, !g_random_turn, [] { g_random_turn = false; MESSAGE("MsgRandomTurn", "turn of the objects placed (Q): %s", ui_text("WordAsShown", "as shown (R / E)")); }),
                               option_button({"OptRandom", "RANDOM"}, g_random_turn, [] { g_random_turn = true; roll_turn(); MESSAGE("MsgRandomTurn", "turn of the objects placed (Q): %s", ui_text("WordRandom", "at random")); })});
-        if (own_height(nvid, v))
-            groups.push_back(option_number({"OptHeight", "HEIGHT:"}, g_place_lift, MIN_LIFT, MAX_LIFT, LIFT_STEP, "MsgPlaceLift",
-                                           "the object to place: %d above the ground (PgUp / PgDn, Home: on the ground)"));
-        if (own_height(nvid, v)) {   // RANDOM HEIGHT: OFF / ON - n +, one by one or scattered
+        if (own_height(nvid, v)) {   // HEIGHT: ABOVE GROUND / FIXED LEVEL - n + (the number of the one chosen)
+            OptionGroup height{option_label({"OptHeight", "HEIGHT:"}),
+                               option_button({"OptAboveGround", "ABOVE GROUND"}, !g_place_fixed, [] { set_place_fixed(false); }),
+                               option_button({"OptFixedLevel", "FIXED LEVEL"}, g_place_fixed, [] { set_place_fixed(true); })};
+            height[1].tip = ui_text("TipAboveGround", "the number is the height above the ground under each object placed (Ctrl+L switches)");
+            height[2].tip = ui_text("TipFixedLevel", "the number is one level of the map for every object placed, whatever the ground under it; Home takes the ground's level under the cursor (Ctrl+L switches)");
+            const OptionGroup number =
+                g_place_fixed ? option_number({nullptr, ""}, g_place_level, MIN_LEVEL, MAX_LEVEL, LIFT_STEP, "MsgPlaceLevel",
+                                              "the object to place: at level %d of the map, whatever the ground under it (PgUp / PgDn / Shift+wheel, Home: the ground's level under the cursor)")
+                              : option_number({nullptr, ""}, g_place_lift, MIN_LIFT, MAX_LIFT, LIFT_STEP, "MsgPlaceLift",
+                                              "the object to place: %d above the ground (PgUp / PgDn, Home: on the ground)");
+            for (const OptionItem& i : number)
+                if (i.button || !i.value.empty()) height.push_back(i);
+            groups.push_back(height);
+        }
+        if (own_height(nvid, v)) {   // RANDOM HEIGHT: OFF / ON  UP - n +  DOWN - n +, one by one or scattered
             auto said = [] {
                 if (g_random_lift_on)
-                    MESSAGE("MsgRandomLift", "random height of what is placed: up to %d above or below HEIGHT", g_random_lift_range);
+                    MESSAGE("MsgRandomLift", "random height of what is placed: up to %d above and %d below HEIGHT", g_random_lift_up,
+                            g_random_lift_down);
                 else
                     MESSAGE("MsgRandomLiftOff", "random height of what is placed: %s", ui_text("WordOff", "off"));
             };
@@ -20983,22 +23846,36 @@ std::vector<OptionGroup> option_groups() {
                                option_button({"OptOff", "OFF"}, !g_random_lift_on, [said] { g_random_lift_on = false; g_random_lift = 0; said(); }),
                                option_button({"OptOn", "ON"}, g_random_lift_on, [said] { g_random_lift_on = true; roll_lift(); said(); })};
             random[1].tip = ui_text("TipRandomLiftOff", "every object placed stands at HEIGHT");
-            random[2].tip = ui_text("TipRandomLiftOn", "every object placed a little higher or lower, at random, up to the number beside it");
-            OptionItem value;
-            value.value = ui_printf("+-%d", g_random_lift_range);
-            random.push_back(option_button({nullptr, "-"}, false, [said] {
-                g_random_lift_range = (std::max)(MIN_RANDOM_LIFT, g_random_lift_range - RANDOM_LIFT_STEP);
-                g_random_lift_on = true;
-                roll_lift();
-                said();
-            }));
-            random.push_back(value);
-            random.push_back(option_button({nullptr, "+"}, false, [said] {
-                g_random_lift_range = (std::min)(MAX_RANDOM_LIFT, g_random_lift_range + RANDOM_LIFT_STEP);
-                g_random_lift_on = true;
-                roll_lift();
-                said();
-            }));
+            random[2].tip = ui_text("TipRandomLiftOn", "every object placed a little higher or lower, at random: up to UP higher, up to DOWN lower");
+            // UP and DOWN, each - n + (a click on either turns RANDOM HEIGHT on, as the one number did)
+            const auto range = [&random, said](UiText label, int* n, const char* tip) {
+                OptionItem name = option_label(label);
+                random.push_back(name);
+                random.push_back(option_button({nullptr, "-"}, false, [said, n] {
+                    *n = (std::max)(MIN_RANDOM_LIFT, *n - RANDOM_LIFT_STEP);
+                    g_random_lift_on = true;
+                    roll_lift();
+                    said();
+                }));
+                OptionItem value;
+                value.value = std::to_string(*n);
+                value.input = {name.text.english, *n, MIN_RANDOM_LIFT, MAX_RANDOM_LIFT, false, [said, n](int v) {   // typed (589)
+                                   *n = (std::max)(MIN_RANDOM_LIFT, (std::min)(MAX_RANDOM_LIFT, v));
+                                   g_random_lift_on = true;
+                                   roll_lift();
+                                   said();
+                               }};
+                random.push_back(value);
+                random.push_back(option_button({nullptr, "+"}, false, [said, n] {
+                    *n = (std::min)(MAX_RANDOM_LIFT, *n + RANDOM_LIFT_STEP);
+                    g_random_lift_on = true;
+                    roll_lift();
+                    said();
+                }));
+                random[random.size() - 3].tip = random.back().tip = tip;
+            };
+            range({"OptRandomUp", "UP:"}, &g_random_lift_up, ui_text("TipRandomUp", "how much higher than HEIGHT an object may stand, at most (0: never higher)"));
+            range({"OptRandomDown", "DOWN:"}, &g_random_lift_down, ui_text("TipRandomDown", "how much lower than HEIGHT an object may stand, at most (0: never lower)"));
             groups.push_back(random);
         }
         return groups;
@@ -21095,6 +23972,26 @@ std::vector<OptionGroup> option_groups() {
                           option_button({"OptRaiseHard", "HARD"}, g_raise_ground == Raise::Hard, raise(Raise::Hard))});
         return groups;
     }
+    if (tool() == Tool::Region || tool() == Tool::ViewWall) {   // DRAW: a region or a view wall, the same cell of the bar
+        const auto take = [](Tool to) {
+            return [to] {
+                if (tool() == to) return;
+                g_region_drag = false;   // a region's rectangle not let go: none (choose_entry ends a wall being laid)
+                for (int k = 0; k < ENTRY_COUNT; ++k)
+                    if (ENTRIES[k].tool == to) {
+                        choose_entry(k);
+                        break;
+                    }
+            };
+        };
+        OptionGroup draw{option_label({"OptDraw", "DRAW:"}),
+                         option_button({"OptDrawRegion", "REGION"}, tool() == Tool::Region, take(Tool::Region)),
+                         option_button({"OptDrawWall", "VIEW WALL"}, tool() == Tool::ViewWall, take(Tool::ViewWall))};
+        draw[1].tip = ui_text("TipDrawRegion", "a rectangle of rain, water or fog: drag it on the map");
+        draw[2].tip = ui_text("TipDrawWall", "an invisible line units do not see, choose or fire across: click its points");
+        groups.push_back(draw);
+        return groups;
+    }
     if (tool() == Tool::Bridges) return bridge_groups();
     if (tool() == Tool::Delete) return delete_groups();
     if (tool() == Tool::Select) return select_groups();
@@ -21155,8 +24052,51 @@ std::string option_text(const OptionItem& i) {
     return i.button ? ui_clickable(text) : text;
 }
 
+// A game texture's 128 x 128 sample (ground_texture_sample: what the Paint tool and the Water tool's bed lay), its middle
+// DECAL_ICON x DECAL_ICON pixels at their own size (shrunk, the grain averaged away to a flat colour), kept per
+// texture; drawn at (l, t) as 1 px
+// rectangles in one batch, darkened when `dim`. Flat: the painting lights each pixel by the ground's slope, the tile
+// does not. False when the texture has no sample (not available, an own picture, the meadow).
+const std::vector<uint32_t>& texture_tile(int texture) {
+    constexpr int N = static_cast<int>(DECAL_ICON);
+    static std::map<int, std::vector<uint32_t>> tiles;   // 0xRRGGBB; empty: no sample
+    auto it = tiles.find(texture);
+    if (it == tiles.end()) {
+        std::vector<uint16_t> s;
+        std::vector<uint32_t> tile;
+        if (ground_texture_sample(texture, s) && s.size() >= 128 * 128) {
+            tile.resize(N * N);
+            constexpr int O = (128 - N) / 2;   // the sample's middle, pixel for pixel: the grain as the brush lays it
+            for (int y = 0; y < N; ++y)
+                for (int x = 0; x < N; ++x) {
+                    const uint16_t c = s[(O + y) * 128 + O + x];
+                    tile[y * N + x] = ((c >> 11) << 19) | (((c >> 5) & 63) << 10) | ((c & 31) << 3);
+                }
+        }
+        it = tiles.emplace(texture, std::move(tile)).first;
+    }
+    return it->second;
+}
+bool draw_texture_tile(int texture, float l, float t, bool dim) {
+    constexpr int N = static_cast<int>(DECAL_ICON);
+    const std::vector<uint32_t>& tile = texture_tile(texture);
+    if (tile.empty()) return false;
+    FillBatch batch;
+    for (int y = 0; y < N; ++y)
+        for (int x = 0; x < N;) {   // a run of one colour on a line as one rectangle (the beds' textures have few)
+            uint32_t c = tile[y * N + x];
+            int e = x + 1;
+            while (e < N && tile[y * N + e] == c) ++e;
+            if (dim) c = ((c >> 2) & 0x3f3f3f) + ((c >> 3) & 0x1f1f1f) + 0x202020;   // about 0.4 of it, lifted a little toward grey
+            fill_rect(l + x, t + y, l + e, t + y + 1, 0xff000000 | c);
+            x = e;
+        }
+    return true;
+}
+
 float option_width(const OptionItem& i, float cw) {
     if (i.swatch >= 0 || i.colour >= 0) return SWATCH + 5;
+    if (i.texture >= 0) return DECAL_ICON + 8;
     if (i.icon >= 0) return DECAL_ICON + 4 + option_text(i).size() * cw + cw;
     if (i.rail || i.object || i.atlas) return DECAL_ICON + 4;
     return option_text(i).size() * cw + cw;
@@ -21228,6 +24168,40 @@ namespace {
 bool context_choice_middle(const std::string& label, const std::string& item, float& x, float& y);   // the open panel's (below)
 }
 bool edit_option_middle(const std::string& what, float& x, float& y) {
+    if (what.size() > 1 && what[0] == '#') {   // "#<nvid>[/<look>]": the strip's icon of that object (of that kind), where the last frame drew it
+        int nvid = 0, look = -1;
+        if (std::sscanf(what.c_str() + 1, "%d/%d", &nvid, &look) < 1) return false;
+        for (const OptionHit& h : g_option_hits)
+            if (h.object == nvid && h.look == look) {
+                x = (h.l + h.r) / 2;
+                y = (h.t + h.b) / 2;
+                return true;
+            }
+        // not on the strip's page shown: its > - a strip of pages has its < just left of the icons, and its > is
+        // then the first button right of them in their row (the last page's empty places between); the step said
+        // again finds it
+        float icons_l = 1e9f, icons_r = -1, row_t = 0;
+        for (const OptionHit& h : g_option_hits)
+            if (h.object > 0) {
+                if (h.r > icons_r) icons_r = h.r, row_t = (h.t + h.b) / 2;
+                icons_l = (std::min)(icons_l, h.l);
+            }
+        auto in_row = [&](const OptionHit& h) { return h.object == 0 && !h.rail && !h.tip && std::fabs((h.t + h.b) / 2 - row_t) < 4; };   // the icons' row (its middle)
+        bool pages = false;
+        for (const OptionHit& h : g_option_hits)
+            if (icons_r >= 0 && in_row(h) && h.r <= icons_l + 2 && h.r >= icons_l - 30) pages = true;
+        const OptionHit* next = nullptr;
+        for (const OptionHit& h : g_option_hits)
+            if (pages && in_row(h) && h.l >= icons_r && (!next || h.l < next->l)) next = &h;
+        if (next) {
+            x = (next->l + next->r) / 2;
+            y = (next->t + next->b) / 2;
+            patch::log("option \"%s\": not on this page of the strip - its > clicked", what.c_str());
+            return true;
+        }
+        patch::log("option \"%s\": no such icon in the strip", what.c_str());
+        return false;
+    }
     {   // the open object's or water's panel first: its choices by their English words ("KIND:>LAVA", "SPLIT")
         const size_t gt = what.find('>');
         if (context_choice_middle(gt == std::string::npos ? std::string() : what.substr(0, gt), gt == std::string::npos ? what : what.substr(gt + 1), x, y))
@@ -21334,7 +24308,7 @@ void draw_options() {
                     fill(graphics(), nullptr, mx - h, cy - h, mx - h + 2, cy + h, c);
                     fill(graphics(), nullptr, mx + h - 2, cy - h, mx + h, cy + h, c);
                 }
-                const int icon = i.rail ? rail_icon(i.rail) : palette_icon(i.object);
+                const int icon = i.rail ? rail_icon(i.rail) : i.look >= 0 ? palette_kind_icon(i.object, i.look) : palette_icon(i.object);
                 if (icon >= 0 && vid_by_number(VID_PALETTE_ICONS)) {
                     // a kind of rail in the colour it has on this map (its KIND'S COLOUR, the COLOUR row): the
                     // atlas's picture with the kind's shift (army_colours.cpp draw_vid_shift; no light, as the icons)
@@ -21346,7 +24320,28 @@ void draw_options() {
                 } else if (uint8_t* dv = vid_by_number(i.rail ? i.rail : i.object)) {
                     picture(i.rail ? i.rail : i.object, frame_for(dv, 0), mx, cy + DECAL_ICON / 4);
                 }
+            } else if (i.object < 0 && i.digit) {   // a favourite's empty place (a faint frame), a greyed one (a grey square, ?)
+                const float mx = x + iw / 2, h = DECAL_ICON / 2;
+                if (pass == 1) {
+                    if (i.object == -2) fill(graphics(), nullptr, mx - h, cy - h, mx + h, cy + h, 0x90404040);
+                    const uint32_t c = hover ? 0xc0f0e080 : 0x60f0e080;
+                    fill(graphics(), nullptr, mx - h, cy - h, mx + h, cy - h + 1, c);
+                    fill(graphics(), nullptr, mx - h, cy + h - 1, mx + h, cy + h, c);
+                    fill(graphics(), nullptr, mx - h, cy - h, mx - h + 1, cy + h, c);
+                    fill(graphics(), nullptr, mx + h - 1, cy - h, mx + h, cy + h, c);
+                }
+                if (pass == 2 && i.object == -2) draw_text_shadowed(CONTEXT_FONT_VID, mx - 3, cy - ch / 2, "?", OPTION_STEP);
             } else if (i.object < 0) {   // an empty cell of the last page
+            } else if (i.texture >= 0) {   // a texture's tile (pass 1): framed in brass when in use, dimmed when not
+                if (pass == 1) {
+                    const float l = x + 4, t0 = cy - DECAL_ICON / 2;
+                    if (hover || !i.dim) {   // brass, then a dark line, so it shows round a pale texture too
+                        const uint32_t c = hover ? 0xc0f0e080 : 0xfff0e080;
+                        fill(graphics(), nullptr, l - 3, t0 - 3, l + DECAL_ICON + 3, t0 + DECAL_ICON + 3, c);
+                        fill(graphics(), nullptr, l - 1, t0 - 1, l + DECAL_ICON + 1, t0 + DECAL_ICON + 1, 0xff000000);
+                    }
+                    draw_texture_tile(i.texture, l, t0, i.dim);
+                }
             } else if (i.swatch >= 0 || i.colour >= 0) {   // its colour (pass 1); its click box below, in pass 2 like every button's
                 if (pass == 1) {
                     uint32_t rgb = static_cast<uint32_t>(i.colour);
@@ -21375,22 +24370,39 @@ void draw_options() {
                     tx = x + DECAL_ICON + 4;
                 }
                 const float tw = iw - (tx - x);
-                const std::string text = option_text(i);
-                if (pass == 2) draw_text_shadowed(i.lit || hover ? CONTEXT_FONT_LIT : CONTEXT_FONT_VID, tx, cy - ch / 2, text.c_str(), OPTION_STEP);
+                // a typable value: the typed digits while its input is open, lit then and under the mouse (changes.md 589)
+                const std::string id = i.input ? std::string("option:") + (i.input.name ? i.input.name : "") : std::string();
+                const bool open = i.input && number_field::here(id, i.input);
+                const bool over = i.input && m.x >= x && m.x < x + iw && m.y >= cy - SLOT / 2 && m.y < cy + SLOT / 2;
+                const std::string text = open ? number_field::text(i.value.size()) : option_text(i);
+                if (pass == 2) draw_text_shadowed(i.lit || hover || open || over ? CONTEXT_FONT_LIT : CONTEXT_FONT_VID, tx, cy - ch / 2, text.c_str(), OPTION_STEP);
+                if (pass == 2 && i.input) {
+                    const NumberInput in = i.input;
+                    g_option_hits.push_back({x - 2, cy - SLOT / 2, x + iw, cy + SLOT / 2, [id, in] { number_field::start(id, in); }, 0, -1, 0,
+                                             ui_text("TipNumberType", "A click types a number: Enter takes it, Esc leaves it")});
+                }
                 // what is set: underlined - a button's words, not its brackets (iw: the text and a character)
                 const float inner = i.button ? tw / (text.size() + 1) : 0;
                 if (pass == 1 && i.lit) fill(graphics(), nullptr, tx + inner, cy + ch / 2 + 1, tx + tw - 8 - inner, cy + ch / 2 + 3, 0xe0f0e080);
             }
-            if (pass == 2 && i.button) g_option_hits.push_back({x - 2, cy - SLOT / 2, x + iw, cy + SLOT / 2, i.act, i.object, i.rail, i.tip});
+            if (pass == 2 && i.digit) {   // a favourite's digit at its cell's top left
+                const char digit[2] = {static_cast<char>('0' + i.digit), 0};
+                draw_text_shadowed(i.lit || hover ? CONTEXT_FONT_LIT : CONTEXT_FONT_VID, x + iw / 2 - DECAL_ICON / 2 + 1, cy - DECAL_ICON / 2,
+                                   digit, OPTION_STEP);
+            }
+            if (pass == 2 && i.button) g_option_hits.push_back({x - 2, cy - SLOT / 2, x + iw, cy + SLOT / 2, i.act, i.object, i.look, i.rail, i.tip});
         });
     }
 }
 
 // The object of the strip under the mouse, 0 when none.
-int strip_under_mouse() {
+int strip_under_mouse(int* look = nullptr) {
     const POINT m = ui_mouse();
     for (const OptionHit& h : g_option_hits)
-        if (h.object > 0 && m.x >= h.l && m.x < h.r && m.y >= h.t && m.y < h.b) return h.object;
+        if (h.object > 0 && m.x >= h.l && m.x < h.r && m.y >= h.t && m.y < h.b) {
+            if (look) *look = h.look;
+            return h.object;
+        }
     return 0;
 }
 
@@ -21416,7 +24428,7 @@ void draw_row_tip() {
     const POINT m = ui_mouse();
     for (const OptionHit& h : g_option_hits) {
         if ((h.object <= 0 && h.rail <= 0 && !h.tip) || m.x < h.l || m.x >= h.r || m.y < h.t || m.y >= h.b) continue;
-        const char* name = h.tip ? h.tip : h.rail > 0 ? rail_kind_tip(h.rail) : object_name(h.object);
+        const char* name = h.tip ? h.tip : h.rail > 0 ? rail_kind_tip(h.rail) : h.look >= 0 ? palette_kind_name(h.object, h.look) : object_name(h.object);
         uint8_t* font = vid_by_number(FONT_TIPS);
         if (!name || !*name || !font) return;
         const std::string shown = std::string(" ") + name + " ";
@@ -21639,6 +24651,41 @@ Trace entry_way(uint8_t* begin) {
     }
     for (uint8_t* d = end; d; d = from[d]) t.path.insert(t.path.begin(), d);
     return t;
+}
+
+// ---- where the view starts (Mission settings' START VIEW) ----
+//
+// While the Mission settings window is open, the map maker's start view stands on the map as the view the game will
+// open on: a dashed frame of this view's size round its middle, kept inside the map as the engine's SetPosition keeps
+// the camera (a map smaller than the view: in its middle, camera.cpp), a cross at the middle and START VIEW at its top
+// left - and the same frame on the minimap (draw_start_view_minimap). Only drawn; nothing when the window is closed or
+// the view is AS SAVED (the map's HEAD has it), so it costs nothing then.
+bool start_view_frame(float& l, float& t, float& w, float& h) {
+    int x = 0, y = 0;
+    if (!mission_panel_shown() || !mission_start_view(x, y)) return false;
+    uint8_t* wd = world();
+    const Box v = view();
+    w = v.r - v.l, h = v.b - v.t;
+    const float mw = at<float>(wd, W_MAP_WIDTH), mh = at<float>(wd, W_MAP_HEIGHT);
+    auto keep = [](float middle, float size, float map) { return size >= map ? (map - size) / 2 : (std::max)(0.0f, (std::min)(middle - size / 2, map - size)); };
+    l = keep(static_cast<float>(x), w, mw);
+    t = keep(static_cast<float>(y), h, mh);
+    return w > 0 && h > 0;
+}
+
+void draw_start_view() {
+    float l = 0, t = 0, w = 0, h = 0;
+    if (!start_view_frame(l, t, w, h)) return;
+    uint8_t* wd = world();
+    const float cx = at<float>(wd, W_CAMERA_X), cy = at<float>(wd, W_CAMERA_Y);
+    auto square = [&](float x, float y, float size) {
+        reinterpret_cast<FillRect_t>(FILL_RECT)(graphics(), nullptr, x - cx - size, y - cy - size, x - cx + size, y - cy + size, START_VIEW_COLOUR);
+    };
+    for (float d = 0; d < w; d += 12) square(l + d, t + 2, 2), square(l + d, t + h - 3, 2);
+    for (float d = 0; d < h; d += 12) square(l + 2, t + d, 2), square(l + w - 3, t + d, 2);
+    const float mx = l + w / 2, my = t + h / 2;
+    for (float d = -12; d <= 12; d += 4) square(mx + d, my, 1.5f), square(mx, my + d, 1.5f);
+    draw_text(FONT_TIPS, l - cx + 10, t - cy + 8, ui_text("MwView", "START VIEW"), false, 3);
 }
 
 void draw_arrivals() {
@@ -21870,6 +24917,7 @@ struct Choice {
     UiText text;
     bool current = false;
     std::function<void()> act;
+    NumberInput input;   // a number a click types (editor_rows.h, changes.md 479): its click opens the input, not `act`
 };
 
 struct ContextRow {
@@ -21964,6 +25012,204 @@ std::vector<uint8_t*> armed_of(uint8_t* o) {
     for (uint8_t* m : group_of(o))
         if (is_unit_class(class_of(m)) && armed(m)) out.push_back(m);
     return out;
+}
+
+// ---- the weapons' ranges (the Select tool's RANGES) ----
+//
+// An armed unit's or building's two numbers of its weapon (weapons.tsv, a mod's types too - the level's table): how far
+// it fires (battleRange) and how far it sees (detectRange, where Object_FindTarget looks for a target). Drawn as circles
+// on the ground round it in the army's colour (draw_ranges, below): a solid line the fire, a dashed one the sight. The
+// weapon is the object's own, else its linked turret's (a combat car). Off, nothing is looked at.
+bool weapon_ranges(uint8_t* o, float& detect, float& battle) {
+    uint8_t* w = world();
+    auto of = [&](uint8_t* v) {
+        if (!v) return false;
+        const int index = at<int>(v, 0x40), count = at<int>(w, 0x288);
+        uint8_t* weapons = at<uint8_t*>(w, 0x28c);
+        if (index <= 0 || index >= count || !weapons) return false;
+        uint8_t* wp = weapons + index * 0x44;
+        if (at<uint32_t>(wp, 0x00) == 0 || at<float>(wp, 0x14) == 0) return false;   // armed()'s test
+        detect = at<float>(wp, 0x14);
+        battle = at<float>(wp, 0x18);
+        return true;
+    };
+    uint8_t* v = vid_of(o);
+    return of(v) || (v && at<int>(v, 0x58) > 0 && of(vid_by_number(at<int>(v, 0x58))));
+}
+
+// The rings as circles (change 658). Before, every ring was a row of dots, each dot a FillRect of its own: thousands
+// of calls a frame with ALL over a base, and where many rings overlap a field of dots nobody could read. Now:
+// - The rings of one army and one kind (the fire, the sight) are one shape: their union. The arcs of a ring inside
+//   another ring of the same army and kind are left out (ranges::arcs, editor_ranges.cpp: where two circles cross is worked out, not
+//   sampled), so a cluster of guns has one outline round it; each army has its own, so where two armies' ranges
+//   overlap both lines show. The fire's union has a faint fill of the army's colour as well (ranges::bands: bands of
+//   ranges::BAND map px, each a trapezoid from the union's left edge to its right one), as faint over twenty guns as over
+//   one.
+// - What is drawn is worked out once and kept until what it comes from changes: each frame's walk makes the shown
+//   rings (their places, armies and numbers) and folds them into a key - a move, a placing, a deletion, an undo, another
+//   army, a mod's weapon, another selection or another map changes it and the shapes are made again. They are in map
+//   pixels, so a scroll or a zoom only draws them.
+// - Drawn as triangles in one list (FillBatch: a call into the device every 1024 quads), only the pieces in the view,
+//   the lines as thick in the window's pixels at every zoom (zoom_now), each on a darker edge so it reads on grass,
+//   snow, water and a dark floor alike: the fire a solid line, the sight a thinner dashed one.
+// SELECTED draws the selection's rings so, bolder; ALL with something selected draws the selection's over the rest in
+// SELECTED's look, so the selection's rings stand out from the others of its army.
+
+ranges::Shape g_range_all, g_range_selected;   // ALL's, the selection's
+struct RangeBuilds {                            // for the test mode's line: how often the shapes were made again
+    int count = 0;
+    double ms = 0, said = 0;
+} g_range_builds;
+
+// The shown armed objects' rings and their key (FNV-1a of what they are drawn from).
+void range_rings(const std::vector<uint8_t*>& objects, std::vector<ranges::Ring>& rings, uint64_t& key) {
+    key = 1469598103934665603ull;
+    auto mix = [&](const void* p, size_t n) {
+        for (size_t i = 0; i < n; ++i) key = (key ^ static_cast<const uint8_t*>(p)[i]) * 1099511628211ull;
+    };
+    for (uint8_t* o : objects) {
+        float detect = 0, battle = 0;
+        // the money crate's "weapon" is how it is picked up, no gun (in_fights): not drawn
+        if (removed(o) || nvid_of(o) == VID_CRATE || !weapon_ranges(o, detect, battle)) continue;
+        prof::count(prof::RANGE_ARMED, 1);
+        const float x = at<float>(o, O_X), y = at<float>(o, O_Y) - at<float>(o, O_Z);
+        const int army = army_of(o) & 3;
+        for (const bool sight : {false, true}) {
+            const float r = sight ? detect : battle;
+            if (!(r > 0)) continue;   // none, or not a number
+            const ranges::Ring ring{x, y, (std::min)(r, ranges::MAX), army, sight};
+            rings.push_back(ring);
+            mix(&ring.x, sizeof ring.x * 3);
+            mix(&ring.army, sizeof ring.army);
+            mix(&ring.sight, sizeof ring.sight);
+        }
+    }
+}
+
+// The look: widths in the window's pixels, alphas
+struct RangeLook {
+    float fire, sight, edge;      // the lines' widths, the dark edge on each side of them
+    uint32_t fill, line, dash, dark;
+};
+constexpr RangeLook RANGE_ALL{2.0f, 1.5f, 1.0f, 0x30, 0xf0, 0xc0, 0x80};   // the fill 0x30: seen on a night map's ground too
+constexpr RangeLook RANGE_SELECTED{3.0f, 2.0f, 1.5f, 0x40, 0xff, 0xf0, 0xb0};
+const uint32_t RANGE_RGB[4] = {0x30c030, 0xe03020, 0xe0d020, 0x909090};   // AREA's ring's colours
+
+// A band round an arc between radii r0 and r1 in pieces of about `piece` window px - every other one when dashed
+// (counted from angle 0, so the dashes stay put while the view moves) -, only the pieces in the view.
+bool range_arc(const ranges::Arc& a, float cam_x, float cam_y, float r0, float r1, float z, float piece, bool dashed, uint32_t argb,
+               const Box& v) {
+    const float cx = a.x - cam_x, cy = a.y - cam_y, out = r1 + 2;
+    if (cx + out < v.l || cx - out > v.r || cy + out < v.t || cy - out > v.b) return false;   // none of it in the view
+    // the view inside the ring's inner edge: none of the line in it
+    const float fx = (std::max)(std::fabs(v.l - cx), std::fabs(v.r - cx)), fy = (std::max)(std::fabs(v.t - cy), std::fabs(v.b - cy));
+    if (fx * fx + fy * fy < r0 * r0 - 4) return false;
+    const float step = (std::max)(piece / (a.r * z), ranges::PI2 / (dashed ? 8192 : 4096));
+    const int first = static_cast<int>(std::floor(a.a0 / step)), last = static_cast<int>(std::ceil(a.a1 / step));
+    bool any = false;
+    for (int k = first; k < last; ++k) {
+        if (dashed && (k & 1)) continue;
+        const float t0 = (std::max)(a.a0, k * step), t1 = (std::min)(a.a1, (k + 1) * step);
+        if (t1 <= t0) continue;
+        const float c0 = std::cos(t0), s0 = std::sin(t0), c1 = std::cos(t1), s1 = std::sin(t1);
+        const float x0 = cx + c0 * r1, y0 = cy + s0 * r1, x1 = cx + c1 * r1, y1 = cy + s1 * r1;
+        const float w = r1 - r0 + 2;
+        if ((std::max)(x0, x1) + w < v.l || (std::min)(x0, x1) - w > v.r || (std::max)(y0, y1) + w < v.t || (std::min)(y0, y1) - w > v.b) continue;
+        fill_triangle_batched(cx + c0 * r0, cy + s0 * r0, x0, y0, x1, y1, argb);
+        fill_triangle_batched(cx + c0 * r0, cy + s0 * r0, x1, y1, cx + c1 * r0, cy + s1 * r0, argb);
+        any = true;
+    }
+    return any;
+}
+
+void range_fill(const ranges::Fill& f, float cam_x, float cam_y, const Box& v, uint32_t argb) {
+    const int n = static_cast<int>(f.bands.size());
+    const int k0 = (std::max)(0, static_cast<int>(std::floor((v.t + cam_y - f.y0) / ranges::BAND)));
+    const int k1 = (std::min)(n - 1, static_cast<int>(std::floor((v.b + cam_y - f.y0) / ranges::BAND)));
+    const float lo = v.l - 4, hi = v.r + 4;
+    auto in = [&](float x) { return (std::max)(lo, (std::min)(hi, x - cam_x)); };
+    for (int k = k0; k <= k1; ++k) {
+        const float y0 = f.y0 + k * ranges::BAND - cam_y, y1 = y0 + ranges::BAND;
+        for (const ranges::Span& s : f.bands[k]) {
+            if ((std::max)(s.r0, s.r1) - cam_x < v.l || (std::min)(s.l0, s.l1) - cam_x > v.r) continue;
+            const float l0 = in(s.l0), r0 = in(s.r0), l1 = in(s.l1), r1 = in(s.r1);
+            fill_triangle_batched(l0, y0, r0, y0, r1, y1, argb);
+            fill_triangle_batched(l0, y0, r1, y1, l1, y1, argb);
+        }
+    }
+}
+
+// A shape drawn: the fills, then the sight's dashes on their edges, then the fire's lines on theirs.
+int range_draw(const ranges::Shape& s, const RangeLook& look, float cam_x, float cam_y, const Box& v, float z) {
+    for (const ranges::Fill& f : s.fills)
+        if (look.fill) range_fill(f, cam_x, cam_y, v, look.fill << 24 | RANGE_RGB[f.army & 3]);
+    int drawn = 0;
+    for (const bool sight : {true, false}) {
+        const float half = (sight ? look.sight : look.fire) / 2 / z, edge = look.edge / z;
+        const float piece = sight ? 7.0f : 16.0f;   // a dash and its gap; a straight piece of the solid line (window px)
+        for (const ranges::Arc& a : s.arcs) {
+            if (a.sight != sight) continue;
+            const uint32_t colour = (sight ? look.dash : look.line) << 24 | RANGE_RGB[a.army & 3];
+            if (range_arc(a, cam_x, cam_y, (std::max)(0.0f, a.r - half - edge), a.r + half + edge, z, piece, sight, look.dark << 24, v)) {
+                range_arc(a, cam_x, cam_y, (std::max)(0.0f, a.r - half), a.r + half, z, piece, sight, colour, v);
+                ++drawn;
+            }
+        }
+    }
+    return drawn;
+}
+
+void draw_ranges(float cam_x, float cam_y) {
+    if (!g_ranges) return;
+    auto selected = [] {   // the selection, a selection of several (a box, Ctrl+clicks) whole
+        std::vector<uint8_t*> shown, picked = several();
+        if (picked.empty()) picked = g_selection;
+        for (uint8_t* s : picked)
+            for (uint8_t* m : is_car(s) ? std::vector<uint8_t*>{s} : armed_of(s)) shown.push_back(m);
+        std::sort(shown.begin(), shown.end());   // each once (a box of hundreds: no search in the list)
+        shown.erase(std::unique(shown.begin(), shown.end()), shown.end());
+        return shown;
+    };
+    auto keep = [](ranges::Shape& shape, const std::vector<uint8_t*>& objects) {
+        std::vector<ranges::Ring> rings;
+        uint64_t key = 0;
+        range_rings(objects, rings, key);
+        if (shape.made && shape.key == key) return;
+        const double began = ground_clock();
+        uint8_t* w = world();
+        ranges::build(shape, rings, key, at<float>(w, 0x28), at<float>(w, 0x2c));
+        ++g_range_builds.count;
+        g_range_builds.ms = ground_clock() - began;
+    };
+    if (g_ranges == 2) {
+        std::vector<uint8_t*> all;
+        for_each_object([&](uint8_t* o) {
+            if (!removed(o) && is_unit_class(class_of(o))) all.push_back(o);
+        });
+        keep(g_range_all, all);
+    }
+    const std::vector<uint8_t*> chosen = g_selection.empty() ? std::vector<uint8_t*>() : selected();
+    if (!chosen.empty()) keep(g_range_selected, chosen);
+    const Box v = view();
+    const float z = static_cast<float>((std::max)(0.05, zoom_now()));
+    int drawn = 0;
+    size_t vertices = 0;
+    {
+        FillBatch batch;
+        if (g_ranges == 2) drawn += range_draw(g_range_all, RANGE_ALL, cam_x, cam_y, v, z);
+        if (!chosen.empty()) drawn += range_draw(g_range_selected, RANGE_SELECTED, cam_x, cam_y, v, z);
+        vertices = batch.v.size();
+    }
+    prof::count(prof::RANGE_RINGS, drawn);
+    prof::count(prof::RANGE_CALLS, static_cast<int>((vertices + 6 * 1024 - 1) / (6 * 1024)));
+    RangeBuilds& b = g_range_builds;
+    if (g_test && b.count && ground_clock() - b.said > 2000) {   // the test mode's line, at most one every 2 s
+        const ranges::Shape& last = g_ranges == 2 ? g_range_all : g_range_selected;
+        patch::log("edit: ranges made again %d times (the last in %.2f ms: %d rings, %d arcs, %d bands); %d arcs drawn, %u vertices",
+                   b.count, b.ms, last.rings, static_cast<int>(last.arcs.size()), last.bands, drawn, static_cast<unsigned>(vertices));
+        b.count = 0;
+        b.said = ground_clock();
+    }
 }
 
 void car_activity(uint8_t* o, bool on);   // a car's activity, below
@@ -22128,18 +25374,21 @@ uint8_t* rebuild_factory(uint8_t* car) {
     return best;
 }
 
-// A train watching an area from where it stands: its radius (steps of 50 px) and whether it comes back to its own place
-// once the target is out of the area or chases it.
+// - + of an order's distance (AREA's radius, the patrol's distance at an enemy): 50 px, with Shift 10 px (changes.md 430).
+int order_radius_step() { return shift_down() ? 10 : 50; }
+
+// A train watching an area from where it stands: its radius (steps of 50 px, Shift 10) and whether it comes back to its
+// own place once the target is out of the area or chases it.
 void area_row(uint8_t* o, const Order& order, std::vector<ContextRow>& rows) {
     auto set = [o](int radius, int chase) {
         const std::vector<uint8_t*> cars = all_cars();
         const std::vector<State> before = states(cars);
         for (uint8_t* k : train_of(o)) {
             Order now;
-            if (!order_of(k, now)) continue;
+            if (!step_of(k, now)) continue;
             now.radius = (std::max)(50, (std::min)(2000, radius));
             now.chase = chase;
-            set_order(k, true, now);
+            set_step(k, now);
         }
         commit_cars({"OpOrderArea", "order area"}, cars, before);
     };
@@ -22147,14 +25396,60 @@ void area_row(uint8_t* o, const Order& order, std::vector<ContextRow>& rows) {
     const int r = order.radius, c = order.chase;
     radius_text = ui_printf(ui_format("CtxAreaRadius", "%d PX"), r);
     rows.push_back({{"CtxArea", "AREA:"},
-                    {{{nullptr, "-"}, false, [set, r, c] { set(r - 50, c); }},
-                     {{nullptr, radius_text.c_str()}, true, nullptr},
-                     {{nullptr, "+"}, false, [set, r, c] { set(r + 50, c); }},
+                    {{{nullptr, "-"}, false, [set, r, c] { set(r - order_radius_step(), c); }},
+                     {{nullptr, radius_text.c_str()}, true, nullptr, {"area radius", r, 50, 2000, false, [set, c](int v) { set(v, c); }}},
+                     {{nullptr, "+"}, false, [set, r, c] { set(r + order_radius_step(), c); }},
                      {{"CtxAreaReturns", "RETURNS"}, c == 0, [set, r] { set(r, 0); }},
                      {{"CtxAreaChases", "CHASES"}, c != 0, [set, r] { set(r, 1); }}},
-                    {"TipArea", "Area: the area the train watches from where it stands (radius in steps of 50 px); RETURNS - back to its own "
+                    {"TipArea", "Area: the area the train watches from where it stands (radius in steps of 50 px, with Shift 10 px); RETURNS - back to its own "
                                 "place once the target is gone or 240 px out of the area, CHASES - after its target wherever it goes, back to "
                                 "its place when it is gone"}});
+}
+
+// A train firing at a point (TASK_POINT; the runner's OrderShoot, editor_mission.cpp): SALVOS - one every n s (- +: 10 s,
+// with Shift 1 s), k times or WITHOUT END (order radius, chase) - and OUT OF RANGE: DRIVES INTO RANGE (the locomotive gets
+// the engine's order) or STAYS (each gun gets it; out of its range it does nothing).
+void point_rows(uint8_t* o, const Order& order, std::vector<ContextRow>& rows) {
+    auto set = [o](int every, int times, bool stays) {
+        const std::vector<uint8_t*> cars = all_cars();
+        const std::vector<State> before = states(cars);
+        for (uint8_t* k : train_of(o)) {
+            Order now;
+            if (!order_of(k, now)) continue;
+            now.radius = (std::max)(1, (std::min)(POINT_EVERY_MAX, every));
+            now.chase = (std::max)(0, (std::min)(POINT_TIMES_MAX, times));
+            now.stays = stays;
+            set_order(k, true, now);
+        }
+        commit_cars({"OpOrderPoint", "order fires at a point"}, cars, before);
+    };
+    static std::string every_text, times_text;
+    const int e = order.radius, n = order.chase;
+    const bool s = order.stays;
+    const int step = edit_time_step();
+    every_text = ui_printf(ui_format("CtxPointEvery", "EVERY %d S"), e);
+    times_text = ui_printf(ui_format("CtxPointTimes", "%d TIMES"), n ? n : 1);
+    rows.push_back({{"CtxPointSalvos", "SALVOS:"},
+                    {{{nullptr, "-"}, false, [set, e, n, s, step] { set(e > step ? e - step : 1, n, s); }},
+                     {{nullptr, every_text.c_str()}, true, nullptr, {"salvos every", e, 1, POINT_EVERY_MAX, false, [set, n, s](int v) { set(v, n, s); }}},
+                     {{nullptr, "+"}, false, [set, e, n, s, step] { set(e == 1 && step > 1 ? step : e + step, n, s); }}},
+                    {"TipPointSalvos", "Salvos: the train's guns fire at the point again every so many seconds (- +: 10 s, with Shift "
+                                       "1 s); the first salvo when the order starts"}});
+    NumberInput times_in;   // typed while it is a number (WITHOUT END: a click on it makes it one, as before) - changes.md 589
+    if (n) times_in = {"salvo times", n, 1, POINT_TIMES_MAX, false, [set, e, s](int v) { set(e, v, s); }};
+    rows.push_back({{"CtxPointTimesRow", "TIMES:"},
+                    {{{"CtxPointEndless", "WITHOUT END"}, n == 0, [set, e, s] { set(e, 0, s); }},
+                     {{nullptr, "-"}, false, [set, e, n, s] { set(e, n - 1, s); }},
+                     {{nullptr, times_text.c_str()}, n > 0, [set, e, n, s] { set(e, n ? n : 1, s); }, times_in},
+                     {{nullptr, "+"}, false, [set, e, n, s] { set(e, n + 1, s); }}},
+                    {"TipPointTimes", "Times: the train fires so many salvos and then stands, or fires for as long as the level "
+                                      "goes on (WITHOUT END)"}});
+    rows.push_back({{"CtxPointRange", "OUT OF RANGE:"},
+                    {{{"CtxPointDrives", "DRIVES INTO RANGE"}, !s, [set, e, n] { set(e, n, false); }},
+                     {{"CtxPointStays", "STAYS"}, s, [set, e, n] { set(e, n, true); }}},
+                    {"TipPointRange", "Out of range: DRIVES INTO RANGE - the train drives along its track until a gun reaches the "
+                                      "point, fires, and stops (the player's forced attack); STAYS - it never moves, only the "
+                                      "guns that reach the point fire (the ring on the map: its guns' longest range)"}});
 }
 
 // AT AN ENEMY: what a patrolling train does at a hostile train within the distance of it (its order's chase, the runner's
@@ -22170,10 +25465,10 @@ void patrol_fight_row(uint8_t* o, const Order& order, std::vector<ContextRow>& r
         const std::vector<State> before = states(cars);
         for (uint8_t* k : train_of(o)) {
             Order now;
-            if (!order_of(k, now)) continue;
+            if (!step_of(k, now)) continue;
             now.radius = (std::max)(50, (std::min)(2000, radius));
             now.chase = chase;
-            set_order(k, true, now);
+            set_step(k, now);
         }
         commit_cars({"OpPatrolFight", "patrol at an enemy"}, cars, before);
     };
@@ -22194,11 +25489,205 @@ void patrol_fight_row(uint8_t* o, const Order& order, std::vector<ContextRow>& r
                                                     "leaves the route for a hostile train within the distance and comes back once it is gone "
                                                     "or 240 px farther; CHASES - after it until it is gone, then back to the route"}};
     if (c == 1 || c == 2) {   // the distance (the enemy's AI has its own)
-        row.choices.push_back({{nullptr, "-"}, false, [set, r, c] { set(r - 50, c); }});
-        row.choices.push_back({{nullptr, radius_text.c_str()}, true, nullptr});
-        row.choices.push_back({{nullptr, "+"}, false, [set, r, c] { set(r + 50, c); }});
+        row.choices.push_back({{nullptr, "-"}, false, [set, r, c] { set(r - order_radius_step(), c); }});
+        row.choices.push_back({{nullptr, radius_text.c_str()}, true, nullptr, {"patrol distance", r, 50, 2000, false, [set, c](int v) { set(v, c); }}});
+        row.choices.push_back({{nullptr, "+"}, false, [set, r, c] { set(r + order_radius_step(), c); }});
     }
     rows.push_back(row);
+}
+
+// A DRIVE TO's or a PATROL's ROUTE (493, a map that runs arrivals): DIRECT, or VIA n way points the train drives through
+// in order before its point (a patrol: and back the same way) - + POINTS... picks them on the track (route_click), REMOVE
+// LAST and CLEAR take them off. The tip names the first leg that cannot be driven (route_problem), else what the row does.
+void route_row(uint8_t* o, const Order& order, std::vector<ContextRow>& rows) {
+    static std::string via_text, tip;
+    const size_t n = order.way.size();
+    via_text = ui_printf(ui_format("CtxRouteVia", "VIA %d"), static_cast<int>(n));
+    const bool picking = g_patrol_train == o && g_order_task == ROUTE_PICK;
+    ContextRow row{{"CtxRoute", "ROUTE:"}, {}};
+    row.choices.push_back(n ? Choice{{nullptr, via_text.c_str()}, true, nullptr} : Choice{{"CtxRouteDirect", "DIRECT"}, true, nullptr});
+    if (n < ROUTE_POINTS)
+        row.choices.push_back({{"CtxRoutePoints", "+ POINTS..."}, picking, [o] {
+                                   g_patrol_train = o;
+                                   g_order_task = ROUTE_PICK;
+                                   g_context = nullptr;
+                                   MESSAGE("MsgRoutePick", "route: click the track where the train drives through, in order; Esc, the right "
+                                                           "button or the order's own point ends it");
+                               }});
+    if (n) {
+        row.choices.push_back({{"CtxRouteRemoveLast", "REMOVE LAST"}, false, [o] {
+                                   Order now;
+                                   if (!train_step(o, now) || now.way.empty()) return;
+                                   now.way.pop_back();
+                                   set_train_route(o, now.way);
+                               }});
+        row.choices.push_back({{"CtxRouteClear", "CLEAR"}, false, [o] { set_train_route(o, {}); }});
+    }
+    tip = route_problem(o, order);
+    if (tip.empty())
+        tip = ui_text("TipRoute", "Route: DIRECT - the engine finds the train's way to its point; VIA - it drives through the way points in "
+                                  "order, then to its point (a patrol back the same way): + POINTS... and clicks on the track, at most 8. "
+                                  "Saved in an older editor: no route, the train drives straight");
+    else
+        tip = ui_printf(ui_format("TipRouteProblem", "Route: %s"), tip.c_str());
+    row.tip = {nullptr, tip.c_str()};
+    rows.push_back(row);
+}
+
+// 494: a train's plan in its panel (a map that runs arrivals). Each change takes the order of the train's first car and
+// stores it back as one step of the history.
+void plan_set(uint8_t* o, const UiText& op, const std::function<void(Order&)>& change) {
+    Order real;
+    if (!train_order(o, real)) return;
+    const std::vector<uint8_t*> cars = all_cars();
+    const std::vector<State> before = states(cars);
+    change(real);
+    for (uint8_t* k : train_of(o)) set_order(k, false, {});
+    set_order(train_of(o).front(), true, real);
+    commit_cars(op, cars, before);
+    g_selection = group_of(o);
+}
+
+const char* plan_kind(int task) {
+    switch (task) {
+    case TASK_DRIVE: return ui_text("PlanKindDrive", "DRIVE TO");
+    case TASK_PATROL: return ui_text("PlanKindPatrol", "PATROL");
+    case TASK_ATTACK: return ui_text("PlanKindAttack", "ATTACK");
+    case TASK_GUARD: return ui_text("PlanKindGuard", "GUARD");
+    case TASK_AREA: return ui_text("PlanKindArea", "AREA");
+    case TASK_TARGET: return ui_text("PlanKindTarget", "TARGET");
+    case TASK_POINT: return ui_text("PlanKindPoint", "FIRES AT A POINT");
+    case TASK_WAIT: return ui_text("PlanKindWait", "WAIT");
+    default: return "?";
+    }
+}
+
+// PLAN: < STEP n / m > + STEP REMOVE - the step the rows below show and change (a position, nothing typed); + STEP adds
+// a WAIT of 10 s after it (its kind then from ORDERS / FIGHTS), REMOVE takes it off (step 1: step 2 becomes the order).
+// The tip lists every step.
+void plan_row(uint8_t* o, const Order& real, int step, std::vector<ContextRow>& rows) {
+    const int m = static_cast<int>(real.plan.steps.size()) + 1;
+    uint8_t* front = train_of(o).front();
+    auto show = [front](int k) {
+        g_plan_train = front;
+        g_plan_step = k;
+        g_patrol_train = nullptr;   // a pick under way was the other step's
+    };
+    static std::string step_text, tip;
+    step_text = ui_printf(ui_format("CtxPlanStep", "STEP %d / %d"), step + 1, m);
+    ContextRow row{{"CtxPlan", "PLAN:"}, {}};
+    if (step > 0) row.choices.push_back({{nullptr, "<"}, false, [show, step] { show(step - 1); }});
+    row.choices.push_back({{nullptr, step_text.c_str()}, true, nullptr});
+    if (step < m - 1) row.choices.push_back({{nullptr, ">"}, false, [show, step] { show(step + 1); }});
+    if (m < static_cast<int>(PLAN_STEPS))
+        row.choices.push_back({{"CtxPlanAdd", "+ STEP"}, false, [o, show, step] {
+                                   plan_set(o, {"OpPlanAdd", "plan step added"}, [step](Order& r) {
+                                       PlanStep st;
+                                       st.task = TASK_WAIT;
+                                       st.next = 10;
+                                       const size_t at = (std::min)(static_cast<size_t>(step), r.plan.steps.size());
+                                       r.plan.steps.insert(r.plan.steps.begin() + at, st);
+                                   });
+                                   show(step + 1);
+                                   MESSAGE("MsgPlanAdd", "plan: step %d added - a WAIT of 10 s; ORDERS / FIGHTS give it its kind", step + 2);
+                               }});
+    if (m > 1)
+        row.choices.push_back({{"CtxPlanRemove", "REMOVE"}, false, [o, show, step] {
+                                   Order r;
+                                   if (!train_order(o, r) || r.plan.steps.empty()) return;
+                                   if (step == 0 && r.plan.steps[0].task == TASK_WAIT) {
+                                       MESSAGE("MsgPlanFirstWait", "plan: step 2 is a WAIT, which cannot be the first step - remove it or give it another kind first");
+                                       return;
+                                   }
+                                   plan_set(o, {"OpPlanRemove", "plan step removed"}, [step](Order& r) {
+                                       if (step == 0) {   // step 2 becomes the order: its kind, point, numbers and route; its NEXT AFTER the plan's
+                                           Order v = step_view(r, 1);
+                                           Plan p = r.plan;
+                                           p.next = p.steps[0].next;
+                                           p.steps.erase(p.steps.begin());
+                                           r = v;
+                                           r.plan = p;
+                                       } else if (step <= static_cast<int>(r.plan.steps.size())) {
+                                           r.plan.steps.erase(r.plan.steps.begin() + (step - 1));
+                                       }
+                                       if (r.plan.steps.empty()) r.plan = {};   // no plan left: its NEXT AFTER and AT THE END go too
+                                   });
+                                   show((std::max)(0, step - 1));
+                                   MESSAGE("MsgPlanRemove", "plan: step %d removed", step + 1);
+                               }});
+    tip.clear();
+    for (int k = 0; k < m; ++k) {   // 1 DRIVE TO 1000,1375; 2 WAIT 20 S; ...
+        const Order v = step_view(real, k);
+        const int next = k ? real.plan.steps[k - 1].next : real.plan.next;
+        if (!tip.empty()) tip += "; ";
+        tip += std::to_string(k + 1) + " " + plan_kind(v.task);
+        if (v.task == TASK_WAIT) tip += " " + ui_printf(ui_format("CtxPlanWaitFor", "%d S"), next);
+        else if (v.task != TASK_ATTACK) tip += " " + std::to_string(v.x) + "," + std::to_string(v.y);
+    }
+    if (m > 1)
+        tip += real.plan.end == PLAN_STOP     ? ui_text("TipPlanEndStop", "; then it stops")
+               : real.plan.end == PLAN_REPEAT ? ui_text("TipPlanEndRepeat", "; then again from step 1")
+                                              : ui_text("TipPlanEndKeep", "; the last goes on");
+    tip = ui_printf(ui_format("TipPlan", "Plan: %s. < > shows a step - the rows below are that step's; + STEP adds a WAIT of 10 s after it, "
+                                         "REMOVE takes it off. Saved in an older editor: step 1 only"),
+                    tip.c_str());
+    row.tip = {nullptr, tip.c_str()};
+    rows.push_back(row);
+}
+
+// A plan's step's time and its end: WAIT n S (a WAIT step), NEXT AFTER - WHEN DONE (a drive, a target) or NEVER (the
+// lasting kinds), or n s after the step began - and AT THE END: KEEP THE LAST / STOP / REPEAT FROM STEP 1. Times by
+// 10 s, with Shift 1 s; the number typed by a click on it. Both rows hold a time row's most, ROW_SECONDS_MAX (a day,
+// editor_rows.h, changes.md 589): + stops there (step_capped), a typed number is held to it; a bigger number read from a
+// map stays as it is until - or a typed one lowers it.
+void plan_time_rows(uint8_t* o, const Order& real, int step, std::vector<ContextRow>& rows) {
+    const int m = static_cast<int>(real.plan.steps.size()) + 1;
+    if (m < 2) return;
+    const Order v = step_view(real, step);
+    const int next = step ? real.plan.steps[step - 1].next : real.plan.next;
+    auto set_next = [o, step](int n) {
+        plan_set(o, {"OpPlanTime", "plan step's time"}, [step, n](Order& r) {
+            if (step > static_cast<int>(r.plan.steps.size())) return;
+            int& f = step ? r.plan.steps[step - 1].next : r.plan.next;
+            f = (std::max)(0, n);
+        });
+    };
+    static std::string wait_text, next_text;
+    if (v.task == TASK_WAIT) {
+        const int w = next;   // as read (a map's 0 shows 0 S and plays 0 s, 637); typed and + / - hold 1 s and up
+        wait_text = ui_printf(ui_format("CtxPlanWaitFor", "%d S"), w);
+        rows.push_back({{"CtxPlanWait", "WAIT:"},
+                        {{{nullptr, "-"}, false, [set_next, w] { set_next(w > 1 ? (std::max)(1, w - edit_time_step()) : w); }},
+                         {{nullptr, wait_text.c_str()}, true, nullptr, {"plan wait", w, 1, ROW_SECONDS_MAX, false, [set_next](int n) { set_next(n); }}},
+                         {{nullptr, "+"}, false, [set_next, w] { set_next(step_capped(w, edit_time_step(), ROW_SECONDS_MAX)); }}},
+                        {"TipPlanWait", "Wait: the train stands so many seconds, then its next step begins (- +: 10 s, with Shift 1 s; "
+                                        "click the number to type it)"}});
+    } else if (!(step == m - 1 && real.plan.end == PLAN_KEEP)) {   // the last step kept goes on: no time of its own
+        const bool ends = v.task == TASK_DRIVE || v.task == TASK_TARGET || v.task == TASK_POINT;
+        next_text = ui_printf(ui_format("CtxPlanAfter", "AFTER %d S"), next ? next : 10);
+        const UiText first = ends ? UiText{"CtxPlanWhenDone", "WHEN DONE"} : UiText{"CtxPlanNever", "NEVER"};
+        rows.push_back({{"CtxPlanNext", "NEXT AFTER:"},
+                        {{first, next == 0, [set_next] { set_next(0); }},
+                         {{nullptr, "-"}, false, [set_next, next] { set_next(next > edit_time_step() ? next - edit_time_step() : 0); }},
+                         {{nullptr, next_text.c_str()}, next > 0, [set_next, next] { set_next(next ? next : 10); },
+                          next > 0 ? NumberInput{"plan next", next, 1, ROW_SECONDS_MAX, false, [set_next](int n) { set_next(n); }} : NumberInput{}},
+                         {{nullptr, "+"}, false, [set_next, next] { set_next(step_capped(next, edit_time_step(), ROW_SECONDS_MAX)); }}},
+                        ends ? UiText{"TipPlanNextDone", "Next after: the next step begins when this one is done (the drive at its point, the "
+                                                         "target gone) or so many seconds after this one began, whichever comes first (- +: "
+                                                         "10 s, with Shift 1 s)"}
+                             : UiText{"TipPlanNextNever", "Next after: a patrol, an area, an attack or a guard is never done - NEVER keeps it "
+                                                          "for good, AFTER n S ends it so many seconds after it began (- +: 10 s, with Shift 1 s)"}});
+    }
+    auto set_end = [o](int end) {
+        plan_set(o, {"OpPlanEnd", "plan's end"}, [end](Order& r) { r.plan.end = end; });
+    };
+    const int e = real.plan.end;
+    rows.push_back({{"CtxPlanEnd", "AT THE END:"},
+                    {{{"CtxPlanKeep", "KEEP THE LAST"}, e == PLAN_KEEP, [set_end] { set_end(PLAN_KEEP); }},
+                     {{"CtxPlanStop", "STOP"}, e == PLAN_STOP, [set_end] { set_end(PLAN_STOP); }},
+                     {{"CtxPlanRepeat", "REPEAT FROM STEP 1"}, e == PLAN_REPEAT, [set_end] { set_end(PLAN_REPEAT); }}},
+                    {"TipPlanEnd", "At the end: after its last step the train goes on with it (KEEP THE LAST), stands where it is (STOP) or "
+                                   "begins again at step 1 (REPEAT FROM STEP 1, without STARTS)"}});
 }
 
 // A train's TARGET (any army, a map that runs arrivals): an object it attacks when the level starts (the
@@ -22206,7 +25695,7 @@ void patrol_fight_row(uint8_t* o, const Order& order, std::vector<ContextRow>& r
 // train's other order; and its START: at once or n s after the level starts (order_wait).
 void target_rows(uint8_t* o, std::vector<ContextRow>& rows) {
     Order order;
-    const bool has = train_order(o, order);
+    const bool has = train_step(o, order);
     static std::string target_text;
     target_text.clear();
     if (has && order.task == TASK_TARGET)
@@ -22219,10 +25708,12 @@ void target_rows(uint8_t* o, std::vector<ContextRow>& rows) {
                             MESSAGE("MsgTargetPick", "target: click the unit or building the train attacks");
                         }}},
                       {"TipTarget", "Target: a unit or building the train attacks when the level starts, in place of its other order (the "
-                                    "enemy's train goes to its AI to attack once the target is gone; the others' stay)"}};
+                                    "enemy's train goes to its AI to attack once the target is gone; the others' stay). In a plan the "
+                                    "next step begins then - only the last step kept (KEEP THE LAST) is as a single order"}};
     if (!target_text.empty()) target.choices.insert(target.choices.begin(), {{nullptr, target_text.c_str()}, true, nullptr});
     rows.push_back(target);
-    if (!has) return;
+    Order real;
+    if (!has || !train_order(o, real) || shown_step(o, real)) return;   // a later step of a plan: NEXT AFTER, not STARTS
     auto set_wait = [o](int wait) {
         const std::vector<uint8_t*> cars = all_cars();
         const std::vector<State> before = states(cars);
@@ -22241,8 +25732,9 @@ void target_rows(uint8_t* o, std::vector<ContextRow>& rows) {
     rows.push_back({{"CtxStart", "STARTS:"},
                     {{{"CtxStartNow", "AT ONCE"}, w == 0, [set_wait] { set_wait(0); }},
                      {{nullptr, "-"}, false, [set_wait, w] { set_wait(w > edit_time_step() ? w - edit_time_step() : 0); }},
-                     {{nullptr, wait_text.c_str()}, w > 0, [set_wait, w] { set_wait(w ? w : 10); }},
-                     {{nullptr, "+"}, false, [set_wait, w] { set_wait(w + edit_time_step()); }}},
+                     {{nullptr, wait_text.c_str()}, w > 0, [set_wait, w] { set_wait(w ? w : 10); },
+                      w > 0 ? NumberInput{"order start", w, 0, ROW_SECONDS_MAX, false, set_wait} : NumberInput{}},   // AT ONCE: a click sets 10 s
+                     {{nullptr, "+"}, false, [set_wait, w] { set_wait(step_capped(w, edit_time_step(), ROW_SECONDS_MAX)); }}},
                     {"TipStart", "Starts: the order begins at once or so many seconds after the level starts (- +: 10 s, with Shift 1 s); "
                                  "until then the train stands"}});
 }
@@ -22283,8 +25775,8 @@ void rebuild_row(uint8_t* o, std::vector<ContextRow>& rows) {
         wait_text = ui_printf(ui_format("CtxRebuildWait", "%d S AFTER THE LOSS"), w);
         rows.push_back({{"CtxRebuildAfter", "REBUILT IN:"},
                         {{{nullptr, "-"}, false, [set, r, w] { set(r, w - edit_time_step()); }},
-                         {{nullptr, wait_text.c_str()}, true, nullptr},
-                         {{nullptr, "+"}, false, [set, r, w] { set(r, w + edit_time_step()); }}},
+                         {{nullptr, wait_text.c_str()}, true, nullptr, {"rebuilt in", w, 10, ROW_SECONDS_MAX, false, [set, r](int v) { set(r, v); }}},
+                         {{nullptr, "+"}, false, [set, r, w] { set(r, step_capped(w, edit_time_step(), ROW_SECONDS_MAX)); }}},
                         {"TipRebuildWait", "Rebuilt in: how long after the loss the factory starts the new train (- +: 10 s, with Shift 1 s)"}});
     }
 }
@@ -22424,8 +25916,8 @@ void set_nest_kind(uint8_t* o, bool guard) {
 // The explosive mine (86) is what the repair car lays: a unit of the car's army that the engine
 // hides from the other armies (VID flag 0x20000: Object_Construct and Object_SetArmy hide one whose
 // army is not the player's) and that ai_default_event.lgc runs - F086_0 arms it once its car has
-// gone and closes its rail point to its own army (SetSemaphore 4 + army), any other train within
-// 30 px sets it off (1000 damage in 100 px, VID flag 0x4000000), a repair car of another army takes
+// gone (the original also closed its rail point to its own army, SetSemaphore 4 + army; not since
+// changes.md 463), a train of another army within 30 px sets it off - its own army's no more - (1000 damage in 100 px, VID flag 0x4000000), a repair car of another army takes
 // it. The mine marker (89) is the authors' placeholder: TrainsTact makes the first five of a map an
 // enemy mine one time in three and deletes them all. The editor places the mine itself, in the army
 // chosen (the palette's row), on the rail point nearest within 40 px - a mine works on the track -
@@ -22580,7 +26072,7 @@ void step_frozen(uint8_t* o, int by) {
 static void push_kind_colour(std::vector<ContextRow>& rows, int nvid) {
     for (const KindColourRow& k : kind_colour_rows(nvid)) {
         rows.push_back({k.label, {}, k.tip});
-        for (const KindColourChoice& c : k.choices) rows.back().choices.push_back({c.text, c.current, c.act});
+        for (const KindColourChoice& c : k.choices) rows.back().choices.push_back({c.text, c.current, c.act, c.input});
     }
 }
 
@@ -22596,7 +26088,7 @@ static void push_kind_colour(std::vector<ContextRow>& rows, int nvid) {
 // the panel's ACTIVITY row the car or the train as its SETS row says. The army is the key K.
 // LIFE and AMMO set the car's hit points (a share of its army's full value, its turret's with it) and shells, kept in
 // the map by unit_state.cpp.
-constexpr size_t V_WEAPON_OF = 0x404, V_MAX_HP_ARMY = 0x388, WP_POWER = 0x10, WP_MASS = 0x0c;
+constexpr size_t V_MAX_HP_ARMY = 0x388, WP_POWER = 0x10, WP_MASS = 0x0c;
 bool car_powered(uint8_t* c) {
     uint8_t* w = at<uint8_t*>(vid_of(c), V_WEAPON_OF);
     return w && at<float>(w, WP_POWER) != 0;
@@ -22609,7 +26101,10 @@ int ctrl_a_bit(uint8_t* c) {   // the game's Ctrl+A
 }
 bool train_active(uint8_t* c) { return (at<int>(c, O_BEHAVE) & ctrl_a_bit(c)) != 0; }
 int car_max_hp(uint8_t* c) { return at<int>(vid_of(c), V_MAX_HP_ARMY + 4 * (army_of(c) & 3)); }
-int car_life(uint8_t* c) {   // in percent of its army's full value
+// in percent of its army's full value: the author's LIFE when the car has one (unit_state - the hit points the engine made
+// of it can read a percent off, which LIFE's 1 % steps with Shift showed as "90-91 %"), else read from its hit points
+int car_life(uint8_t* c) {
+    if (const int set = unit_state::life(c); set >= 0) return set;
     const int m = car_max_hp(c);
     return m > 0 ? static_cast<int>(std::lround(100.0 * at<int>(c, O_HP) / m)) : 100;
 }
@@ -22654,16 +26149,30 @@ void activity_key(bool whole) {
     set_activity(cars, whole ? !train_active(cars[0]) : !car_active(cars[0]), whole);
 }
 
-void step_life(uint8_t* o, int by) {
+// LIFE of the cars the rows set, `to` percent (10-100), one step of the history: its - +, and a number typed (479).
+void set_life(uint8_t* o, int to) {
     const std::vector<uint8_t*> cars = state_cars(o);
-    int low = 100, high = 0;
-    for (uint8_t* c : cars) low = (std::min)(low, car_life(c)), high = (std::max)(high, car_life(c));
-    const int to = (std::max)(10, (std::min)(100, (by < 0 ? low : high) + by));
+    to = (std::max)(10, (std::min)(100, to));
     const std::vector<State> before = states(cars);
     for (uint8_t* c : cars) unit_state::set(c, to, unit_state::shells(c));
     log_units("life", cars);
     commit({"OpLife", "life"}, cars, before);
     MESSAGE("MsgLife", "life of %u cars: %d %%", static_cast<unsigned>(cars.size()), to);
+}
+void step_life(uint8_t* o, int by) {
+    int low = 100, high = 0;
+    for (uint8_t* c : state_cars(o)) low = (std::min)(low, car_life(c)), high = (std::max)(high, car_life(c));
+    set_life(o, (by < 0 ? low : high) + by);
+}
+// AMMO typed (479): every armed car of the rows `shells`, each within its own gun's most, one step of the history.
+void set_ammo(uint8_t* o, int shells) {
+    const std::vector<uint8_t*> cars = state_cars(o);
+    const std::vector<State> before = states(cars);
+    for (uint8_t* c : cars)
+        if (const int m = unit_state::max_shells(c)) unit_state::set(c, unit_state::life(c), (std::max)(0, (std::min)(m, shells)));
+    log_units("ammo", cars);
+    commit({"OpAmmo", "ammunition"}, cars, before);
+    MESSAGE("MsgAmmo", "ammunition of %u cars: %d shells", static_cast<unsigned>(cars.size()), shells);
 }
 void step_ammo(uint8_t* o, int by) {
     const std::vector<uint8_t*> cars = state_cars(o);
@@ -22696,22 +26205,25 @@ void state_rows(uint8_t* o, std::vector<ContextRow>& rows) {
     for (uint8_t* c : cars) low = (std::min)(low, car_life(c)), high = (std::max)(high, car_life(c));
     life_text = low == high ? ui_printf(ui_format("CtxLifeValue", "%d %%"), low) : ui_printf(ui_format("CtxLifeRange", "%d-%d %%"), low, high);
     rows.push_back({{"CtxLife", "LIFE:"},
-                    {{{nullptr, "-"}, false, [o] { step_life(o, -10); }}, {{nullptr, life_text.c_str()}, true, nullptr},
-                     {{nullptr, "+"}, false, [o] { step_life(o, 10); }}},
-                    {"TipLife", "Life: the car's hit points in steps of 10 %, kept in the map; the level's difficulty changes the "
+                    {{{nullptr, "-"}, false, [o] { step_life(o, shift_down() ? -1 : -10); }},
+                     {{nullptr, life_text.c_str()}, true, nullptr, {"life", low, 10, 100, false, [o](int v) { set_life(o, v); }}},
+                     {{nullptr, "+"}, false, [o] { step_life(o, shift_down() ? 1 : 10); }}},
+                    {"TipLife", "Life: the car's hit points in steps of 10 % (with Shift 1 %), kept in the map; the level's difficulty changes the "
                                 "full value, not the share"}});
-    int armed = 0, shells = -1, most = 0;
+    int armed = 0, shells = -1, most = 0, most_any = 0;   // most_any: the biggest gun's, a number typed's limit
     bool same = true;
     for (uint8_t* c : cars)
         if (const int m = unit_state::max_shells(c)) {
             ++armed;
+            most_any = (std::max)(most_any, m);
             same = same && (shells < 0 || (shells == car_shells(c) && most == m));
             shells = car_shells(c), most = m;
         }
     if (armed) {
         ammo_text = same ? ui_printf(ui_format("CtxAmmoOf", "%d OF %d"), shells, most) : std::string(ui_text("CtxMixed", "MIXED"));
         rows.push_back({{"CtxAmmo", "AMMO:"},
-                        {{{nullptr, "-"}, false, [o] { step_ammo(o, -1); }}, {{nullptr, ammo_text.c_str()}, true, nullptr},
+                        {{{nullptr, "-"}, false, [o] { step_ammo(o, -1); }},
+                         {{nullptr, ammo_text.c_str()}, true, nullptr, {"ammo", shells, 0, most_any, false, [o](int v) { set_ammo(o, v); }}},
                          {{nullptr, "+"}, false, [o] { step_ammo(o, 1); }}},
                         {"TipAmmo", "Ammunition: the shells of the car's gun, kept in the map"}});
     }
@@ -22754,6 +26266,140 @@ void draw_activity_points(float cam_x, float cam_y) {
     });
 }
 
+// ---- triggers (trigger_mark.h; editor-mission.md "Triggers") ----
+//
+// A region's or the money crate's TRIGGER: NONE / A TRAIN ENTERS (WHEN TAKEN) with its number, and whose train sets it
+// off; an object's IN PLAY: ALWAYS / APPEARS / GOES (a rail never goes) and WHEN: - TRIGGER n + over the map's triggers.
+// Each change one step of the history.
+void set_trigger(uint8_t* o, const trigger_mark::Mark& m) {
+    const std::vector<State> before = states({o});
+    trigger_mark::set(o, m);
+    commit({"OpTrigger", "trigger"}, {o}, before);
+}
+
+void trigger_rows(uint8_t* o, std::vector<ContextRow>& rows) {
+    const trigger_mark::Mark m = trigger_mark::get(o);
+    static std::string number_text, when_text;   // the panel's rows are built again for every frame drawn
+    if (trigger_mark::can_source(o)) {
+        const bool region = is_region(o);
+        const int kind = region ? trigger_mark::AREA : trigger_mark::CRATE;
+        ContextRow row{{"CtxTrigger", "TRIGGER:"},
+                       {{{"CtxTriggerNone", "NONE"}, m.kind != kind, [o] {
+                             set_trigger(o, {});
+                             MESSAGE("MsgTriggerOff", "trigger off - its objects stay as they are in play (one that appears never comes)");
+                         }},
+                        {region ? UiText{"CtxTriggerEnters", "A TRAIN ENTERS"} : UiText{"CtxTriggerTaken", "WHEN TAKEN"}, m.kind == kind,
+                         [o, kind, m] {
+                             if (m.kind == kind) return;
+                             const int t = trigger_mark::next_free();
+                             if (!t) {
+                                 MESSAGE("MsgTriggersFull", "triggers: the map has all %d already", trigger_mark::MAX);
+                                 return;
+                             }
+                             // a new trigger's train: the player's by the roles' table (none: the mark's own zero)
+                             set_trigger(o, {kind, t, (std::max)(first_player_army(), trigger_mark::Mark{}.army)});
+                             MESSAGE("MsgTriggerOn", "trigger %d: now an object's panel picks it in WHEN (IN PLAY: APPEARS or GOES)", t);
+                         }}},
+                       region ? UiText{"TipTriggerArea", "Trigger: when a car of the army below has its foot inside the region, objects that "
+                                                         "wait for this trigger appear or go - once, for good"}
+                              : UiText{"TipTriggerCrate", "Trigger: when a train of the army below takes the crate, objects that wait for "
+                                                          "this trigger appear or go - once, for good"}};
+        if (m.kind == kind) {
+            number_text = ui_printf(ui_format("CtxTriggerNumber", "NUMBER %d"), m.trigger);
+            row.choices.push_back({{nullptr, number_text.c_str()}, true, nullptr});
+        }
+        rows.push_back(row);
+        if (m.kind == kind) {
+            ContextRow army{region ? UiText{"CtxTriggerTrainOf", "TRAIN OF:"} : UiText{"CtxTriggerTakenBy", "TAKEN BY:"}, {}};
+            army.choices.push_back({{"CtxTriggerAnyone", "ANYONE"}, m.anyone, [o, m] { set_trigger(o, {m.kind, m.trigger, m.army, true}); }});
+            for (int a = 0; a < 4; ++a)
+                army.choices.push_back({{ARMY_CHOICE_KEYS[a], ARMY_CHOICES[a]}, !m.anyone && m.army == a, [o, m, a] { set_trigger(o, {m.kind, m.trigger, a}); }});
+            rows.push_back(army);
+        }
+        return;
+    }
+    if (!trigger_mark::can_change(o)) return;
+    const std::vector<trigger_mark::Source> sources = trigger_mark::sources();
+    const int first = sources.empty() ? 0 : sources.front().mark.trigger;
+    const bool changes = m.kind == trigger_mark::APPEARS || m.kind == trigger_mark::GOES;
+    ContextRow play{{"CtxInPlay", "IN PLAY:"},
+                    {{{"CtxTriggerAlways", "ALWAYS"}, !changes, [o] { set_trigger(o, {}); }},
+                     {{"CtxTriggerAppears", "APPEARS"}, m.kind == trigger_mark::APPEARS,
+                      [o, m, first, changes] { set_trigger(o, {trigger_mark::APPEARS, changes ? m.trigger : first, 0}); }}},
+                    {"TipTriggerPlay", "In play: ALWAYS there; APPEARS - not there until its trigger (WHEN) happens; GOES - there until "
+                                       "then. A rail only appears"}};
+    if (trigger_mark::can_go(o))
+        play.choices.push_back({{"CtxTriggerGoes", "GOES"}, m.kind == trigger_mark::GOES,
+                                [o, m, first, changes] { set_trigger(o, {trigger_mark::GOES, changes ? m.trigger : first, 0}); }});
+    rows.push_back(play);
+    if (!changes) return;
+    int at_k = -1;
+    for (size_t k = 0; k < sources.size(); ++k)
+        if (sources[k].mark.trigger == m.trigger) at_k = static_cast<int>(k);
+    when_text = sources.empty() ? ui_text("CtxTriggerNoneYet", "NONE YET: MAKE A REGION OR CRATE ONE")
+                : at_k < 0     ? ui_printf(ui_format("CtxTriggerMissing", "TRIGGER %d (NOT ON THE MAP)"), m.trigger)
+                               : ui_printf(ui_format("CtxTriggerIs", "TRIGGER %d"), m.trigger);
+    auto step = [o, m, sources, at_k](int by) {
+        if (sources.empty()) return;
+        const int n = static_cast<int>(sources.size());
+        const int k = at_k < 0 ? 0 : ((at_k + by) % n + n) % n;
+        set_trigger(o, {m.kind, sources[static_cast<size_t>(k)].mark.trigger, 0});
+    };
+    ContextRow when{{"CtxTriggerWhen", "WHEN:"}, {}, {"TipTriggerWhen", "When: the trigger it waits for - a region's or a crate's "
+                                                                       "(their panels' TRIGGER); - + the map's triggers in turn"}};
+    if (!sources.empty()) when.choices.push_back({{nullptr, "-"}, false, [step] { step(-1); }});
+    when.choices.push_back({{nullptr, when_text.c_str()}, true, nullptr});
+    if (!sources.empty()) when.choices.push_back({{nullptr, "+"}, false, [step] { step(1); }});
+    rows.push_back(when);
+}
+
+const char* kept_text(const std::string& text);   // below
+
+// FOG STRENGTH (changes.md 572): the region's and the water's panels' row - - 0 .. 100 % + - by the editor's value rule
+// (changes.md 589): - / + by 10, Shift + click by 1, a click on the number types one; `now` the fog's code
+// (fog_strength.h), `set` given the code chosen.
+ContextRow fog_strength_row(int now, std::function<void(int)> set) {
+    ContextRow r{{"CtxFogStrength", "FOG STRENGTH:"}, {},
+                 {"TipFogStrength3", "Fog strength: how much the fog adds or takes away; 0 none, 100 the missions' fogs; - / + by 10 "
+                                     "(Shift: 1); click the number to type it (0-100)"}};
+    const int value = fog_strength::value_of_code(now);
+    auto step = [set, value](int sign) {
+        set(fog_strength::code_of_value(value + sign * (shift_down() ? fog_strength::FINE : fog_strength::STEP)));
+    };
+    if (value > fog_strength::MIN) r.choices.push_back({{nullptr, "-"}, false, [step] { step(-1); }});
+    Choice shown{{nullptr, kept_text(ui_printf(ui_format("CtxFogPercent", "%d %%"), value))}, true, [] {}};
+    shown.input = NumberInput{"fog strength", value, fog_strength::MIN, fog_strength::MAX, false,
+                              [set](int typed) { set(fog_strength::code_of_value(typed)); }};
+    r.choices.push_back(shown);
+    if (value < fog_strength::MAX) r.choices.push_back({{nullptr, "+"}, false, [step] { step(1); }});
+    return r;
+}
+
+// ON LEVELS (569, trigger_mark.h): ALL / NORMAL+ / HARD - the game's levels the object is there on, from the one chosen
+// up, as the missions add their guns (l08, l10). A car's own, not its train's: l08's extra guns are more cars of one
+// train (each made on the place of the one before, the engine couples it), so a train that is longer on a harder level
+// is its cars each with a level. One step of the history.
+void level_row(uint8_t* o, std::vector<ContextRow>& rows) {
+    if (!trigger_mark::can_level(o)) return;
+    const std::vector<uint8_t*> objects{o};
+    const int from = trigger_mark::level(o);
+    auto set = [objects](int to) {
+        return [objects, to] {
+            const std::vector<State> before = states(objects);
+            for (uint8_t* k : objects) trigger_mark::set_level(k, to);
+            commit({"OpLevels", "on levels"}, objects, before);
+            if (to == 3) MESSAGE("MsgLevelsHard", "on levels: HARD only - not on EASY or NORMAL, nor in a match (a match plays as NORMAL)");
+        };
+    };
+    rows.push_back({{"CtxLevels", "ON LEVELS:"},
+                    {{{"CtxLevelsAll", "ALL"}, from == 0, set(0)},
+                     {{"CtxLevelsNormal", "NORMAL+"}, from == 2, set(2)},
+                     {{"CtxLevelsHard", "HARD"}, from == 3, set(3)}},
+                    {"TipLevels", "On levels: the game's levels it is there on - ALL; NORMAL+: NORMAL and HARD, not EASY; HARD: HARD only. "
+                                  "A match plays as NORMAL: HARD ones are not there. TEST AT (Mission settings) runs a level. Saved in an older "
+                                  "editor: the same on every level"}});
+}
+
 std::vector<ContextRow> context_rows(uint8_t* o) {
     std::vector<ContextRow> rows;
     const int nvid = nvid_of(o);
@@ -22775,7 +26421,9 @@ std::vector<ContextRow> context_rows(uint8_t* o) {
     if (is_region(o)) {   // its size, splashes and fog
         rows.clear();
         // the light water's region by whole tiles of its picture (its frame is then where its water ends)
-        const float step = nvid_of(o) == VID_REGION_WATER ? WATER_TILE : 32, least = nvid_of(o) == VID_REGION_WATER ? WATER_TILE : 16;
+        // (built anew at the click: with Shift 8 px, the finer step - changes.md 589)
+        const float step = nvid_of(o) == VID_REGION_WATER ? WATER_TILE : shift_down() ? 8 : 32,
+                    least = nvid_of(o) == VID_REGION_WATER ? WATER_TILE : 16;
         rows.push_back({{"CtxSize", "SIZE:"},
                         {{{"CtxWider", "WIDER"}, false, [o, step] { region_change(o, [o, step] { at<float>(o, RG_WIDTH) += step; }); }},
                          {{"CtxNarrower", "NARROWER"}, false, [o, step, least] {
@@ -22787,8 +26435,8 @@ std::vector<ContextRow> context_rows(uint8_t* o) {
                           }}}});
         // its level, the fog's with it (PgUp / PgDn too): the other objects' HEIGHT row
         rows.push_back({{"CtxHeight", "HEIGHT:"},
-                        {{{"CtxLiftDown", "LOWER"}, false, [o] { region_level(o, -LIFT_STEP); }},
-                         {{"CtxLiftUp", "RAISE"}, false, [o] { region_level(o, LIFT_STEP); }},
+                        {{{"CtxLiftDown", "LOWER"}, false, [o] { region_level(o, shift_down() ? -1 : -LIFT_STEP); }},
+                         {{"CtxLiftUp", "RAISE"}, false, [o] { region_level(o, shift_down() ? 1 : LIFT_STEP); }},
                          {{"CtxOnGround", "ON THE GROUND"}, region_above_ground(o) == 0, [o] { region_level(o, -region_above_ground(o)); }}}});
         ContextRow splash{{"CtxSplash", "EXPLOSIONS:"}, {}};
         const UiText SPLASH_NAMES[] = {{"CtxSplashNone", "AS THEY ARE"}, {"CtxSplashWater", "ON WATER"}, {"CtxSplashLava", "ON LAVA"}};
@@ -22807,6 +26455,7 @@ std::vector<ContextRow> context_rows(uint8_t* o) {
                                        region_change(o, [o, low, high, colour, preset, darkens] {
                                            set_region_fog(o, low, high, colour);
                                            if (preset) at<uint32_t>(o, RG_FLAGS) = darkens ? at<uint32_t>(o, RG_FLAGS) | 2u : at<uint32_t>(o, RG_FLAGS) & ~2u;
+                                           else at<uint32_t>(o, RG_FLAGS) = fog_strength::with(at<uint32_t>(o, RG_FLAGS), 0);   // no fog: no strength (572)
                                        });
                                    }});
         }
@@ -22819,6 +26468,10 @@ std::vector<ContextRow> context_rows(uint8_t* o) {
                         {{{"CtxFogLightens", "LIGHTENS"}, !(flags & 2), [o] { region_change(o, [o] { at<uint32_t>(o, RG_FLAGS) &= ~2u; }); }},
                          {{"CtxFogDarkens", "DARKENS"}, (flags & 2) != 0, [o] { region_change(o, [o] { at<uint32_t>(o, RG_FLAGS) |= 2u; }); }}},
                         {"TipFogLook", "Fog look: LIGHTENS adds its colour (for dark ground); DARKENS takes light away (for snow and sand)"}});
+        if (at<int>(o, RG_HIGH) > at<int>(o, RG_LOW))   // changes.md 572: flags 0xff00 (fog_strength.h)
+            rows.push_back(fog_strength_row(fog_strength::code_of(flags), [o](int code) {
+                region_change(o, [o, code] { at<uint32_t>(o, RG_FLAGS) = fog_strength::with(at<uint32_t>(o, RG_FLAGS), code); });
+            }));
         // flag 8: the fog over the whole view and the pairs anywhere on the map (Vid_GetTerrainVariant skips
         // the rectangle with it) - so OVER, not FOG OVER
         rows.push_back({{"CtxFogOver", "OVER:"},
@@ -22851,6 +26504,7 @@ std::vector<ContextRow> context_rows(uint8_t* o) {
                             {{{"CtxPulseSlow", "SLOW"}, speed == RG_SLOW, [set_motion] { set_motion(RG_RISES | RG_PULSES | RG_SLOW); }},
                              {{"CtxPulseNormal", "NORMAL"}, speed == 0, [set_motion] { set_motion(RG_RISES | RG_PULSES); }},
                              {{"CtxPulseFast", "FAST"}, speed == RG_FAST, [set_motion] { set_motion(RG_RISES | RG_PULSES | RG_FAST); }}}});
+        trigger_rows(o, rows);   // a train entering it sets a trigger off
         rows.push_back({{"CtxDelete", "DELETE (DEL):"},
                         {{{"CtxDeleteIt", "DELETE"}, false, [o] {
                               delete_objects({o});
@@ -22888,8 +26542,9 @@ std::vector<ContextRow> context_rows(uint8_t* o) {
                                             do_coupling(s);
                                         }});
         if (!coupling.choices.empty()) rows.push_back(coupling);
-        Order order;
-        const bool has = train_order(o, order);
+        Order order, whole;
+        const bool has = train_step(o, order);   // the step its panel shows (494)
+        const int step = has && train_order(o, whole) ? shown_step(o, whole) : 0;
         auto pick = [o](int task) {
             return [o, task] {
                 g_patrol_train = o;
@@ -22897,16 +26552,19 @@ std::vector<ContextRow> context_rows(uint8_t* o) {
                 g_context = nullptr;
                 if (task == TASK_AREA)
                     MESSAGE("MsgAreaPick", "area: click the middle of the area the train watches - anywhere on the map");
+                else if (task == TASK_POINT)
+                    MESSAGE("MsgPointPick", "fires at a point: click the ground the train's guns fire at - anywhere on the map");
                 else
                     MESSAGE("MsgPatrolPick", "patrol: click the point of the track the train goes to and fro to");
             };
         };
         auto current = [&](int task) { return (has && order.task == task) || (g_patrol_train == o && g_order_task == task); };
-        ContextRow orders{{"CtxPatrol", "PATROL:"},
-                          {{{"CtxPatrolNone", "NONE"}, !has && g_patrol_train != o, [o] {
-                                g_patrol_train = nullptr;
-                                set_train_order(o, 0, 0, 0);
-                            }}}};
+        ContextRow orders{{"CtxPatrol", "PATROL:"}, {}};
+        if (!step)   // a later step of a plan is taken off by REMOVE
+            orders.choices.push_back({{"CtxPatrolNone", "NONE"}, !has && g_patrol_train != o, [o] {
+                                          g_patrol_train = nullptr;
+                                          set_train_order(o, 0, 0, 0);
+                                      }});
         ContextRow fights{{"CtxFights", "FIGHTS:"}, {}, {"TipFights", ""}};
         if (!mission_arrivals().on) {   // the script's PatrolEngine alone
             orders.choices.push_back({{"CtxPatrolTo", "TO A POINT..."}, current(TASK_PATROL), pick(TASK_PATROL)});
@@ -22917,26 +26575,35 @@ std::vector<ContextRow> context_rows(uint8_t* o) {
             fights.choices.push_back({{"CtxOrderAttack", "ATTACK"}, current(TASK_ATTACK), [o] { set_train_order(o, TASK_ATTACK, 0, 0); }});
             fights.choices.push_back({{"CtxOrderGuard", "GUARD..."}, current(TASK_GUARD), pick(TASK_GUARD)});
             fights.choices.push_back({{"CtxOrderArea", "AREA..."}, current(TASK_AREA), pick(TASK_AREA)});
+            if (!step) fights.choices.push_back({{"CtxOrderPoint", "AT A POINT..."}, current(TASK_POINT), pick(TASK_POINT)});
+            if (step) orders.choices.push_back({{"CtxOrderWait", "WAIT"}, current(TASK_WAIT), [o] { set_train_order(o, TASK_WAIT, 0, 0); }});
             fights.tip = army_of(o) == 1
                              ? UiText{"TipFightsEnemy", "Fights: ATTACK and GUARD give the train to the enemy's AI (it attacks the player / keeps the "
-                                                        "point); AREA: it stays put, takes a hostile train in or near the area and comes back to its place"}
+                                                         "point); AREA: it stays put, takes a hostile train in or near the area and comes back to its "
+                                                         "place; AT A POINT: its guns fire at a point of the ground, again and again"}
                              : UiText{"TipFightsOwn", "Fights: ATTACK hunts the nearest hostile train, one after another; GUARD goes to the point "
-                                                      "and holds it (150 px); AREA: stays put and defends an area of your own, anywhere"};
+                                                       "and holds it (150 px); AREA: stays put and defends an area of your own, anywhere; AT A "
+                                                       "POINT: its guns fire at a point of the ground, again and again"};
         }
         static std::string order_tip;   // what stands in its way, else what the row does
-        order_tip = has ? order_problem(o, order.task, order.x, order.y) : std::string();
+        order_tip = has ? order_problem(o, order.task, order.x, order.y, step) : std::string();
         if (order_tip.empty())
             order_tip = ui_text("TipOrders", "Orders: what the train does when the level starts - a click on a choice that needs a point, then "
                                              "a click on the track");
         else
             order_tip = ui_printf(ui_format("TipOrderProblem", "Orders: %s"), order_tip.c_str());
         orders.tip = {nullptr, order_tip.c_str()};
+        if (has && mission_arrivals().on) plan_row(o, whole, step, rows);
         rows.push_back(orders);
         if (!fights.choices.empty()) rows.push_back(fights);
         if (has && order.task == TASK_AREA) area_row(o, order, rows);
+        if (has && (order.task == TASK_DRIVE || order.task == TASK_PATROL) && mission_arrivals().on) route_row(o, order, rows);
+        if (has && order.task == TASK_POINT && !step) point_rows(o, order, rows);   // a step's fire: read and written, not offered
         if (has && order.task == TASK_PATROL && mission_arrivals().on) patrol_fight_row(o, order, rows);
+        if (has && mission_arrivals().on) plan_time_rows(o, whole, step, rows);
         if (mission_arrivals().on) target_rows(o, rows);
         rebuild_row(o, rows);
+        level_row(o, rows);   // the car there from a level up
         push_kind_colour(rows, nvid);
         rows.push_back({{"CtxDelete", "DELETE (DEL):"},
                         {{{"CtxDeleteCar", "CAR"}, false, [o] {
@@ -22966,8 +26633,8 @@ std::vector<ContextRow> context_rows(uint8_t* o) {
                          {{"CtxTurnRight", "RIGHT (R)"}, false, [] { turn(1); }}}});
     if (liftable(o))
         rows.push_back({{"CtxHeight", "HEIGHT:"},
-                        {{{"CtxLiftDown", "LOWER"}, false, [] { lift(-LIFT_STEP, false); }},
-                         {{"CtxLiftUp", "RAISE"}, false, [] { lift(LIFT_STEP, false); }},
+                        {{{"CtxLiftDown", "LOWER"}, false, [] { lift(shift_down() ? -1 : -LIFT_STEP, false); }},   // Shift: 1 (changes.md 589)
+                         {{"CtxLiftUp", "RAISE"}, false, [] { lift(shift_down() ? 1 : LIFT_STEP, false); }},
                          {{"CtxOnGround", "ON THE GROUND"}, std::lround(lift_of(o)) == 0, [] { lift(0, true); }}}});
     if (nvid == VID_CRATE)   // its own ONTO TRACK (N), which a drag of it follows: onto a rail point within reach, or loose
         rows.push_back({{"OptSnapTrack", "ONTO TRACK:"},
@@ -22987,7 +26654,8 @@ std::vector<ContextRow> context_rows(uint8_t* o) {
             frame_text = ui_printf(ui_format("CtxFrameOf", "%d OF %d"), held + 1, frozen::frames(o));
             rows.push_back({{"CtxFrame", "FRAME:"},
                             {{{nullptr, "-"}, false, [o] { step_frozen(o, -1); }},
-                             {{nullptr, frame_text.c_str()}, true, nullptr},
+                             {{nullptr, frame_text.c_str()}, true, nullptr,
+                              {"frame", held + 1, 1, frozen::frames(o), false, [o](int v) { set_frozen(o, v - 1); }}},
                              {{nullptr, "+"}, false, [o] { step_frozen(o, 1); }}},
                             {"TipFrame", "Frame: which picture of its animation the frozen object shows"}});
         }
@@ -23069,7 +26737,7 @@ std::vector<ContextRow> context_rows(uint8_t* o) {
             percent_text = ui_printf(ui_format("CtxChancePercent", "%d %%"), chance);
             rows.push_back({{"CtxPercent", "PERCENT:"},
                             {{{nullptr, "-"}, false, [o] { step_mine_chance(o, -1); }},
-                             {{nullptr, percent_text.c_str()}, true, nullptr},
+                             {{nullptr, percent_text.c_str()}, true, nullptr, {"percent", chance, 0, 100, false, [o](int v) { set_mine_chance(o, v); }}},
                              {{nullptr, "+"}, false, [o] { step_mine_chance(o, 1); }}},
                             {"TipMinePercent", "Percent: the mine's chance of its own - 5 a click, 1 with Shift"}});
         }
@@ -23096,6 +26764,8 @@ std::vector<ContextRow> context_rows(uint8_t* o) {
         }
         rows.push_back(row);
     }
+    trigger_rows(o, rows);   // the crate's trigger, or the object's IN PLAY by a trigger
+    level_row(o, rows);      // there from a level up
     push_kind_colour(rows, nvid);
     rows.push_back({{"CtxDelete", "DELETE (DEL):"},
                     {{{"CtxDeleteIt", "DELETE"}, false, [o] {
@@ -23392,6 +27062,8 @@ void water_history() {
                           : w == "rectangle" || w == "whole map" ? UiText{"OpSheet", "sheet of water"}
                           : w == "rectangle away" ? UiText{"OpSheetAway", "water away"} : w == "kind" ? UiText{"OpWaterKind", "kind of the water"}
                           : w == "fog" ? UiText{"OpWaterFog", "fog of the water"} : w == "split" ? UiText{"OpWaterSplit", "split the water"}
+                          : w == "to tiles" ? UiText{"OpWaterTiles", "water to tiles"} : w == "tear off" ? UiText{"OpWaterTear", "tear off water"}
+                          : w == "add squares" ? UiText{"OpWaterAdd", "add to water"}
                                          : UiText{"OpWater", "water"};
         commit(name, objects, before);   // trim_history -> water_follow: the model read anew
         return true;
@@ -23707,7 +27379,10 @@ void water_fog(int id, const water::Fog& fog, const UiText& name) {
 // where, every 4 px along their common side, the water shows 2 px into both; two at a corner where it shows 2 px into
 // both at the corner; a tile shows when one of 9 points over it does; tiles off the grid that overlap meet when both show.
 // Kept until the model or the history changes (the panel asks every frame). `shared`: one tile's own seen water is two
-// patches or more (8 x 8 points, joined side by side) - two lakes sharing a square, which SPLIT cannot part: said in the row.
+// patches or more (8 x 8 points, joined side by side) that do not join through the tiles around it either - two lakes
+// sharing a square, which SPLIT cannot part: said in the row. (Until changes.md 431 any two patches were enough, so one lake
+// whose shore goes out of a square and back in was said to be two.) The patches join across two touching tiles where their
+// points along the common side (or at the corner) are both wet; tiles off the grid that overlap join all their patches.
 struct PartsSeen {
     std::vector<std::vector<int>> parts;
     bool shared = false;
@@ -23727,6 +27402,8 @@ const PartsSeen& water_parts_seen(const water::Layer& l) {
     std::vector<char> shown(l.tiles.size(), 0);
     constexpr int S = WATER_SAMPLES;
     const bool fine = l.tiles.size() <= 600;   // (a sheet over the whole map: one point a tile's quarter is enough to know it shows)
+    std::vector<std::array<char, S * S>> patch_of(fine ? l.tiles.size() : 0);   // each point's patch, 1.., 0 dry
+    std::vector<int> patches_of(l.tiles.size(), 0);
     for (size_t k = 0; k < l.tiles.size(); ++k) {
         const water::Box b = box(static_cast<int>(k));
         if (!fine) {
@@ -23741,22 +27418,29 @@ const PartsSeen& water_parts_seen(const water::Layer& l) {
                 shown[k] = shown[k] || g[sy][sx];
             }
         int patches = 0;   // its seen water's patches (4-connected), by a fill
-        for (int sy = 0; sy < S && patches < 2; ++sy)
-            for (int sx = 0; sx < S && patches < 2; ++sx) {
+        std::array<char, S * S>& own = patch_of[k];
+        own.fill(0);
+        for (int sy = 0; sy < S; ++sy)
+            for (int sx = 0; sx < S; ++sx) {
                 if (g[sy][sx] != 1) continue;
                 ++patches;
                 std::vector<std::pair<int, int>> todo{{sx, sy}};
                 g[sy][sx] = 2;
+                own[static_cast<size_t>(sy * S + sx)] = static_cast<char>(patches);
                 while (!todo.empty()) {
                     const auto q = todo.back();
                     todo.pop_back();
                     const int nx[4] = {q.first - 1, q.first + 1, q.first, q.first}, ny[4] = {q.second, q.second, q.second - 1, q.second + 1};
                     for (int d = 0; d < 4; ++d)
-                        if (nx[d] >= 0 && ny[d] >= 0 && nx[d] < S && ny[d] < S && g[ny[d]][nx[d]] == 1) g[ny[d]][nx[d]] = 2, todo.push_back({nx[d], ny[d]});
+                        if (nx[d] >= 0 && ny[d] >= 0 && nx[d] < S && ny[d] < S && g[ny[d]][nx[d]] == 1) {
+                            g[ny[d]][nx[d]] = 2, todo.push_back({nx[d], ny[d]});
+                            own[static_cast<size_t>(ny[d] * S + nx[d])] = static_cast<char>(patches);
+                        }
                 }
             }
-        out.shared = out.shared || patches > 1;
+        patches_of[k] = patches;
     }
+    std::vector<std::pair<int, int>> touching;   // the pairs parts_of reads (below), for the patches across them
     auto meets = [&](int a, int c) {
         const water::Box A = box(a), C = box(c);
         const double dx = l.tiles[static_cast<size_t>(c)].x - l.tiles[static_cast<size_t>(a)].x;
@@ -23781,7 +27465,41 @@ const PartsSeen& water_parts_seen(const water::Layer& l) {
         }
         return shown[static_cast<size_t>(a)] && shown[static_cast<size_t>(c)];   // off the grid, overlapping
     };
-    out.parts = water::parts_of(l, meets, [&](int k) { return shown[static_cast<size_t>(k)] != 0; });
+    out.parts = water::parts_of(
+        l,
+        [&](int a, int c) {
+            touching.push_back({a, c});
+            return meets(a, c);
+        },
+        [&](int k) { return shown[static_cast<size_t>(k)] != 0; });
+    if (!fine) return out;
+    // `shared`: a tile two of whose patches stay apart once the patches join across the tiles that touch
+    std::vector<int> first(l.tiles.size() + 1, 0);   // each tile's patches as nodes first[k] + patch - 1
+    for (size_t k = 0; k < l.tiles.size(); ++k) first[k + 1] = first[k] + patches_of[k];
+    water::detail::Union u(static_cast<size_t>(first.back()));
+    auto patch_at = [&](int k, int sx, int sy) { return static_cast<int>(patch_of[static_cast<size_t>(k)][static_cast<size_t>(sy * S + sx)]); };
+    auto join = [&](int a, int pa, int c, int pc) {
+        if (pa && pc) u.join(first[static_cast<size_t>(a)] + pa - 1, first[static_cast<size_t>(c)] + pc - 1);
+    };
+    for (const auto& t : touching) {
+        const int a = t.first, c = t.second;
+        const double dx = l.tiles[static_cast<size_t>(c)].x - l.tiles[static_cast<size_t>(a)].x;
+        const double dy = l.tiles[static_cast<size_t>(c)].y - l.tiles[static_cast<size_t>(a)].y;
+        const bool side_x = std::fabs(std::fabs(dx) - water::TILE) < 1, side_y = std::fabs(std::fabs(dy) - water::TILE) < 1;
+        const int ea = dx > 0 ? S - 1 : 0, ec = S - 1 - ea, fa = dy > 0 ? S - 1 : 0, fc = S - 1 - fa;
+        if (side_x && std::fabs(dy) < 1) {
+            for (int s = 0; s < S; ++s) join(a, patch_at(a, ea, s), c, patch_at(c, ec, s));
+        } else if (side_y && std::fabs(dx) < 1) {
+            for (int s = 0; s < S; ++s) join(a, patch_at(a, s, fa), c, patch_at(c, s, fc));
+        } else if (side_x && side_y) {
+            join(a, patch_at(a, ea, fa), c, patch_at(c, ec, fc));
+        } else {   // off the grid, overlapping: every patch of the one with every patch of the other
+            for (int pa = 1; pa <= patches_of[static_cast<size_t>(a)]; ++pa)
+                for (int pc = 1; pc <= patches_of[static_cast<size_t>(c)]; ++pc) join(a, pa, c, pc);
+        }
+    }
+    for (size_t k = 0; k < l.tiles.size() && !out.shared; ++k)
+        for (int p = 2; p <= patches_of[k] && !out.shared; ++p) out.shared = u.find(first[k]) != u.find(first[k] + p - 1);
     return out;
 }
 
@@ -23795,6 +27513,89 @@ void water_split(int id) {
     if (!water_carry(p, "split")) return;
     MESSAGE("MsgWaterSplit", "%s %d split into %d waters, each its own now (one step of the history)", name.c_str(), id, p.waters);
 }
+
+// The panel's TO TILES (changes.md 546): a 750's water made light-water tiles at its level over the squares its picture
+// is drawn in (water::plan_region_to_tiles), after a Yes to a question with the real counts - the tiles, the squares left
+// out (another water's, past the map's edge) and the units whose drowning changes: below the water over them after and
+// not now (the strip its picture showed past its frame), or the other way (a square left out). Both answers are the
+// model's (the 750's rectangle on the map, the tiles' squares, the highest water over a point - GetUnitWaterZ's rule).
+struct DrownChange {
+    unsigned more = 0, fewer = 0;
+};
+DrownChange to_tiles_drowning(const water::Layer& l, const water::ToTiles& t) {
+    DrownChange d;
+    const water::Model& m = water::held();
+    for_each_object([&](uint8_t* o) {
+        if (removed(o) || is_region(o) || is_water_tile(nvid_of(o)) || class_of(o) == B_RAIL) return;
+        if (!drowns_in_play(o)) return;
+        const double x = at<float>(o, O_X), y = at<float>(o, O_Y), z = at<float>(o, O_Z);
+        int now = 0, after = 0;
+        for (const water::Layer& w : m.all())
+            if (w.covers_map(x, y)) {
+                now = (std::max)(now, w.level);
+                if (w.id != l.id) after = (std::max)(after, w.level);
+            }
+        for (const auto& c : t.cells) {
+            const double cx = t.ox + water::TILE / 2 + water::TILE * c.first, cy = t.oy + water::TILE / 2 + water::TILE * c.second;
+            if (x >= cx - water::TILE / 2 && x < cx + water::TILE / 2 && y >= cy - water::TILE / 2 && y < cy + water::TILE / 2) after = (std::max)(after, t.level);
+        }
+        const bool was = now > 0 && z < now, will = after > 0 && z < after;
+        if (will && !was) ++d.more;
+        if (was && !will) ++d.fewer;
+    });
+    return d;
+}
+
+void water_to_tiles(int id) {
+    const water::Layer* l = water::held().get(id);
+    if (!l || !l->from_region || !grid()) return;
+    const double fw = grid_width() * 8.0, fh = frame_tile_rows(l->level) * 128.0;
+    const water::ToTiles t = water::region_tiles(water::held(), id, fw, fh);
+    const water::Plan p = water::plan_region_to_tiles(water::held(), water::held_objects(), id, fw, fh);
+    if (!p.ok) {
+        MESSAGE("MsgWaterNot", "the water stays as it is: %s", p.why.c_str());
+        return;
+    }
+    const DrownChange d = to_tiles_drowning(*l, t);
+    const int level = l->level;
+    // What a script of the map does to waters (changes.md 546), each a line of its own: the rising water (Mission settings,
+    // or mission 15's FLOOD) moves its kind's tiles and splash region by VID with ChangeZUnit, never a 750 - after TO TILES
+    // this water is light-water tiles and a 752, so it rises and falls with a light-water flood; a script of the map's own
+    // that names VID 750 finds no 750 of this water after it.
+    const Flood& flood = mission_flood();
+    const bool floods = flood.on && flood.nvid == water::KINDS[0].nvid;
+    const std::string script = mission_script_names_750();
+    std::string lines;
+    if (floods)
+        lines += ui_printf(ui_format("AskWaterToTilesFlood", "\n\nThis map's rising water moves the light water's tiles and their region by "
+                                                             "their VID: after TO TILES this water rises and falls with it (from %d to %d) - "
+                                                             "as a region 750 it stays at %d."),
+                           flood.from, flood.to, level);
+    if (!script.empty())
+        lines += ui_printf(ui_format("AskWaterToTilesScript", "\n\nThis map's script names VID 750 (%s): after TO TILES this water has no "
+                                                              "750 - what the script does to a 750 it will not do to it."),
+                           script.c_str());
+    const std::string question = ui_printf(
+        ui_format("AskWaterToTiles", "Make the water of region 750 (water %d) %d tiles of light water at level %d?\n\nLeft out: %d squares where "
+                                     "another water lies, %d past the map's edge. Its region stays as a region 752 of the same rectangle, "
+                                     "with its fog.\n\nDrowning: %u more units will drown (where its picture showed past its frame), %u "
+                                     "fewer. In play this counts once the map is saved - a mission's or an older map keeps its old rule "
+                                     "until then. F shows the units.\n\nIt is one step: Ctrl+Z undoes it."),
+        id, t.laid, level, t.other_water, t.off_frame, d.more, d.fewer) + lines;
+    patch::log("edit: water %d to tiles asked - %d tiles at %d, %d squares another water's, %d past the edge, drowning %u more %u fewer%s%s%s", id,
+               t.laid, level, t.other_water, t.off_frame, d.more, d.fewer, floods ? "; the map's rising water will move it" : "",
+               script.empty() ? "" : "; the map's script names VID 750 at ", script.c_str());
+    if (!ask_whole_map(game_window(), question)) {
+        patch::log("edit: water %d to tiles - not asked for (No to the question)", id);
+        return;
+    }
+    if (!water_carry(p, "to tiles")) return;
+    MESSAGE("MsgWaterToTiles", "water %d: %d tiles of light water at level %d now, its region a 752 with its fog - the Water tool cuts and grows it (one step of the history)",
+            id, t.laid, level);
+    water_held_said(p);
+}
+
+void water_tear_off(int id);   // the panel's TEAR OFF, by the Water tool's RECTANGLE (below)
 
 // The Delete tool at a map point: the water seen there (its top), taken away.
 bool water_delete_at(float x, float y) {
@@ -23811,6 +27612,73 @@ bool water_copy() {
     g_water_clip_last = true;
     MESSAGE("MsgWaterCopied", "copied %s %d - Ctrl+V puts it where the cursor is (in this editor)", water_name(*water::held().get(id)), id);
     return true;
+}
+
+// Ctrl+X, the cut (651; the map author of 650 asked for it, Discord 2026-12-23): Ctrl+C's copy of the selection - the same
+// copy, the clipboard's too, the same refusals said - and then its deletion as Del's, one step of the history ("cut"). It
+// deletes what the copy holds, so a cut loses nothing it did not copy: a car's whole train (the copy's, as Shift+Del), not
+// the rails taken only for the train; and it does nothing at all, saying why, when the copy leaves cars out (standing on
+// no copied rails) or the rails' deletion would take what the copy does not hold (cars on them, money crates on their
+// points). A selected water: its copy (in this editor) and its erase, as Ctrl+C and Del. Its undo gives the selection back.
+void cut_selection() {
+    // AltGr is Ctrl+Alt: AltGr+X (a letter on some keyboards) is no cut. Ctrl+Alt+X neither.
+    if (g_alt || GetKeyState(VK_MENU) < 0) return;
+    // a drag, a box or a stroke under way (the button held): nothing - a deletion under a drag left the drag holding objects
+    // taken away, which its release then moved and committed
+    if (stroke_under_way()) {
+        MESSAGE("MsgCutDragging", "nothing cut: let the mouse button go first");
+        return;
+    }
+    if (const int id = selected_water()) {
+        const std::string what = std::string(water_name(*water::held().get(id))) + " " + std::to_string(id);
+        if (!water_copy()) return;
+        const size_t steps = g_undo.size();
+        water_erase(id);
+        if (g_undo.size() > steps) {
+            g_undo.back().what = {"OpCut", "cut"};
+            MESSAGE("MsgCut", "cut: %s - Ctrl+V puts it where the cursor is", what.c_str());
+        }
+        return;
+    }
+    Copy copy;
+    unsigned left = 0;
+    if (!copy_selected(copy, left)) return;   // nothing to copy, or only cars on no rails (said)
+    if (left) {
+        MESSAGE("MsgCutCarsLeft", "nothing cut: %u of the selected train cars stand on no copied rails - the copy would leave them out", left);
+        return;
+    }
+    const std::vector<uint8_t*> roots = selected_roots();
+    uint8_t* first = g_selection.empty() ? nullptr : g_selection[0];
+    const std::vector<uint8_t*> going = copied_objects();
+    std::vector<uint8_t*> takes = going;   // what the deletion takes besides: the cars on the rails, the crates on their points
+    unsigned cars = 0;
+    std::vector<uint8_t*> crates;
+    if (std::any_of(going.begin(), going.end(), [](uint8_t* o) { return class_of(o) == B_RAIL; })) track_goes(takes, cars, crates);
+    unsigned crates_out = 0;
+    for (uint8_t* c : crates)
+        if (std::find(going.begin(), going.end(), c) == going.end()) ++crates_out;
+    if (cars || crates_out) {
+        MESSAGE("MsgCutTakesMore", "nothing cut: deleting these rails would also take %u train cars and %u money crates that are not selected - "
+                                   "select them too, or Del",
+                cars, crates_out);
+        return;
+    }
+    copy_selection();   // exactly Ctrl+C's
+    g_water_clip_last = false;
+    // what was cut, as Ctrl+C's message says what was copied: one object by its VID (and its guns and pieces), else the count
+    const bool train = std::any_of(g_clip.objects.begin(), g_clip.objects.end(), [](const Clip& c) { return c.for_cars; });
+    const std::string what = train || !several().empty() || copy_has_track(g_clip) ? copy_summary(g_clip)
+        : "VID " + std::to_string(g_clip.objects[0].nvid) +
+              (g_clip.objects.size() > 1 ? ui_printf(ui_format("MsgAndMore", " and %u more"), static_cast<unsigned>(g_clip.objects.size() - 1)) : std::string());
+    const size_t steps = g_undo.size();
+    delete_objects(going);
+    g_several.clear();
+    g_selection.clear();
+    if (g_undo.size() <= steps) return;
+    g_undo.back().what = {"OpCut", "cut"};
+    mark_taken_selection(roots, first, steps);
+    patch::log("edit: cut - %u objects of the selection copied and deleted in one step", static_cast<unsigned>(going.size()));
+    MESSAGE("MsgCut", "cut: %s - Ctrl+V puts it where the cursor is", what.c_str());
 }
 
 void water_paste_by(float dx, float dy, const char* what) {
@@ -24004,7 +27872,7 @@ std::vector<ContextRow> water_rows(int id) {
                     {{{"CtxLiftDown", "LOWER"}, false, [id] {
                           if (const water::Layer* w = water::held().get(id)) water_set_level(id, w->level - 1);
                       }},
-                     {{nullptr, kept_text(std::to_string(l->level))}, true, nullptr},
+                     {{nullptr, kept_text(std::to_string(l->level))}, true, nullptr, {"water level", l->level, 0, 400, false, [id](int v) { water_set_level(id, v); }}},
                      {{"CtxLiftUp", "RAISE"}, false, [id] {
                           if (const water::Layer* w = water::held().get(id)) water_set_level(id, w->level + 1);
                       }}},
@@ -24024,8 +27892,9 @@ std::vector<ContextRow> water_rows(int id) {
         ContextRow fog{{"CtxFog", "FOG:"}, {},
                        {"TipCtxWaterFog", "Fog: on the water's own region, set around its level and going with it; UNDER WATER is the authors' "
                                           "mist of mission 5, 35 to 5 under the surface"}};
-        auto choice = [&](const UiText& name, const water::Fog& f) {
+        auto choice = [&](const UiText& name, water::Fog f) {
             const bool current = f.none() ? now.none() : now.low == f.low && now.high == f.high && now.colour == f.colour;
+            f.strength = now.strength;   // another fog keeps the strength set (changes.md 572)
             fog.choices.push_back({name, current, [id, f, name] { water_fog(id, f, name); }});
         };
         choice({"CtxFogNone", "NONE"}, water::Fog());
@@ -24040,6 +27909,11 @@ std::vector<ContextRow> water_rows(int id) {
                             {{{"CtxFogLightens", "LIGHTENS"}, !now.darkens, [id, light] { water_fog(id, light, {"CtxFogLightens", "LIGHTENS"}); }},
                              {{"CtxFogDarkens", "DARKENS"}, now.darkens, [id, dark] { water_fog(id, dark, {"CtxFogDarkens", "DARKENS"}); }}},
                             {"TipFogLook", "Fog look: LIGHTENS adds its colour (for dark ground); DARKENS takes light away (for snow and sand)"}});
+            rows.push_back(fog_strength_row(now.strength, [id, now](int code) {
+                water::Fog f = now;
+                f.strength = code;
+                water_fog(id, f, {nullptr, kept_text(ui_printf(ui_format("CtxFogPercent", "%d %%"), fog_strength::value_of_code(code)))});
+            }));
         }
     }
     ContextRow splash{{"CtxWaterSplash", "SPLASH:"}, {},
@@ -24078,6 +27952,14 @@ std::vector<ContextRow> water_rows(int id) {
                             {"TipCtxPartsShared", "Parts: lakes whose water shares a 128 px square are one part there; take that square away "
                                                   "(Water and lava, RECTANGLE with Shift) or move a lake a square off, then SPLIT"}});
     }
+    if (l->from_region)   // changes.md 546: a region's water made tiles, which the Water tool cuts and grows
+        rows.push_back({{"CtxWaterTiles", "TILES:"}, {{{"CtxToTiles", "TO TILES"}, false, [id] { water_to_tiles(id); }}},
+                        {"TipCtxToTiles", "To tiles: light-water tiles at its level over the squares its picture shows (asked first) - then the "
+                                          "Water tool cuts and grows it, ADD / TEAR OFF puts squares on and takes them off"}});
+    else
+        rows.push_back({{"CtxWaterTiles", "TILES:"}, {{{"CtxTearOff", "ADD / TEAR OFF"}, false, [id] { water_tear_off(id); }}},
+                        {"TipCtxTearOff", "Add / tear off: the Water tool on this water alone - the left button adds the free squares it goes "
+                                          "over, the right button takes its squares; green and red under the cursor show which"}});
     rows.push_back({{"CtxCopyRow", "COPY:"}, {{{"CtxDuplicate", "DUPLICATE (CTRL+D)"}, false, [id] { water_duplicate(id); }}},
                     {"TipCtxWaterCopy", "Copy: a copy of the water beside it, with its generators and its own region (Ctrl+C, Ctrl+V where the cursor is)"}});
     rows.push_back({{"CtxDelete", "DELETE (DEL):"}, {{{"CtxDeleteIt", "DELETE"}, false, [id] { water_erase(id); }}},
@@ -24188,8 +28070,148 @@ struct WaterRect {
 bool water_rect_shape() { return g_water_rect; }
 bool water_rect_on() { return g_wrect.active; }
 
+// ADD / TEAR OFF (changes.md 546; the water's panel): the RECTANGLE works on water g_tear alone, square by square along the
+// cursor's way, one step when the button is let go (g_tear_drag) - the left button adds the free squares it goes over to
+// it (its grid, its level, its kind, its own region: plan_add_cells), the right button tears its tiles off; Shift+drag a
+// rectangle of it away. The square under the cursor shows before the click what a button does there: red on its tile (the
+// right button takes it), green on a free square (the left adds it), nothing on another water's square or past the map.
+// It ends with another tool (choose_entry), S (the brush), another kind or the water gone.
+struct TearDrag {
+    bool active = false, add = false;
+    std::vector<uintptr_t> tiles;   // tearing: the tiles gone over, in order
+    water::Cells cells;             // adding: the free squares gone over, on its grid
+    float x = 0, y = 0;             // the cursor's last point on the map (screen coordinates plus the camera)
+} g_tear_drag;
+const std::set<std::pair<int, int>>& taken_squares();   // the map's squares any water's tile lies in (below)
+
+int tear_water() {
+    if (!g_tear) return 0;
+    const water::Layer* l = water::held().get(g_tear);
+    if (tool() != Tool::Water || !g_water_rect || !l || l->from_region || l->kind != g_water_kind) {
+        patch::log("edit: TEAR OFF of water %d ended", g_tear);
+        g_tear = 0;
+        return 0;
+    }
+    return g_tear;
+}
+
+// The tiles of water `id` whose square on the screen holds the point (two where tiles off the grid overlap).
+template <typename F> void tear_tiles_at(int id, float x, float y, F f) {
+    const water::Layer* l = water::held().get(id);
+    if (!l) return;
+    for (const water::Tile& t : l->tiles)
+        if (water::tile_box(t.x, t.y, l->level).contains(x, y)) f(t);
+}
+
+bool tear_drag_on() { return g_tear_drag.active; }
+
+// The free square of water `id`'s grid under a point of the screen that the left button adds: over the map's frame (as the
+// RECTANGLE lays) and no water's tile in it (one water a square). False: none there.
+bool add_cell_at(int id, float x, float y, std::pair<int, int>& cell) {
+    const water::Layer* l = water::held().get(id);
+    if (!l || !grid()) return false;
+    const int i = static_cast<int>(std::floor((x - l->ox) / 128)), j = static_cast<int>(std::floor((y + l->level - l->oy) / 128));
+    const double cx = l->ox + 64 + 128.0 * i, cy = l->oy + 64 + 128.0 * j;
+    if (cx < 0 || cx >= grid_width() * 8.0 || cy < 0 || cy >= frame_tile_rows(l->level) * 128.0) return false;
+    if (taken_squares().count({static_cast<int>(std::floor(cx / 128)), static_cast<int>(std::floor(cy / 128))})) return false;
+    bool own = false;   // a tile of its own off the grid there
+    tear_tiles_at(id, x, y, [&own](const water::Tile&) { own = true; });
+    if (own) return false;
+    cell = {i, j};
+    return true;
+}
+
+// The cursor's way from its last point to where it is now, every 8 px: each tile of the water it goes over (tearing), or
+// each free square (adding), once.
+void tear_drag_to() {
+    if (!g_tear_drag.active) return;
+    const int id = tear_water();
+    float x, y;
+    mouse_on_map(x, y);
+    const float dx = x - g_tear_drag.x, dy = y - g_tear_drag.y;
+    const int steps = (std::max)(1, static_cast<int>(std::ceil(std::hypot(dx, dy) / 8)));
+    for (int s = 1; s <= steps && id; ++s) {
+        const float px = g_tear_drag.x + dx * s / steps, py = g_tear_drag.y + dy * s / steps;
+        std::pair<int, int> c;
+        if (g_tear_drag.add) {
+            if (add_cell_at(id, px, py, c) && std::find(g_tear_drag.cells.begin(), g_tear_drag.cells.end(), c) == g_tear_drag.cells.end())
+                g_tear_drag.cells.push_back(c);
+            continue;
+        }
+        tear_tiles_at(id, px, py, [](const water::Tile& t) {
+            if (std::find(g_tear_drag.tiles.begin(), g_tear_drag.tiles.end(), t.handle) == g_tear_drag.tiles.end()) g_tear_drag.tiles.push_back(t.handle);
+        });
+    }
+    g_tear_drag.x = x, g_tear_drag.y = y;
+}
+
+void start_tear_drag(bool add) {
+    g_tear_drag = TearDrag();
+    g_tear_drag.active = true;
+    g_tear_drag.add = add;
+    mouse_on_map(g_tear_drag.x, g_tear_drag.y);
+    g_tear_drag.x += 0.001f;   // the first point is gone over too
+    tear_drag_to();
+}
+
+// The drag let go (`drop`): the squares gone over added or torn off, one step; else (a tool, a panel, the window left)
+// nothing.
+void end_tear_drag(bool drop) {
+    if (!g_tear_drag.active) return;
+    tear_drag_to();
+    const TearDrag d = g_tear_drag;
+    g_tear_drag = TearDrag();
+    if (!g_test && GetCapture()) ReleaseCapture();
+    const int id = tear_water();
+    if (!drop || !id) {
+        patch::log("edit: ADD / TEAR OFF's drag cancelled");
+        return;
+    }
+    if (d.add) {
+        if (d.cells.empty()) {
+            MESSAGE("MsgWaterAddNone", "ADD: no free square for water %d under the cursor's way (another water's square or past the map)", id);
+            return;
+        }
+        const int level = water::held().get(id)->level;
+        const water::Plan p = water::plan_add_cells(water::held(), water::held_objects(), id, d.cells);
+        if (!water_carry(p, "add squares")) return;
+        MESSAGE("MsgWaterAdded", "water %d: %d squares added at its level %d (one step of the history)", id, p.tiles, level);
+        water_held_said(p);
+        return;
+    }
+    if (d.tiles.empty()) {
+        MESSAGE("MsgWaterTearNone", "TEAR OFF: no square of water %d under the cursor's way", id);
+        return;
+    }
+    const water::Plan p = water::plan_remove_tiles(water::held(), water::held_objects(), id, d.tiles);
+    if (!water_carry(p, "tear off")) return;
+    if (water::held().get(id))
+        MESSAGE("MsgWaterTorn", "water %d: %d squares torn off (one step of the history)", id, p.tiles);
+    else
+        MESSAGE("MsgWaterTornAll", "water %d: its last %d squares torn off - the water is gone (one step of the history)", id, p.tiles);
+    water_held_said(p);
+}
+
+void water_tear_off(int id) {
+    const water::Layer* l = water::held().get(id);
+    if (!l || l->from_region) return;
+    const int kind = l->kind;
+    for (int i = 0; i < ENTRY_COUNT; ++i)
+        if (ENTRIES[i].tool == Tool::Water && ENTRIES[i].icon >= 0) {
+            choose_entry(i);
+            break;
+        }
+    if (tool() != Tool::Water) return;
+    g_water_rect = true;
+    g_water_kind = kind;
+    g_tear = id;
+    MESSAGE("MsgWaterTear", "ADD / TEAR OFF %s %d: the left button adds the free squares the cursor goes over, the right button takes its squares away (one step when let go), Shift+drag a rectangle of it - this water alone; another tool or S ends it",
+            water_name(*l), id);
+}
+
 void set_water_shape(bool rect) {
     end_strokes("the shape changed");
+    g_tear = 0;   // ADD / TEAR OFF ends with the shape
     g_water_rect = rect;
     MESSAGE("MsgWaterShape", "Water and lava: %s", rect ? ui_text("OptRectangle", "RECTANGLE") : ui_text("OptBrush", "BRUSH"));
 }
@@ -24227,6 +28249,7 @@ struct RectLay {
     int add = 0, kind = 0, level = 0;
     double ox = 0, oy = 0;
     water::Cells cells;
+    water::Cells taken;   // the rectangle's squares left out as a water's tile already lies in them (change 661: drawn red)
 };
 RectLay rect_lay(const water::Box& rect, float px, float py) {
     RectLay r;
@@ -24246,7 +28269,10 @@ RectLay rect_lay(const water::Box& rect, float px, float py) {
         for (int i = i0; i <= i1; ++i) {
             const double cx = r.ox + 64 + 128.0 * i, cy = r.oy + 64 + 128.0 * j;
             if (cx < 0 || cx >= w || cy < 0 || cy >= h) continue;
-            if (taken.count({static_cast<int>(std::floor(cx / 128)), static_cast<int>(std::floor(cy / 128))})) continue;
+            if (taken.count({static_cast<int>(std::floor(cx / 128)), static_cast<int>(std::floor(cy / 128))})) {
+                r.taken.push_back({i, j});
+                continue;
+            }
             r.cells.push_back({i, j});
         }
     return r;
@@ -24279,7 +28305,7 @@ void end_water_rect(bool drop) {
     const WaterKind& k = WATER_KINDS[g_water_kind];
     const std::string name = ui_text(k.key, k.english);
     if (r.away) {
-        const water::Plan p = water::plan_remove_cells(water::held(), water::held_objects(), g_water_kind, rect);
+        const water::Plan p = water::plan_remove_cells(water::held(), water::held_objects(), g_water_kind, rect, tear_water());   // TEAR OFF: that water alone
         if (!p.ok) {
             MESSAGE("MsgWaterRectNone", "%s: none of it in the rectangle", name.c_str());
             return;
@@ -24369,6 +28395,7 @@ void water_tool_groups(std::vector<OptionGroup>& groups) {
     for (int k = 0; k < WATER_KIND_COUNT; ++k)
         kinds.push_back(option_icon(water_icon(k), KINDS[k], g_water_kind == k, [k] {
             g_water_kind = k;
+            g_tear = 0;   // ADD / TEAR OFF ends with the kind
             MESSAGE("MsgWaterKind", "water: %s (VID %d)", ui_text(WATER_KINDS[k].key, WATER_KINDS[k].english), WATER_KINDS[k].nvid);
         }));
     groups.push_back(kinds);
@@ -24388,7 +28415,35 @@ void water_tool_groups(std::vector<OptionGroup>& groups) {
                       option_button({"OptOn", "ON"}, g_water_bed, [bed] { bed(true); })};
         b[1].tip = ui_text("TipWaterBedOff", "the lake's ground keeps its own colours under the water");
         b[2].tip = ui_text("TipWaterBedOn", "the kind's bed painted under the brush: a lake bed, the swamp's mud, the lava's rock");
+        // Change 663: the tile of the bed texture the brush paints under the kind chosen now (WATER_KINDS' bed_texture, the
+        // index the stroke gives ground_lower), framed while ON, dimmed while OFF; a click names it. No tile when the
+        // texture has no sample (draw_texture_tile).
+        const int bed_tex = WATER_KINDS[g_water_kind].bed_texture;
+        if (bed_tex >= 0 && !texture_tile(bed_tex).empty()) {
+            static std::string tips[WATER_KIND_COUNT];
+            const std::string kind = ui_text(WATER_KINDS[g_water_kind].key, WATER_KINDS[g_water_kind].english);
+            const std::string tip = ui_printf(ui_format("TipWaterBedTexture", "the bed painted under %s: %s"), kind.c_str(),
+                                              ground_texture_name(bed_tex));
+            if (tips[g_water_kind] != tip) tips[g_water_kind] = tip;
+            OptionItem tile;
+            tile.texture = bed_tex;
+            tile.dim = !g_water_bed;
+            tile.button = true;
+            tile.tip = tips[g_water_kind].c_str();
+            tile.act = [] { message_by([] { return tips[g_water_kind]; }); };   // the tip's words in the message line
+            b.push_back(tile);
+        }
         groups.push_back(b);
+        auto effects = [](bool on) {
+            g_water_effects = on;
+            MESSAGE("MsgWaterEffects", "Water and lava: the brush's circles, bubbles and eruptions %s",
+                    on ? ui_text("WordOn", "on") : ui_text("MsgWaterEffectsOff", "off - the water alone (those already there stay)"));
+        };
+        OptionGroup fx{option_label({"OptEffects", "EFFECTS:"}), option_button({"OptOff", "OFF"}, !g_water_effects, [effects] { effects(false); }),
+                       option_button({"OptOn", "ON"}, g_water_effects, [effects] { effects(true); })};
+        fx[1].tip = ui_text("TipWaterEffectsOff", "the water alone: no circles, bubbles or eruptions laid (those already there stay)");
+        fx[2].tip = ui_text("TipWaterEffectsOn", "the kind's circles, bubbles or eruptions scattered over the new water");
+        groups.push_back(fx);
         auto eraser = [](bool back) {
             g_water_ground_back = back;
             MESSAGE("MsgWaterEraser", "Water and lava: the eraser takes %s",
@@ -24406,6 +28461,10 @@ void water_tool_groups(std::vector<OptionGroup>& groups) {
         OptionGroup lv{option_label({"OptLevel", "LEVEL:"}), option_button({nullptr, "-"}, false, [step] { water_new_level(-1, step); })};
         OptionItem value;
         value.value = g_new_level >= 0 ? std::to_string(g_new_level) : ui_text("WordNewSheet", "NEW");
+        value.input = {"MsgWaterNewLevel", (std::max)(0, g_new_level), 0, 400, false, [](int v) {   // typed (589); Home: NEW
+                           g_new_level = (std::max)(0, (std::min)(400, v));
+                           water_new_level(1, 0);   // its message
+                       }};
         lv.push_back(value);
         lv.push_back(option_button({nullptr, "+"}, false, [step] { water_new_level(1, step); }));
         if (g_new_level >= 0) {
@@ -24438,6 +28497,38 @@ void draw_water_rect(float cam_x, float cam_y) {
         fill_rect(r - 1, t, r, bt, 0xe0000000 | c);
     };
     char text[512];
+    if (const int tear = g_wrect.active ? 0 : tear_water()) {   // ADD / TEAR OFF: what a button does under the cursor, and the drag's squares
+        const water::Layer* l = water::held().get(tear);
+        if (g_tear_drag.active) tear_drag_to();
+        constexpr uint32_t TEAR = 0xff4040, ADD = 0x40ff60;
+        const bool dragging = g_tear_drag.active;
+        bool on_own = false;
+        for (const water::Tile& t : l->tiles) {
+            const water::Box b = water::tile_box(t.x, t.y, l->level);
+            const bool gone = std::find(g_tear_drag.tiles.begin(), g_tear_drag.tiles.end(), t.handle) != g_tear_drag.tiles.end();
+            const bool here = b.contains(mx, my);
+            on_own = on_own || here;
+            if (gone || (here && (!dragging || !g_tear_drag.add))) frame(b, TEAR, true);
+        }
+        for (const auto& c : g_tear_drag.cells) frame(water::cell_box(l->ox, l->oy, c.first, c.second, l->level), ADD, true);
+        std::pair<int, int> free_cell;
+        if (!on_own && (!dragging || g_tear_drag.add) && add_cell_at(tear, mx, my, free_cell))
+            frame(water::cell_box(l->ox, l->oy, free_cell.first, free_cell.second, l->level), ADD, true);
+        if (dragging && g_tear_drag.add)
+            std::snprintf(text, sizeof text, "%s",
+                          ui_printf(ui_format("StatusWaterAddDrag", "Water - ADD to water %d: %u squares come (let go: added at its level, one step)"), tear,
+                                    static_cast<unsigned>(g_tear_drag.cells.size())).c_str());
+        else if (dragging)
+            std::snprintf(text, sizeof text, "%s",
+                          ui_printf(ui_format("StatusWaterTearDrag", "Water - TEAR OFF water %d: %u squares go (let go: torn off, one step)"), tear,
+                                    static_cast<unsigned>(g_tear_drag.tiles.size())).c_str());
+        else
+            std::snprintf(text, sizeof text, "%s",
+                          ui_printf(ui_format("StatusWaterTear", "Water - ADD / TEAR OFF %s %d (%u tiles): green - the left button adds the square, red - the right button takes it; drag for more, Shift+drag a rectangle away; another tool or S ends it"),
+                                    name.c_str(), tear, static_cast<unsigned>(l->tiles.size())).c_str());
+        g_ground_status = text;
+        return;
+    }
     if (g_wrect.active && g_wrect.away) {
         unsigned n = 0;
         for (const water::Layer* l : water::held().layers_in(rect.l, rect.t, rect.r, rect.b)) {
@@ -24455,6 +28546,21 @@ void draw_water_rect(float cam_x, float cam_y) {
     } else {
         const RectLay lay = rect_lay(rect, g_wrect.active ? g_wrect.x : mx, g_wrect.active ? g_wrect.y : my);
         for (const auto& c : lay.cells) frame(water::cell_box(lay.ox, lay.oy, c.first, c.second, lay.level), colour, true);
+        // Change 661: the squares left out because a water already holds them, red on the rectangle's grid - but for the
+        // water the drag began on (they are its own: nothing to tell).
+        std::set<std::pair<int, int>> own;
+        if (lay.add)
+            if (const water::Layer* l = water::held().get(lay.add))
+                for (const water::Tile& t : l->tiles) own.insert({static_cast<int>(std::floor(t.x / 128)), static_cast<int>(std::floor(t.y / 128))});
+        unsigned already = 0;
+        for (const auto& c : lay.taken) {
+            const double cx = lay.ox + 64 + 128.0 * c.first, cy = lay.oy + 64 + 128.0 * c.second;
+            if (own.count({static_cast<int>(std::floor(cx / 128)), static_cast<int>(std::floor(cy / 128))})) continue;
+            ++already;
+            const water::Box b = water::cell_box(lay.ox, lay.oy, c.first, c.second, lay.level);
+            frame(b, 0xff4040, false);
+            frame(water::Box{b.l + 1, b.t + 1, b.r - 1, b.b - 1}, 0xff4040, false);   // two pixels, seen over any ground
+        }
         if (g_wrect.active) frame(rect, 0xffffff, false);
         const std::string level = g_new_level >= 0 ? std::to_string(g_new_level) : ui_text("WordNewSheetLong", "new: just over the ground under it");
         if (!g_wrect.active)
@@ -24469,6 +28575,11 @@ void draw_water_rect(float cam_x, float cam_y) {
             std::snprintf(text, sizeof text, "%s",
                           ui_printf(ui_format("StatusWaterRectNew", "Water - RECTANGLE: a new water of %s, %u squares at level %d"), name.c_str(),
                                     static_cast<unsigned>(lay.cells.size()), lay.level).c_str());
+        if (g_wrect.active && already) {
+            const size_t used = std::strlen(text);
+            std::snprintf(text + used, sizeof text - used, "%s",
+                          ui_printf(ui_format("StatusWaterRectTaken", " - %u already water (red: left as they are)"), already).c_str());
+        }
     }
     g_ground_status = text;
 }
@@ -24565,6 +28676,11 @@ ContextShape context_shape(const std::vector<ContextRow>& rows) {
     return s;
 }
 
+// The name of a typable number of the panel (Choice::input) for number_field: its row's label and its place in the row.
+std::string context_input_id(const ContextRow& row, size_t choice) {
+    return std::string("ctx:") + (row.label.english ? row.label.english : "") + ":" + std::to_string(choice);
+}
+
 void draw_context() {
     UiDrawing ui;
     g_context_hits.clear();
@@ -24572,7 +28688,14 @@ void draw_context() {
     if (g_context && removed(g_context)) g_context = nullptr;
     if (g_context_line >= static_cast<int>(mission_push_lines().size())) g_context_line = -1;
     if (!g_context && g_context_line < 0) return;
-    const std::vector<ContextRow> rows = open_rows();
+    std::vector<ContextRow> rows = open_rows();
+    static std::string typed;   // the open input's text in place of its number (changes.md 479)
+    for (ContextRow& row : rows)
+        for (size_t c = 0; c < row.choices.size(); ++c)
+            if (row.choices[c].input && number_field::here(context_input_id(row, c), row.choices[c].input)) {
+                typed = number_field::text(std::strlen(row.choices[c].text.get()));
+                row.choices[c].text = {nullptr, typed.c_str()};
+            }
     const ContextShape shape = context_shape(rows);
     const float x = shape.x, y = shape.tops.front();
     float cw = 8, ch = 13;
@@ -24585,7 +28708,7 @@ void draw_context() {
         std::snprintf(title, sizeof title, "%s", ui_printf(ui_format("CtxWaterTitle", "%s - WATER %d"), water_name(*water::held().get(id)), id).c_str());
     } else if (g_context) {
         const int nvid = nvid_of(g_context);
-        const char* name = ui_unit_name(nvid) ? ui_unit_name(nvid) : object_name(nvid);
+        const char* name = ui_unit_name(nvid) ? ui_unit_name(nvid) : kind_name(nvid, at<int>(g_context, O_DIRECTION));   // of a kind: its own
         if (!name && nvid == VID_REGION_WATER) name = ui_text("Obj750", "Region of light water");   // out of the palette (a water)
         std::string rail;   // a rail has no name of its own: the Track row's word and its kind
         if (!name && class_of(g_context) == B_RAIL) name = (rail = std::string(ui_text("OptRailKind", "RAIL:")) + " " + rail_kind_name(nvid)).c_str();
@@ -24619,13 +28742,17 @@ void draw_context() {
             const Choice& choice = row.choices[p.choice];
             const float ty = line_top(p.line), width = p.text.size() * cw;
             const float t = box_top(p.line), b = box_bottom(p.line);
-            const bool hover = choice.act && m.x >= p.x - 3 && m.x < p.x + width + 3 && m.y >= t && m.y < b;
+            const bool clickable = choice.act || choice.input;   // a choice, or a number a click types
+            const bool hover = clickable && m.x >= p.x - 3 && m.x < p.x + width + 3 && m.y >= t && m.y < b;
             draw_text_shadowed(choice.current || hover ? CONTEXT_LIT : CONTEXT_FONT, p.x, ty, p.text.c_str(), CONTEXT_STEP + 1);
             if (choice.current) {   // what is set: underlined - a choice's words, not its brackets
                 const float inner = choice.act ? cw : 0;
                 ui_fill(graphics(), nullptr, p.x + inner, ty + ch + 1, p.x + width - inner, ty + ch + 3, 0xe0f0e080);
             }
-            if (choice.act) g_context_hits.push_back({p.x - 3, t, p.x + width + 3, b, static_cast<int>(r - 1), static_cast<int>(p.choice)});
+            if (clickable) g_context_hits.push_back({p.x - 3, t, p.x + width + 3, b, static_cast<int>(r - 1), static_cast<int>(p.choice)});
+            if (choice.input)   // its own words in the status line, over the row's
+                g_context_tips.insert(g_context_tips.begin(), {p.x - 3, t, p.x + width + 3, b,
+                                                               ui_text("TipNumberType", "A click types a number: Enter takes it, Esc leaves it")});
         }
         const bool past = std::any_of(pieces.begin(), pieces.end(), [&](const ContextPiece& p) { return p.x + p.text.size() * cw > right + 0.5f; });
         if (g_test && (lines > 2 || past)) {
@@ -24712,6 +28839,59 @@ void draw_mine_labels() {
     g_mine_labels.clear();
 }
 
+// Triggers (trigger_mark.h): beside a trigger's region (its handle) or crate "TRIGGER n: <army>", beside an object of one
+// "APPEARS: n" or "GOES: n", beside one ON LEVELS of its own "LEVEL: NORMAL+" or "LEVEL: HARD" - in the held editor, in
+// the status lines' lock as draw_mine_labels.
+void draw_trigger_labels() {
+    uint8_t* w = world();
+    const float cam_x = at<float>(w, W_CAMERA_X), cam_y = at<float>(w, W_CAMERA_Y);
+    const Box v = view();
+    auto covered = [](float x, float y) {
+        map_to_ui(x, y);
+        return on_bar(x, y) || on_options(x, y);
+    };
+    uint8_t* font = vid_by_number(FONT_TIPS);
+    const float cw = font ? at<float>(font, V_SIZE_X) : 6, ch = font ? at<float>(font, V_SIZE_Y) : 12;
+    std::vector<std::pair<float, float>> drawn;   // the labels' places so far: one on another (a rail and its bush on one spot) goes a line lower
+    for_each_object([&](uint8_t* o) {
+        if (removed(o) || at<int>(o + O_COMMANDS, LIST_COMMANDS_COUNT) <= 0) return;
+        const trigger_mark::Mark m = trigger_mark::get(o);
+        const int from = trigger_mark::level(o);
+        if (!m.kind && !from) return;
+        float x = at<float>(o, O_X), y = at<float>(o, O_Y), z = at<float>(o, O_Z);
+        drag_shown(o, x, y, z);
+        const float sx = x - cam_x, sy = y - z - cam_y;
+        if (sx < v.l - 200 || sx > v.r + 8 || sy < v.t - 8 || sy > v.b + 8) return;
+        std::string label;
+        if (m.kind == trigger_mark::AREA || m.kind == trigger_mark::CRATE)
+            label = ui_printf(ui_format("MapTrigger", "TRIGGER %d: %s"), m.trigger,
+                              m.anyone ? ui_text("CtxTriggerAnyone", "ANYONE") : ui_text(ARMY_CHOICE_KEYS[m.army & 3], ARMY_CHOICES[m.army & 3]));
+        else if (m.kind == trigger_mark::APPEARS)
+            label = ui_printf(ui_format("MapTriggerAppears", "APPEARS: %d"), m.trigger);
+        else if (m.kind)
+            label = ui_printf(ui_format("MapTriggerGoes", "GOES: %d"), m.trigger);
+        if (from)   // ON LEVELS (569)
+            label += (label.empty() ? "" : "  ") + std::string(from == 2 ? ui_text("MapLevelsNormal", "LEVEL: NORMAL+") : ui_text("MapLevelsHard", "LEVEL: HARD"));
+        const float lx = sx + (is_region(o) ? REGION_HANDLE + 4 : 10);
+        float ty = sy + (is_region(o) ? -6 : 4);
+        for (bool moved = true; moved;) {
+            moved = false;
+            for (const auto& d : drawn)
+                if (std::fabs(d.first - lx) < cw * 6 && std::fabs(d.second - ty) < ch) {
+                    ty = d.second + ch + 1;
+                    moved = true;
+                }
+        }
+        drawn.push_back({lx, ty});
+        for (size_t c = 0; c < label.size(); ++c) {   // character by character: those on the bar or the rows stay out
+            const float l = lx + cw * c;
+            if (covered(l, ty) || covered(l + cw, ty) || covered(l, ty + ch) || covered(l + cw, ty + ch)) continue;
+            const char one[2] = {label[c], 0};
+            draw_text(FONT_TIPS, l, ty, one, false, 3);
+        }
+    });
+}
+
 // While a host's panel is open: each socket's number at its place on the wall (the panel's rows
 // SOCKET 1, SOCKET 2), an empty one framed.
 void draw_sockets() {
@@ -24750,6 +28930,16 @@ void open_context(uint8_t* o) {
     }
 }
 
+// The end of a train's pick (Esc, the right button; a route's also its order's own point or its last point): a route's
+// pick (+ POINTS...) gives the train's panel back, its ROUTE row at hand for REMOVE LAST; an order's point pick ends as before.
+void end_train_pick() {
+    uint8_t* o = g_patrol_train;
+    const bool route = g_order_task == ROUTE_PICK;
+    g_patrol_train = nullptr;
+    g_order_task = TASK_NONE;   // no pick under way: a later click is no route point (nor set_train_patrol given task ROUTE_PICK)
+    if (route && o && !removed(o)) open_context(o);
+}
+
 // Test mode (test_game.ps1's T<text>, edit_option_middle): the middle of a choice of the open panel by its English words,
 // after a label beginning with `label` when one is given - where the last frame drew it (g_context_hits).
 bool context_choice_middle(const std::string& label, const std::string& item, float& x, float& y) {
@@ -24776,6 +28966,10 @@ bool context_click(POINT m) {
             const std::vector<ContextRow> rows = open_rows();
             if (h.row < static_cast<int>(rows.size()) && h.choice < static_cast<int>(rows[h.row].choices.size())) {
                 patch::log("edit: context %s %s", rows[h.row].label.english, rows[h.row].choices[h.choice].text.english);
+                if (const NumberInput& in = rows[h.row].choices[h.choice].input) {   // a number: typed in its place
+                    number_field::start(context_input_id(rows[h.row], h.choice), in);
+                    return true;
+                }
                 if (g_context && !context_water()) g_selection = group_of(g_context);   // a water's panel: the water stays selected
                 const bool water = context_water() != 0;
                 rows[h.row].choices[h.choice].act();
@@ -24955,12 +29149,52 @@ struct PlaceShown {
     uint8_t* vid = nullptr;
 };
 PlaceShown g_place_shown;
+
+// The ground's level where the object to place would go (the cursor's point, on the grid's point with GRID), or - with
+// the cursor on the bar or the rows - where the preview was last drawn: FIXED LEVEL's Home.
+int ground_level_here() {
+    if ((g_mouse.x < 0 || mouse_on_bar() || mouse_on_options()) && g_place_shown.ok && g_place_shown.vid)
+        return static_cast<int>(std::lround(ground_z(g_place_shown.vid, g_place_shown.x, g_place_shown.y)));
+    uint8_t* v = vid_by_number(helps_nvid());
+    if (!v) v = vid_by_number(VID_GROUND);
+    float x, y, z;
+    map_point(g_mouse, v, x, y, z);
+    if (g_grid_on) {
+        grid_snap(x, y);
+        z = ground_z(v, x, y);
+    }
+    return static_cast<int>(std::lround(z));
+}
+
+void place_height_said() {
+    if (g_place_fixed)
+        MESSAGE("MsgPlaceLevel", "the object to place: at level %d of the map, whatever the ground under it (PgUp / PgDn / Shift+wheel, Home: the ground's level under the cursor)",
+                g_place_level);
+    else
+        MESSAGE("MsgPlaceLift", "the object to place: %d above the ground (PgUp / PgDn / Shift+wheel, Home: on the ground)", g_place_lift);
+}
+
+// HEIGHT: ABOVE GROUND / FIXED LEVEL. The first switch to FIXED LEVEL starts it where the preview stands now (the ground
+// there and HEIGHT), so nothing jumps; later ones find the level as it was left.
+void set_place_fixed(bool on) {
+    if (on && !g_place_fixed && !g_place_level_set) {
+        g_place_level = (std::max)(MIN_LEVEL, (std::min)(MAX_LEVEL, ground_level_here() + g_place_lift));
+        g_place_level_set = true;
+    }
+    g_place_fixed = on;
+    place_height_said();
+}
+
 int g_place_lift_seen = INT_MIN;
+bool g_place_fixed_seen = false;
 void place_lift_follow() {
-    if (g_place_lift_seen == INT_MIN) g_place_lift_seen = g_place_lift;
-    if (g_place_lift == g_place_lift_seen) return;
+    if (g_place_lift_seen == INT_MIN || g_place_fixed != g_place_fixed_seen) {   // a switch of the mode: no tag
+        g_place_lift_seen = place_height();
+        g_place_fixed_seen = g_place_fixed;
+    }
+    if (place_height() == g_place_lift_seen) return;
     const int before = g_place_lift_seen;
-    g_place_lift_seen = g_place_lift;
+    g_place_lift_seen = place_height();
     if (tool() == Tool::Decals) {   // the decals the brush lays: at the cursor's point
         const auto read = [](std::vector<height_tag::Spot>& out) {
             height_tag::Spot s;
@@ -24969,19 +29203,19 @@ void place_lift_follow() {
             if (!s.gone) {
                 float x, y, z;
                 map_point(g_mouse, v, x, y, z);
-                const float level = z + static_cast<float>(g_place_lift);
+                const float level = placed_z(z + own_altitude(decal_nvid(), v), 0);
                 s.x = x;
                 s.row = y - level;
                 s.level = static_cast<int>(std::lround(level));
-                s.above = g_place_lift;
+                s.above = static_cast<int>(std::lround(level - z));
                 s.box = {x - 12, s.row - 12, x + 12, s.row + 6};
             }
             out.push_back(s);
         };
         std::vector<height_tag::Spot> now;
         read(now);
-        const std::vector<int> start = {now[0].level - (g_place_lift - before)};
-        height_tag::show({&g_place_lift}, height_tag::Kind::Object, read, &start);
+        const std::vector<int> start = {now[0].level - (place_height() - before)};
+        height_tag::show({&place_height()}, height_tag::Kind::Object, read, &start);
         return;
     }
     if (tool() != Tool::Place || nothing_picked() || !g_place_shown.ok || !g_place_shown.lifts) return;
@@ -24990,7 +29224,7 @@ void place_lift_follow() {
         height_tag::Spot s;
         s.gone = !p.ok || !p.vid || tool() != Tool::Place;
         if (!s.gone) {
-            const float z = p.z + static_cast<float>(g_place_lift - p.lift);
+            const float z = p.z + static_cast<float>(place_height() - p.lift);
             s.x = p.x;
             s.row = p.y - z;
             s.level = static_cast<int>(std::lround(z));
@@ -25003,8 +29237,8 @@ void place_lift_follow() {
     };
     std::vector<height_tag::Spot> now;
     read(now);
-    const std::vector<int> start = {now[0].level - (g_place_lift - before)};
-    height_tag::show({&g_place_lift}, height_tag::Kind::Object, read, &start);
+    const std::vector<int> start = {now[0].level - (place_height() - before)};
+    height_tag::show({&place_height()}, height_tag::Kind::Object, read, &start);
 }
 
 // The Bridges tool's height (g_bridge_lift): the tag by the piece a press would lay, or the drag's first.
@@ -25053,7 +29287,7 @@ void tag_track() {
 
 // ONE RULE for height (the maintainer, 2026-12-17): Shift+wheel and PgUp / PgDn change the height of what the tool works
 // on, whatever WHEEL: ZOOM / TOOL says; Home puts it back (on the ground, none). `dir` 1 up, -1 down, 0 Home; `wheel` a
-// notch of the wheel, `big` Shift with a key (objects 16 for 4, a liquid's level 4 for 1). What changes:
+// notch of the wheel, `big` Shift with a key (objects 16 for 4, a liquid's level 4 for 1), `fine` Ctrl with a key (1). What changes:
 // - the Bridges tool: its height on top of the one chosen (g_bridge_lift), as - + in its row;
 // - the Track tool: the ramp of the next rails (the wheel a step at a time, a key toggles its way);
 // - the Region tool with a sheet of water or lava (MAKES): the sheet's LEVEL, as LEVEL - +; the Water tool, whose
@@ -25062,7 +29296,7 @@ void tag_track() {
 // - the object to place and the Decals brush: HEIGHT (an object whose height the track or the ground decides says so);
 // - else the selection: its height, a region its level.
 // False: nothing of the tool has a height here (the wheel then sizes a brush, as it did).
-bool height_change(int dir, bool wheel, bool big) {
+bool height_change(int dir, bool wheel, bool big, bool fine = false) {
     using height_rule::Target;
     if (water_height(dir, wheel, big)) return true;   // a water selected in the Select tool: its level
     if (tool() == Tool::Water && water_rect_shape() && !water_rect_on()) {   // RECTANGLE: a new water's LEVEL (Home: NEW)
@@ -25083,7 +29317,7 @@ bool height_change(int dir, bool wheel, bool big) {
     s.stroke = g_gstroke.active;
     s.wheel = wheel;
     const Target what = height_rule::target(s, dir);
-    const int step = height_rule::step(what, wheel, big);
+    const int step = height_rule::step(what, wheel, big, fine);
     switch (what) {
     case Target::None: return false;
     case Target::Ignored: return true;
@@ -25099,12 +29333,15 @@ bool height_change(int dir, bool wheel, bool big) {
         sheet_level(dir * step);
         return true;
     case Target::PlaceLift:
-        g_place_lift = dir == 0 ? 0 : (std::max)(MIN_LIFT, (std::min)(MAX_LIFT, g_place_lift + dir * step));
-        MESSAGE("MsgPlaceLift", "the object to place: %d above the ground (PgUp / PgDn / Shift+wheel, Home: on the ground)", g_place_lift);
+        if (g_place_fixed)   // FIXED LEVEL: a level of the map; Home takes the ground's under the cursor
+            g_place_level = (std::max)(MIN_LEVEL, (std::min)(MAX_LEVEL, dir == 0 ? ground_level_here() : g_place_level + dir * step));
+        else
+            g_place_lift = dir == 0 ? 0 : (std::max)(MIN_LIFT, (std::min)(MAX_LIFT, g_place_lift + dir * step));
+        place_height_said();
         return true;   // the tag: place_lift_follow, by the value
     case Target::PlaceLiftNot:   // the track, a flag's pole or the ground decides its height: HEIGHT does not lift it (plan_place)
         MESSAGE("MsgPlaceLiftNot", "%s: its height is not set by hand - the track or the ground decides it (HEIGHT stays %d)", place_label(),
-                g_place_lift);
+                place_height());
         return true;
     case Target::Selection:
         if (g_drag.active) drag_height(dir * step, dir == 0);   // dragged: kept to the drop (end_drag)
@@ -25120,6 +29357,116 @@ bool height_change(int dir, bool wheel, bool big) {
     }
     return false;
 }
+
+// ---- what a click would take, lit (491) ----
+//
+// GitHub issue #13: the object under the cursor that a click of the Select tool takes (picks_at's first; at the spot
+// of the click before, on the selected one, the next one there, as click_again takes it) and what the Delete tool's
+// click deletes are lit before the click - the object and the parts drawn with it: a host's guns and pieces, a car's
+// turret. draw_overlay finds them with the pick it makes for the cursor anyway (no pick of its own) and the next
+// frame's scene draws them lit (HoverScene): for that drawing alone each gets a colour shift of its own, the way the
+// engine lights the unit under the cursor (Object_SetGamma's ObjectExtra +0x18) - but not the game's fixed yellow:
+// SpriteVid_Draw (0x451238 ...) draws an object with a shift of its own on the picture's original palette instead of
+// its VID's armyGamma[army] (+0x398), which carries the army's colour and a kind's own colour (KIND'S COLOUR), so the
+// shift is that armyGamma made lighter (HOVER_DARKEN / HOVER_BRIGHTEN): the object keeps its colours, brighter. An
+// object without an ObjectExtra gets one of ours for the drawing (Object_SetGamma would make one for good); one with
+// it has its shift put back after. Nothing is kept, saved or in the history; a level that runs has none (held only),
+// nor a map's picture (SAVE A MAP PICTURE draws the scene for its tiles).
+constexpr size_t O_EXTRA = 0x68, X_GAMMA = 0x18, V_ARMY_GAMMA = 0x398;
+constexpr uint32_t HOVER_DARKEN = 0x30, HOVER_BRIGHTEN = 0x48;   // c' = c * 208 / 256 + 72: a fifth toward white
+std::vector<uint8_t*> g_hover;    // set by draw_overlay, lit by the next frame's scene, then cleared
+uint8_t* g_hover_logged = nullptr;   // the test log's last (a change is logged)
+
+// The object and the parts drawn with it, as a click takes it (Select: a car alone with its turret; Delete: what it
+// deletes, given).
+void set_hover(const std::vector<uint8_t*>& taken, bool cycled) {
+    g_hover.clear();
+    for (uint8_t* o : taken) {
+        uint8_t* p = o;
+        for (int depth = 0; p && depth < 5 && g_hover.size() < 64; ++depth) {   // it, then what is linked to it (a turret)
+            if (removed(p) || !vid_of(p)) break;
+            if (std::find(g_hover.begin(), g_hover.end(), p) == g_hover.end()) g_hover.push_back(p);
+            uint8_t* link = at<uint8_t*>(p, O_LINK);   // as the drag's picture follows it (show_loose)
+            p = link && !removed(link) && vid_of(link) == at<uint8_t*>(vid_of(p), V_LINK) ? link : nullptr;
+        }
+    }
+    uint8_t* first = taken.empty() ? nullptr : taken.front();
+    if (g_test && first != g_hover_logged && first)
+        patch::log("edit: hover: VID %d%s - %u lit", nvid_of(first), cycled ? " (the next one there)" : "", static_cast<unsigned>(g_hover.size()));
+    g_hover_logged = first;
+}
+
+// The Select tool's: what its click at the cursor takes.
+void hover_select(uint8_t* under, float x, float y) {
+    uint8_t* o = under;
+    bool cycled = false;
+    if (!g_selection.empty() && several().empty() && std::hypot(x - g_last_click_x, y - g_last_click_y) <= AGAIN_REACH) {
+        const std::vector<uint8_t*> list = picks_at(x, y);   // only at the click's spot: click_again's next
+        const auto k = std::find(list.begin(), list.end(), g_selection[0]);
+        if (list.size() > 1 && k != list.end()) {
+            o = list[(static_cast<size_t>(k - list.begin()) + 1) % list.size()];
+            cycled = true;
+        }
+    }
+    set_hover(is_car(o) ? std::vector<uint8_t*>{o} : group_of(o), cycled);
+}
+
+struct HoverScene {
+    struct Kept {
+        uint8_t* o;
+        uint8_t* extra;   // its own (its shift put back), or nullptr (ours taken away)
+        Gamma shift;
+    };
+    std::vector<Kept> kept;
+    std::vector<std::array<uint32_t, 8>> ours;   // the ObjectExtras of ours (0x20 bytes each)
+    explicit HoverScene(bool held) {
+        std::vector<uint8_t*> lit;
+        lit.swap(g_hover);
+        if (!held || lit.empty() || map_picture_busy() || g_drag.active) return;
+        ours.reserve(lit.size());
+        for (uint8_t* o : lit) {
+            uint8_t* v = vid_of(o);
+            if (removed(o) || !v) continue;
+            const Gamma base = at<Gamma>(v, V_ARMY_GAMMA + ((at<uint32_t>(o, O_FLAGS) >> 10) & 3) * 8);
+            Gamma lit_shift = {0, 0};
+            for (int shift = 0; shift < 24; shift += 8) {   // B, G, R; the alpha as it is
+                const uint32_t d1 = (base.darken >> shift) & 0xff, b1 = (base.brighten >> shift) & 0xff;
+                const uint32_t d = 256 - (256 - d1) * (256 - HOVER_DARKEN) / 256;
+                const uint32_t br = (std::min)(255u, b1 * (256 - HOVER_DARKEN) / 256 + HOVER_BRIGHTEN);
+                lit_shift.darken |= (std::min)(255u, d) << shift;
+                lit_shift.brighten |= br << shift;
+            }
+            lit_shift.darken |= base.darken & 0xff000000;
+            lit_shift.brighten |= base.brighten & 0xff000000;
+            uint8_t* extra = at<uint8_t*>(o, O_EXTRA);
+            if (extra) {
+                kept.push_back({o, extra, at<Gamma>(extra, X_GAMMA)});
+                at<Gamma>(extra, X_GAMMA) = lit_shift;
+                continue;
+            }
+            ours.push_back({});   // as ObjectExtra_Construct (0x4457a0) fills one: the place before a move is the place
+            auto& x = ours.back();
+            uint8_t* mine = reinterpret_cast<uint8_t*>(x.data());
+            at<float>(mine, 0x00) = at<float>(o, O_X);
+            at<float>(mine, 0x04) = at<float>(o, O_Y);
+            at<float>(mine, 0x08) = at<float>(o, O_Z);
+            at<uint32_t>(mine, 0x0c) = 0;
+            at<int>(mine, 0x10) = 999999;
+            at<int>(mine, 0x14) = 1;
+            at<Gamma>(mine, X_GAMMA) = lit_shift;
+            at<uint8_t*>(o, O_EXTRA) = mine;
+            kept.push_back({o, nullptr, {0, 0}});
+        }
+    }
+    ~HoverScene() {
+        for (auto k = kept.rbegin(); k != kept.rend(); ++k) {
+            if (k->extra) at<Gamma>(k->extra, X_GAMMA) = k->shift;
+            else at<uint8_t*>(k->o, O_EXTRA) = nullptr;
+        }
+    }
+    HoverScene(const HoverScene&) = delete;
+    HoverScene& operator=(const HoverScene&) = delete;
+};
 
 void draw_overlay() {
     uint8_t* w = world();
@@ -25151,13 +29498,16 @@ void draw_overlay() {
     if (!g_selection.empty() && is_car(g_selection[0]) && train_patrol(g_selection[0], px, py)) {
         const float sx = px - cam_x, sy = py - cam_y;
         reinterpret_cast<FillRect_t>(FILL_RECT)(g, nullptr, sx - 5, sy - 5, sx + 5, sy + 5, 0xe0f0d020);
-        Order o;
-        train_order(g_selection[0], o);
+        Order o, whole;
+        train_step(g_selection[0], o);
+        train_order(g_selection[0], whole);
+        const int shown = shown_step(g_selection[0], whole);
         draw_text(FONT_TIPS, sx + 8, sy - 6,
                   o.task == TASK_DRIVE    ? ui_text("WordDrive", "drive")
                   : o.task == TASK_GUARD  ? ui_text("WordGuard", "guard")
                   : o.task == TASK_TARGET ? ui_text("WordTarget", "target")
                   : o.task == TASK_AREA   ? ui_text("WordArea", "area")
+                  : o.task == TASK_POINT  ? ui_text("WordFires", "fires")
                                           : ui_text("WordPatrol", "patrol"),
                   false, 3);
         // an area watched (its radius) or a point guarded (a guard of ours, the neutrals' or the pirates': 150 px): a ring of dots in the army's colour
@@ -25169,8 +29519,8 @@ void draw_overlay() {
             const float dx = std::cos(a) * radius, dy = std::sin(a) * radius;
             reinterpret_cast<FillRect_t>(FILL_RECT)(g, nullptr, sx + dx - 1.5f, sy + dy - 1.5f, sx + dx + 1.5f, sy + dy + 1.5f, RING[army & 3]);
         }
-        // the area watched from where the train stands: a line of small dots from its first car to the area's middle
-        if (o.task == TASK_AREA) {
+        // the area watched from where the train stands, the point it fires at: a line of small dots from its first car
+        if (o.task == TASK_AREA || o.task == TASK_POINT) {
             uint8_t* front = train_of(g_selection[0]).front();
             const float fx = at<float>(front, O_X) - cam_x, fy = at<float>(front, O_Y) - at<float>(front, O_Z) - cam_y;
             const float length = std::sqrt((sx - fx) * (sx - fx) + (sy - fy) * (sy - fy));
@@ -25180,13 +29530,78 @@ void draw_overlay() {
                 reinterpret_cast<FillRect_t>(FILL_RECT)(g, nullptr, lx - 1, ly - 1, lx + 1, ly + 1, RING[army & 3]);
             }
         }
+        // its route (493): a line of small dots from its first car through the way points, each a square with its
+        // number, to the order's point
+        if ((o.task == TASK_DRIVE || o.task == TASK_PATROL) && !o.way.empty()) {
+            uint8_t* front = train_of(g_selection[0]).front();
+            float fx = at<float>(front, O_X) - cam_x, fy = at<float>(front, O_Y) - at<float>(front, O_Z) - cam_y;
+            int bx = 0, by = 0;   // a later step's: from the point of the step before that drives to one (494)
+            if (step_start(whole, shown, bx, by)) fx = bx - cam_x, fy = by - cam_y;
+            for (size_t i = 0; i <= o.way.size(); ++i) {
+                const float tx = i < o.way.size() ? o.way[i].x - cam_x : sx, ty = i < o.way.size() ? o.way[i].y - cam_y : sy;
+                const float length = std::sqrt((tx - fx) * (tx - fx) + (ty - fy) * (ty - fy));
+                const int dots = static_cast<int>(length / 12);
+                for (int k = 1; k < dots; ++k) {
+                    const float lx = fx + (tx - fx) * k / dots, ly = fy + (ty - fy) * k / dots;
+                    reinterpret_cast<FillRect_t>(FILL_RECT)(g, nullptr, lx - 1, ly - 1, lx + 1, ly + 1, 0xe0f0d020);
+                }
+                if (i < o.way.size()) {
+                    reinterpret_cast<FillRect_t>(FILL_RECT)(g, nullptr, tx - 3, ty - 3, tx + 3, ty + 3, 0xe0f0d020);
+                    draw_text(FONT_TIPS, tx + 6, ty - 6, std::to_string(i + 1).c_str(), false, 3);
+                }
+                fx = tx, fy = ty;
+            }
+        }
+        // a point no gun of the train reaches from where it stands: a ring of its guns' longest range round each gun's car
+        // that has it (STAYS then never fires; DRIVES INTO RANGE drives until one reaches)
+        if (o.task == TASK_POINT) {
+            const PointReach reach = point_reach(g_selection[0], o.x, o.y + o.z);
+            for (int k = 0; !reach.reached && reach.range > 0 && k < 160; ++k) {
+                const float a = k * 6.2831853f / 160;
+                const float rx = reach.x - cam_x + std::cos(a) * reach.range, ry = reach.y - cam_y + std::sin(a) * reach.range;
+                reinterpret_cast<FillRect_t>(FILL_RECT)(g, nullptr, rx - 1.5f, ry - 1.5f, rx + 1.5f, ry + 1.5f, 0xf0e03020);
+            }
+        }
     }
-    if (g_patrol_train && !removed(g_patrol_train)) {   // picking it: the rail point under the cursor
+    // a selected train's plan (494): the other steps' points, each with its step's number
+    if (!g_selection.empty() && is_car(g_selection[0])) {
+        Order whole;
+        if (train_order(g_selection[0], whole) && !whole.plan.steps.empty()) {
+            const int shown = shown_step(g_selection[0], whole);
+            for (int k = 0; k <= static_cast<int>(whole.plan.steps.size()); ++k) {
+                const Order v = step_view(whole, k);
+                if (k == shown || v.task == TASK_WAIT || v.task == TASK_ATTACK) continue;
+                const float sx = v.x - cam_x, sy = v.y - cam_y;
+                reinterpret_cast<FillRect_t>(FILL_RECT)(g, nullptr, sx - 3, sy - 3, sx + 3, sy + 3, 0xa0f0d020);
+                draw_text(FONT_TIPS, sx + 6, sy - 6, ui_printf(ui_format("MarkPlanStep", "step %d"), k + 1).c_str(), false, 3);
+            }
+        }
+    }
+    lap.to(prof::ED_MARKS);
+    draw_ranges(cam_x, cam_y);   // the Select tool's RANGES: the weapons' rings
+    lap.to(prof::ED_RANGES);
+    if (g_patrol_train && !removed(g_patrol_train) && g_order_task != TASK_POINT) {   // picking it: the rail point under the cursor (a fire's: any ground)
         const TrackSpot spot = track_spot(mx, my, CAR_REACH);
         if (spot.found && spot.dot) {
             const float sx = at<int>(spot.dot, DOT_X) - cam_x, sy = at<int>(spot.dot, DOT_Y) - at<int>(spot.dot, DOT_Z) - cam_y;
             reinterpret_cast<FillRect_t>(FILL_RECT)(g, nullptr, sx - 5, sy - 5, sx + 5, sy + 5, 0xe020f020);
         }
+    }
+    // a TARGET being picked (a train's PICK..., an arrival's): what a click would take, lit (491) - only one the
+    // click accepts (set_train_order, pick_arrival_target: a fort's first gun, of another army, one that can be hurt)
+    const bool train_target = g_patrol_train && !removed(g_patrol_train) && g_order_task == TASK_TARGET;
+    if ((train_target || g_arrival_pick == ArrivalPick::Target) && !over_bar && g_mouse.x >= 0) {
+        int against = -1;
+        if (train_target) {
+            against = army_of(g_patrol_train);
+        } else {
+            const ArrivalsState& s = mission_arrivals();
+            const int i = arrivals_selected();
+            if (i >= 0 && i < static_cast<int>(s.list.size())) against = s.list[i].army;
+        }
+        uint8_t* t = against >= 0 ? pick(mx, my) : nullptr;
+        if (t && !guns_on(t).empty() && guns_on(t)[0]) t = guns_on(t)[0];
+        if (t && at<int>(vid_of(t), V_MAX_HP) > 0 && army_of(t) != against) set_hover({t}, false);
     }
     lap.to(prof::ED_MARKS);
     int cursor = CURSOR_ARROW;
@@ -25196,8 +29611,9 @@ void draw_overlay() {
         if (tool() == Tool::Delete) {
             if (uint8_t* o = pick(mx, my, delete_filter())) {
                 const bool section = shift_down() && class_of(o) == B_RAIL;
-                for (uint8_t* d : section ? section_of(o) : is_car(o) && !shift_down() ? std::vector<uint8_t*>{o} : group_of(o))
-                    circle(d, 0);
+                const std::vector<uint8_t*> goes = section ? section_of(o) : is_car(o) && !shift_down() ? std::vector<uint8_t*>{o} : group_of(o);
+                for (uint8_t* d : goes) circle(d, 0);
+                set_hover(goes, false);   // and lit (491)
             }
             cursor = CURSOR_DELETE;
         } else if (tool() == Tool::Place && nothing_picked()) {   // a palette's entry, nothing picked: no preview
@@ -25208,8 +29624,16 @@ void draw_overlay() {
             const CarPlan p = plan_car(g_mouse);
             g_place_status.clear();
             if (p.ok) {   // in the army it takes: the train's it couples to, else the one chosen (place_car)
-                draw_linked_in(v, p.direction, p.spot.x - cam_x, p.spot.y - cam_y, p.spot.z,
-                               p.couple_to ? army_of(p.couple_to) : place_army());
+                const EndPlace end = car_end_place(p, g_mouse);   // at a dead end: where it will stand
+                float gx = end.ok ? end.x : p.spot.x, gy = end.ok ? end.y : p.spot.y, gz = end.ok ? end.z : p.spot.z;
+                int gd = p.direction;
+                // coupled: where join_trains lays it, behind the train's end car - not on it (596)
+                if (p.couple_to && !end.ok) coupled_place(p, place_nvid(), place_army(), gx, gy, gz, gd);   // (else at the spot, as before)
+                if (g_test && p.couple_to && (std::fabs(gx - g_ghost_logged[0]) > 0.5f || std::fabs(gy - g_ghost_logged[1]) > 0.5f || gd != g_ghost_logged[2])) {
+                    patch::log("edit: car preview coupled to VID %d at %.1f,%.1f,%.1f direction %d", nvid_of(p.couple_to), gx, gy, gz, gd);
+                    g_ghost_logged[0] = gx, g_ghost_logged[1] = gy, g_ghost_logged[2] = static_cast<float>(gd);
+                }
+                draw_linked_in(v, gd, gx - cam_x, gy - cam_y, gz, p.couple_to ? army_of(p.couple_to) : place_army());
                 if (p.couple_to) {
                     circle(p.couple_to, 1);
                     if (army_of(p.couple_to) != place_army())   // the army left to the game: it joins in the train's (couples_with)
@@ -25270,8 +29694,20 @@ void draw_overlay() {
                     const int army = place_army();
                     // the bar's red semaphore in its red look, as place() makes it (set_red); until 2026-12-09 every
                     // post was drawn green here (the maintainer's report)
-                    if (mv) draw_linked_in(mv, md, x - cam_x, y - cam_y, z, army, entry().red && made == VID_SEMAPHORE ? ANI_STAND_OPEN : ANI_STAND);
-                    g_place_shown = {true, x, y, z, g_place_lift, own_height(nvid, v) && pl.how != Placed::Socket, mv};   // (the height tag)
+                    // a kind the map's scripts swap by the light in its look of the time shown (light_looks.cpp), as placed
+                    if (mv) draw_linked_in(light_look(mv), md, x - cam_x, y - cam_y, z, army, entry().red && made == VID_SEMAPHORE ? ANI_STAND_OPEN : ANI_STAND);
+                    g_place_shown = {true, x, y, z, place_height(), own_height(nvid, v) && pl.how != Placed::Socket, mv};   // (the height tag)
+                    if (g_place_fixed && g_place_shown.lifts && g_place_status.empty()) {   // FIXED LEVEL: where it stands here
+                        const int above = static_cast<int>(std::lround(z - ground_z(v, x, y)));
+                        g_place_status = above < 0 ? ui_printf(ui_format("StatusLevelBelow", "%s: at level %.0f - %d below the ground here (FIXED LEVEL, Ctrl+L)"), place_label(), z, -above)
+                                                   : ui_printf(ui_format("StatusLevelAbove", "%s: at level %.0f - %d above the ground here (FIXED LEVEL, Ctrl+L)"), place_label(), z, above);
+                    }
+                    // a mod's standing type: its altitude under HEIGHT, said (change 523)
+                    const int alt = static_cast<int>(std::lround(own_altitude(nvid, v)));
+                    if (!g_place_fixed && alt != 0 && pl.how != Placed::Socket && pl.how != Placed::Slot && pl.how != Placed::Pole) {
+                        g_place_status = ui_printf(ui_format("StatusOwnAltitude", "%s - its altitude %d, HEIGHT on top"),
+                                                   g_place_status.empty() ? place_label() : g_place_status.c_str(), alt);
+                    }
                     const std::vector<Socket> sockets = sockets_of(made, md);
                     const std::vector<int> fit = default_fit(made);
                     for (size_t i = 0; i < sockets.size() && i < fit.size(); ++i)
@@ -25311,8 +29747,9 @@ void draw_overlay() {
         } else if ((g_drag.active && g_drag.moved) || water_drag_moved()) {
             cursor = CURSOR_MOVE;
             if (!g_drag.objects.empty()) draw_grid_near(at<float>(g_drag.objects[0], O_X), at<float>(g_drag.objects[0], O_Y));
-        } else if (pick(mx, my) || (tool() == Tool::Select && water::held().top_at(mx, my))) {
+        } else if (uint8_t* const under = pick(mx, my); under || (tool() == Tool::Select && water::held().top_at(mx, my))) {
             cursor = CURSOR_SELECT;
+            if (under && tool() == Tool::Select && !g_box.active) hover_select(under, mx, my);   // lit (491)
         }
     }
     set_cursor(cursor);
@@ -25325,6 +29762,7 @@ void draw_overlay() {
     if (ui_in_window()) {   // under a zoom the labels are the map's (the status lines' lock is the second pass's)
         SoftwareLock locked(vid_by_number(FONT_TIPS) != nullptr);
         draw_mine_labels();
+        draw_trigger_labels();   // the triggers' numbers (trigger_mark.h)
         draw_sockets();   // an object's panel's socket numbers: on the map too
     }
     lap.to(prof::ED_MARKS);
@@ -25335,8 +29773,10 @@ void draw_overlay() {
         draw_enemy_trains();
         lap.to(prof::ED_TRAINS);
         draw_arrivals();
+        draw_start_view();   // Mission settings open: where the view starts
         lap.to(prof::ED_ARRIVALS);
     }
+    draw_view_walls(tool() == Tool::ViewWall);   // the walls blocking fire / view: in the editor only, never in play
     height_tag::draw_marks(cam_x, cam_y);   // a height changed: its line to the ground (the plate with the interface)
 }
 
@@ -25534,7 +29974,7 @@ void draw_interface() {
     const int shown_nvid = palette ? g_picked_nvid[palette_of(shown)] : shown.nvid != 0 ? shown.nvid : decal_nvid();
     if (shown.tool == Tool::Place && shown_nvid > 0)
         std::snprintf(tool_text, sizeof tool_text, ui_format("StatusToolVid", "%s: VID %d, direction %d"),
-                      palette && object_name(shown_nvid) ? object_name(shown_nvid) : label_of(shown), shown_nvid,
+                      palette && kind_name(shown_nvid, g_place_direction) ? kind_name(shown_nvid, g_place_direction) : label_of(shown), shown_nvid,
                       vid_by_number(shown_nvid) ? to_step(g_place_direction, at<int>(vid_by_number(shown_nvid), V_ND_DIR))
                                                 : g_place_direction);
     else if (nothing_picked(shown))
@@ -25565,14 +30005,17 @@ void draw_interface() {
     g_trim_note.pending = false;   // the step that trimmed the history has said what it says: later messages are others'
     SoftwareLock locked(vid_by_number(FONT_TIPS) != nullptr);   // the status lines are text only: one lock for all of them (above); not for the GDI text without the font
     if (!ui_in_window()) draw_mine_labels();   // the mines' labels in the same lock (draw_mines)
+    if (!ui_in_window()) draw_trigger_labels();   // the triggers' numbers, as the mines'
     status_line(v.l, v.t, status);
     if (tool() == Tool::Track && !g_track_bed) status_line(v.l, v.t + LINE_HEIGHT, g_track_status.c_str());
     if (tool() == Tool::PushLine) status_line(v.l, v.t + LINE_HEIGHT, g_push_status.c_str());
+    if (tool() == Tool::ViewWall) status_line(v.l, v.t + LINE_HEIGHT, g_wall_status.c_str());
     if (tool() == Tool::Bridges) status_line(v.l, v.t + LINE_HEIGHT, g_bridge_status.c_str());
     if (g_arrival_pick != ArrivalPick::None) status_line(v.l, v.t + LINE_HEIGHT, g_arrival_status.c_str());
-    const int under = strip_under_mouse();   // an object of the strip under the mouse
+    int under_look = -1;
+    const int under = strip_under_mouse(&under_look);   // an object of the strip under the mouse (of a kind: its own name)
     if (under) {
-        const char* name = object_name(under);
+        const char* name = under_look >= 0 ? palette_kind_name(under, under_look) : object_name(under);
         status_line(v.l, v.t + LINE_HEIGHT,
                     ui_printf(ui_format("StatusStripHover", "%s: %s, VID %d - a click picks it"), strip().name.c_str(), name ? name : "?", under).c_str());
     } else if (tool() == Tool::Height || tool() == Tool::Decals || tool() == Tool::Paint || tool() == Tool::Water || bed_painting()) {
@@ -25580,7 +30023,7 @@ void draw_interface() {
     }
     if (tool() == Tool::Region)
         status_line(v.l, v.t + LINE_HEIGHT,
-                    ui_text("StatusRegion", "Region: drag its rectangle on the map; the right button on a region opens its panel (Select and Delete take one by a click inside)"));
+                    ui_text("StatusRegion", "Region: drag its rectangle on the map; the right button on a region opens its panel (Select and Delete take one by a click inside); DRAW: VIEW WALL draws walls blocking fire / view"));
     if (tool() == Tool::Delete && !delete_filtered())
         status_line(v.l, v.t + LINE_HEIGHT,
                     ui_text("StatusDelete", "Delete: a click or a drag deletes the objects under the cursor; Shift+click on a rail deletes its section, up to a junction or an end"));
@@ -25616,6 +30059,7 @@ void draw_interface() {
     int below = tool() == Tool::Track ? 4 : helps ? 3 : 2;   // below the tool's lines (the Track tool has three, the placing helps two)
     if (g_check_on) status_line(v.l, v.t + below++ * LINE_HEIGHT, g_check_status.c_str());   // Check the track
     if (!g_line_status.empty()) status_line(v.l, v.t + below++ * LINE_HEIGHT, g_line_status.c_str());   // the push line under the cursor
+    if (!g_wall_hover.empty()) status_line(v.l, v.t + below++ * LINE_HEIGHT, g_wall_hover.c_str());   // the view wall under the cursor
     if (!g_enemy_status.empty()) status_line(v.l, v.t + below * LINE_HEIGHT, g_enemy_status.c_str());
     locked.unlock();
     lap.to(prof::ED_STATUS);
@@ -25637,6 +30081,7 @@ void draw_interface() {
     // at three times on 2560 x 1440 a panel's device reaches the top of the screen: the first status line, which
     // says what the panel's row under the mouse does, again over it (at the normal size the device is clear of it)
     if (panel_open() && g_ui > 1) status_line(v.l, v.t, status, 25);   // in front of the panel (its steps 10-13)
+    number_field::frame();   // a typed number whose row was not drawn: closed (changes.md 479)
     lap.to(prof::ED_PANELS);
 }
 
@@ -25687,6 +30132,7 @@ void __fastcall DrawScene_editor(void* g, void* edx, int draw) {
     const double began = ground_clock();
     {
         const DragShowScene shown(held);   // drawn there by the engine, its own places back after the drawing
+        const HoverScene lit(held);        // what a click would take, lit for this drawing (491)
         g_draw_scene(g, edx, draw);
     }
     if (held && map_picture_busy()) {   // the tile read before anything of the editor is drawn over it, the view put back
@@ -25705,7 +30151,7 @@ void __fastcall DrawScene_editor(void* g, void* edx, int draw) {
     g_frame_times.scene += ground_clock() - began;
     if (draw && !held) delivery_mark_scene();   // the car to bring's flag over a level that runs
     if (held) target_mark_draw();   // WIN CONDITIONS' targets: a crosshair over each (target_mark.cpp)
-    const soft::Window soft_window;   // the overlay's software pictures without a lock (fix 61)
+    const soft::Window soft_window(held);   // the overlay's software pictures without a lock (fix 61)
     if (held) {
         ++g_frame_times.frames;
         stroke_timing_frame();
@@ -25849,6 +30295,22 @@ bool mouse_on_interface() {
 
 // ---- editor.cpp's side ----
 
+// mouse_pan.cpp (issue 512): the engine's scrolling at the screen's border is off this frame. The engine scrolls
+// where the cursor's logical point is within 5 px of the view's edge or past it. With the map drawn into the window
+// (a zoom's view) on a map smaller than the window, all the black beside the map lies past the view's edge, and the
+// editor's plates at the top right, its status lines and the bar's ends stand in that black: resting the cursor on
+// the time of day's plate ran the map to its far side. There it scrolls now only at the window's own edge (5 px, as
+// the engine's) - over the bar along the bottom too, so the map still scrolls down. Without a zoom's view the view's
+// edge is the window's and nothing changes; the arrows and the middle button's drag are as they were; play keeps the
+// engine's rule (mouse_pan.cpp asks only while the editor holds a level).
+bool edit_border_scroll_off() {
+    if (!world() || !ui_in_window() || g_win_mouse.x < 0) return false;
+    int w = 0, h = 0;
+    window_size(w, h);
+    constexpr int EDGE = 5;
+    return w > 0 && h > 0 && g_win_mouse.x > EDGE && g_win_mouse.x < w - 1 - EDGE && g_win_mouse.y > EDGE && g_win_mouse.y < h - 1 - EDGE;
+}
+
 // Ctrl, Shift and Alt as the keyboard has them (above g_ctrl): the level held again, a dialog closed, the
 // game back from another window.
 void edit_keys_forget() { g_alt = g_ctrl = g_shift = false; }
@@ -25857,6 +30319,54 @@ void edit_keys_forget() { g_alt = g_ctrl = g_shift = false; }
 bool edit_drag_hides(const uint8_t* object) { return drag_hidden(object); }
 
 // A message of the editor window while the level is held; true when it was handled here.
+// The palette's favourites' keys (editor_panel.cpp, changes.md 492): Alt+1 ... Alt+9 picks place 1-9's object, from any
+// tool and over a panel; Alt+Shift+digit puts there the palette's object under the mouse (the palette open), else the
+// strip's under the mouse, else the one placed now. The digits of the row above the letters only - Alt and the keypad's
+// digits types a character by its code - and Alt+0 stays free. Alt+digit comes as a system key (WM_SYSKEYDOWN; the tests
+// send WM_KEYDOWN with Alt held, test_game.ps1 K18); its character (WM_SYSCHAR) is eaten - unanswered it would beep.
+bool g_favourite_char = false;
+bool favourite_key(UINT m, WPARAM w) {
+    if ((m == WM_SYSCHAR || m == WM_CHAR) && g_favourite_char) {   // the key's character: no search, no beep
+        g_favourite_char = false;
+        return true;
+    }
+    if ((m == WM_KEYDOWN || m == WM_SYSKEYDOWN) && w != VK_MENU && w != VK_SHIFT) g_favourite_char = false;   // none came: another key's is its own
+    // the digit let go: its character, if any, came before (TranslateMessage posts it at the key's press) - none
+    // came (a key sent with no character, the tests' WM_KEYDOWN): the next character is not eaten
+    if ((m == WM_KEYUP || m == WM_SYSKEYUP) && w >= '1' && w <= '9') g_favourite_char = false;
+    if (!(m == WM_SYSKEYDOWN || (m == WM_KEYDOWN && alt_down())) || w < '1' || w > '9' || ctrl_down()) return false;
+    const int place = static_cast<int>(w - '1');
+    g_favourite_char = true;
+    // the keys wait - taken, nothing picked or filled - while a text is typed (the Help's search, a line or the search
+    // of Mission settings; the number input waits in editor_rows.cpp), a stroke or a drag is held (it ends as one step
+    // when the button is let go) or a point or target is being picked on the map (Esc or the click ends it): a pick
+    // then would change the tool under them. The palette's search is no such text. The questions (Save the changes?)
+    // and the name and file windows are dialogs of their own: these keys never come here while they are open.
+    const char* wait = panel_takes_text() ? "a text is typed"
+                     : stroke_under_way() ? stroke_kind()
+                     : g_arrival_pick != ArrivalPick::None ? "a point is being picked"
+                     : g_patrol_train ? "a target is being picked" : nullptr;
+    if (wait) {
+        if (g_test) patch::log("edit: Alt+%s%d waits - %s", shift_down() ? "Shift+" : "", place + 1, wait);
+        return true;
+    }
+    if (!shift_down()) {
+        if (g_test) patch::log("edit: Alt+%d: favourite %d", place + 1, place + 1);
+        panel_favourite_pick(place);
+        return true;
+    }
+    int look = -1, nvid = panel_open() ? 0 : strip_under_mouse(&look);
+    if (!nvid) {   // the object placed now (the bar's entry's: All objects', or the Vehicles' car)
+        const Strip s = strip();
+        nvid = s.chosen;
+        look = s.chosen_look;
+    }
+    if (g_test) patch::log("edit: Alt+Shift+%d: favourite %d filled (VID %d look %d unless the palette's under the mouse)", place + 1,
+                           place + 1, nvid, look);
+    panel_favourite_fill(place, ui_mouse(), nvid, look);
+    return true;
+}
+
 bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
     g_view_window = window;
     // a Paint or Water stroke's mouse moves are painted before the frame; anything else that comes first (a key that
@@ -25874,9 +30384,14 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
     // Ground height's repeat timer went on raising the ground unseen under it, and a Paint stroke
     // painted after it with no button held until the next click
     if (panel_open() && stroke_under_way()) end_strokes("a panel opened");
+    // a number typed into a panel's row (editor_rows.h, changes.md 479): its keys before every key of the editor, a
+    // click elsewhere takes it first
+    if (number_field::message(m, w)) return true;
+    if (favourite_key(m, w)) return true;   // Alt+1 ... Alt+9, Alt+Shift+digit: the palette's favourites, over a panel too
     if (m == WM_LBUTTONDOWN && music_click(ui_of(l))) return true;   // the music player, also over an open panel
     if (m == WM_LBUTTONDOWN && daytime_click(ui_of(l))) return true;   // the time of day under it, the same
     if ((m == WM_KEYDOWN || m == WM_KEYUP) && w == VK_SHIFT) g_shift = m == WM_KEYDOWN;   // also while a panel takes the keys (Shift+- +)
+    if ((m == WM_KEYDOWN || m == WM_KEYUP) && w == VK_MENU) g_alt = m == WM_KEYDOWN;      // and Alt (Alt+digit over the palette)
     if (panel_message(window, m, w, ui_mouse())) {   // the Help and Menu buttons, an open panel
         if (panel_open() && stroke_under_way()) end_strokes("a panel opened");
         return true;
@@ -25896,6 +30411,20 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
         }
         end_strokes("its button was no longer held");
     }
+    // a left press past the map's picture (638, take_mouse): the interface's under it took it above or takes it below
+    // (the bar, the rows, the context panel); on the black alone it is a click on nothing - the context panel closes,
+    // else the Select tool's selection goes - and no tool acts at a point off the view (paint, raise, place, lay, a box).
+    // The right button goes on below to what it ends or cancels (its branches that act at a point wait for the map), the
+    // middle one to the pan.
+    if ((m == WM_LBUTTONDOWN || m == WM_LBUTTONDBLCLK) && g_mouse_past && !mouse_on_interface()) {
+        const bool panel = g_context || g_context_line >= 0;
+        if (panel) close_context();
+        else if (tool() == Tool::Select && !ctrl_down() && (!g_selection.empty() || !several().empty() || selected_water())) select(nullptr);
+        if (g_test)
+            patch::log("edit: a press past the map's picture at %ld,%ld (window): %s", g_win_mouse.x, g_win_mouse.y,
+                       panel ? "the panel closed" : tool() == Tool::Select ? "nothing selected" : "nothing there");
+        return true;
+    }
     switch (m) {
     case WM_MOUSELEAVE:   // the cursor out of the window: no brush's outline left at its edge
         g_tracking_leave = false;
@@ -25909,8 +30438,10 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
         }
         if (g_drag.active) continue_drag(g_mouse);
         continue_water_drag(g_mouse);
+        tear_drag_to();   // TEAR OFF: the squares along the cursor's way
         continue_entry_drag(g_mouse);
         continue_line_drag(g_mouse);
+        wall_drag_move();
         if (bridge_drag_on()) move_bridge_drag();
         if (panel_open() || !view().contains(static_cast<float>(g_mouse.x), static_cast<float>(g_mouse.y))) {
             // nothing is painted or raised under a panel (opening one ends the stroke) nor out of the window
@@ -25928,6 +30459,15 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
         return false;   // the game scrolls by it
     case WM_LBUTTONDOWN: {
         take_mouse(l);
+        // The Region tool's DRAW row with the region's context panel open (drawing a region opens it): the click is the
+        // row's - the panel closes and the row acts. Else a click outside the panel only closes it (context_click), and
+        // the view wall took a second click.
+        if ((g_context || g_context_line >= 0) && (tool() == Tool::Region || tool() == Tool::ViewWall) &&
+            on_options(static_cast<float>(ui_mouse().x), static_cast<float>(ui_mouse().y))) {
+            close_context();
+            options_click(ui_mouse());
+            return true;
+        }
         if (context_click(ui_mouse())) return true;   // the open context panel
         if (marker_click(ui_mouse()) || minimap_click(ui_mouse())) return true;   // the bar's markers, the minimap
         const int i = mouse_entry();
@@ -26019,7 +30559,8 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
             if (!start_pipe_line()) decal_step(true);   // the pipeline: a line to its release
             if (!g_test) SetCapture(window);
         } else if (tool() == Tool::Water && water_rect_shape()) {   // RECTANGLE: from the press to the release (Shift: away)
-            start_water_rect(shift_down());
+            if (tear_water() && !shift_down()) start_tear_drag(true);   // ADD: square by square along the cursor's way
+            else start_water_rect(shift_down());
             if (!g_test) SetCapture(window);
         } else if (tool() == Tool::Paint || tool() == Tool::Water) {
             start_ground_stroke(tool() == Tool::Water);
@@ -26040,11 +30581,16 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
             } else {
                 push_click(static_cast<int>(px), static_cast<int>(py));
             }
+        } else if (tool() == Tool::ViewWall) {   // a wall's point; a point or a line pressed: selected, dragged
+            wall_press();
+            if (g_wall_drag.active && !g_test) SetCapture(window);
         } else if (tool() == Tool::Delete && alt_down()) {   // the pipette: THIS KIND, the kind of the object there
             delete_pipette(x, y);
         } else if (tool() == Tool::Delete) {   // a click, and a sweep while the button is held
             start_sweep(g_mouse);
             if (!g_test) SetCapture(window);
+        } else if (g_patrol_train && !removed(g_patrol_train) && g_order_task == ROUTE_PICK) {   // the route's next point
+            route_click(g_patrol_train, x, y);
         } else if (g_patrol_train && !removed(g_patrol_train)) {   // the patrol's point
             uint8_t* c = g_patrol_train;
             g_patrol_train = nullptr;
@@ -26138,7 +30684,7 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
             return true;
         }
         if (g_patrol_train) {   // no patrol point after all
-            g_patrol_train = nullptr;
+            end_train_pick();
             return true;
         }
         if (tool() == Tool::Track && !g_line.empty()) {
@@ -26149,12 +30695,22 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
             g_push_started = false;   // the begin is dropped first
             return true;
         }
+        if (tool() == Tool::ViewWall && g_wall.laying) {   // the wall laid ends there, then the selection goes, then the tool
+            finish_wall();
+            return true;
+        }
+        if (tool() == Tool::ViewWall && g_wall.selected >= 0) {
+            wall_select(-1, -1);
+            return true;
+        }
         if ((tool() == Tool::Height || tool() == Tool::Paint || tool() == Tool::Water || bed_painting()) &&
             !mouse_on_bar() && !mouse_on_options()) {
+            if (g_mouse_past) return true;   // past the map's picture (638): no stroke there, and the tool stays
             // the right button stays with these tools (Esc leaves them): Raise lowers, the brushes of
             // the picture put the original back, the water's rectangle takes away
             if (tool() == Tool::Water && water_rect_shape()) {
-                start_water_rect(true);
+                if (tear_water()) start_tear_drag(false);   // TEAR OFF: square by square along the cursor's way
+                else start_water_rect(true);
                 if (!g_test) SetCapture(window);
             } else if (tool() == Tool::Height && g_brush == Brush::Raise) {
                 if (start_height_stroke(true)) {
@@ -26174,7 +30730,7 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
             if (stroke_under_way()) g_held_button = VK_RBUTTON;
             return true;
         }
-        if (tool() == Tool::Region && !mouse_on_bar() && !mouse_on_options()) {   // a region's panel: the right button on it
+        if (tool() == Tool::Region && !g_mouse_past && !mouse_on_bar() && !mouse_on_options()) {   // a region's panel: the right button on it
             uint8_t* w0 = world();
             uint8_t* o = pick(at<float>(w0, W_CAMERA_X) + g_mouse.x, at<float>(w0, W_CAMERA_Y) + g_mouse.y);
             if (o && is_region(o)) {
@@ -26183,7 +30739,7 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
                 return true;
             }
         }
-        if (tool() == Tool::Select && !mouse_on_bar()) {
+        if (tool() == Tool::Select && !g_mouse_past && !mouse_on_bar()) {   // (past the map's picture: on nothing, below)
             if (arrival_marker_click(g_mouse) || start_mark_click()) {
                 g_context = nullptr;
                 return true;
@@ -26219,7 +30775,7 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
         return false;
     case WM_MBUTTONUP:
         g_middle_held = false;
-        if (tool() == Tool::Track && std::abs(g_mouse.x - g_middle_down.x) + std::abs(g_mouse.y - g_middle_down.y) < 4 &&
+        if (tool() == Tool::Track && g_mouse.x >= 0 && g_middle_down.x >= 0 && std::abs(g_mouse.x - g_middle_down.x) + std::abs(g_mouse.y - g_middle_down.y) < 4 &&
             !mouse_on_bar())
             delete_rail_at_cursor();
         return false;
@@ -26271,6 +30827,7 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
             if (g_selection.empty() || tool() == Tool::Track || tool() == Tool::PushLine || g_drag.active) return false;   // the arrows scroll
             nudge(w, (l & (1 << 30)) != 0, ctrl);
         } else if (ctrl && w == '0') zoom_editor_reset();   // the level's own zoom again (zoom.cpp)
+        else if (ctrl && w == 'Z' && tool() == Tool::ViewWall && g_wall.laying) wall_delete(false);   // the last point laid back
         else if (ctrl && w == 'Z') undo(false);
         else if (ctrl && w == 'Y') undo(true);
         else if (ctrl && w == 'C') {
@@ -26278,19 +30835,23 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
                 if (!g_selection.empty() || !several().empty()) g_water_clip_last = false;
                 copy_selection();
             }
+        } else if (ctrl && w == 'X') {
+            cut_selection();   // Ctrl+C, then Del, one step (651)
         } else if (ctrl && w == 'V') {
+            const AtLastMapPoint at_last;   // the cursor past the map's picture: at its last point on the map (638)
             if (!water_paste()) paste();
         } else if (ctrl && w == 'D') {
             if (const int id = selected_water()) water_duplicate(id);
             else duplicate();
         }
         else if (ctrl && w == 'A') activity_key(true);   // the train's activity, as the game's Ctrl+A
+        else if (ctrl && w == 'L' && placing) set_place_fixed(!g_place_fixed);   // HEIGHT: ABOVE GROUND / FIXED LEVEL
         else if (ctrl && w == 'M') mirror_selection(shift_down() ? mirror::Axis::TopBottom : mirror::Axis::LeftRight);
         else if (ctrl && w == 'G') {
             g_grid_on = !g_grid_on;
             MESSAGE("MsgGrid", "placing on a grid of %d px (Ctrl+G): %s", g_grid_size, g_grid_on ? ui_text("WordOn", "on") : ui_text("WordOff", "off"));
-        } else if (!ctrl && (w == VK_PRIOR || w == VK_NEXT || w == VK_HOME) &&
-                   height_change(w == VK_PRIOR ? 1 : w == VK_NEXT ? -1 : 0, false, shift_down())) {   // the one rule for height
+        } else if ((w == VK_PRIOR || w == VK_NEXT || (!ctrl && w == VK_HOME)) &&   // the one rule for height; Ctrl: by 1
+                   height_change(w == VK_PRIOR ? 1 : w == VK_NEXT ? -1 : 0, false, !ctrl && shift_down(), ctrl)) {
         } else if (!ctrl && tool() == Tool::Bridges && bridge_key(w)) {   // its keys: R / E, B, N
         } else if (!ctrl && w == 'J' && g_check_on) {   // Check the track: the next place (Shift: the one before)
             check_step(shift_down() ? -1 : 1);
@@ -26311,6 +30872,8 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
             g_raise_ground = g_raise_ground == Raise::Off ? Raise::Soft : g_raise_ground == Raise::Soft ? Raise::Hard : Raise::Off;
             MESSAGE("MsgRaiseGround", "track: the ground under rising rails %s", raise_name());
         }
+        else if (tool() == Tool::ViewWall && (w == VK_DELETE || w == VK_BACK)) wall_delete(w == VK_DELETE && shift_down());
+        else if (tool() == Tool::ViewWall && w == VK_RETURN) finish_wall();
         else if (tool() == Tool::PushLine && (w == VK_DELETE || w == 'T' || w == 'R')) push_change(static_cast<int>(w));
         else if (tool() == Tool::PushLine && w == 'S') push_semaphores();
         else if (w == 'B' && tool() != Tool::Track && g_push_selected >= 0 && g_push_selected < static_cast<int>(mission_push_lines().size()) &&
@@ -26346,6 +30909,7 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
             set_water_shape(!water_rect_shape());
         } else if (tool() == Tool::Water && w == 'W') {
             g_water_kind = (g_water_kind + 1) % WATER_KIND_COUNT;
+            g_tear = 0;   // ADD / TEAR OFF ends with the kind
             MESSAGE("MsgWaterKind", "water: %s (VID %d)", ui_text(WATER_KINDS[g_water_kind].key, WATER_KINDS[g_water_kind].english),
                     WATER_KINDS[g_water_kind].nvid);
         } else if ((tool() == Tool::Decals || scatter_place()) && (w == VK_OEM_COMMA || w == VK_OEM_PERIOD)) {
@@ -26369,14 +30933,19 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
         else if ((w == VK_DELETE || w == 'T') && g_selection.empty() && g_push_selected >= 0) {   // a push line selected
             push_change(static_cast<int>(w));
             if (w == VK_DELETE) g_context_line = -1;
-        } else if (w == VK_DELETE && !several().empty())   // a selection of several: all of it
-            delete_several();
-        else if (w == VK_DELETE && !g_selection.empty() && is_car(g_selection[0]))   // the car; with Shift its train
-            delete_objects(shift_down() ? g_selection : std::vector<uint8_t*>{g_selection[0]});
-        else if (w == VK_DELETE)
-            delete_objects(shift_down() && !g_selection.empty() && class_of(g_selection[0]) == B_RAIL
-                               ? section_of(g_selection[0]) : g_selection);
-        else if (w == 'C') do_coupling(coupling_now());   // the one coupling key: at the selected car's end nearest the cursor
+        } else if (w == VK_DELETE) {   // the objects selected; marked in the step, so that its undo selects them again (651)
+            const std::vector<uint8_t*> roots = selected_roots();
+            uint8_t* first = g_selection.empty() ? nullptr : g_selection[0];
+            const size_t steps = g_undo.size();
+            if (!several().empty())   // a selection of several: all of it
+                delete_several();
+            else if (!g_selection.empty() && is_car(g_selection[0]))   // the car; with Shift its train
+                delete_objects(shift_down() ? g_selection : std::vector<uint8_t*>{g_selection[0]});
+            else
+                delete_objects(shift_down() && !g_selection.empty() && class_of(g_selection[0]) == B_RAIL
+                                   ? section_of(g_selection[0]) : g_selection);
+            mark_taken_selection(roots, first, steps);
+        } else if (w == 'C') do_coupling(coupling_now());   // the one coupling key: at the selected car's end nearest the cursor
         else if (w == 'U' && !g_selection.empty() && is_car(g_selection[0]))   // U / Shift+U uncoupled until 2026-12-10
             MESSAGE("MsgUGone", "U is gone: C uncouples and couples - at the end of the selected car nearest the cursor");
         else if (w == 'L' && tool() != Tool::PushLine && tool() != Tool::Track) post_line(shift_down());
@@ -26390,11 +30959,17 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
                 g_arrival_pick = ArrivalPick::None;
                 back_to_panel();
             } else if (g_patrol_train) {
-                g_patrol_train = nullptr;
+                end_train_pick();
             } else if (tool() == Tool::Track && !g_line.empty()) {
                 end_line();
             } else if (tool() == Tool::PushLine && g_push_started) {
                 g_push_started = false;
+            } else if (tool() == Tool::ViewWall && g_wall_drag.active) {
+                end_wall_drag(false);
+            } else if (tool() == Tool::ViewWall && g_wall.laying) {
+                finish_wall();
+            } else if (tool() == Tool::ViewWall && g_wall.selected >= 0) {
+                wall_select(-1, -1);
             } else if (g_check_on) {
                 check_end();
             } else {
@@ -26406,8 +30981,18 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
             const int n = static_cast<int>(s.nvids.size());
             // the gravel beds too since 2026-12-03 (before, a bed was the Track tool's PAINT BED and [ ] stepped past it)
             if (is_palette(entry()) && n) {   // the palette's group
+                // FAVOURITES' empty and greyed places (nvid -1, -2) are stepped over; none holding an object: nothing
+                // happens. The chosen object not in the strip: the first that holds one, as before (changes.md 492)
                 const int k = strip_index(s);
-                strip_pick(s, k < 0 ? 0 : (k + (w == VK_OEM_6 ? 1 : n - 1)) % n);
+                const int step = k < 0 || w == VK_OEM_6 ? 1 : n - 1;
+                int j = k < 0 ? n - 1 : k;
+                for (int t = 0; t < n; ++t) {
+                    j = (j + step) % n;
+                    if (s.nvids[static_cast<size_t>(j)] > 0) {
+                        strip_pick(s, j);
+                        break;
+                    }
+                }
             } else if (!g_decals.empty()) {   // the decals
                 const int m = static_cast<int>(g_decals.size());
                 choose_decal((g_decal + (w == VK_OEM_6 ? 1 : m - 1)) % m);
@@ -26423,6 +31008,7 @@ bool edit_message(HWND window, UINT m, WPARAM w, LPARAM l) {
         return std::strchr("rReEaAkKtTlLuUcChHfF[]0123456789\x1b\x1a\x19\x01", static_cast<int>(w)) != nullptr ||
                (w == '\r' && ctrl_down()) ||   // Ctrl+M (the mirror) comes as the character of Enter
                (tool() == Tool::PushLine && (w == 's' || w == 'S')) ||
+               (tool() == Tool::ViewWall && (w == '\r' || w == '\b')) ||
                ((tool() == Tool::Height || tool() == Tool::Decals) && std::strchr("+-=mM", static_cast<int>(w))) ||
                ((tool() == Tool::Decals || scatter_place()) && std::strchr("+-=,.<>", static_cast<int>(w))) ||
                (tool() != Tool::Track && tool() != Tool::PushLine && std::strchr("nNqQ", static_cast<int>(w))) ||
@@ -26453,8 +31039,14 @@ void edit_command(int id) {
     if (id == ID_UNDO) undo(false);
     else if (id == ID_REDO) undo(true);
     else if (id == ID_DELETE && g_selection.empty() && g_push_selected >= 0) push_change(VK_DELETE);
-    else if (id == ID_DELETE && !several().empty()) delete_several();
-    else if (id == ID_DELETE) delete_objects(g_selection);
+    else if (id == ID_DELETE) {   // as Del, marked for its undo (651)
+        const std::vector<uint8_t*> roots = selected_roots();
+        uint8_t* first = g_selection.empty() ? nullptr : g_selection[0];
+        const size_t steps = g_undo.size();
+        if (!several().empty()) delete_several();
+        else delete_objects(g_selection);
+        mark_taken_selection(roots, first, steps);
+    }
     else if (id == ID_ROTATE_RIGHT) turn(1);
     else if (id == ID_ROTATE_LEFT) turn(-1);
     else if (id == ID_ARMY) next_army();
@@ -26471,6 +31063,7 @@ void edit_command(int id) {
 // view; the tool goes back to Select. Only the brushes' settings and the palette (objects.res) stay.
 void edit_reset() {
     if (g_window) KillTimer(g_window, HEIGHT_TIMER);
+    for (soft_overlay::Overlay& o : soft::g_overlays) o.cache().release("the level was let go");
     map_picture_cancel();   // a picture under way goes with the level
     water::forget_held();   // the waters' model of the level that goes
     height_tag::hide();   // its things go with the level
@@ -26490,6 +31083,7 @@ void edit_reset() {
     g_show_heights = false;
     g_flood_preview = false;
     g_region_start = {-1, -1};
+    wall_tool_reset();
     g_message.clear();
     g_message_time = 0;
     for (std::string* s : {&g_place_status, &g_track_status, &g_push_status, &g_line_status, &g_enemy_status,
@@ -26499,6 +31093,7 @@ void edit_reset() {
     g_option_hits.clear();
     g_option_rows.clear();
     g_context_hits.clear();
+    number_field::drop();   // a typed number open: its setter holds the level's objects (changes.md 612)
     panel_reset();
     arrivals_reset();
     factory_reset();
@@ -26511,8 +31106,12 @@ void edit_reset() {
     g_selection.clear();
     g_several.clear();
     g_several_with.clear();
+    g_hover.clear();   // the objects of the level that goes (491)
+    g_hover_logged = nullptr;
     g_water = water::WaterRef();   // the waters' selection, drag and copy go with the level
     g_wdrag = WaterDrag();
+    g_tear = 0;   // ADD / TEAR OFF ends with the level (546): the tool goes back to Select here, not by choose_entry
+    g_tear_drag = TearDrag();
     g_water_clip = water::Copy();
     g_water_clip_last = false;
     g_last_new_level = -1;   // the last new water's level is the level's (LEVEL from NEW)
@@ -26528,6 +31127,8 @@ void edit_reset() {
     g_push_selected = -1;
     g_patrols.clear();
     g_patrol_train = nullptr;
+    g_plan_train = nullptr;   // a level loaded: its cars may stand where the last one's were in memory
+    g_plan_step = 0;
     g_context = nullptr;
     g_arrival_pick = ArrivalPick::None;
     g_pick_queue = -1;
@@ -26568,6 +31169,9 @@ std::vector<TrainPatrol> edit_train_patrols() {
         t.wait = p.second.wait;
         t.radius = p.second.radius;
         t.chase = p.second.chase;
+        if (t.task == TASK_DRIVE || t.task == TASK_PATROL) t.way = p.second.way;
+        t.plan = p.second.plan;
+        t.stays = p.second.stays;
         if (t.rebuild && t.army != 1)
             if (uint8_t* f = rebuild_factory(first)) {
                 t.fx = static_cast<int>(std::lround(at<float>(f, O_X)));
@@ -26595,6 +31199,56 @@ std::vector<TrainPatrol> edit_train_patrols() {
 
 // Test mode (editor.cpp's WM_COPYDATA "D"): the rail points of g_railMap near a map point, with
 // their links, into LocoFix.log - to see that a deleted rail's points leave the network.
+// Test mode (editor.cpp's WM_COPYDATA "#"): for each VID of "<tag>|n,n,...", the objects of it in the layer lists -
+// the entries, the distinct objects, those flagged taken away, those linked to a host (an uplink), and those of them
+// whose host is not in the lists or is taken away (left alone) - into LocoFix.log.
+void edit_log_counts(const char* what) {
+    const std::string s = what ? what : "";
+    const size_t bar = s.find('|');
+    const std::string tag = bar == std::string::npos ? "" : s.substr(0, bar);
+    std::map<uint8_t*, int> entries;
+    for_each_object([&](uint8_t* o) { ++entries[o]; });
+    std::string out;
+    for (size_t p = bar == std::string::npos ? 0 : bar + 1; p < s.size();) {
+        const size_t q = s.find(',', p);
+        const int nvid = std::atoi(s.substr(p, q == std::string::npos ? std::string::npos : q - p).c_str());
+        p = q == std::string::npos ? s.size() : q + 1;
+        int slots = 0, distinct = 0, gone = 0, linked = 0, alone = 0;
+        std::map<int, int> directions;   // of those not taken away (a kind is its looks, editor_kinds.h)
+        for (const auto& [o, n] : entries) {
+            if (nvid_of(o) != nvid) continue;
+            slots += n;
+            ++distinct;
+            if (removed(o)) ++gone;
+            else ++directions[at<int>(o, O_DIRECTION)];
+            if (uint8_t* h = at<uint8_t*>(o, O_UPLINK)) {
+                ++linked;
+                if (!entries.count(h) || removed(h)) ++alone;
+            }
+        }
+        std::string dirs;
+        for (const auto& [d, n] : directions) dirs += ui_printf(" %d:%d", d, n);
+        out += ui_printf(" [%d: %d in the lists, %d objects, %d taken away, %d linked, %d alone; directions%s]", nvid, slots, distinct, gone,
+                         linked, alone, dirs.empty() ? " none" : dirs.c_str());
+    }
+    patch::log("edit test: count %s:%s", tag.c_str(), out.c_str());
+    int slots = 0, live = 0, hidden = 0;   // the layer lists' slots, the objects in them, those flagged REMOVED
+    for (int layer = 0; layer < LAYERS; ++layer) {
+        uint8_t* list = world() + W_LAYERS + layer * LIST_SIZE;
+        const int count = at<int>(list, LIST_COUNT);
+        uint8_t** items = at<uint8_t**>(list, LIST_ITEMS);
+        slots += count;
+        for (int i = 0; items && i < count; ++i)
+            if (items[i]) ++(removed(items[i]) ? hidden : live);
+    }
+    PROCESS_MEMORY_COUNTERS_EX memory{};
+    K32GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&memory), sizeof memory);
+    patch::log("edit test: count %s: coupled car previews asked %u times, tried %u times (the rest from the last try), %u trial cars "
+               "deleted; the layer lists %d slots, %d objects, %d of them removed; private bytes %u KB",
+               tag.c_str(), g_couple_asked, g_couple_runs, g_trial_freed, slots, live + hidden, hidden,
+               static_cast<unsigned>(memory.PrivateUsage >> 10));
+}
+
 void edit_log_rail_points(float x, float y) {
     const int count = at<int>(reinterpret_cast<void*>(G_RAIL_MAP), RAIL_MAP_COUNT);
     uint8_t** dots = at<uint8_t**>(reinterpret_cast<void*>(G_RAIL_MAP), RAIL_MAP_ITEMS);
@@ -26715,7 +31369,7 @@ void edit_zoom_changed() {
     if (g_win_mouse.x < 0) return;
     POINT p = g_win_mouse;
     window_to_logical(p);
-    g_mouse = p;
+    g_mouse = map_mouse(p, false);   // past the map's picture now: no mouse on the map (take_mouse; no zoom while busy)
 }
 bool edit_busy() {   // also the middle button's pan: it holds its own map point
     return stroke_under_way() || (g_middle_held && (g_test || GetKeyState(VK_MBUTTON) < 0));
@@ -26735,7 +31389,7 @@ bool edit_soft_unlock(void* surface) {
 // screen and the view are the window's now).
 void edit_interface_pass() {
     if (!world() || !graphics()) return;
-    const soft::Window soft_window;   // the software pictures without a lock (fix 61)
+    const soft::Window soft_window(editor_level_held());   // the software pictures without a lock (fix 61)
     draw_interface();
     UiDrawing ui;
     panel_draw_saved();
@@ -26920,8 +31574,11 @@ void tidy_map_edges() {
                static_cast<unsigned>(marks.size()), static_cast<unsigned>(regions.size()));
 }
 
+void edit_reverse_rails_for_save() noexcept { reverse_rails_for_save(); }
+
 void edit_before_save() {
     end_strokes("the map saved");   // the saved map has no half of a stroke
+    finish_wall();   // nor a view wall half laid: it goes in as it is
     tidy_map_edges();   // after the strokes: what a stroke left past the frame is in it
     bake_follow_flush();
     rats_before_save();
@@ -26989,6 +31646,7 @@ struct KeptObject {
     float x, y, z;
     int direction, army;
     bool removed;
+    uint8_t* host = nullptr;   // a car's gun (a post's halo): the object it is linked to - it goes with it (changes.md 460)
 };
 struct DotKey {
     int x, y, z, ox, oy, oz;   // the point, and the link's other point (-1000000: none)
@@ -27028,13 +31686,17 @@ void edit_drop_history() {
     patch::log("edit: the history dropped (%u steps) to free memory", steps);
 }
 
-void edit_keep_history() {
+std::string address_space_said();   // below
+// `take`: Save under a new name's move - the history taken over instead of copied (Run the level copies it, as before)
+bool g_kept_taken = false;
+void edit_keep_history(bool take) {
+    g_kept_taken = take;
     bake_follow_flush();
     g_kept.clear();
     g_kept_dots.clear();
     for_each_object([](uint8_t* o) {
         g_kept.push_back({o, nvid_of(o), at<float>(o, O_X), at<float>(o, O_Y), at<float>(o, O_Z), at<int>(o, O_DIRECTION), army_of(o),
-                          removed(o)});
+                          removed(o), at<uint8_t*>(o, O_UPLINK)});
     });
     // an object taken away is out of the layer lists (ACT_UNDO_REMOVE), so the walk above never meets
     // it: the ones the history can bring back are kept from the history's own changes (they stay
@@ -27048,7 +31710,8 @@ void edit_keep_history() {
             for (const Change& c : op.changes)
                 if (c.object && listed.insert(c.object).second)
                     g_kept.push_back({c.object, nvid_of(c.object), at<float>(c.object, O_X), at<float>(c.object, O_Y),
-                                      at<float>(c.object, O_Z), at<int>(c.object, O_DIRECTION), army_of(c.object), true});
+                                      at<float>(c.object, O_Z), at<int>(c.object, O_DIRECTION), army_of(c.object), true,
+                                      at<uint8_t*>(c.object, O_UPLINK)});
     const std::vector<uint8_t*> all = rail_dots();
     const std::set<uint8_t*> dots(all.begin(), all.end());
     for (auto* ops : {&g_undo, &g_redo})
@@ -27059,15 +31722,45 @@ void edit_keep_history() {
                         keep_position(st->front, dots);
                         keep_position(st->rear, dots);
                     }
-    g_kept_undo = g_undo;
-    g_kept_redo = g_redo;
-    g_kept_grid_original = g_grid_original;
+    const unsigned steps = static_cast<unsigned>(g_undo.size() + g_redo.size());
+    if (take) {   // Save under a new name (issue 509): taken over, not copied - the history is not held twice
+        g_kept_undo = std::move(g_undo);
+        g_kept_redo = std::move(g_redo);
+        g_kept_grid_original = std::move(g_grid_original);
+        g_undo.clear();
+        g_redo.clear();
+        g_grid_original.clear();
+    } else {
+        g_kept_undo = g_undo;
+        g_kept_redo = g_redo;
+        g_kept_grid_original = g_grid_original;
+    }
     band_rows();
     g_kept_band = g_band;
     ground_keep();   // the picture's original: the copy's picture is all the load reads again
     g_kept_valid = true;
-    patch::log("edit: run - %u objects and %u steps of the history kept", static_cast<unsigned>(g_kept.size()),
-               static_cast<unsigned>(g_undo.size() + g_redo.size()));
+    patch::log("edit: %s - %u objects and %u steps of the history kept%s", take ? "the move" : "run",
+               static_cast<unsigned>(g_kept.size()), steps, take ? (" (taken over), " + address_space_said()).c_str() : "");
+}
+
+// The address space now, as the crash log says it at an out of memory (crash_log.cpp): used, and the largest free block.
+std::string address_space_said() {
+    MEMORYSTATUSEX status = {};
+    status.dwLength = sizeof status;
+    GlobalMemoryStatusEx(&status);
+    SIZE_T largest = 0;
+    MEMORY_BASIC_INFORMATION m;
+    for (uintptr_t a = 0x10000; VirtualQuery(reinterpret_cast<void*>(a), &m, sizeof m) && m.RegionSize;) {
+        if (m.State == MEM_FREE && m.RegionSize > largest) largest = m.RegionSize;
+        const uintptr_t next = reinterpret_cast<uintptr_t>(m.BaseAddress) + m.RegionSize;
+        if (next <= a) break;
+        a = next;
+    }
+    const double mb = 1024.0 * 1024.0;
+    char text[96];
+    std::snprintf(text, sizeof text, "address space used %.0f MB, the largest free block %.0f MB",
+                  (status.ullTotalVirtual - status.ullAvailVirtual) / mb, largest / mb);
+    return text;
 }
 
 void edit_drop_kept() {
@@ -27078,6 +31771,7 @@ void edit_drop_kept() {
     g_kept_grid_original.clear();
     g_kept_band = BandRows();
     g_kept_valid = false;
+    g_kept_taken = false;
 }
 
 // The old objects of the history matched to the objects of the load; false when out of memory.
@@ -27146,13 +31840,24 @@ static bool restore_history_objects(int& made, int& lost, size_t& in_order, size
         for (const Operation& op : *ops)
             for (const Change& c : op.changes) referred.insert(c.object);
     for (const KeptObject& o : g_kept) {
-        if (!o.removed || !referred.count(o.old) || to.count(o.old)) continue;
+        if (!o.removed || o.host || !referred.count(o.old) || to.count(o.old)) continue;
         if (uint8_t* n = create(o.nvid, o.x, o.y, o.z, o.direction, o.army)) {
             to[o.old] = n;
             if (class_of(n) == B_RAIL) rail_take_out(n);
-            act(n, ACT_UNDO_REMOVE);
+            take_out_of_world(n, "the history's deleted car made again after a load");   // put back by the places kept
             ++made;
         }
+    }
+    // a car's gun is its car's (changes.md 460): the gun of the car it is matched to or made again with, never one made
+    // on its own - a car taken away before the run (a turn's step keeps its gun) came back with its own gun AND the
+    // history's one made again beside it, and the history's undo and redo then put that one in and out of the map
+    // alone: a gun left standing where no car was, which nothing could select or undo
+    for (const KeptObject& o : g_kept) {
+        if (!o.host) continue;
+        auto h = to.find(o.host);
+        uint8_t* n = h == to.end() ? nullptr : at<uint8_t*>(h->second, O_LINK);
+        if (n && nvid_of(n) == o.nvid) to[o.old] = n;
+        else to.erase(o.old);
     }
     // the rail points of the load by their places
     std::map<DotKey, std::pair<uint8_t*, int>> dots;
@@ -27240,11 +31945,13 @@ void edit_restore_history() {
     if (ground_kept() && ground_paintable(true)) ground_take_kept();
     g_kept.clear();
     g_kept_dots.clear();
-    patch::log("edit: back from the run - %u steps of the history, %d objects made again, %d changes lost; %u objects matched in "
-               "order, %u by place (%.0f ms)",
-               static_cast<unsigned>(g_undo.size() + g_redo.size()), made, lost, static_cast<unsigned>(in_order),
-               static_cast<unsigned>(by_place),
-               std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+    patch::log("edit: back from the %s - %u steps of the history, %d objects made again, %d changes lost; %u objects matched in "
+               "order, %u by place (%.0f ms)%s",
+               g_kept_taken ? "move" : "run", static_cast<unsigned>(g_undo.size() + g_redo.size()), made, lost,
+               static_cast<unsigned>(in_order), static_cast<unsigned>(by_place),
+               std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(),
+               g_kept_taken ? (", " + address_space_said()).c_str() : "");
+    g_kept_taken = false;
 }
 
 void edit_restore_selection() {
@@ -27276,6 +31983,8 @@ void edit_restore_selection() {
 
 // editor_mission.cpp: a message of the status line (a save that could not write everything).
 void edit_message_text(const char* key, const char* english) { message_by([&] { return ui_text(key, english); }); }
+// A message built by `build` (called in the pack's language and again in English, as MESSAGE does): editor_rows.cpp's typed number.
+void edit_message_by(const std::function<std::string()>& build) { message_by(build); }
 // editor.cpp: the map was saved as `map`.
 void edit_message_saved(const std::string& map) { MESSAGE("MsgSaved", "saved as %s", map.c_str()); }
 // editor_mission.cpp: the line of the save's message and SAVED box that the map's own script works these wholes
@@ -27379,7 +32088,16 @@ void edit_assign_orders() {
                 best = c;
             }
         }
-        if (best) g_patrols[best] = {p.task, p.to_x, p.to_y, p.to_z, p.rebuild, p.rebuild_wait, p.target, p.wait, p.radius, p.chase};
+        if (best) {
+            Order order{p.task, p.to_x, p.to_y, p.to_z, p.rebuild, p.rebuild_wait, p.target, p.wait, p.radius, p.chase, p.stays, p.way, p.plan};
+            // an enemy's patrol with a route is saved as the runner's RETURNS (-3, chase 2: settings_block), which the
+            // editor never makes for the enemy: it is its AI's RETURNS (chase 0) again, so CLEAR gives back the AI's patrol
+            if (ai_army(army_of(best)) && order.task == TASK_PATROL && order.chase == 2) order.chase = 0;
+            if (ai_army(army_of(best)))   // a plan's later PATROL step of the enemy (494), written the same way: the same
+                for (PlanStep& st : order.plan.steps)
+                    if (st.task == TASK_PATROL && st.chase == 2) st.chase = 0;
+            g_patrols[best] = order;
+        }
         else patch::log("edit: no train of VID %d at %d,%d for its patrol", p.nvid, p.x, p.y);
     }
 }
@@ -27754,6 +32472,194 @@ void repair_map() {
             put, d.in_squares, d.put_under, left.c_str());
 }
 
+// ---- the ground from pictures (editor_ground_io.cpp; editor-ground.md "Import and export of the ground", changes.md 506) ----
+
+bool edit_ground_facts(int& gw, int& gh, int& pw, int& ph, bool& track_kept, std::string& why) {
+    if (!world() || !grid()) {
+        why = ui_text("MsgImportNoMap", "no map is open");
+        return false;
+    }
+    gw = grid_width();
+    gh = grid_height();
+    track_kept = !g_track_covered && !map_rails().empty();
+    float left = 0, top = 0;
+    if (ground_picture_size(pw, ph, left, top)) return true;
+    const char* map = at<const char*>(world(), W_LEVEL_FILE);
+    if (!map) {
+        why = ui_text("MsgImportNoMap", "no map is open");
+        return false;
+    }
+    if (ground_too_big(map, pw, ph)) {
+        int lw, lh;
+        map_area_limit(lw, lh);
+        why = ui_printf(ui_format("MsgGroundTooBig", "the ground of a map this big cannot be painted (at most %d x %d px as a whole)"), lw, lh);
+        return false;
+    }
+    if (!ground_image_size(map_ground_image(map), pw, ph)) {
+        why = ui_text("MsgImportNoPicture", "the map's ground picture cannot be read");
+        return false;
+    }
+    return true;
+}
+
+namespace {
+unsigned g_import_peak = 0;
+unsigned address_space_mb() {   // the process's address space in use: what runs out first in a 32-bit game
+    MEMORYSTATUSEX m{};
+    m.dwLength = sizeof m;
+    return GlobalMemoryStatusEx(&m) ? static_cast<unsigned>((m.ullTotalVirtual - m.ullAvailVirtual) >> 20) : 0u;
+}
+}  // namespace
+
+void import_peak_mark(bool reset) {
+    const unsigned now = address_space_mb();
+    g_import_peak = reset ? now : (std::max)(g_import_peak, now);
+}
+
+unsigned import_peak_mb() { return g_import_peak; }
+
+bool edit_import_ground(const std::vector<short>& levels, const GroundImportColour& colour, bool history, std::string& why) {
+    if (!world() || !grid()) {
+        why = ui_text("MsgImportNoMap", "no map is open");
+        return false;
+    }
+    const int w = grid_width(), h = grid_height(), rows = ground_rows();
+    if (static_cast<int>(levels.size()) != w * h) {
+        why = "the height picture is not the GRID's size";
+        return false;
+    }
+    if (!ground_paintable(false)) {   // said why (too big, no memory)
+        why = g_message;
+        return false;
+    }
+    const double began = ground_clock();
+    const unsigned mb_before = address_space_mb();   // before and after, and the highest between: LocoFix.log
+    import_peak_mark();
+    HCURSOR cursor = SetCursor(LoadCursor(nullptr, IDC_WAIT));
+    std::vector<GridChange> changes;
+    int kept = 0;
+    // the objects, the GRID's changes and the stroke's copy of the picture (about 6 bytes a pixel) are taken before anything
+    // of the picture changes: out of memory there, the GRID goes back and it is said - nothing else has changed
+    try {
+        changes.reserve(static_cast<size_t>(w) * rows);   // the loop below then cannot run out half-way
+        // the objects that stand on the ground, with their height over it (start_height_stroke's)
+        g_stroke = Stroke();
+        g_stroke.brush = Brush::Raise;
+        if (!g_track_covered) g_stroke.track = track_cells();
+        for_each_object([&](uint8_t* o) {
+            if (is_bridge(o) && !removed(o)) g_stroke.bridges.push_back({o, ground_z(vid_of(o), at<float>(o, O_X), at<float>(o, O_Y))});
+            if (!follows_ground(o)) return;
+            g_stroke.objects.push_back(o);
+            g_stroke.lift.push_back(at<float>(o, O_Z) - ground_z(vid_of(o), at<float>(o, O_X), at<float>(o, O_Y)));
+            g_stroke.object_before.push_back(state_of(o));
+        });
+        // the GRID: the picture's levels, the track's cells kept (TRACK: NOT COVERED); the rows past the last one its levels
+        auto set = [&](int cx, int cy, short to) {
+            if (g_stroke.track.count({cx, cy})) {
+                ++kept;
+                return;
+            }
+            const short was = ground_cell(cx, cy);
+            if (was == to) return;
+            changes.push_back({cx, cy, was, to});
+            set_ground_cell(cx, cy, to);
+        };
+        // the rows past the last move with it: each by as much as the last row's cell of its column moved (their shape kept -
+        // an export imported again changes none of them; a new ground meets them without a step)
+        std::vector<short> last_before(static_cast<size_t>(w));
+        for (int cx = 0; cx < w; ++cx) last_before[cx] = ground_cell(cx, h - 1);
+        for (int cy = 0; cy < h; ++cy)
+            for (int cx = 0; cx < w; ++cx) set(cx, cy, levels[static_cast<size_t>(cy) * w + cx]);
+        for (int cy = h; cy < rows; ++cy)
+            for (int cx = 0; cx < w; ++cx) {
+                const int to = ground_cell(cx, cy) + ground_cell(cx, h - 1) - last_before[cx];
+                set(cx, cy, static_cast<short>((std::max)(0, (std::min)(400, to))));
+            }
+        ground_stroke_lost();
+        ground_stroke_begin();
+        import_peak_mark();
+    } catch (const std::bad_alloc&) {
+        ground_stroke_drop();
+        for (auto it = changes.rbegin(); it != changes.rend(); ++it) set_ground_cell(it->cx, it->cy, it->before);
+        g_stroke = Stroke();
+        SetCursor(cursor);
+        why = ui_text("GroundImportOutOfMemory", "not enough memory to import the ground - nothing changed");
+        patch::log("edit: import ground: not enough memory at its start - the GRID put back, nothing changed");
+        return false;
+    }
+    int unreached = 0;
+    std::string fail;
+    if (!ground_import(ground_rows_grid(), w, rows, colour, unreached, fail)) {
+        std::shared_ptr<PaintPatch> p = ground_stroke_end();
+        if (p) ground_apply(*p, false);
+        for (auto it = changes.rbegin(); it != changes.rend(); ++it) set_ground_cell(it->cx, it->cy, it->before);
+        g_stroke = Stroke();
+        SetCursor(cursor);
+        why = fail;
+        patch::log("edit: import ground: %s - nothing changed", fail.c_str());
+        return false;
+    }
+    rails_out_of_ground(0, 0, w * 8.0f, rows * 8.0f);   // the rails stay in sight, as after a stroke
+    std::shared_ptr<PaintPatch> patch = ground_stroke_end();
+    import_peak_mark();   // the patch made, the stroke's copies still held
+    PaintPatch none;   // no patch (no memory for it: step_paint drops the step): the import's own state goes too
+    ground_import_patch(patch ? *patch : none);
+    std::vector<uint8_t*> moved;
+    std::vector<State> moved_before;
+    stroke_objects_follow(moved, moved_before);
+    commit({"OpImportGround", "ground imported"}, moved, moved_before);
+    g_undo.back().grid = changes;
+    step_paint(patch);
+    import_peak_mark();
+    const bool step_kept = history && patch;   // no patch: step_paint dropped the step (no memory for it)
+    if (!history) {   // a new map's first edit: nothing before it to go back to
+        g_undo.clear();
+        g_redo.clear();
+    }
+    g_stroke = Stroke();
+    water::rebuild_held("import");   // the waters' model over the new ground
+    SetCursor(cursor);
+    patch::log("edit: import ground: %u cells changed, %d of the track kept, %u objects moved, %d px no ground reaches (%.0f ms; "
+               "address space %u MB before, %u MB at most, %u MB after; its step %u MB%s)",
+               static_cast<unsigned>(changes.size()), kept, static_cast<unsigned>(moved.size()), unreached, ground_clock() - began, mb_before,
+               import_peak_mb(), address_space_mb(), step_kept ? static_cast<unsigned>(op_bytes(g_undo.back()) >> 20) : 0u,
+               step_kept ? "" : ", no step kept");
+    if (!step_kept)   // a new map's ground, imported without undo, or its step not kept (no memory): no Ctrl+Z
+        MESSAGE("MsgGroundImportedNoUndo", "ground imported: %u cells, %u objects on them - it cannot be undone",
+                static_cast<unsigned>(changes.size()), static_cast<unsigned>(moved.size()));
+    else if (kept)
+        MESSAGE("MsgGroundImportedTrack",
+                "ground imported: %u cells, %u objects on them; %d cells of the track kept as they were (TRACK: NOT COVERED) - Ctrl+Z takes it back",
+                static_cast<unsigned>(changes.size()), static_cast<unsigned>(moved.size()), kept);
+    else
+        MESSAGE("MsgGroundImported", "ground imported: %u cells, %u objects on them - Ctrl+Z takes it back",
+                static_cast<unsigned>(changes.size()), static_cast<unsigned>(moved.size()));
+    return true;
+}
+
+bool edit_export_ground(bool as_seen, std::vector<uint16_t>& colour, int& pw, int& ph, std::vector<short>& levels, int& gw, int& gh,
+                        int& hidden, std::string& why) {
+    if (!world() || !grid()) {
+        why = ui_text("MsgImportNoMap", "no map is open");
+        return false;
+    }
+    if (!ground_paintable(false)) {
+        why = g_message;
+        return false;
+    }
+    gw = grid_width();
+    gh = grid_height();
+    levels.resize(static_cast<size_t>(gw) * gh);
+    for (int cy = 0; cy < gh; ++cy)
+        for (int cx = 0; cx < gw; ++cx) levels[static_cast<size_t>(cy) * gw + cx] = ground_cell(cx, cy);
+    float left = 0, top = 0;
+    if (!ground_picture_size(pw, ph, left, top) || !ground_export_colour(as_seen, ground_rows_grid(), gw, ground_rows(), colour, hidden)) {
+        why = ui_text("MsgImportNoPicture", "the map's ground picture cannot be read");
+        return false;
+    }
+    return true;
+}
+
 // After the mission's settings changed (its dialog, a test file): the held level in the colours of the
 // player's side.
 void edit_army_colours() {
@@ -27896,6 +32802,7 @@ int edit_time_step() { return shift_down() ? 1 : 10; }
 // Shift held (also as the test steps press it): the Mission settings window's big steps of - +.
 bool edit_shift_down() { return shift_down(); }
 bool edit_ctrl_down() { return ctrl_down(); }   // the panels: Ctrl as the editor knows it (its messages too)
+bool edit_alt_down() { return alt_down(); }     // and Alt
 bool edit_object_gone(void* o) { return !o || removed(static_cast<uint8_t*>(o)); }
 void edit_object_place(void* o, int& x, int& y) {
     x = static_cast<int>(std::lround(at<float>(o, O_X)));
@@ -28028,6 +32935,27 @@ void edit_pick_queue_point(void* factory, int train) {
 
 void edit_fill(float l, float t, float r, float b, uint32_t argb) { ui_fill(graphics(), nullptr, l, t, r, b, argb); }
 
+// Mission settings' START VIEW: HERE takes the middle of the view now (the held camera may stand past the map's edges:
+// the point is kept inside the map), and a click on the point puts the view's middle there (SetPosition, as the
+// minimap's click).
+bool edit_view_middle(int& x, int& y) {
+    uint8_t* w = world();
+    if (!w || !graphics()) return false;
+    const Box v = view();
+    const float mx = at<float>(w, W_CAMERA_X) + (v.l + v.r) / 2, my = at<float>(w, W_CAMERA_Y) + (v.t + v.b) / 2;
+    x = static_cast<int>(std::lround((std::max)(0.0f, (std::min)(mx, at<float>(w, W_MAP_WIDTH)))));
+    y = static_cast<int>(std::lround((std::max)(0.0f, (std::min)(my, at<float>(w, W_MAP_HEIGHT)))));
+    patch::log("edit: the start view at %d, %d (the view's middle)", x, y);
+    return true;
+}
+void edit_view_to(int x, int y) {
+    uint8_t* w = world();
+    if (!w) return;
+    using SetPosition_t = void(__fastcall*)(void* world, void* edx, float x, float y, int mode);
+    reinterpret_cast<SetPosition_t>(0x41c680)(w, nullptr, static_cast<float>(x), static_cast<float>(y), 0);   // SetPosition
+    patch::log("edit: the view's middle at the start view %d, %d", x, y);
+}
+
 // A change of the arrivals as one step of the history (they were `before`).
 void edit_commit_arrivals(const UiText& what, const ArrivalsState& before) {
     Operation op{what, {}, {}, false, {}, {}};
@@ -28123,7 +33051,7 @@ void edit_check_step(int by) { check_step(by); }
 bool edit_escape() {
     if (g_drag.active) cancel_drag("Esc");   // objects dragged: back where they were (before: let go there, the Menu opened)
     else if (g_context || g_context_line >= 0) close_context();
-    else if (g_patrol_train) g_patrol_train = nullptr;
+    else if (g_patrol_train) end_train_pick();   // a route's pick: its panel back
     else if (tool() == Tool::Track && !g_line.empty()) end_line();
     else if (tool() == Tool::PushLine && g_push_started) g_push_started = false;
     else if (g_check_on) check_end();
@@ -28531,9 +33459,19 @@ void edit_convert_arrivals() {
             dropped ? ui_printf(ui_format("MsgStartNoTrack", " (%d with no track at their start)"), dropped).c_str() : "");
 }
 
+// editor_panel.cpp: a VID's number of looks (nDir; 0 without the VID) - a kind's row is for one number of them.
+int edit_vid_looks(int nvid) {
+    uint8_t* v = vid_by_number(nvid);
+    return v ? at<int>(v, V_ND_DIR) : 0;
+}
+
 // editor_panel.cpp's palette: an object picked - the bar's "All objects" entry (a car: the
 // "Vehicles" entry) places it, in the army the missions give it.
-void edit_pick_object(int nvid, int army) {
+void edit_pick_object(int nvid, int army, int look) {
+    if (nvid <= 0) {   // no object (FAVOURITES' empty or greyed place, changes.md 492): refused for every caller
+        if (g_test) patch::log("edit: pick of VID %d refused - no object", nvid);
+        return;
+    }
     const auto decal = std::find(g_decals.begin(), g_decals.end(), nvid);
     if (decal != g_decals.end()) g_decal = static_cast<int>(decal - g_decals.begin());   // the brush's decal, wherever it is picked
     uint8_t* v = vid_by_number(nvid);
@@ -28541,6 +33479,14 @@ void edit_pick_object(int nvid, int army) {
     g_picked_nvid[which] = nvid;
     g_picked_army[which] = army;
     if (is_flag(nvid)) g_place_direction = FLAG_WIND;   // flying with the wind, as all the missions' flags
+    // a kind of a VID of two (editor_kinds.h): its first look - the turn placed stays where it is of that kind already
+    if (const int dirs = v ? at<int>(v, V_ND_DIR) : 0; look >= 0 && dirs > 1) {
+        LookKind kind;
+        if (!kind_at(nvid, g_place_direction, dirs, kind) || kind.looks[0] != look) g_place_direction = direction_of_frame(look, dirs);
+    } else if (dirs > 1 && unused_look(nvid, g_place_direction, dirs)) {   // a turn left from another VID on an empty look
+        const std::vector<int> looks = kinds_looks(nvid, dirs);
+        if (!looks.empty()) g_place_direction = direction_of_frame(looks[0], dirs);
+    }
     // the raised ground's pillars (623 earth, 624 stone, 628 minerals; 50 x 50 x 80, five looks each): with the
     // grid off, its size becomes their 50 px, so Ctrl+G lays them side by side (Q: a look at random)
     if ((nvid == 623 || nvid == 624 || nvid == 628) && !g_grid_on) g_grid_size = 50;
@@ -28548,7 +33494,7 @@ void edit_pick_object(int nvid, int army) {
     end_line();
     g_selection.clear();
     g_context = nullptr;
-    if (decal != g_decals.end()) MESSAGE("MsgDecal", "decal: %s (VID %d)", object_name(nvid) ? object_name(nvid) : "?", nvid);   // the Decals tool now
+    if (decal != g_decals.end()) MESSAGE("MsgDecal", "decal: %s (VID %d)", kind_name(nvid, g_place_direction) ? kind_name(nvid, g_place_direction) : "?", nvid);   // the Decals tool now (a kind: its name)
     else MESSAGE("MsgPlaceArmy", "place: %s (VID %d), army %d (%s)", place_label(), nvid, place_army(), army_name(place_army()));
 }
 
@@ -28609,10 +33555,10 @@ void edit_log_building_posts(const char* tag) {
 
 // Test mode (WM_COPYDATA "nvid army", test_game.ps1 P<nvid>:<army>): the palette's object to place,
 // in that army (-1: the missions', the army row's first choice).
-bool edit_test_pick(int nvid, int army) {
+bool edit_test_pick(int nvid, int army, int look) {
     if (!vid_by_number(nvid)) return false;
     const int own = palette_army(nvid);
-    edit_pick_object(nvid, own >= 0 ? own : 0);
+    edit_pick_object(nvid, own >= 0 ? own : 0, look);
     panel_set_palette_army(palette_of(entry()), army);
     return true;
 }
@@ -29041,3 +33987,62 @@ void edit_band_read() {
 // editor_mission_panel.cpp, WIN CONDITIONS' TAKE THE SELECTED: the objects selected now (a selection of several's roots,
 // or the one selected).
 std::vector<uint8_t*> edit_selected_objects() { return selected_roots(); }
+
+// light_looks.cpp: what the engine links to the kind `v` (its link and that one's own, as draw_linked_in draws them), not
+// `v` itself, for an object of the place x, y, z (the view's, z the depth) turned to `direction`, in army `army`.
+void edit_draw_links(uint8_t* v, int direction, float x, float y, float z, int army) {
+    uint8_t* link = v ? at<uint8_t*>(v, V_LINK) : nullptr;
+    if (!link || at<int>(link, V_NOT_CREATE_AS_CHILD)) return;
+    const int b = direction & 0xff;
+    const float ox = at<float>(v, V_LINK_OFFSET), oy = at<float>(v, V_LINK_OFFSET + 4);
+    const auto table = [b](uintptr_t t) { return reinterpret_cast<const float*>(t)[b]; };
+    draw_linked_in(link, direction, x + table(TURN_COS) * ox + table(TURN_SIN) * oy, y + table(TURN_Y_OF_X) * ox - table(TURN_Y_OF_Y) * oy,
+                   z + at<float>(v, V_LINK_OFFSET + 8), army);
+}
+
+// Triggers (trigger_mark.cpp), in play: an object out of the world as the editor's delete takes it, and back as its undo
+// brings it (apply, above). A rail takes its points and links with it (rail_take_out) and lays them again when it comes
+// back (its direction set, as loading does); the link table of a point beside it changes under a car standing there
+// (RailDot_RemoveLink moves the last link into the hole), so such a car's ends find their link again by the point it
+// leads to (pos_relink). A rail a car stands on is left where it is.
+void edit_trigger_hide(uint8_t* o) {
+    if (!o || removed(o)) return;
+    if (class_of(o) != B_RAIL) {
+        // not take_out_of_world: a car to appear comes back by edit_trigger_show on its own ends, and in play no rail goes
+        // from under it (a destroyed rail becomes its broken rail on the same points; a script's delete under a car is
+        // refused), so nothing is left with no rail
+        act(o, ACT_UNDO_REMOVE);
+        return;
+    }
+    uint8_t* n0 = rail_node(o, 0);
+    uint8_t* n1 = rail_node(o, 1);
+    struct End {
+        uint8_t* pos;
+        uint8_t* to;
+    };
+    std::vector<End> ends;
+    bool under = false;
+    for_each_object([&](uint8_t* c) {
+        if (removed(c) || class_of(c) != B_ENGINE) return;
+        for (size_t at_end : {E_FRONT_DOT, E_REAR_DOT}) {
+            uint8_t* pos = c + at_end;
+            uint8_t* dot = at<uint8_t*>(pos, POS_DOT);
+            uint8_t* to = pos_target(pos);
+            if ((dot && (dot == n0 || dot == n1)) || (to && (to == n0 || to == n1))) under = true;
+            ends.push_back({pos, to});
+        }
+    });
+    if (under) {
+        patch::log("triggers: the rail at %.0f,%.0f has a car on it - left in its place", at<float>(o, O_X), at<float>(o, O_Y));
+        return;
+    }
+    rail_take_out(o);
+    act(o, ACT_UNDO_REMOVE);
+    for (const End& e : ends) pos_relink(e.pos, e.to);
+}
+
+void edit_trigger_show(uint8_t* o) {
+    if (!o || !removed(o)) return;
+    act(o, ACT_UNDO_INSERT);
+    if (class_of(o) == B_RAIL) rail_put_back(o);
+}
