@@ -5,24 +5,22 @@
 // 495/496 as types of their own, game/objects.override), so a click on them is not taken for the
 // sound or the music. The value is kept with SetReg next to the sound and music settings.
 //
-// The rows by kind, top to bottom (docs/dev/changes.md 673): the sizes - INTERFACE SIZE, EDITOR
+// The rows by kind, top to bottom (docs/dev/changes.md 673, 678): the sizes - INTERFACE SIZE, EDITOR
 // INTERFACE, MINIMAP SIZE -, the sound - the page's own SOUND FX VOLUME and MUSIC VOLUME -, the
 // picture - FLASHES, OVERLAPPING SHADOWS -, the controls - the page's own SWAP MOUSE BUTTONS - and the
-// machine - PROCESSOR CORES. The rows are OPT_DY apart as the page's own (row -3 the sound row, -2 the
-// music row) and OPT_HALF_DY in between. The sound and music rows stay where they are: the panel's
-// picture has dark slots behind their bars, and with the rows moved those slots showed empty; the half
-// row between them is left free (no other row is sound). The three sizes stand in the band between the
-// page's title and the sound row, OPT_TOP_DY apart: an arrow's box is 17 px high, so the boxes stay 1 px
-// apart and the top one 2 px under the title. Under the music row, half rows: the flashes, the
-// overlapping shadows on row -1, the mouse buttons' row (the page's own, moved by the patches of
-// maps\menu.lgc and maps\script\menutact.lgc to row -1 + OPT_HALF_DY), the processor cores on row 0 -
-// the last that fits above the panel's bottom strip. A label must end before the left arrow: 20
-// letters. There is no free row left: a new field needs the page split into pages (the plan). Each field: a pair of arrows of its own, its texts MenuOptions<Name> and
+// machine - PROCESSOR CORES: nine rows OPT_STEP apart, from two steps above row -3 (under the page's title)
+// to row 0 (the last that fits above the panel's bottom strip). Rows -3 and -2 are the places of the page's
+// own sound and music rows (OPT_DY apart): the music row stays on row -2, the sound row is a step lower and
+// the mouse buttons' row a step under row -1 (the patches of maps\menu.lgc and maps\script\menutact.lgc).
+// The panel's picture has the sound bar's dark slot on row -3: VID 973 (vid\973slot.vid, cut from the page's
+// picture by build.py) lays the slot under the sound row's new place (direction 0) and the plain panel over
+// its old one (direction 1), over the page and under the rows. A label must end before the left arrow: 20
+// letters. There is no free row left: a new field needs the page split into pages (the plan). Each field: a
+// pair of arrows of its own, its texts MenuOptions<Name> and
 // MenuOptions<Name><value> in each pack's strings.override.ini, and a line in each of the three
 // functions below.
 #define OPT_ROW_Y   89    // row 0, from the Y of CreateOptionsMenu: the mouse buttons' row + 40
 #define OPT_DY      40    // between the rows, as the page's own
-#define OPT_HALF_DY 20    // a row of ours between two of the page's own, or half a row above row 0
 #define OPT_LEFT_X  (-73+99)   // the arrows and the value, from the X of CreateOptionsMenu (the sound row's)
 #define OPT_RIGHT_X (72+99)
 #define OPT_VALUE_X 99
@@ -31,7 +29,8 @@
 #define OPT_MINIMAP_SIZES 3   // as the interface (0), the original size, twice, three times (LocoFix minimap.cpp: MinimapSize)
 #define OPT_INTERFACE_LEFT  954
 #define OPT_INTERFACE_RIGHT 955
-#define OPT_TOP_DY          18   // the three sizes above the sound row (row -3), this far apart
+#define OPT_STEP            20   // between two rows of the page
+#define OPT_SLOT            973  // the sound row's bar slot (direction 0) and the plain panel (1)
 #define OPT_EDITOR_LEFT     956
 #define OPT_EDITOR_RIGHT    957
 #define OPT_SHADOWS_LEFT    959   // overlapping shadows: as the original (0) or one shade (1)
@@ -72,10 +71,10 @@ OptRowY(int n)
   return opt_y+OPT_ROW_Y+n*OPT_DY+MENU_OPTIONS_SHIFT_Y;
 }
 
-// The minimap's row: the last of the sizes, right above the sound row (row -3).
+// The minimap's row: the last of the sizes, on row -3 (the sound row is a step under it).
 OptMinimapY()
 {
-  return OptRowY(-3)-OPT_TOP_DY;
+  return OptRowY(-3);
 }
 
 OptMinimapSizeText()
@@ -104,8 +103,8 @@ OptInterfaceSizeText(int size,int max)
 // The rows' Y: the interface's (editor 0) and the editor's interface's (1).
 OptInterfaceY(int editor)
 {
-  if(editor) return OptRowY(-3)-2*OPT_TOP_DY;
-  return OptRowY(-3)-3*OPT_TOP_DY;
+  if(editor) return OptRowY(-3)-OPT_STEP;
+  return OptRowY(-3)-2*OPT_STEP;
 }
 
 OptInterfaceValue()
@@ -150,10 +149,10 @@ OptCoresValue()
                                     opt_text,2);
 }
 
-// The flashes' row: half a row under the music row (row -2), the first of the picture's.
+// The flashes' row: a step under the music row (row -2), the first of the picture's.
 OptFlashesY()
 {
-  return OptRowY(-2)+OPT_HALF_DY;
+  return OptRowY(-2)+OPT_STEP;
 }
 
 OptFlashesValue()
@@ -173,6 +172,9 @@ OptFlashesValue()
 OptFieldsCreate(int at_x,int at_y,int depth,int text_depth)
 {
   opt_x=at_x; opt_y=at_y; opt_z=depth; opt_text_z=text_depth;
+  // the sound bar's slot a step lower, the plain panel where it was: over the page (depth 10 / 2210), under the rows
+  MenuCreate(OPT_SLOT,1,opt_x+OPT_VALUE_X+MENU_OPTIONS_SHIFT_X,OptRowY(-3),opt_z-5);
+  MenuCreate(OPT_SLOT,0,opt_x+OPT_VALUE_X+MENU_OPTIONS_SHIFT_X,OptRowY(-3)+OPT_STEP,opt_z-5);
   opt_minimap=GetReg("SOFTWARE\\Gromada\\steam\\Players","MinimapSize","0");
   if(opt_minimap<0 || opt_minimap>OPT_MINIMAP_SIZES) opt_minimap=0;
   opt_minimap_name=PrintText(opt_x-144+MENU_OPTIONS_SHIFT_X,OptMinimapY()-8+opt_text_z,opt_text_z,
@@ -250,6 +252,7 @@ OptFieldsKill()
   if(opt_flashes_name) Destroy(opt_flashes_name);
   if(opt_flashes_value) Destroy(opt_flashes_value);
   opt_flashes_name=0; opt_flashes_value=0;
+  Genocide(OPT_SLOT);
   Genocide(OPT_FLASHES_LEFT);
   Genocide(OPT_FLASHES_RIGHT);
   Genocide(OPT_CORES_LEFT);

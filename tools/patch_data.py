@@ -1941,6 +1941,65 @@ def make_menu_field(vid_folder, output):
         shutil.rmtree(work, ignore_errors=True)
 
 
+# The settings page's sound row one row lower (game/maps/script/optfields.lgc, change 678): the page's picture
+# (vid\485menu.vid, the main menu's and the Esc menu's) has the dark slot of the sound row's arrows and bar at
+# OPTIONS_SLOT_ROWS[0] and the plain panel OPTIONS_SLOT_ROWS[1] under it. vid\973slot.vid (VID 973) holds the two
+# strips, OPTIONS_SLOT_X wide: direction 0 the slot, drawn where the sound row now stands, direction 1 the plain
+# panel, drawn over the slot the row has left.
+OPTIONS_SLOT_ROWS = (121, 141)   # the strips' top rows on the page
+OPTIONS_SLOT_X = (196, 358)      # the left arrow's box to the right arrow's box
+OPTIONS_SLOT_H = 17
+
+
+def make_options_slot(vid_folder, output):
+    """Writes `output` (vid\\973slot.vid) from vid\\485menu.vid of `vid_folder`. False (nothing written) when it is
+    not the picture this expects."""
+    import json
+    import shutil
+    import tempfile
+    from PIL import Image
+    import map_tool
+
+    path = os.path.join(vid_folder, "485menu.vid")
+    if not os.path.isfile(path):
+        return False
+    work = tempfile.mkdtemp(prefix="optslot_")
+    try:
+        folder = os.path.join(work, "485menu")
+        map_tool.unpack(path, folder)
+        meta = json.load(open(os.path.join(folder, "vid.json"), encoding="utf-8"))
+        if meta.get("kind") != "sprite" or (meta["width"], meta["height"]) != (393, 306) or meta.get("frameCount") != 1:
+            return False
+        page = Image.open(os.path.join(folder, "frames.png")).convert("RGBA")
+        x0, x1 = OPTIONS_SLOT_X
+        w, h = x1 - x0, OPTIONS_SLOT_H
+        # the slot is there: its bar's box is dark, the plain panel's is not
+        slot_g = [page.getpixel((x, OPTIONS_SLOT_ROWS[0] + 8))[1] for x in range(220, 335)]
+        plain_g = [page.getpixel((x, OPTIONS_SLOT_ROWS[1] + 8))[1] for x in range(220, 335)]
+        if sum(slot_g) / len(slot_g) > 70 or sum(plain_g) / len(plain_g) < 60:
+            return False
+        sheet = Image.new("RGBA", (w * 2, h), (0, 0, 0, 255))
+        for k, top in enumerate(OPTIONS_SLOT_ROWS):
+            piece = page.crop((x0, top, x1, top + h))
+            px = piece.load()
+            for y in range(h):
+                for x in range(w):
+                    r, g, b, a = px[x, y]
+                    px[x, y] = (r, max(g, 8), b, 255)   # never black: black is a sprite's transparent colour
+            sheet.paste(piece, (k * w, 0))
+        sheet.save(os.path.join(folder, "frames.png"))
+        meta.update(frameCount=2, width=w, height=h, sheet={"columns": 2, "cellWidth": w, "cellHeight": h})
+        json.dump(meta, open(os.path.join(folder, "vid.json"), "w", encoding="utf-8"), indent=2)
+        with open(os.path.join(folder, "frames.tsv"), "w", encoding="utf-8", newline="\n") as f:
+            f.write("frame\treference\tshadow\traw\n")
+            for k in range(2):
+                f.write("%d\t\t\t\n" % k)
+        map_tool.pack(folder, output)
+        return True
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
 # The palette's search (LocoFix editor_panel.cpp): its field, a brass plate with one long green read-out
 # under the menu device's window (vid\946search.vid, VID 946), and the magnifier in the device's round
 # socket at the window's bottom right (vid\947lens.vid, VID 947). The plate is the state bar's money plate

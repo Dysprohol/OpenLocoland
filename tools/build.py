@@ -2569,6 +2569,9 @@ def build(steam, target, locofix=None, captured=None, progress=None, version=Non
                     patch_data.make_menu_field(os.path.join(a.steam, "vid"), field),
                     os.path.join(vid, "964page.vid"), os.path.join(vid, "965field.vid")):
         print("vid: unknown images, no picture and text fields of their own for the MULTIPLAYER page")
+    if not generate(copied, lambda path: patch_data.make_options_slot(os.path.join(a.steam, "vid"), path),
+                    os.path.join(vid, "973slot.vid")):
+        print("vid: unknown images, no bar slot for the settings page's sound row")
     if not generate(copied, lambda path: patch_data.make_editor_sockets(os.path.join(a.steam, "vid"), path),
                     os.path.join(vid, "948sockets.vid")):
         print("vid: unknown images, no sockets for the editor's windows")

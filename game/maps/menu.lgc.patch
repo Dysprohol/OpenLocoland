@@ -1575,12 +1575,21 @@
      Genocide(508);
 +    OptFieldsKill();
  
-@@ -427,3 +1918,3 @@
+@@ -423,9 +1914,9 @@
+   GetRCX(MAIN_X); GetRCY(MAIN_Y+17);
+-  mbars[0]=MenuCreate(473,sound_volume,X+99+MENU_OPTIONS_SHIFT_X,Y-31+MENU_OPTIONS_SHIFT_Y,20);
++  mbars[0]=MenuCreate(473,sound_volume,X+99+MENU_OPTIONS_SHIFT_X,Y-11+MENU_OPTIONS_SHIFT_Y,20);
+   mbars[1]=MenuCreate(473,music_volume,X+99+MENU_OPTIONS_SHIFT_X,Y+9+MENU_OPTIONS_SHIFT_Y,20);
+-  mtext[0]=PrintText(X-144+MENU_OPTIONS_SHIFT_X,Y+MENU_OPTIONS_SHIFT_Y+14-53+300,300,GetString("strings","MenuOptionsSound"),2);
++  mtext[0]=PrintText(X-144+MENU_OPTIONS_SHIFT_X,Y+MENU_OPTIONS_SHIFT_Y+14-33+300,300,GetString("strings","MenuOptionsSound"),2);
    mtext[1]=PrintText(X-144+MENU_OPTIONS_SHIFT_X,Y+MENU_OPTIONS_SHIFT_Y+14-53+40+300,300,GetString("strings","MenuOptionsMusic"),2);
 -  mtext[2]=PrintText(X-144+MENU_OPTIONS_SHIFT_X,Y+MENU_OPTIONS_SHIFT_Y-53+95+300,300,GetString("strings","MenuOptionsSwapMouseButtons"),2);
 +  mtext[2]=PrintText(X-144+MENU_OPTIONS_SHIFT_X,Y+MENU_OPTIONS_SHIFT_Y-53+115+300,300,GetString("strings","MenuOptionsSwapMouseButtons"),2);
  
-@@ -434,5 +1925,5 @@
+-  MenuCreate(495,0,X-73+99+MENU_OPTIONS_SHIFT_X,Y-31+MENU_OPTIONS_SHIFT_Y,20);
++  MenuCreate(495,0,X-73+99+MENU_OPTIONS_SHIFT_X,Y-11+MENU_OPTIONS_SHIFT_Y,20);
+   MenuCreate(495,1,X-73+99+MENU_OPTIONS_SHIFT_X,Y+9+MENU_OPTIONS_SHIFT_Y,20);
+@@ -434,8 +1925,9 @@
    if(mouse_swap)
 -    Action(MenuCreate(508,0,X+MENU_OPTIONS_SHIFT_X+72+99,Y+MENU_OPTIONS_SHIFT_Y+49,20),ANI_MENUSTANDUP);
 +    Action(MenuCreate(508,0,X+MENU_OPTIONS_SHIFT_X+72+99,Y+MENU_OPTIONS_SHIFT_Y+69,20),ANI_MENUSTANDUP);
@@ -1588,7 +1597,8 @@
 -    Action(MenuCreate(508,0,X+MENU_OPTIONS_SHIFT_X+72+99,Y+MENU_OPTIONS_SHIFT_Y+49,20),ANI_MENUSTANDDOWN);
 +    Action(MenuCreate(508,0,X+MENU_OPTIONS_SHIFT_X+72+99,Y+MENU_OPTIONS_SHIFT_Y+69,20),ANI_MENUSTANDDOWN);
    
-@@ -440,2 +1931,3 @@
+-  MenuCreate(496,0,X+MENU_OPTIONS_SHIFT_X+72+99,Y+MENU_OPTIONS_SHIFT_Y-31,20);
++  MenuCreate(496,0,X+MENU_OPTIONS_SHIFT_X+72+99,Y+MENU_OPTIONS_SHIFT_Y-11,20);
    MenuCreate(496,1,X+MENU_OPTIONS_SHIFT_X+72+99,Y+MENU_OPTIONS_SHIFT_Y+9,20);
 +  OptFieldsCreate(X,Y,20,300);
    optionsmenu_created=1;
@@ -1948,6 +1958,11 @@
           mvid=MenuVid(); i=MenuDir();
 +         OptFieldsClick(mvid);
           if(mvid==495)
+@@ -986,3 +2760,3 @@
+             SetMusic(ss);
+-            mbars[0]=MenuCreate(473,sound_volume,X+99+MENU_OPTIONS_SHIFT_X,Y-31+MENU_OPTIONS_SHIFT_Y,20);
++            mbars[0]=MenuCreate(473,sound_volume,X+99+MENU_OPTIONS_SHIFT_X,Y-11+MENU_OPTIONS_SHIFT_Y,20);
+             mbars[1]=MenuCreate(473,music_volume,X+99+MENU_OPTIONS_SHIFT_X,Y+9+MENU_OPTIONS_SHIFT_Y,20);
 @@ -1000,3 +2774,3 @@
                SetMouseClick(INPUT_SECOND,VK_LBUTTON);
 -              Action(MenuCreate(508,0,X+MENU_OPTIONS_SHIFT_X+72+99,Y+MENU_OPTIONS_SHIFT_Y+49,20),ANI_MENUSTANDUP);

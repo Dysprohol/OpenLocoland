@@ -8194,7 +8194,7 @@ too. The kept answers go when a script takes a rail point away in play. Not bloc
       `game/maps/script/menutact.lgc.patch` - its label, its tick, and the tick made again on a click, which goes
       by the tick's type, not its place): what each row saves and its registry value stay. The sound and music
       rows stay where the panel's picture has the dark slots behind their bars, and the half row between them is
-      left free. Room, measured on the page at 1024 x 768 (menu pixels): an arrow's box is 17 px high, the title
+      left free (a gap the maintainer did not want: 678 makes the rows even). Room, measured on the page at 1024 x 768 (menu pixels): an arrow's box is 17 px high, the title
       ends 17 px above the first row's middle and the bottom strip starts 10 px under the last box; the three
       sizes stand 18 px apart above the sound row (the boxes 1 px apart, the top one 2 px under the title), the
       rows under the music row 20 px apart as before, the last one (PROCESSOR CORES) where OVERLAPPING SHADOWS
@@ -8255,6 +8255,21 @@ too. The kept answers go when a script takes a rail point away in play. Not bloc
       cursor - "hover vid 0" with both DLLs; the host test checks that branch), a network match with the field.
   677. Polish: the sound volume's label on the OPTIONS page is GŁOŚNOŚĆ EFEKTÓW (the edition's GŁOŚNOŚĆ EFEKTÓW
       DŹWIĘKOWYCH ran onto the row's bar; the maintainer, 2026-12-25) - `lang/pl/game/strings.override.ini`.
+  678. The OPTIONS page's nine rows evenly 20 px apart (the maintainer, 2026-12-25: no gap between the two volumes,
+      no text running into anything). 673 had left the half row between SOUND FX VOLUME and MUSIC VOLUME free, as the
+      panel's picture has the sound bar's dark slot on its own row, and stood the three sizes 18 px apart close
+      under the title. Now the rows run from 40 px above the old sound row to the panel's bottom strip in steps of
+      20: INTERFACE SIZE, EDITOR INTERFACE, MINIMAP SIZE (the old sound row's place), SOUND FX VOLUME (20 px lower:
+      its bar, arrows and label in `game/maps/menu.lgc.patch` and `game/maps/script/menutact.lgc.patch`, also the
+      bar made again after a click, which goes by the arrows' type), MUSIC VOLUME, FLASHES, OVERLAPPING SHADOWS,
+      SWAP MOUSE BUTTONS, PROCESSOR CORES. The slot goes with the bar: build.py cuts two strips of the page's
+      picture (`vid\485menu.vid`, both menus') into `vid\973slot.vid` (VID 973, `patch_data.make_options_slot`) -
+      the slot, laid under the sound row's new place, and the plain panel under it, laid over the old slot -, drawn
+      by `optfields.lgc` over the page and under the rows. What each row saves is unchanged. The first row's box
+      now starts 14 px further under the title. Measured in the test rig on every pack's page
+      (cs, de, en, hu, pl, ru; the main menu's and the Esc menu's, interface sizes 1 and 2): nine rows found by
+      their arrows or tick, every step 20 px, no letter within 3 px of an arrow's box, a bar or the tick, the title
+      above the first row and the last above the bottom strip.
   Every fix checks the expected bytes; when something doesn't match, it skips the fix and
   writes the reason to `logs\LocoFix.log` of the game folder. The library works only with the exe
   from 2003-10-07 (date in the PE header).
